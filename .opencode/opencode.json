@@ -1,8 +1,8 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "instructions": [
-    ".opencode/rules/commit.md",
-    ".opencode/rules/workflow.md",
-    ".opencode/rules/lezioni.md"
+    "opencode/rules/commit.md",
+    "opencode/rules/workflow.md",
+    "opencode/rules/lezioni.md"
   ]
 }

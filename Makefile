@@ -1,4 +1,4 @@
-.PHONY: setup doctor check check-fast test lint format typecheck vet logs bench clean hooks tidy
+.PHONY: setup doctor check check-fast build run test lint format typecheck vet logs bench clean hooks tidy
 
 setup:
 	./scripts/setup
@@ -12,14 +12,20 @@ check:
 check-fast:
 	./scripts/check --fast
 
+build:
+	go build ./...
+
+run:
+	go run ./cmd/vibe
+
 test:
 	go test ./...
 
 lint:
-	gofmt -l cmd internal tests && go vet ./...
+	gofmt -l cmd internal tests $(test -d web && echo web) && go vet ./...
 
 format:
-	gofmt -w cmd internal tests
+	gofmt -w cmd internal tests $(test -d web && echo web)
 
 typecheck: vet
 vet:

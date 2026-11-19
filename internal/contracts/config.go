@@ -1,0 +1,207 @@
+package contracts
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Config is the validated product configuration. Secrets are never stored
+// here: credentials belong to OpenCode and the process environment.
+type Config struct {
+	Version   int             `yaml:"version"`
+	OpenCode  OpenCodeConfig  `yaml:"opencode"`
+	Agents    AgentsConfig    `yaml:"agents"`
+	Execution ExecutionConfig `yaml:"execution"`
+	Web       WebConfig       `yaml:"web"`
+	Storage   StorageConfig   `yaml:"storage"`
+}
+
+// Duration is a time.Duration parsed from strings like "45m".
+type Duration time.Duration
+
+// UnmarshalYAML implements yaml.Unmarshaler.
+func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
+	var s string
+	if err := value.Decode(&s); err != nil {
+		return fmt.Errorf("duration must be a string like \"45m\": %v", err)
+	}
+	parsed, err := time.ParseDuration(s)
+	if err != nil {
+		return fmt.Errorf("invalid duration %q: %w", s, err)
+	}
+	*d = Duration(parsed)
+	return nil
+}
+
+// OpenCodeConfig locates and bounds the OpenCode CLI.
+type OpenCodeConfig struct {
+	Executable     string   `yaml:"executable"`
+	Timeout        Duration `yaml:"timeout"`
+	MaxOutputBytes int64    `yaml:"max_output_bytes"`
+	EnvAllowlist   []string `yaml:"env_allowlist"`
+}
+
+// AgentConfig selects the model and permissions for one role.
+type AgentConfig struct {
+	Name     string `yaml:"name"`
+	Model    string `yaml:"model"`
+	ReadOnly bool   `yaml:"read_only"`
+}
+
+// ReviewerConfig adds the enable switch to an agent.
+type ReviewerConfig struct {
+	AgentConfig `yaml:",inline"`
+	Enabled     *bool `yaml:"enabled"`
+}
+
+// AgentsConfig configures X, Y and the optional reviewer R.
+type AgentsConfig struct {
+	Architect AgentConfig    `yaml:"architect"`
+	Developer AgentConfig    `yaml:"developer"`
+	Reviewer  ReviewerConfig `yaml:"reviewer"`
+}
+
+// ExecutionConfig bounds autonomy: serial work, bounded retries,
+// explicit approvals, no automatic destructive actions.
+type ExecutionConfig struct {
+	MaxParallelTasks    int      `yaml:"max_parallel_tasks"`
+	MaxAttemptsPerTask  int      `yaml:"max_attempts_per_task"`
+	MaxReplans          int      `yaml:"max_replans"`
+	MaxWallTime         Duration `yaml:"max_wall_time"`
+	RequirePlanApproval bool     `yaml:"require_plan_approval"`
+	AutoCommit          bool     `yaml:"auto_commit"`
+	AutoPush            bool     `yaml:"auto_push"`
+	AutoDeploy          bool     `yaml:"auto_deploy"`
+	RequireQualityGate  bool     `yaml:"require_quality_gate"`
+	QualityGateCommand  []string `yaml:"quality_gate_command"`
+}
+
+// WebConfig binds the local dashboard.
+type WebConfig struct {
+	Bind                    string `yaml:"bind"`
+	Port                    int    `yaml:"port"`
+	RequireAuthForMutations bool   `yaml:"require_auth_for_mutations"`
+}
+
+// StorageConfig locates the SQLite state.
+type StorageConfig struct {
+	Path string `yaml:"path"`
+}
+
+// DefaultMaxWallTime applies when max_wall_time is unset.
+const DefaultMaxWallTime = 4 * time.Hour
+
+// LoadConfig reads, strictly parses, defaults and validates a config file.
+func LoadConfig(path string) (Config, error) {
+	var c Config
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return c, fmt.Errorf("contracts: read config: %w", err)
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&c); err != nil {
+		return c, fmt.Errorf("contracts: parse config: %w", err)
+	}
+	c.applyDefaults()
+	if err := c.Validate(); err != nil {
+		return c, err
+	}
+	return c, nil
+}
+
+func (c *Config) applyDefaults() {
+	if c.Agents.Reviewer.Enabled == nil {
+		enabled := true
+		c.Agents.Reviewer.Enabled = &enabled
+	}
+	if time.Duration(c.Execution.MaxWallTime) == 0 {
+		c.Execution.MaxWallTime = Duration(DefaultMaxWallTime)
+	}
+	if c.Storage.Path == "" {
+		c.Storage.Path = ".vibe/state.db"
+	}
+}
+
+// Validate enforces every product invariant on configuration.
+func (c Config) Validate() error {
+	var errs ValidationErrors
+	add := func(path, reason string) {
+		errs = append(errs, FieldError{Path: path, Reason: reason})
+	}
+	if c.Version != 1 {
+		add("version", "must be 1")
+	}
+	if c.OpenCode.Executable == "" {
+		add("opencode.executable", "must not be empty")
+	}
+	if time.Duration(c.OpenCode.Timeout) <= 0 {
+		add("opencode.timeout", "must be positive, e.g. \"45m\"")
+	}
+	if c.OpenCode.MaxOutputBytes <= 0 {
+		add("opencode.max_output_bytes", "must be positive")
+	}
+	if c.Agents.Architect.Name == "" {
+		add("agents.architect.name", "must not be empty")
+	}
+	if c.Agents.Architect.Model == "" {
+		add("agents.architect.model", "must not be empty")
+	}
+	if !c.Agents.Architect.ReadOnly {
+		add("agents.architect.read_only", "architect X must be read-only")
+	}
+	if c.Agents.Developer.Name == "" {
+		add("agents.developer.name", "must not be empty")
+	}
+	if c.Agents.Developer.Model == "" {
+		add("agents.developer.model", "must not be empty")
+	}
+	if c.Agents.Developer.ReadOnly {
+		add("agents.developer.read_only", "developer Y must be allowed to write")
+	}
+	if c.Agents.Reviewer.Enabled == nil || *c.Agents.Reviewer.Enabled {
+		if c.Agents.Reviewer.Name == "" {
+			add("agents.reviewer.name", "must not be empty when reviewer is enabled")
+		}
+		if c.Agents.Reviewer.Model == "" {
+			add("agents.reviewer.model", "must not be empty when reviewer is enabled")
+		}
+		if !c.Agents.Reviewer.ReadOnly {
+			add("agents.reviewer.read_only", "reviewer R must be read-only")
+		}
+	}
+	if c.Execution.MaxParallelTasks != 1 {
+		add("execution.max_parallel_tasks", "v1 executes serially: must be 1")
+	}
+	if c.Execution.MaxAttemptsPerTask < 1 {
+		add("execution.max_attempts_per_task", "must be >= 1")
+	}
+	if c.Execution.MaxReplans < 0 {
+		add("execution.max_replans", "must be >= 0")
+	}
+	if time.Duration(c.Execution.MaxWallTime) <= 0 {
+		add("execution.max_wall_time", "must be positive")
+	}
+	if c.Execution.AutoCommit || c.Execution.AutoPush || c.Execution.AutoDeploy {
+		add("execution.auto_*", "automatic commit/push/deploy are forbidden in v1")
+	}
+	if c.Execution.RequireQualityGate && len(c.Execution.QualityGateCommand) == 0 {
+		add("execution.quality_gate_command", "required when require_quality_gate is true")
+	}
+	switch c.Web.Bind {
+	case "127.0.0.1", "::1", "localhost":
+	default:
+		add("web.bind", "must be a loopback address (127.0.0.1, ::1, localhost)")
+	}
+	if c.Web.Port < 1 || c.Web.Port > 65535 {
+		add("web.port", "must be a valid TCP port")
+	}
+	if c.Storage.Path == "" {
+		add("storage.path", "must not be empty")
+	}
+	return errs.Valid()
+}

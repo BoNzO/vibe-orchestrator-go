@@ -2,6 +2,7 @@
 package contract_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,8 @@ var docPairs = []string{
 
 var skipDirs = map[string]bool{
 	".git": true, "bin": true, ".vscode": true,
+	// Local-only or generated content: never part of the committed repo.
+	"node_modules": true, ".vibe": true, "dist": true, ".bench": true,
 }
 
 func repoRoot(t *testing.T) string {
@@ -165,8 +168,19 @@ func TestOpencodeConfigParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "instructions") {
+	var cfg struct {
+		Instructions []string `json:"instructions"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("opencode.json is not valid JSON: %v", err)
+	}
+	if len(cfg.Instructions) == 0 {
 		t.Fatal("opencode.json has no instructions")
+	}
+	for _, rel := range cfg.Instructions {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+			t.Errorf("opencode.json references missing file: %s", rel)
+		}
 	}
 }
 

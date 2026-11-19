@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibe.local/schemas/review.schema.json",
+  "title": "Vibe review",
+  "type": "object",
+  "required": ["schema_version", "task_id", "verdict", "findings", "requirement_evidence", "rationale"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "verdict": {"type": "string", "enum": ["APPROVE", "REWORK", "SPLIT", "REPLAN", "BLOCKED", "REJECT"]},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["severity", "file", "scenario", "remediation"],
+        "additionalProperties": false,
+        "properties": {
+          "severity": {"type": "string", "enum": ["critical", "major", "minor"]},
+          "file": {"type": "string", "minLength": 1},
+          "line": {"type": "integer", "minimum": 0},
+          "scenario": {"type": "string", "minLength": 1},
+          "remediation": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "requirement_evidence": {
+      "type": "object",
+      "propertyNames": {"type": "string", "minLength": 1},
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "rationale": {"type": "string", "minLength": 1}
+  }
+}

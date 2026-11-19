@@ -1,0 +1,115 @@
+// Package storage owns SQLite persistence: schema migrations,
+// transactions, the append-only event store and fenced leases.
+// The orchestrator decides transitions; this package persists them.
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
+	_ "modernc.org/sqlite"
+)
+
+// ErrNotFound is returned when a row does not exist.
+var ErrNotFound = errors.New("storage: not found")
+
+// ErrLeaseHeld means another live attempt owns the task lease.
+var ErrLeaseHeld = errors.New("storage: lease held by a live attempt")
+
+// ErrLeaseMismatch means the fencing token does not match the lease.
+var ErrLeaseMismatch = errors.New("storage: fencing token mismatch")
+
+// Conn abstracts *sql.DB and *sql.Tx so repositories run inside or
+// outside transactions without code duplication.
+type Conn interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// DB is the SQLite handle. A single writer connection serializes writes.
+type DB struct {
+	sql   *sql.DB
+	path  string
+	clock clock.Clock
+}
+
+// Open connects to path with WAL, foreign keys, a busy timeout and full
+// synchronous mode. Use a temp-dir file in tests, never :memory:, so the
+// tested configuration matches production.
+func Open(path string, c clock.Clock) (*DB, error) {
+	if path == "" {
+		return nil, fmt.Errorf("storage: empty path")
+	}
+	if c == nil {
+		c = clock.System{}
+	}
+	dsn := "file:" + path +
+		"?_pragma=foreign_keys(1)" +
+		"&_pragma=journal_mode(WAL)" +
+		"&_pragma=busy_timeout(5000)" +
+		"&_pragma=synchronous(FULL)"
+	handle, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("storage: open: %w", err)
+	}
+	handle.SetMaxOpenConns(1)
+	if err := handle.Ping(); err != nil {
+		_ = handle.Close()
+		return nil, fmt.Errorf("storage: ping: %w", err)
+	}
+	return &DB{sql: handle, path: path, clock: c}, nil
+}
+
+// Close releases the handle.
+func (db *DB) Close() error {
+	return db.sql.Close()
+}
+
+// ExecContext runs a statement outside a transaction.
+func (db *DB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	return db.sql.ExecContext(ctx, query, args...)
+}
+
+// QueryContext runs a query outside a transaction.
+func (db *DB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return db.sql.QueryContext(ctx, query, args...)
+}
+
+// QueryRowContext runs a single-row query outside a transaction.
+func (db *DB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return db.sql.QueryRowContext(ctx, query, args...)
+}
+
+// Transact runs fn inside a transaction, committing on nil and rolling
+// back otherwise. State transitions and their audit events must share
+// one Transact call so neither can persist without the other.
+func (db *DB) Transact(ctx context.Context, fn func(context.Context, Conn) error) error {
+	tx, err := db.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("storage: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(ctx, tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("storage: commit: %w", err)
+	}
+	return nil
+}
+
+func (db *DB) now() string {
+	return db.clock.Now().UTC().Format(time.RFC3339Nano)
+}
+
+func nullIfEmpty(s string) sql.NullString {
+	if s == "" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: s, Valid: true}
+}

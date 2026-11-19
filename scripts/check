@@ -1,6 +1,6 @@
 #!/bin/sh
-# Full gate: format, vet, lint, tests, secret scan, docs contract.
-# Usage: scripts/check [--fast]  (--fast skips vet/tests race detector)
+# Full gate: format, build, vet, lint, docs contract, tests, secret scan.
+# Usage: scripts/check [--fast]  (--fast skips build/vet/tests race detector)
 set -u
 cd "$(dirname "$0")/.."
 
@@ -8,38 +8,49 @@ FAST=0
 [ "${1:-}" = "--fast" ] && FAST=1
 
 fail=0
+LOGDIR="/tmp/vibe-check.$$"
+mkdir -p "$LOGDIR"
 step() { printf '\n==> %s\n' "$1"; }
 ok() { printf 'ok: %s\n' "$1"; }
 ko() { printf 'FAIL: %s\n' "$1"; fail=1; }
 
+FMT_DIRS="cmd internal tests"
+[ -d web ] && FMT_DIRS="$FMT_DIRS web"
+
 step "gofmt -l"
-if [ -z "$(gofmt -l cmd internal tests 2>/dev/null)" ]; then ok "format"; else ko "format"; gofmt -l cmd internal tests; fi
+if [ -z "$(gofmt -l $FMT_DIRS 2>/dev/null)" ]; then ok "format"; else ko "format"; gofmt -l $FMT_DIRS; fi
+
+step "go build"
+if go build ./... >"$LOGDIR/build.log" 2>&1; then ok "build"; else ko "build"; tail -30 "$LOGDIR/build.log"; fi
 
 step "go vet"
-if go vet ./... >/tmp/vibe-vet.log 2>&1; then ok "vet"; else ko "vet"; tail -30 /tmp/vibe-vet.log; fi
+if go vet ./... >"$LOGDIR/vet.log" 2>&1; then ok "vet"; else ko "vet"; tail -30 "$LOGDIR/vet.log"; fi
 
 if command -v golangci-lint >/dev/null 2>&1; then
   step "golangci-lint"
-  if golangci-lint run ./... >/tmp/vibe-lint.log 2>&1; then ok "lint"; else ko "lint"; tail -30 /tmp/vibe-lint.log; fi
+  if golangci-lint run ./... >"$LOGDIR/lint.log" 2>&1; then ok "lint"; else ko "lint"; tail -30 "$LOGDIR/lint.log"; fi
 else
   echo "skip: golangci-lint not installed (CI runs it if configured)"
 fi
 
+step "docs contract"
+if go test -count=1 -run 'TestRequiredFilesExist|TestDocsBilingualAndPaired|TestPRDSpecificationPresent|TestOpencodeConfigParses' ./tests/ >"$LOGDIR/docs.log" 2>&1; then ok "docs"; else ko "docs"; tail -30 "$LOGDIR/docs.log"; fi
+
 step "go test -race"
 if [ "$FAST" -eq 1 ]; then FLAGS=""; else FLAGS="-race -count=1"; fi
 # shellcheck disable=SC2086
-if go test $FLAGS ./... >/tmp/vibe-test.log 2>&1; then ok "tests"; tail -4 /tmp/vibe-test.log; else ko "tests"; tail -30 /tmp/vibe-test.log; fi
+if go test $FLAGS ./... >"$LOGDIR/test.log" 2>&1; then ok "tests"; tail -4 "$LOGDIR/test.log"; else ko "tests"; tail -30 "$LOGDIR/test.log"; fi
 
 step "gitleaks (optional)"
 if command -v gitleaks >/dev/null 2>&1; then
-  if gitleaks detect --no-git -v >/tmp/vibe-leak.log 2>&1; then ok "secrets"; else ko "secrets"; tail -20 /tmp/vibe-leak.log; fi
+  if gitleaks detect --no-git -v >"$LOGDIR/leak.log" 2>&1; then ok "secrets"; else ko "secrets"; tail -20 "$LOGDIR/leak.log"; fi
 else
   echo "skip: gitleaks not installed (CI runs it)"
 fi
 
 step "govulncheck (optional)"
 if command -v govulncheck >/dev/null 2>&1; then
-  if govulncheck ./... >/tmp/vibe-vuln.log 2>&1; then ok "vuln"; else ko "vuln"; tail -20 /tmp/vibe-vuln.log; fi
+  if govulncheck ./... >"$LOGDIR/vuln.log" 2>&1; then ok "vuln"; else ko "vuln"; tail -20 "$LOGDIR/vuln.log"; fi
 else
   echo "skip: govulncheck not installed (CI runs it if configured)"
 fi

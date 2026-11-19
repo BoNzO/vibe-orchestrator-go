@@ -1,0 +1,57 @@
+package storage
+
+import (
+	"context"
+	"fmt"
+)
+
+// Event is one append-only audit record.
+type Event struct {
+	ID            int64
+	RunID         string
+	TaskID        string
+	Type          string
+	Actor         string
+	Payload       string
+	CorrelationID string
+	CreatedAt     string
+}
+
+// AppendEvent inserts an audit record. Callers pass already-redacted
+// payloads; the store never sees secrets. The events table rejects
+// UPDATE and DELETE via triggers (see migrations).
+func (db *DB) AppendEvent(ctx context.Context, conn Conn, runID, taskID, typ, actor, payload, correlationID string) error {
+	_, err := conn.ExecContext(ctx,
+		`INSERT INTO events(run_id, task_id, type, actor, payload_json, correlation_id, created_at)
+		 VALUES(?, NULLIF(?, ''), ?, ?, ?, ?, ?)`,
+		runID, taskID, typ, actor, payload, correlationID, db.now())
+	if err != nil {
+		return fmt.Errorf("storage: append event: %w", err)
+	}
+	return nil
+}
+
+// ListEvents returns the audit trail of a run in insertion order.
+func (db *DB) ListEvents(ctx context.Context, conn Conn, runID string, limit int) ([]Event, error) {
+	if limit <= 0 {
+		limit = 1000
+	}
+	rows, err := conn.QueryContext(ctx,
+		`SELECT id, run_id, COALESCE(task_id, ''), type, actor,
+		        payload_json, correlation_id, created_at
+		 FROM events WHERE run_id = ? ORDER BY id LIMIT ?`, runID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list events: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Event
+	for rows.Next() {
+		var e Event
+		if err := rows.Scan(&e.ID, &e.RunID, &e.TaskID, &e.Type, &e.Actor,
+			&e.Payload, &e.CorrelationID, &e.CreatedAt); err != nil {
+			return nil, fmt.Errorf("storage: list events: %w", err)
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

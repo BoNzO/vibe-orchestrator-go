@@ -1,0 +1,187 @@
+package contracts_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+)
+
+const validPlan = `{
+  "schema_version": 1,
+  "requirements": [
+    {"id": "FR-01", "text": "Guided setup", "acceptance_criteria": "init and doctor pass"},
+    {"id": "FR-02", "text": "Snapshots", "acceptance_criteria": "sha recorded"}
+  ],
+  "tasks": [
+    {"id": "t1", "title": "Setup", "description": "Set up",
+     "depends_on": [], "requirement_ids": ["FR-01"],
+     "acceptance_criteria": ["doctor green"], "expected_files": ["vibe.yaml"],
+     "verification": ["vibe doctor"]},
+    {"id": "t2", "title": "Snapshot", "description": "Snapshot PRD",
+     "depends_on": ["t1"], "requirement_ids": ["FR-02"],
+     "acceptance_criteria": ["hash stored"], "expected_files": [".vibe/state.db"],
+     "verification": ["vibe status"]}
+  ],
+  "risks": ["drift"],
+  "open_questions": []
+}`
+
+func TestDecodePlanValid(t *testing.T) {
+	t.Parallel()
+	p, err := contracts.DecodePlan([]byte(validPlan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Tasks) != 2 || len(p.Requirements) != 2 {
+		t.Fatalf("unexpected plan shape: %+v", p)
+	}
+}
+
+func TestDecodePlanRejects(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"unknown field":               strings.Replace(validPlan, `"risks"`, `"bogus"`, 1),
+		"wrong version":               strings.Replace(validPlan, `"schema_version": 1`, `"schema_version": 2`, 1),
+		"missing requirement":         strings.Replace(validPlan, `"FR-02"`, `"FR-99"`, 1),
+		"unknown dependency":          strings.Replace(validPlan, `"depends_on": ["t1"]`, `"depends_on": ["nope"]`, 1),
+		"self dependency":             strings.Replace(validPlan, `"depends_on": ["t1"]`, `"depends_on": ["t2"]`, 1),
+		"duplicate task":              strings.Replace(validPlan, `"id": "t2"`, `"id": "t1"`, 1),
+		"not json":                    `{oops`,
+		"trailing data":               validPlan + `{}`,
+		"missing requirement mapping": strings.Replace(validPlan, `"requirement_ids": ["FR-02"]`, `"requirement_ids": []`, 1),
+	}
+	for name, doc := range cases {
+		if _, err := contracts.DecodePlan([]byte(doc)); err == nil {
+			t.Errorf("%s: expected rejection", name)
+		}
+	}
+}
+
+func TestDecodeDeveloperResult(t *testing.T) {
+	t.Parallel()
+	valid := `{"schema_version": 1, "task_id": "t1", "summary": "done",
+		"changed_files": ["a.go"], "tests_claimed": ["TestA"],
+		"open_issues": [], "session_id": "ses_1"}`
+	if _, err := contracts.DecodeDeveloperResult([]byte(valid)); err != nil {
+		t.Fatal(err)
+	}
+	extra := strings.Replace(valid, `"summary"`, `"summary", "extra": 1`, 1)
+	if _, err := contracts.DecodeDeveloperResult([]byte(extra)); err == nil {
+		t.Fatal("expected rejection of unknown field")
+	}
+	missing := strings.Replace(valid, `"session_id": "ses_1"`, `"session_id": ""`, 1)
+	if _, err := contracts.DecodeDeveloperResult([]byte(missing)); err == nil {
+		t.Fatal("expected rejection of empty session_id")
+	}
+}
+
+func TestDecodeReview(t *testing.T) {
+	t.Parallel()
+	valid := `{"schema_version": 1, "task_id": "t1", "verdict": "APPROVE",
+		"findings": [{"severity": "minor", "file": "a.go", "line": 3,
+		"scenario": "nit", "remediation": "rename"}],
+		"requirement_evidence": {"FR-01": "test TestA"},
+		"rationale": "clean diff"}`
+	r, err := contracts.DecodeReview([]byte(valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Verdict != contracts.VerdictApprove {
+		t.Fatalf("unexpected verdict %q", r.Verdict)
+	}
+	for _, verdict := range []string{"MAYBE", "approve"} {
+		bad := strings.Replace(valid, `"APPROVE"`, `"`+verdict+`"`, 1)
+		if _, err := contracts.DecodeReview([]byte(bad)); err == nil {
+			t.Fatalf("expected rejection of verdict %q", verdict)
+		}
+	}
+	badSev := strings.Replace(valid, `"minor"`, `"trivial"`, 1)
+	if _, err := contracts.DecodeReview([]byte(badSev)); err == nil {
+		t.Fatal("expected rejection of unknown severity")
+	}
+}
+
+func TestCheckCoverage(t *testing.T) {
+	t.Parallel()
+	plan := []contracts.Requirement{{ID: "FR-01"}, {ID: "FR-02"}}
+	if err := contracts.CheckCoverage([]string{"FR-02", "FR-01"}, plan); err != nil {
+		t.Fatalf("exact coverage rejected: %v", err)
+	}
+	if err := contracts.CheckCoverage([]string{"FR-01", "FR-02", "FR-03"}, plan); err == nil {
+		t.Fatal("expected missing requirement error")
+	}
+	if err := contracts.CheckCoverage([]string{"FR-01"}, plan); err == nil {
+		t.Fatal("expected invented requirement error")
+	}
+}
+
+func TestExtractRequirementIDs(t *testing.T) {
+	t.Parallel()
+	md := "| FR-01 | x |\n| FR-02 | y |\n| FR-01 | dup |\nNFR-03 mentioned\nnope-1 ignored\n"
+	got := contracts.ExtractRequirementIDs(md)
+	want := []string{"FR-01", "FR-02", "NFR-03"}
+	if len(got) != len(want) {
+		t.Fatalf("expected %v, got %v", want, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("expected %v, got %v", want, got)
+		}
+	}
+	if contracts.SnapshotHash("a") == contracts.SnapshotHash("b") {
+		t.Fatal("hash collision on different inputs")
+	}
+}
+
+func TestLoadConfigExample(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join("..", "..", "config", "orchestrator.example.yaml")
+	if _, err := os.Stat(path); err != nil {
+		t.Skipf("example config not found: %v", err)
+	}
+	cfg, err := contracts.LoadConfig(path)
+	if err != nil {
+		t.Fatalf("example config invalid: %v", err)
+	}
+	if cfg.Execution.MaxParallelTasks != 1 {
+		t.Fatal("example must stay serial")
+	}
+}
+
+func TestLoadConfigRejects(t *testing.T) {
+	t.Parallel()
+	base := filepath.Join("..", "..", "config", "orchestrator.example.yaml")
+	raw, err := os.ReadFile(base)
+	if err != nil {
+		t.Skipf("example config not found: %v", err)
+	}
+	mutate := func(old, new string) string {
+		out := strings.Replace(string(raw), old, new, 1)
+		if out == string(raw) {
+			t.Fatalf("fixture %q not found for mutation", old)
+		}
+		return out
+	}
+	cases := map[string]string{
+		"parallel tasks":   mutate("max_parallel_tasks: 1", "max_parallel_tasks: 4"),
+		"auto push":        mutate("auto_push: false", "auto_push: true"),
+		"public bind":      mutate("bind: 127.0.0.1", "bind: 0.0.0.0"),
+		"unknown field":    string(raw) + "\nbogus_field: true\n",
+		"zero attempts":    mutate("max_attempts_per_task: 3", "max_attempts_per_task: 0"),
+		"missing gate cmd": mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: []"),
+	}
+	// Writable-architect mutation needs its own replacement.
+	cases["writable X"] = strings.Replace(string(raw), "    read_only: true", "    read_only: false", 1)
+	for name, doc := range cases {
+		path := filepath.Join(t.TempDir(), "vibe.yaml")
+		if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := contracts.LoadConfig(path); err == nil {
+			t.Errorf("%s: expected rejection", name)
+		}
+	}
+}

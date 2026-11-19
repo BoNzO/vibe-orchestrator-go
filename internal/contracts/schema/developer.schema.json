@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibe.local/schemas/developer.schema.json",
+  "title": "Vibe developer result",
+  "type": "object",
+  "required": ["schema_version", "task_id", "summary", "changed_files", "tests_claimed", "session_id"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "summary": {"type": "string", "minLength": 1},
+    "changed_files": {"type": "array", "items": {"type": "string"}},
+    "tests_claimed": {"type": "array", "items": {"type": "string"}},
+    "open_issues": {"type": "array", "items": {"type": "string"}},
+    "session_id": {"type": "string", "minLength": 1}
+  }
+}

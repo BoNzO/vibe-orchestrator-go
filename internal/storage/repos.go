@@ -1,0 +1,513 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+)
+
+// Run is a persisted orchestration run.
+type Run struct {
+	ID            string
+	Status        string
+	PRDHash       string
+	SnapshotPath  string
+	PlanVersionID string
+	EngineOwner   string
+	CreatedAt     string
+	UpdatedAt     string
+}
+
+// CreateRun inserts a run in its initial status.
+func (db *DB) CreateRun(ctx context.Context, conn Conn, id, status, prdHash, snapshotPath string) error {
+	now := db.now()
+	_, err := conn.ExecContext(ctx,
+		`INSERT INTO runs(id, status, prd_hash, prd_snapshot_path, created_at, updated_at)
+		 VALUES(?, ?, ?, ?, ?, ?)`,
+		id, status, prdHash, snapshotPath, now, now)
+	if err != nil {
+		return fmt.Errorf("storage: create run: %w", err)
+	}
+	return nil
+}
+
+// GetRun loads a run by id.
+func (db *DB) GetRun(ctx context.Context, conn Conn, id string) (Run, error) {
+	var r Run
+	var planVersion, owner sql.NullString
+	err := conn.QueryRowContext(ctx,
+		`SELECT id, status, prd_hash, prd_snapshot_path,
+		        COALESCE(plan_version_id, ''), COALESCE(engine_owner, ''),
+		        created_at, updated_at FROM runs WHERE id = ?`, id).
+		Scan(&r.ID, &r.Status, &r.PRDHash, &r.SnapshotPath, &planVersion, &owner, &r.CreatedAt, &r.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return r, ErrNotFound
+	}
+	if err != nil {
+		return r, fmt.Errorf("storage: get run: %w", err)
+	}
+	r.PlanVersionID = planVersion.String
+	r.EngineOwner = owner.String
+	return r, nil
+}
+
+// UpdateRun persists status, plan version and engine ownership. Status
+// validity is decided by the orchestrator state machine, never here.
+func (db *DB) UpdateRun(ctx context.Context, conn Conn, id, status, planVersionID, engineOwner string) error {
+	res, err := conn.ExecContext(ctx,
+		`UPDATE runs SET status = ?, plan_version_id = NULLIF(?, ''),
+		 engine_owner = NULLIF(?, ''), updated_at = ? WHERE id = ?`,
+		status, planVersionID, engineOwner, db.now(), id)
+	if err != nil {
+		return fmt.Errorf("storage: update run: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("storage: update run: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// InsertRequirements stores the canonical requirement set of a run.
+func (db *DB) InsertRequirements(ctx context.Context, conn Conn, runID string, reqs []contracts.Requirement) error {
+	for _, r := range reqs {
+		if _, err := conn.ExecContext(ctx,
+			`INSERT INTO requirements(run_id, id, text, acceptance) VALUES(?, ?, ?, ?)`,
+			runID, r.ID, r.Text, r.AcceptanceCriteria); err != nil {
+			return fmt.Errorf("storage: insert requirement %s: %w", r.ID, err)
+		}
+	}
+	return nil
+}
+
+// RequirementIDs returns the canonical requirement IDs of a run, sorted.
+func (db *DB) RequirementIDs(ctx context.Context, conn Conn, runID string) ([]string, error) {
+	rows, err := conn.QueryContext(ctx,
+		`SELECT id FROM requirements WHERE run_id = ? ORDER BY id`, runID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: requirement ids: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("storage: requirement ids: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// PlanVersion is a persisted immutable plan.
+type PlanVersion struct {
+	ID        string
+	RunID     string
+	Version   int
+	PlanJSON  string
+	CreatedAt string
+}
+
+// CreatePlanVersion stores one immutable plan version.
+func (db *DB) CreatePlanVersion(ctx context.Context, conn Conn, id, runID string, version int, plan contracts.Plan) error {
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		return fmt.Errorf("storage: marshal plan: %w", err)
+	}
+	_, err = conn.ExecContext(ctx,
+		`INSERT INTO plan_versions(id, run_id, version, plan_json, created_at)
+		 VALUES(?, ?, ?, ?, ?)`,
+		id, runID, version, string(raw), db.now())
+	if err != nil {
+		return fmt.Errorf("storage: create plan version: %w", err)
+	}
+	return nil
+}
+
+// Task is a persisted plan task.
+type Task struct {
+	ID                 string
+	RunID              string
+	PlanVersionID      string
+	Seq                int
+	Title              string
+	Description        string
+	Status             string
+	RequirementIDs     []string
+	ExpectedFiles      []string
+	Verification       []string
+	AcceptanceCriteria []string
+	AttemptCount       int
+	CreatedAt          string
+	UpdatedAt          string
+}
+
+// CreateTasks stores the tasks of one plan version with their dependencies.
+// Seq follows plan order, which keeps scheduling deterministic.
+func (db *DB) CreateTasks(ctx context.Context, conn Conn, runID, planVersionID, status string, tasks []contracts.PlanTask) error {
+	for i, t := range tasks {
+		reqIDs, err := json.Marshal(t.RequirementIDs)
+		if err != nil {
+			return fmt.Errorf("storage: marshal requirements: %w", err)
+		}
+		exp, err := json.Marshal(t.ExpectedFiles)
+		if err != nil {
+			return fmt.Errorf("storage: marshal expected files: %w", err)
+		}
+		ver, err := json.Marshal(t.Verification)
+		if err != nil {
+			return fmt.Errorf("storage: marshal verification: %w", err)
+		}
+		acc, err := json.Marshal(t.AcceptanceCriteria)
+		if err != nil {
+			return fmt.Errorf("storage: marshal acceptance: %w", err)
+		}
+		now := db.now()
+		if _, err := conn.ExecContext(ctx,
+			`INSERT INTO tasks(id, run_id, plan_version_id, seq, title, description,
+			 status, requirement_ids, expected_files, verification,
+			 acceptance_criteria, attempt_count, created_at, updated_at)
+			 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+			t.ID, runID, planVersionID, i, t.Title, t.Description, status,
+			string(reqIDs), string(exp), string(ver), string(acc), now, now); err != nil {
+			return fmt.Errorf("storage: create task %s: %w", t.ID, err)
+		}
+		for _, dep := range t.DependsOn {
+			if _, err := conn.ExecContext(ctx,
+				`INSERT INTO dependencies(run_id, task_id, depends_on) VALUES(?, ?, ?)`,
+				runID, t.ID, dep); err != nil {
+				return fmt.Errorf("storage: create dependency %s->%s: %w", t.ID, dep, err)
+			}
+		}
+	}
+	return nil
+}
+
+func scanTask(row *sql.Row, rows *sql.Rows) (Task, error) {
+	var t Task
+	var reqIDs, exp, ver, acc string
+	var scan func(dest ...any) error
+	if row != nil {
+		scan = row.Scan
+	} else {
+		scan = rows.Scan
+	}
+	err := scan(&t.ID, &t.RunID, &t.PlanVersionID, &t.Seq, &t.Title, &t.Description,
+		&t.Status, &reqIDs, &exp, &ver, &acc, &t.AttemptCount, &t.CreatedAt, &t.UpdatedAt)
+	if err != nil {
+		return t, err
+	}
+	decode := func(raw, field string) ([]string, error) {
+		var out []string
+		if raw == "" {
+			return out, nil
+		}
+		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+			return nil, fmt.Errorf("storage: decode %s: %w", field, err)
+		}
+		return out, nil
+	}
+	if t.RequirementIDs, err = decode(reqIDs, "requirement_ids"); err != nil {
+		return t, err
+	}
+	if t.ExpectedFiles, err = decode(exp, "expected_files"); err != nil {
+		return t, err
+	}
+	if t.Verification, err = decode(ver, "verification"); err != nil {
+		return t, err
+	}
+	if t.AcceptanceCriteria, err = decode(acc, "acceptance_criteria"); err != nil {
+		return t, err
+	}
+	return t, nil
+}
+
+const taskColumns = `id, run_id, plan_version_id, seq, title, description,
+	status, requirement_ids, expected_files, verification,
+	acceptance_criteria, attempt_count, created_at, updated_at`
+
+// GetTask loads one task.
+func (db *DB) GetTask(ctx context.Context, conn Conn, id string) (Task, error) {
+	t, err := scanTask(conn.QueryRowContext(ctx,
+		`SELECT `+taskColumns+` FROM tasks WHERE id = ?`, id), nil)
+	if err == sql.ErrNoRows {
+		return t, ErrNotFound
+	}
+	if err != nil {
+		return t, fmt.Errorf("storage: get task: %w", err)
+	}
+	return t, nil
+}
+
+// ListTasks returns all tasks of a run in deterministic plan order.
+func (db *DB) ListTasks(ctx context.Context, conn Conn, runID string) ([]Task, error) {
+	rows, err := conn.QueryContext(ctx,
+		`SELECT `+taskColumns+` FROM tasks WHERE run_id = ? ORDER BY seq, id`, runID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list tasks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Task
+	for rows.Next() {
+		t, err := scanTask(nil, rows)
+		if err != nil {
+			return nil, fmt.Errorf("storage: list tasks: %w", err)
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// TaskDependencies maps task id to its dependency ids for a run.
+func (db *DB) TaskDependencies(ctx context.Context, conn Conn, runID string) (map[string][]string, error) {
+	rows, err := conn.QueryContext(ctx,
+		`SELECT task_id, depends_on FROM dependencies WHERE run_id = ? ORDER BY task_id, depends_on`, runID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: dependencies: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string][]string{}
+	for rows.Next() {
+		var task, dep string
+		if err := rows.Scan(&task, &dep); err != nil {
+			return nil, fmt.Errorf("storage: dependencies: %w", err)
+		}
+		out[task] = append(out[task], dep)
+	}
+	return out, rows.Err()
+}
+
+// UpdateTaskStatus persists a validated status plus attempt count.
+func (db *DB) UpdateTaskStatus(ctx context.Context, conn Conn, id, status string, attemptCount int) error {
+	res, err := conn.ExecContext(ctx,
+		`UPDATE tasks SET status = ?, attempt_count = ?, updated_at = ? WHERE id = ?`,
+		status, attemptCount, db.now(), id)
+	if err != nil {
+		return fmt.Errorf("storage: update task: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("storage: update task: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Attempt is one execution try of a task.
+type Attempt struct {
+	ID         string
+	RunID      string
+	TaskID     string
+	N          int
+	Status     string
+	LeaseToken int64
+	SessionID  string
+	PromptHash string
+	CLIVersion string
+	ExitCode   *int
+	OutputHash string
+	StartedAt  string
+	EndedAt    string
+}
+
+// CreateAttempt records intent before any subprocess starts.
+func (db *DB) CreateAttempt(ctx context.Context, conn Conn, a Attempt) error {
+	_, err := conn.ExecContext(ctx,
+		`INSERT INTO attempts(id, run_id, task_id, n, status, lease_token,
+		 session_id, prompt_hash, cli_version, output_hash, started_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.RunID, a.TaskID, a.N, a.Status, a.LeaseToken,
+		a.SessionID, a.PromptHash, a.CLIVersion, a.OutputHash, db.now())
+	if err != nil {
+		return fmt.Errorf("storage: create attempt: %w", err)
+	}
+	return nil
+}
+
+// FinishAttempt marks an attempt terminal with its outcome.
+func (db *DB) FinishAttempt(ctx context.Context, conn Conn, id, status string, exitCode *int, outputHash string) error {
+	var code sql.NullInt64
+	if exitCode != nil {
+		code = sql.NullInt64{Int64: int64(*exitCode), Valid: true}
+	}
+	res, err := conn.ExecContext(ctx,
+		`UPDATE attempts SET status = ?, exit_code = ?, output_hash = ?, ended_at = ? WHERE id = ?`,
+		status, code, outputHash, db.now(), id)
+	if err != nil {
+		return fmt.Errorf("storage: finish attempt: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("storage: finish attempt: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// CountAttempts returns how many attempts a task already has.
+func (db *DB) CountAttempts(ctx context.Context, conn Conn, taskID string) (int, error) {
+	var n int
+	err := conn.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM attempts WHERE task_id = ?`, taskID).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("storage: count attempts: %w", err)
+	}
+	return n, nil
+}
+
+// Session records an OpenCode session bound to an attempt.
+func (db *DB) CreateSession(ctx context.Context, conn Conn, id, runID, taskID, opencodeSessionID, agent, model string) error {
+	_, err := conn.ExecContext(ctx,
+		`INSERT INTO sessions(id, run_id, task_id, opencode_session_id, agent, model, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		id, runID, taskID, opencodeSessionID, agent, model, db.now())
+	if err != nil {
+		return fmt.Errorf("storage: create session: %w", err)
+	}
+	return nil
+}
+
+// GateResult is one persisted quality-gate outcome.
+type GateResult struct {
+	ID            string
+	RunID         string
+	TaskID        string
+	AttemptID     string
+	CommandJSON   string
+	ExitCode      int
+	OutputHash    string
+	OutputExcerpt string
+	Passed        bool
+	CreatedAt     string
+}
+
+// CreateGateResult stores gate evidence: command, exit code, redacted tail.
+func (db *DB) CreateGateResult(ctx context.Context, conn Conn, g GateResult) error {
+	passed := 0
+	if g.Passed {
+		passed = 1
+	}
+	_, err := conn.ExecContext(ctx,
+		`INSERT INTO gate_results(id, run_id, task_id, attempt_id, command_json,
+		 exit_code, output_hash, output_excerpt, passed, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		g.ID, g.RunID, g.TaskID, g.AttemptID, g.CommandJSON, g.ExitCode,
+		g.OutputHash, g.OutputExcerpt, passed, db.now())
+	if err != nil {
+		return fmt.Errorf("storage: create gate result: %w", err)
+	}
+	return nil
+}
+
+// CreateReview stores a typed review verdict.
+func (db *DB) CreateReview(ctx context.Context, conn Conn, id, runID, taskID, attemptID, reviewer string, review contracts.Review) error {
+	findings, err := json.Marshal(review.Findings)
+	if err != nil {
+		return fmt.Errorf("storage: marshal findings: %w", err)
+	}
+	_, err = conn.ExecContext(ctx,
+		`INSERT INTO reviews(id, run_id, task_id, attempt_id, reviewer, verdict,
+		 findings_json, rationale, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, runID, taskID, attemptID, reviewer, string(review.Verdict),
+		string(findings), review.Rationale, db.now())
+	if err != nil {
+		return fmt.Errorf("storage: create review: %w", err)
+	}
+	return nil
+}
+
+// Approval is a human decision gate.
+type Approval struct {
+	ID        string
+	RunID     string
+	TaskID    string
+	Kind      string
+	Payload   string
+	Risk      string
+	Status    string
+	Requested string
+	DecidedAt string
+	DecidedBy string
+	Reason    string
+	ExpiresAt string
+}
+
+// Approval statuses.
+const (
+	ApprovalPending  = "pending"
+	ApprovalApproved = "approved"
+	ApprovalRejected = "rejected"
+	ApprovalExpired  = "expired"
+)
+
+// CreateApproval opens an approval request. Approval and the transition it
+// authorizes must commit in the same transaction.
+func (db *DB) CreateApproval(ctx context.Context, conn Conn, a Approval) error {
+	_, err := conn.ExecContext(ctx,
+		`INSERT INTO approvals(id, run_id, task_id, kind, payload_json, risk,
+		 status, requested_at, expires_at, decided_by, reason)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, '', '')`,
+		a.ID, a.RunID, nullIfEmpty(a.TaskID), a.Kind, a.Payload, a.Risk,
+		ApprovalPending, db.now(), nullIfEmpty(a.ExpiresAt))
+	if err != nil {
+		return fmt.Errorf("storage: create approval: %w", err)
+	}
+	return nil
+}
+
+// DecideApproval moves a pending approval to approved or rejected.
+// Deciding twice or deciding a settled approval fails loudly.
+func (db *DB) DecideApproval(ctx context.Context, conn Conn, id, status, decidedBy, reason string) error {
+	if status != ApprovalApproved && status != ApprovalRejected {
+		return fmt.Errorf("storage: unknown approval decision %q", status)
+	}
+	res, err := conn.ExecContext(ctx,
+		`UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?, reason = ?
+		 WHERE id = ? AND status = ?`,
+		status, db.now(), decidedBy, reason, id, ApprovalPending)
+	if err != nil {
+		return fmt.Errorf("storage: decide approval: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("storage: decide approval: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("storage: approval %s is not pending: %w", id, ErrNotFound)
+	}
+	return nil
+}
+
+// GetApproval loads one approval.
+func (db *DB) GetApproval(ctx context.Context, conn Conn, id string) (Approval, error) {
+	var a Approval
+	var taskID, decidedAt, expiresAt sql.NullString
+	err := conn.QueryRowContext(ctx,
+		`SELECT id, run_id, COALESCE(task_id, ''), kind, payload_json, risk,
+		        status, requested_at, COALESCE(decided_at, ''),
+		        decided_by, reason, COALESCE(expires_at, '')
+		 FROM approvals WHERE id = ?`, id).
+		Scan(&a.ID, &a.RunID, &taskID, &a.Kind, &a.Payload, &a.Risk,
+			&a.Status, &a.Requested, &decidedAt, &a.DecidedBy, &a.Reason, &expiresAt)
+	if err == sql.ErrNoRows {
+		return a, ErrNotFound
+	}
+	if err != nil {
+		return a, fmt.Errorf("storage: get approval: %w", err)
+	}
+	a.TaskID = taskID.String
+	a.DecidedAt = decidedAt.String
+	a.ExpiresAt = expiresAt.String
+	return a, nil
+}
