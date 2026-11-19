@@ -80,6 +80,9 @@ func TestParseStreamRejectsIncomplete(t *testing.T) {
 	if len(res.Errors) != 1 || res.Errors[0].Name != "ProviderError" {
 		t.Fatalf("errors: %+v", res.Errors)
 	}
+	if res.Errors[0].Message != "no auth" {
+		t.Fatalf("nested data.message lost: %+v", res.Errors[0])
+	}
 }
 
 func TestParseStreamRejectsMalformedError(t *testing.T) {

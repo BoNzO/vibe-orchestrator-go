@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -41,7 +43,9 @@ type DB struct {
 
 // Open connects to path with WAL, foreign keys, a busy timeout and full
 // synchronous mode. Use a temp-dir file in tests, never :memory:, so the
-// tested configuration matches production.
+// tested configuration matches production. The database file and its
+// parent directory are restricted to the owner: runs, plans, approvals
+// and evidence are not world-readable.
 func Open(path string, c clock.Clock) (*DB, error) {
 	if path == "" {
 		return nil, fmt.Errorf("storage: empty path")
@@ -49,7 +53,14 @@ func Open(path string, c clock.Clock) (*DB, error) {
 	if c == nil {
 		c = clock.System{}
 	}
-	dsn := "file:" + escapeDSNPath(path) +
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve path: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
+		return nil, fmt.Errorf("storage: create parent dir: %w", err)
+	}
+	dsn := "file:" + escapeDSNPath(abs) +
 		"?_pragma=foreign_keys(1)" +
 		"&_pragma=journal_mode(WAL)" +
 		"&_pragma=busy_timeout(5000)" +
@@ -63,7 +74,16 @@ func Open(path string, c clock.Clock) (*DB, error) {
 		_ = handle.Close()
 		return nil, fmt.Errorf("storage: ping: %w", err)
 	}
-	return &DB{sql: handle, path: path, clock: c}, nil
+	// SQLite inherits the umask; state must stay owner-only.
+	for _, f := range []string{abs, abs + "-wal", abs + "-shm"} {
+		if _, err := os.Stat(f); err == nil {
+			if err := os.Chmod(f, 0o600); err != nil {
+				_ = handle.Close()
+				return nil, fmt.Errorf("storage: secure %s: %w", f, err)
+			}
+		}
+	}
+	return &DB{sql: handle, path: abs, clock: c}, nil
 }
 
 // Close releases the handle.

@@ -86,3 +86,23 @@ func TestLoggerJSONAndCorrelation(t *testing.T) {
 		t.Fatalf("secret leaked: %s", out)
 	}
 }
+
+func TestRedactValueTyped(t *testing.T) {
+	t.Parallel()
+	in := map[string]string{"clientSecret": "shhh", "name": "visible"}
+	got, ok := logging.RedactValue(in).(map[string]string)
+	if !ok {
+		t.Fatalf("wrong type %T", got)
+	}
+	if got["clientSecret"] != "[REDACTED]" || got["name"] != "visible" {
+		t.Fatalf("typed map: %v", got)
+	}
+	inList := []string{"password=shhh", "visible"}
+	gotList, ok := logging.RedactValue(inList).([]string)
+	if !ok || gotList[0] != "password=[REDACTED]" || gotList[1] != "visible" {
+		t.Fatalf("typed slice: %v", gotList)
+	}
+	if v := logging.RedactValue(map[string]any{"privateKey": "shhh"}).(map[string]any)["privateKey"]; v != "[REDACTED]" {
+		t.Fatalf("suffix key missed: %v", v)
+	}
+}

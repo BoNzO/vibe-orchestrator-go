@@ -17,13 +17,12 @@ import (
 
 // Task event types. Strings are audit contract: dashboards match on them.
 const (
-	EventTaskRunning     = "task.running"
-	EventTaskAttemptDone = "task.attempt_done"
-	EventTaskVerifying   = "task.verifying"
-	EventTaskRework      = "task.rework"
-	EventTaskBlocked     = "task.blocked"
-	EventTaskFailed      = "task.failed"
-	EventGateRecorded    = "gate.recorded"
+	EventTaskRunning   = "task.running"
+	EventTaskVerifying = "task.verifying"
+	EventTaskReady     = "task.ready"
+	EventTaskRework    = "task.rework"
+	EventTaskBlocked   = "task.blocked"
+	EventTaskFailed    = "task.failed"
 )
 
 // Execution bounds for task attempts.
@@ -154,15 +153,34 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		if err != nil {
 			return err
 		}
-		if IsTerminalRun(RunStatus(run.Status)) {
-			return fmt.Errorf("orchestrator: run %s is terminal (%s)", req.RunID, run.Status)
+		if RunStatus(run.Status) != RunRunning {
+			return fmt.Errorf("orchestrator: run %s is %s, attempts require a running run", req.RunID, run.Status)
 		}
 		stored, err := db.GetTask(ctx, conn, req.TaskID)
 		if err != nil {
 			return err
 		}
+		if stored.RunID != req.RunID {
+			return fmt.Errorf("orchestrator: task %s does not belong to run %s", req.TaskID, req.RunID)
+		}
 		if TaskStatus(stored.Status) != TaskReady && TaskStatus(stored.Status) != TaskRework {
 			return fmt.Errorf("orchestrator: task %s is %s, an attempt requires ready or rework", req.TaskID, stored.Status)
+		}
+		cur := TaskStatus(stored.Status)
+		if cur == TaskRework {
+			// Rework re-enters the scheduler visibly: mark ready first so
+			// the audit shows the retry loop instead of a silent restart.
+			if err := TransitionTask(TaskRework, TaskReady); err != nil {
+				return err
+			}
+			if err := db.UpdateTaskStatus(ctx, conn, req.TaskID, string(TaskReady), stored.AttemptCount); err != nil {
+				return err
+			}
+			if err := db.AppendEvent(ctx, conn, req.RunID, req.TaskID, EventTaskReady, ActorOrchestrator,
+				`{"attempt_budget_left":`+itoa(req.MaxAttempts-stored.AttemptCount)+`}`, req.CorrelationID); err != nil {
+				return err
+			}
+			cur = TaskReady
 		}
 		n, err = db.CountAttempts(ctx, conn, req.TaskID)
 		if err != nil {
@@ -170,7 +188,7 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		}
 		n++
 		if n > req.MaxAttempts {
-			if err := TransitionTask(TaskStatus(stored.Status), TaskBlocked); err != nil {
+			if err := TransitionTask(cur, TaskBlocked); err != nil {
 				return err
 			}
 			if err := db.UpdateTaskStatus(ctx, conn, req.TaskID, string(TaskBlocked), stored.AttemptCount); err != nil {
@@ -197,7 +215,7 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		if err := db.AcquireLease(ctx, conn, req.TaskID, attemptID, EngineOwner, int64(n), ttl); err != nil {
 			return err
 		}
-		if err := TransitionTask(TaskStatus(stored.Status), TaskRunning); err != nil {
+		if err := TransitionTask(cur, TaskRunning); err != nil {
 			return err
 		}
 		if err := db.UpdateTaskStatus(ctx, conn, req.TaskID, string(TaskRunning), n); err != nil {
@@ -215,7 +233,7 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		return out, nil
 	}
 
-	complete := func(status TaskStatus, gatePassed bool, reason string, results []gateResult, sessionID string) (TaskAttemptResult, error) {
+	complete := func(status TaskStatus, gatePassed bool, reason string, results []gateResult, audit storage.AttemptAudit) (TaskAttemptResult, error) {
 		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		err := db.Transact(pctx, func(ctx context.Context, conn storage.Conn) error {
@@ -236,22 +254,28 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 			if !gatePassed {
 				exit = 1
 			}
-			if err := db.FinishAttempt(ctx, conn, attemptID, finished, &exit, ""); err != nil {
+			if err := db.FinishAttempt(ctx, conn, attemptID, finished, &exit, audit.OutputHash, audit); err != nil {
 				return err
 			}
-			if sessionID != "" {
+			if audit.SessionID != "" {
 				sid, err := ids.New("sess")
 				if err != nil {
 					return err
 				}
-				if err := db.CreateSession(ctx, conn, sid, req.RunID, req.TaskID, sessionID, req.Agent, req.Model); err != nil {
+				if err := db.CreateSession(ctx, conn, sid, req.RunID, req.TaskID, audit.SessionID, req.Agent, req.Model); err != nil {
 					return err
 				}
 			}
 			if err := db.ReleaseLease(ctx, conn, req.TaskID, int64(n)); err != nil {
 				return fmt.Errorf("orchestrator: lease violated on release: %w", err)
 			}
-			if err := TransitionTask(TaskRunning, status); err != nil {
+			// Transition from the real stored status: the lease guards
+			// against concurrent writers, but the check must not assume.
+			cur, err := db.GetTask(ctx, conn, req.TaskID)
+			if err != nil {
+				return err
+			}
+			if err := TransitionTask(TaskStatus(cur.Status), status); err != nil {
 				return err
 			}
 			if err := db.UpdateTaskStatus(ctx, conn, req.TaskID, string(status), n); err != nil {
@@ -280,18 +304,35 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		})
 		return out, nil
 	}
-	fail := func(reason string, results []gateResult, sessionID string) (TaskAttemptResult, error) {
+	fail := func(reason string, results []gateResult, audit storage.AttemptAudit) (TaskAttemptResult, error) {
 		status := TaskRework
 		if n >= req.MaxAttempts {
 			status = TaskBlocked
+		} else if noProgress(db, req.TaskID, n, results) {
+			status = TaskBlocked
+			reason += " (no progress: same gate failing as previous attempt)"
 		}
-		return complete(status, false, reason, results, sessionID)
+		return complete(status, false, reason, results, audit)
 	}
 
-	promptPath, _, err := opencode.WritePromptFile(runDir, fmt.Sprintf("prompts/task-%s-%d.md", req.TaskID, n),
+	// auditFor builds the attempt fingerprint from a finished agent run.
+	auditFor := func(outcome opencode.Outcome, promptHash string) storage.AttemptAudit {
+		return storage.AttemptAudit{
+			PromptHash:   promptHash,
+			CLIVersion:   req.CLIVersion,
+			SessionID:    outcome.SessionID,
+			PID:          int64(outcome.PID),
+			InputTokens:  outcome.Result.Tokens.Input,
+			OutputTokens: outcome.Result.Tokens.Output,
+			Cost:         outcome.Result.Cost,
+			OutputHash:   outcome.OutputHash,
+		}
+	}
+
+	promptPath, promptHash, err := opencode.WritePromptFile(runDir, fmt.Sprintf("prompts/task-%s-%d.md", req.TaskID, n),
 		[]byte(BuildTaskPrompt(task, schemaRef)))
 	if err != nil {
-		return fail("prompt write failed: "+logging.Redact(err.Error()), nil, "")
+		return fail("prompt write failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})
 	}
 	outcome, err := runner.Run(ctx, opencode.RunConfig{
 		Executable:     req.Executable,
@@ -304,25 +345,28 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		Env:            req.Env,
 		CLIVersion:     req.CLIVersion,
 	})
+	audit := auditFor(outcome, promptHash)
 	if err != nil {
-		return fail("agent run failed: "+logging.Redact(err.Error()), nil, outcome.SessionID)
+		return fail("agent run failed: "+logging.Redact(err.Error()), nil, audit)
 	}
 	if outcome.Result.TerminalReason != "stop" {
-		return fail("agent run has no terminal step", nil, outcome.SessionID)
+		return fail("agent run has no terminal step", nil, audit)
 	}
 	result, err := contracts.DecodeDeveloperResult([]byte(outcome.Result.Text()))
 	if err != nil {
-		return fail("result rejected: "+logging.Redact(err.Error()), nil, outcome.SessionID)
+		return fail("result rejected: "+logging.Redact(err.Error()), nil, audit)
 	}
 	if result.TaskID != req.TaskID {
-		return fail(fmt.Sprintf("result targets task %q, want %q", result.TaskID, req.TaskID), nil, outcome.SessionID)
+		return fail(fmt.Sprintf("result targets task %q, want %q", result.TaskID, req.TaskID), nil, audit)
 	}
 	changes, err := gates.CollectChanges(workDir)
 	if err != nil {
-		return fail("diff collection failed: "+logging.Redact(err.Error()), nil, outcome.SessionID)
+		return fail("diff collection failed: "+logging.Redact(err.Error()), nil, audit)
 	}
-	if err := gates.ValidateDiff(workDir, changes, result.ChangedFiles); err != nil {
-		return fail("diff rejected: "+logging.Redact(err.Error()), nil, outcome.SessionID)
+	// The plan's expected files bound the worktree diff: claiming an
+	// unlisted file is rejected even when the claim matches the diff.
+	if err := gates.ValidateDiff(workDir, changes, result.ChangedFiles, task.ExpectedFiles); err != nil {
+		return fail("diff rejected: "+logging.Redact(err.Error()), nil, audit)
 	}
 	// Verification steps are LLM output: split without a shell and
 	// enforce the allowlist before anything executes.
@@ -330,10 +374,10 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	for _, step := range task.Verification {
 		argv, err := gates.SplitVerification(step)
 		if err != nil {
-			return fail("verification rejected: "+logging.Redact(err.Error()), nil, outcome.SessionID)
+			return fail("verification rejected: "+logging.Redact(err.Error()), nil, audit)
 		}
 		if err := gates.CheckVerificationAllowlist(argv); err != nil {
-			return fail("verification rejected: "+logging.Redact(err.Error()), nil, outcome.SessionID)
+			return fail("verification rejected: "+logging.Redact(err.Error()), nil, audit)
 		}
 		commands = append(commands, argv)
 	}
@@ -341,14 +385,14 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	var results []gateResult
 	for _, cmd := range commands {
 		gout, err := gates.RunGate(ctx, gates.GateRequest{
-			Command: cmd, WorkDir: workDir, Timeout: gateTimeout,
+			Command: cmd, WorkDir: workDir, Timeout: gateTimeout, Env: req.Env,
 		})
 		if err != nil {
-			return fail("gate infrastructure failed: "+logging.Redact(err.Error()), results, outcome.SessionID)
+			return fail("gate infrastructure failed: "+logging.Redact(err.Error()), results, audit)
 		}
 		gid, err := ids.New("gate")
 		if err != nil {
-			return fail("gate id failed: "+logging.Redact(err.Error()), results, outcome.SessionID)
+			return fail("gate id failed: "+logging.Redact(err.Error()), results, audit)
 		}
 		excerpt := logging.Redact(gout.Excerpt)
 		if gout.StderrTail != "" {
@@ -360,10 +404,24 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		})
 		if !gout.Passed {
 			reason := fmt.Sprintf("gate failed: %s (exit %d)", strings.Join(cmd, " "), gout.ExitCode)
-			return fail(reason, results, outcome.SessionID)
+			if gout.OutputCapped {
+				reason += " (output exceeded audit cap)"
+			}
+			return fail(reason, results, audit)
 		}
 	}
-	return complete(TaskVerifying, true, "gates green", results, outcome.SessionID)
+	// Re-validate after the gates: verification commands run in the
+	// worktree, and anything they changed after the first check (e.g. a
+	// formatter with write access) must fail the attempt instead of
+	// flowing into verifying with an unaudited diff.
+	after, err := gates.CollectChanges(workDir)
+	if err != nil {
+		return fail("post-gate diff collection failed: "+logging.Redact(err.Error()), results, audit)
+	}
+	if err := gates.ValidateDiff(workDir, after, result.ChangedFiles, task.ExpectedFiles); err != nil {
+		return fail("post-gate diff rejected: "+logging.Redact(err.Error()), results, audit)
+	}
+	return complete(TaskVerifying, true, "gates green", results, audit)
 }
 
 // gateResult is one gate outcome staged for persistence.
@@ -374,6 +432,41 @@ type gateResult struct {
 	hash    string
 	excerpt string
 	passed  bool
+}
+
+// noProgress reports whether the same gate already failed the previous
+// attempt with the same exit code. Repeating a failing gate without new
+// evidence is a loop, not progress: the task must go to a human instead
+// of burning the remaining budget. Reads use a detached context because
+// they run after the agent context may have been cancelled; they are
+// local and bounded.
+func noProgress(db *storage.DB, taskID string, n int, results []gateResult) bool {
+	var cur string
+	for _, g := range results {
+		if !g.passed {
+			cur = g.command + "\x00" + itoa(g.exit)
+			break
+		}
+	}
+	if cur == "" || n < 2 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	prev, err := db.GetAttempt(ctx, db, taskID, n-1)
+	if err != nil || prev.Status == "succeeded" {
+		return false
+	}
+	prevGates, err := db.ListGateResults(ctx, db, prev.ID)
+	if err != nil {
+		return false
+	}
+	for _, g := range prevGates {
+		if !g.Passed {
+			return g.CommandJSON+"\x00"+itoa(g.ExitCode) == cur
+		}
+	}
+	return false
 }
 
 func truncateRunes(s string, n int) string {

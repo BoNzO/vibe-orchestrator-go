@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -15,6 +16,10 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
+
+func jsonUnmarshal(data []byte, v any) error {
+	return json.Unmarshal(data, v)
+}
 
 const plannerPRD = "| FR-01 | Guided setup | init and doctor pass |\n| FR-02 | Snapshots | hash recorded |\n"
 
@@ -530,5 +535,181 @@ func TestPlanRunAdoptsLegacyRunWithoutHash(t *testing.T) {
 	run, err := db.GetRun(ctx, db, "run-1")
 	if err != nil || run.PRDHash == "" {
 		t.Fatalf("hash not adopted: %+v %v", run, err)
+	}
+}
+
+func TestPlanStoresCanonicalText(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	prd := "| FR-01 | P0 | Canonical setup wording | init green |\n| FR-02 | P0 | Canonical snapshot wording | hash stored |\n"
+	plan := strings.Replace(plannerPlan, `"text":"Guided setup"`, `"text":"Paraphrased setup"`, 1)
+	req := plannerReq(t.TempDir())
+	req.PRDMarkdown = prd
+	res, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plan)}, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pv, err := db.GetPlanVersion(ctx, db, "run-1", res.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored struct {
+		Requirements []struct {
+			ID   string `json:"id"`
+			Text string `json:"text"`
+		} `json:"requirements"`
+	}
+	if err := jsonUnmarshal([]byte(pv.PlanJSON), &stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Requirements) != 2 || stored.Requirements[0].Text != "Canonical setup wording" {
+		t.Fatalf("plan version must store canonical text: %+v", stored.Requirements)
+	}
+}
+
+func TestLatestPlan(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	if _, _, _, err := orchestrator.LatestPlan(ctx, db, "run-1"); err == nil {
+		t.Fatal("expected error with no plan versions")
+	}
+	req := plannerReq(t.TempDir())
+	res, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, id, version, err := orchestrator.LatestPlan(ctx, db, "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version != 1 || id != res.PlanVersionID || len(plan.Tasks) != 2 {
+		t.Fatalf("latest: %v %s %d", plan, id, version)
+	}
+}
+
+func TestRequestReplan(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	newPlan := func() string {
+		p := strings.Replace(plannerPlan, `"id":"t1"`, `"id":"a1"`, -1)
+		return strings.Replace(p, `"depends_on":["t1"]`, `"depends_on":["a1"]`, 1)
+	}
+	t.Run("happy path versions and namespaces", func(t *testing.T) {
+		t.Parallel()
+		db := plannerDB(t)
+		runDir := t.TempDir()
+		req := plannerReq(runDir)
+		if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req); err != nil {
+			t.Fatal(err)
+		}
+		// Simulate a failure that blocks the run before the replan.
+		if err := orchestrator.ApplyRunTransition(ctx, db, "run-1", orchestrator.RunBlocked, "", "",
+			"test", "run.blocked", `{"reason":"test"}`, "corr"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			return db.UpdateTaskStatus(ctx, conn, "t1", "blocked", 1)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rreq := replanReq(runDir)
+		res, err := orchestrator.RequestReplan(ctx, db, &stubRunner{outcome: okOutcome(newPlan())}, rreq)
+		if err != nil {
+			t.Fatalf("replan failed: %v", err)
+		}
+		if res.Version != 2 {
+			t.Fatalf("expected plan version 2, got %+v", res)
+		}
+		tasks, err := db.ListTasks(ctx, db, "run-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]bool{}
+		for _, tk := range tasks {
+			if seen[tk.ID] {
+				t.Fatalf("duplicate task id after replan: %s", tk.ID)
+			}
+			seen[tk.ID] = true
+		}
+		if !seen["v2-a1"] || !seen["t1"] {
+			t.Fatalf("expected namespaced v2 tasks plus v1 history, got %v", seen)
+		}
+		run, err := db.GetRun(ctx, db, "run-1")
+		if err != nil || run.Status != "awaiting_plan_approval" {
+			t.Fatalf("run: %+v %v", run, err)
+		}
+	})
+	t.Run("requires blocked", func(t *testing.T) {
+		t.Parallel()
+		db := plannerDB(t)
+		req := plannerReq(t.TempDir())
+		if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orchestrator.RequestReplan(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, replanReq(req.RunDir)); err == nil {
+			t.Fatal("expected rejection: run is not blocked")
+		}
+	})
+	t.Run("budget exhausted", func(t *testing.T) {
+		t.Parallel()
+		db := plannerDB(t)
+		runDir := t.TempDir()
+		req := plannerReq(runDir)
+		if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			return db.UpdateRun(ctx, conn, "run-1", "blocked", "", "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rreq := replanReq(runDir)
+		rreq.MaxReplans = 0
+		if _, err := orchestrator.RequestReplan(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, rreq); err == nil {
+			t.Fatal("expected replan budget rejection")
+		}
+	})
+	t.Run("changed PRD rejected", func(t *testing.T) {
+		t.Parallel()
+		db := plannerDB(t)
+		runDir := t.TempDir()
+		req := plannerReq(runDir)
+		if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			return db.UpdateRun(ctx, conn, "run-1", "blocked", "", "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rreq := replanReq(runDir)
+		rreq.PRDMarkdown = "| FR-01 | X | Changed | y |\n| FR-02 | X | Changed | y |\n"
+		if _, err := orchestrator.RequestReplan(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, rreq); err == nil {
+			t.Fatal("expected rejection of changed PRD on replan")
+		}
+	})
+}
+
+func replanReq(runDir string) orchestrator.ReplanRequest {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		panic(err)
+	}
+	return orchestrator.ReplanRequest{
+		RunID:         "run-1",
+		PRDMarkdown:   plannerPRD,
+		RunDir:        runDir,
+		WorkspaceRoot: root,
+		Agent:         "architect",
+		Model:         "test/model",
+		Executable:    "fake-opencode",
+		CLIVersion:    "9.9.9",
+		SchemaRef:     "internal/contracts/schema/plan.schema.json",
+		Timeout:       time.Minute,
+		MaxReplans:    3,
+		Reason:        "test replan",
+		CorrelationID: "corr-replan",
 	}
 }

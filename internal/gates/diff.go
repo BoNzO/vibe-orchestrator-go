@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -103,7 +104,19 @@ func CollectChanges(workDir string) (WorktreeChanges, error) {
 	var changes WorktreeChanges
 	// --untracked-files=all lists untracked files individually instead of
 	// collapsing whole directories into "dir/".
-	out, err := exec.Command("git", "-C", workDir, "status", "--porcelain=v1", "--untracked-files=all").Output()
+	// Unset GIT_DIR: an inherited override would silently redirect the
+	// inspection to another repository.
+	env := os.Environ()
+	var filtered []string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "GIT_DIR=") {
+			continue
+		}
+		filtered = append(filtered, kv)
+	}
+	cmd := exec.Command("git", "-C", workDir, "status", "--porcelain=v1", "--untracked-files=all")
+	cmd.Env = filtered
+	out, err := cmd.Output()
 	if err != nil {
 		return changes, fmt.Errorf("gates: git status in %q: %w", workDir, err)
 	}
@@ -147,10 +160,11 @@ func unquotePath(p string) (string, error) {
 }
 
 // ValidateDiff enforces the claiming contract: every actual change must be
-// claimed by the developer result and every claimed file must exist in the
-// worktree, with all paths contained in the workspace and outside reserved
-// directories. Extra work or lies both fail the attempt.
-func ValidateDiff(workDir string, changes WorktreeChanges, claimed []string) error {
+// claimed by the developer result, every claimed file must exist in the
+// worktree, and every change must be inside the task's expected files.
+// Extra work or lies both fail the attempt. All paths stay inside the
+// workspace and outside reserved directories.
+func ValidateDiff(workDir string, changes WorktreeChanges, claimed, expected []string) error {
 	actual := changes.All()
 	for _, p := range actual {
 		if _, err := fsx.Contain(workDir, p); err != nil {
@@ -165,27 +179,42 @@ func ValidateDiff(workDir string, changes WorktreeChanges, claimed []string) err
 		if err := contracts.ValidateWorkspacePath(p); err != nil {
 			return fmt.Errorf("gates: forbidden claim: %w", err)
 		}
-		have[p] = true
+		have[normalizeClaim(p)] = true
 	}
 	want := map[string]bool{}
 	for _, p := range actual {
 		want[p] = true
 	}
-	var undeclared, missing []string
+	var undeclared, missing, unexpected []string
 	for _, p := range actual {
 		if !have[p] {
 			undeclared = append(undeclared, p)
 		}
 	}
 	for _, p := range claimed {
-		if !want[p] {
+		if !want[normalizeClaim(p)] {
 			missing = append(missing, p)
 		}
 	}
-	if len(undeclared) > 0 || len(missing) > 0 {
-		return fmt.Errorf("gates: diff mismatch: undeclared=%v missing=%v", undeclared, missing)
+	allowed := map[string]bool{}
+	for _, p := range expected {
+		allowed[normalizeClaim(p)] = true
+	}
+	for _, p := range actual {
+		if !allowed[p] {
+			unexpected = append(unexpected, p)
+		}
+	}
+	if len(undeclared) > 0 || len(missing) > 0 || len(unexpected) > 0 {
+		return fmt.Errorf("gates: diff mismatch: undeclared=%v missing=%v unexpected=%v", undeclared, missing, unexpected)
 	}
 	return nil
+}
+
+// normalizeClaim canonicalizes a claimed path the same way git reports
+// worktree paths: no leading ./, forward slashes.
+func normalizeClaim(p string) string {
+	return filepath.ToSlash(filepath.Clean(p))
 }
 
 // CommandJSON renders argv for audit rows.

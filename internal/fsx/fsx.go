@@ -51,6 +51,8 @@ func Contain(root, p string) (string, error) {
 
 // WriteFileAtomic writes data with perm via a temp file plus rename,
 // so readers never observe a partial file. Missing parents are created.
+// The file is fsynced before the rename and the directory afterwards, so
+// a crash cannot lose committed run artifacts (prompts, snapshots).
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -70,11 +72,19 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		_ = tmp.Close()
 		return fmt.Errorf("fsx: chmod: %w", err)
 	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("fsx: sync: %w", err)
+	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("fsx: close: %w", err)
 	}
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("fsx: rename: %w", err)
+	}
+	if dh, err := os.Open(dir); err == nil {
+		_ = dh.Sync()
+		_ = dh.Close()
 	}
 	return nil
 }

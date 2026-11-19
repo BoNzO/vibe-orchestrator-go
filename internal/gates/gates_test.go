@@ -2,6 +2,7 @@ package gates_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,6 +73,7 @@ func TestRunGateSuccess(t *testing.T) {
 		Command: []string{"go", "version"},
 		WorkDir: t.TempDir(),
 		Timeout: time.Minute,
+		Env:     []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +92,7 @@ func TestRunGateFailure(t *testing.T) {
 		Command: []string{"go", "list", "./does-not-exist-xyz"},
 		WorkDir: t.TempDir(),
 		Timeout: time.Minute,
+		Env:     []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +111,7 @@ func TestRunGateTimeout(t *testing.T) {
 		Command: []string{"sleep", "30"},
 		WorkDir: t.TempDir(),
 		Timeout: 300 * time.Millisecond,
+		Env:     []string{"PATH=/usr/bin:/bin"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -204,21 +208,139 @@ func TestValidateDiff(t *testing.T) {
 		Modified:  []string{"a.go"},
 		Untracked: []string{"b.txt"},
 	}
-	if err := gates.ValidateDiff(dir, changes, []string{"a.go", "b.txt"}); err != nil {
+	if err := gates.ValidateDiff(dir, changes, []string{"a.go", "b.txt"}, []string{"a.go", "b.txt"}); err != nil {
 		t.Fatalf("exact match rejected: %v", err)
 	}
-	if err := gates.ValidateDiff(dir, changes, []string{"a.go"}); err == nil {
+	if err := gates.ValidateDiff(dir, changes, []string{"a.go"}, []string{"a.go", "b.txt"}); err == nil {
 		t.Fatal("expected undeclared change rejection")
 	}
-	if err := gates.ValidateDiff(dir, changes, []string{"a.go", "b.txt", "c.go"}); err == nil {
+	if err := gates.ValidateDiff(dir, changes, []string{"a.go", "b.txt", "c.go"}, []string{"a.go", "b.txt", "c.go"}); err == nil {
 		t.Fatal("expected missing file rejection")
 	}
+	if err := gates.ValidateDiff(dir, changes, []string{"a.go", "b.txt"}, []string{"a.go"}); err == nil {
+		t.Fatal("expected unexpected-file rejection: b.txt is not in expected_files")
+	}
+	if err := gates.ValidateDiff(dir, changes, []string{"./a.go", "./b.txt"}, []string{"a.go", "b.txt"}); err != nil {
+		t.Fatalf("./-prefixed claims should normalize: %v", err)
+	}
 	evil := gates.WorktreeChanges{Untracked: []string{"../escape.txt"}}
-	if err := gates.ValidateDiff(dir, evil, []string{"../escape.txt"}); err == nil {
+	if err := gates.ValidateDiff(dir, evil, []string{"../escape.txt"}, []string{"../escape.txt"}); err == nil {
 		t.Fatal("expected traversal rejection")
 	}
 	reserved := gates.WorktreeChanges{Untracked: []string{".git/hooks/x"}}
-	if err := gates.ValidateDiff(dir, reserved, []string{".git/hooks/x"}); err == nil {
+	if err := gates.ValidateDiff(dir, reserved, []string{".git/hooks/x"}, []string{".git/hooks/x"}); err == nil {
 		t.Fatal("expected reserved dir rejection")
+	}
+}
+
+func TestCheckVerificationAllowlistRejectsWrites(t *testing.T) {
+	t.Parallel()
+	if err := gates.CheckVerificationAllowlist([]string{"gofmt", "-w", "."}); err == nil {
+		t.Fatal("gofmt -w must be rejected: verification runs after diff validation")
+	}
+	if err := gates.CheckVerificationAllowlist([]string{"gofmt", "-l", "."}); err != nil {
+		t.Fatalf("gofmt -l must stay allowed: %v", err)
+	}
+}
+
+func TestRunGateEmptyEnvRejected(t *testing.T) {
+	t.Parallel()
+	_, err := gates.RunGate(context.Background(), gates.GateRequest{
+		Command: []string{"go", "version"},
+		WorkDir: t.TempDir(),
+		Timeout: time.Minute,
+	})
+	if err == nil {
+		t.Fatal("expected empty env rejection: fail closed, never inherit secrets")
+	}
+}
+
+func TestGateGrandchildSpawner(t *testing.T) {
+	if os.Getenv("VIBE_TEST_SPAWNER") == "" {
+		t.Skip("grandchild spawner helper")
+	}
+	self, serr := os.Executable()
+	if serr != nil {
+		os.Exit(2)
+	}
+	child := exec.Command(self, "-test.run=^TestGrandchildHolder$")
+	child.Env = append(os.Environ(), "VIBE_TEST_GRANDCHILD=1")
+	child.Stdout = os.Stdout
+	child.Stderr = os.Stderr
+	detachGrandchild(child)
+	if err := child.Start(); err != nil {
+		os.Exit(2)
+	}
+	// Exit promptly while the grandchild keeps the pipe open.
+	fmt.Println("done")
+}
+
+func TestGrandchildHolder(t *testing.T) {
+	if os.Getenv("VIBE_TEST_GRANDCHILD") == "" {
+		t.Skip("grandchild holder helper")
+	}
+	time.Sleep(30 * time.Second)
+}
+
+func TestRunGateGrandchild(t *testing.T) {
+	t.Parallel()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	out, err := gates.RunGate(context.Background(), gates.GateRequest{
+		Command: []string{self, "-test.run=^TestGateGrandchildSpawner$"},
+		WorkDir: t.TempDir(),
+		Timeout: 60 * time.Second,
+		Env:     []string{"PATH=/usr/bin:/bin", "VIBE_TEST_SPAWNER=1"},
+	})
+	if time.Since(start) > 25*time.Second {
+		t.Fatal("gate hung on escaped grandchild")
+	}
+	if err != nil {
+		t.Fatalf("unexpected infra error: %v", err)
+	}
+	if out.Passed {
+		// The group kill reaped the whole tree: full stream captured.
+		if !strings.Contains(out.Excerpt, "done") {
+			t.Fatalf("missing output: %+v", out)
+		}
+		return
+	}
+	// The grandchild escaped the process group: the only safe answer is
+	// a capped failure, never a hang and never a green gate.
+	if !out.OutputCapped {
+		t.Fatalf("expected capped failure, got %+v", out)
+	}
+}
+
+func TestRunGateOutputCapIsFailure(t *testing.T) {
+	t.Parallel()
+	out, err := gates.RunGate(context.Background(), gates.GateRequest{
+		Command:   []string{"go", "version"},
+		WorkDir:   t.TempDir(),
+		Timeout:   time.Minute,
+		MaxOutput: 10,
+		Env:       []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()},
+	})
+	if err != nil {
+		t.Fatalf("cap must be a gate failure, not an infra error: %v", err)
+	}
+	if out.Passed || !out.OutputCapped {
+		t.Fatalf("expected capped failure: %+v", out)
+	}
+}
+
+func TestCollectChangesIgnoresGitDirEnv(t *testing.T) {
+	// No t.Parallel: Setenv forbids it.
+	dir := initGitRepo(t)
+	t.Setenv("GIT_DIR", filepath.Join(dir, ".git", "nonexistent"))
+	changes, err := gates.CollectChanges(dir)
+	if err != nil {
+		t.Fatalf("GIT_DIR must not redirect inspection: %v", err)
+	}
+	if len(changes.All()) != 0 {
+		t.Fatalf("clean repo: %+v", changes)
 	}
 }

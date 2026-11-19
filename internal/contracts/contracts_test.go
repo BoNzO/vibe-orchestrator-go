@@ -223,7 +223,7 @@ func TestExtractRequirementsTables(t *testing.T) {
 	t.Parallel()
 	md := "| ID | Priority | Requirement | Acceptance |\n|---|---|---|---|\n" +
 		"| FR-01 | P0 | Guided setup | init green |\n" +
-		"| FR-02 | P1 | Snapshots | hash stored |\n" +
+		"| FR-02 |  | Snapshots with empty priority | hash stored |\n" +
 		"prose FR-03 without table text\n"
 	got := contracts.ExtractRequirements(md)
 	if len(got) != 2 {
@@ -231,6 +231,10 @@ func TestExtractRequirementsTables(t *testing.T) {
 	}
 	if got[0].ID != "FR-01" || got[0].Text != "Guided setup" || got[0].AcceptanceCriteria != "init green" {
 		t.Fatalf("canonical text: %+v", got[0])
+	}
+	// An empty middle cell must not shift the acceptance text.
+	if got[1].ID != "FR-02" || got[1].Text != "Snapshots with empty priority" || got[1].AcceptanceCriteria != "hash stored" {
+		t.Fatalf("positional parse broken: %+v", got[1])
 	}
 }
 
@@ -272,6 +276,7 @@ func TestLoadConfigRejects(t *testing.T) {
 		"zero attempts":      mutate("max_attempts_per_task: 3", "max_attempts_per_task: 0"),
 		"missing gate cmd":   mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: []"),
 		"gate without check": mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\"]"),
+		"gate via extra arg": mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\", \"./scripts/check\"]"),
 		"gate disabled":      mutate("require_quality_gate: true", "require_quality_gate: false"),
 		"auth disabled":      mutate("require_auth_for_mutations: true", "require_auth_for_mutations: false"),
 		"empty env allow":    mutate("env_allowlist: [\"PATH\", \"HOME\", \"TMPDIR\", \"LANG\", \"OPENCODE_*\"]", "env_allowlist: []"),
@@ -288,6 +293,15 @@ func TestLoadConfigRejects(t *testing.T) {
 		}
 		if _, err := contracts.LoadConfig(path); err == nil {
 			t.Errorf("%s: expected rejection", name)
+		}
+	}
+}
+
+func TestValidateWorkspacePathWindows(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{`C:\Windows\x`, `C:foo`, `\\server\share`, `a\b`} {
+		if err := contracts.ValidateWorkspacePath(bad); err == nil {
+			t.Errorf("%q should be rejected", bad)
 		}
 	}
 }

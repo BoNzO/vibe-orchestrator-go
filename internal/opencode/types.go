@@ -75,10 +75,14 @@ type Tokens struct {
 	} `json:"cache"`
 }
 
-// ErrorData carries the session error payload.
+// ErrorData carries the session error payload. Providers nest the
+// message under data.message; some CLIs also repeat it top-level.
 type ErrorData struct {
 	Name    string `json:"name"`
 	Message string `json:"message"`
+	Data    struct {
+		Message string `json:"message"`
+	} `json:"data"`
 }
 
 // ErrorEvent is a top-level session error record.

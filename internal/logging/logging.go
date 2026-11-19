@@ -38,8 +38,9 @@ var quotedValuePattern = regexp.MustCompile(`(?i)(token|secret|password|api[_-]?
 var secretPattern = regexp.MustCompile(`(?i)(token|secret|password|api[_-]?key|bearer|authorization)[\s:=]+[^,\s}"]+`)
 
 // RedactValue redacts secrets inside structured values: map keys that
-// look like secret names have their values replaced, slices are walked,
-// and strings go through Redact. Anything else passes through untouched.
+// look like secret names have their values replaced, slices are walked
+// (including typed string slices and maps), and strings go through
+// Redact. Anything else passes through untouched.
 func RedactValue(v any) any {
 	switch t := v.(type) {
 	case string:
@@ -54,10 +55,26 @@ func RedactValue(v any) any {
 			out[k] = RedactValue(val)
 		}
 		return out
+	case map[string]string:
+		out := make(map[string]string, len(t))
+		for k, val := range t {
+			if isSecretKey(k) {
+				out[k] = "[REDACTED]"
+				continue
+			}
+			out[k] = Redact(val)
+		}
+		return out
 	case []any:
 		out := make([]any, len(t))
 		for i, val := range t {
 			out[i] = RedactValue(val)
+		}
+		return out
+	case []string:
+		out := make([]string, len(t))
+		for i, val := range t {
+			out[i] = Redact(val)
 		}
 		return out
 	default:
@@ -65,15 +82,18 @@ func RedactValue(v any) any {
 	}
 }
 
-// isSecretKey matches secret-looking object keys ignoring case and
-// separators, so "api_key", "apiKey" and "API-KEY" are all caught.
+// isSecretKey matches secret-looking object keys. Comparison ignores case
+// and separators, and matches names that contain a secret token
+// ("api_key", "apiKey", "clientSecret", "private_key") so paraphrased
+// keys cannot smuggle values past redaction.
 func isSecretKey(k string) bool {
 	norm := strings.ToLower(k)
 	norm = strings.ReplaceAll(norm, "_", "")
 	norm = strings.ReplaceAll(norm, "-", "")
-	switch norm {
-	case "token", "secret", "password", "apikey", "bearer", "authorization":
-		return true
+	for _, marker := range []string{"token", "secret", "password", "apikey", "privatekey", "credential", "passwd", "bearer", "authorization"} {
+		if norm == marker || strings.HasSuffix(norm, marker) {
+			return true
+		}
 	}
 	return false
 }

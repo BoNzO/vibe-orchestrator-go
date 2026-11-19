@@ -72,15 +72,19 @@ func ExtractRequirements(markdown string) []Requirement {
 	return out
 }
 
-// splitTableRow splits a Markdown table row into trimmed cells, dropping
-// the empty strings produced by leading and trailing pipes.
+// splitTableRow splits a Markdown table row into positional cells. Empty
+// cells are preserved (a missing priority must not shift the requirement
+// text into the wrong column); only the empty strings produced by the
+// leading and trailing pipes are dropped.
 func splitTableRow(line string) []string {
 	parts := strings.Split(line, "|")
-	var cells []string
-	for _, p := range parts {
-		if t := strings.TrimSpace(p); t != "" {
-			cells = append(cells, t)
+	cells := make([]string, 0, len(parts))
+	for i, p := range parts {
+		t := strings.TrimSpace(p)
+		if t == "" && (i == 0 || i == len(parts)-1) {
+			continue
 		}
+		cells = append(cells, t)
 	}
 	return cells
 }

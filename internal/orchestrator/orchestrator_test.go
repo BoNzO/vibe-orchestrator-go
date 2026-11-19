@@ -70,7 +70,6 @@ func TestTaskTransitions(t *testing.T) {
 		{"rework", "ready"},
 		{"verifying", "blocked"},
 		{"blocked", "ready"},
-		{"pending", "skipped"},
 		{"ready", "failed"},
 	}
 	for _, l := range legal {
@@ -80,9 +79,14 @@ func TestTaskTransitions(t *testing.T) {
 	}
 	// Approval and completion bypass the generic machine on purpose:
 	// they are only reachable through their guarded transitions.
+	// Skipping is guarded the same way: it needs an approved decision.
 	illegal := [][2]orchestrator.TaskStatus{
 		{"pending", "running"},
 		{"pending", "approved"},
+		{"pending", "skipped"},
+		{"ready", "skipped"},
+		{"blocked", "skipped"},
+		{"verifying", "skipped"},
 		{"verifying", "approved"},
 		{"verifying", "ready"},
 		{"approved", "rework"},

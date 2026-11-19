@@ -105,6 +105,21 @@ func (db *DB) InsertRequirements(ctx context.Context, conn Conn, runID string, r
 	return nil
 }
 
+// UpsertRequirements stores the canonical requirement set, updating rows
+// that a previous plan version already recorded. Replans re-assert the
+// same snapshot wording without violating the primary key.
+func (db *DB) UpsertRequirements(ctx context.Context, conn Conn, runID string, reqs []contracts.Requirement) error {
+	for _, r := range reqs {
+		if _, err := conn.ExecContext(ctx,
+			`INSERT INTO requirements(run_id, id, text, acceptance) VALUES(?, ?, ?, ?)
+			 ON CONFLICT(run_id, id) DO UPDATE SET text = excluded.text, acceptance = excluded.acceptance`,
+			runID, r.ID, r.Text, r.AcceptanceCriteria); err != nil {
+			return fmt.Errorf("storage: upsert requirement %s: %w", r.ID, err)
+		}
+	}
+	return nil
+}
+
 // RequirementIDs returns the canonical requirement IDs of a run, sorted.
 func (db *DB) RequirementIDs(ctx context.Context, conn Conn, runID string) ([]string, error) {
 	rows, err := conn.QueryContext(ctx,
@@ -159,6 +174,22 @@ func (db *DB) CountPlanVersions(ctx context.Context, conn Conn, runID string) (i
 		return 0, fmt.Errorf("storage: count plan versions: %w", err)
 	}
 	return n, nil
+}
+
+// GetPlanVersion loads one plan version row.
+func (db *DB) GetPlanVersion(ctx context.Context, conn Conn, runID string, version int) (PlanVersion, error) {
+	var pv PlanVersion
+	err := conn.QueryRowContext(ctx,
+		`SELECT id, run_id, version, plan_json, created_at FROM plan_versions
+		 WHERE run_id = ? AND version = ?`, runID, version).
+		Scan(&pv.ID, &pv.RunID, &pv.Version, &pv.PlanJSON, &pv.CreatedAt)
+	if err == sql.ErrNoRows {
+		return pv, ErrNotFound
+	}
+	if err != nil {
+		return pv, fmt.Errorf("storage: get plan version: %w", err)
+	}
+	return pv, nil
 }
 
 // Task is a persisted plan task.
@@ -338,19 +369,23 @@ func (db *DB) UpdateTaskStatus(ctx context.Context, conn Conn, id, status string
 
 // Attempt is one execution try of a task.
 type Attempt struct {
-	ID         string
-	RunID      string
-	TaskID     string
-	N          int
-	Status     string
-	LeaseToken int64
-	SessionID  string
-	PromptHash string
-	CLIVersion string
-	ExitCode   *int
-	OutputHash string
-	StartedAt  string
-	EndedAt    string
+	ID           string
+	RunID        string
+	TaskID       string
+	N            int
+	Status       string
+	LeaseToken   int64
+	SessionID    string
+	PromptHash   string
+	CLIVersion   string
+	ExitCode     *int
+	OutputHash   string
+	PID          int64
+	InputTokens  int64
+	OutputTokens int64
+	Cost         float64
+	StartedAt    string
+	EndedAt      string
 }
 
 // CreateAttempt records intent before any subprocess starts.
@@ -368,14 +403,33 @@ func (db *DB) CreateAttempt(ctx context.Context, conn Conn, a Attempt) error {
 }
 
 // FinishAttempt marks an attempt terminal with its outcome.
-func (db *DB) FinishAttempt(ctx context.Context, conn Conn, id, status string, exitCode *int, outputHash string) error {
+// AttemptAudit is the terminal fingerprint of an attempt: prompt hash,
+// CLI version, session, process, provider usage and output hash. It is
+// persisted together with the terminal status so the audit trail never
+// has a gap.
+type AttemptAudit struct {
+	PromptHash   string
+	CLIVersion   string
+	SessionID    string
+	PID          int64
+	InputTokens  int64
+	OutputTokens int64
+	Cost         float64
+	OutputHash   string
+}
+
+func (db *DB) FinishAttempt(ctx context.Context, conn Conn, id, status string, exitCode *int, outputHash string, audit AttemptAudit) error {
 	var code sql.NullInt64
 	if exitCode != nil {
 		code = sql.NullInt64{Int64: int64(*exitCode), Valid: true}
 	}
 	res, err := conn.ExecContext(ctx,
-		`UPDATE attempts SET status = ?, exit_code = ?, output_hash = ?, ended_at = ? WHERE id = ?`,
-		status, code, outputHash, db.now(), id)
+		`UPDATE attempts SET status = ?, exit_code = ?, output_hash = ?,
+		 prompt_hash = ?, cli_version = ?, session_id = ?, pid = ?,
+		 input_tokens = ?, output_tokens = ?, cost = ?, ended_at = ?
+		 WHERE id = ?`,
+		status, code, outputHash, audit.PromptHash, audit.CLIVersion, audit.SessionID,
+		audit.PID, audit.InputTokens, audit.OutputTokens, audit.Cost, db.now(), id)
 	if err != nil {
 		return fmt.Errorf("storage: finish attempt: %w", err)
 	}
@@ -398,6 +452,123 @@ func (db *DB) CountAttempts(ctx context.Context, conn Conn, taskID string) (int,
 		return 0, fmt.Errorf("storage: count attempts: %w", err)
 	}
 	return n, nil
+}
+
+// GetAttempt loads one attempt by task and sequence number.
+func (db *DB) GetAttempt(ctx context.Context, conn Conn, taskID string, n int) (Attempt, error) {
+	var a Attempt
+	var code sql.NullInt64
+	err := conn.QueryRowContext(ctx,
+		`SELECT id, run_id, task_id, n, status, lease_token, session_id,
+		        prompt_hash, cli_version, exit_code, output_hash,
+		        pid, input_tokens, output_tokens, cost,
+		        started_at, COALESCE(ended_at, '')
+		 FROM attempts WHERE task_id = ? AND n = ?`, taskID, n).
+		Scan(&a.ID, &a.RunID, &a.TaskID, &a.N, &a.Status, &a.LeaseToken,
+			&a.SessionID, &a.PromptHash, &a.CLIVersion, &code, &a.OutputHash,
+			&a.PID, &a.InputTokens, &a.OutputTokens, &a.Cost,
+			&a.StartedAt, &a.EndedAt)
+	if err == sql.ErrNoRows {
+		return a, ErrNotFound
+	}
+	if err != nil {
+		return a, fmt.Errorf("storage: get attempt: %w", err)
+	}
+	if code.Valid {
+		v := int(code.Int64)
+		a.ExitCode = &v
+	}
+	return a, nil
+}
+
+// GetAttemptByID loads one attempt by id.
+func (db *DB) GetAttemptByID(ctx context.Context, conn Conn, id string) (Attempt, error) {
+	var a Attempt
+	var code sql.NullInt64
+	err := conn.QueryRowContext(ctx,
+		`SELECT id, run_id, task_id, n, status, lease_token, session_id,
+		        prompt_hash, cli_version, exit_code, output_hash,
+		        pid, input_tokens, output_tokens, cost,
+		        started_at, COALESCE(ended_at, '')
+		 FROM attempts WHERE id = ?`, id).
+		Scan(&a.ID, &a.RunID, &a.TaskID, &a.N, &a.Status, &a.LeaseToken,
+			&a.SessionID, &a.PromptHash, &a.CLIVersion, &code, &a.OutputHash,
+			&a.PID, &a.InputTokens, &a.OutputTokens, &a.Cost,
+			&a.StartedAt, &a.EndedAt)
+	if err == sql.ErrNoRows {
+		return a, ErrNotFound
+	}
+	if err != nil {
+		return a, fmt.Errorf("storage: get attempt: %w", err)
+	}
+	if code.Valid {
+		v := int(code.Int64)
+		a.ExitCode = &v
+	}
+	return a, nil
+}
+
+// ListGateResults returns the recorded gate outcomes of one attempt in
+// insertion order.
+func (db *DB) ListGateResults(ctx context.Context, conn Conn, attemptID string) ([]GateResult, error) {
+	rows, err := conn.QueryContext(ctx,
+		`SELECT id, run_id, task_id, attempt_id, command_json, exit_code,
+		        output_hash, output_excerpt, passed
+		 FROM gate_results WHERE attempt_id = ? ORDER BY rowid`, attemptID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list gate results: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []GateResult
+	for rows.Next() {
+		var g GateResult
+		var passed int
+		if err := rows.Scan(&g.ID, &g.RunID, &g.TaskID, &g.AttemptID,
+			&g.CommandJSON, &g.ExitCode, &g.OutputHash, &g.OutputExcerpt,
+			&passed); err != nil {
+			return nil, fmt.Errorf("storage: list gate results: %w", err)
+		}
+		g.Passed = passed != 0
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+// ReviewRecord is one persisted typed review with its evidence.
+type ReviewRecord struct {
+	ID        string
+	RunID     string
+	TaskID    string
+	AttemptID string
+	Reviewer  string
+	Verdict   string
+	Findings  string
+	Evidence  string
+	Rationale string
+	CreatedAt string
+}
+
+// ListReviews returns the recorded reviews of one attempt in insertion order.
+func (db *DB) ListReviews(ctx context.Context, conn Conn, attemptID string) ([]ReviewRecord, error) {
+	rows, err := conn.QueryContext(ctx,
+		`SELECT id, run_id, task_id, attempt_id, reviewer, verdict,
+		        findings_json, requirement_evidence_json, rationale, created_at
+		 FROM reviews WHERE attempt_id = ? ORDER BY rowid`, attemptID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list reviews: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ReviewRecord
+	for rows.Next() {
+		var r ReviewRecord
+		if err := rows.Scan(&r.ID, &r.RunID, &r.TaskID, &r.AttemptID,
+			&r.Reviewer, &r.Verdict, &r.Findings, &r.Evidence,
+			&r.Rationale, &r.CreatedAt); err != nil {
+			return nil, fmt.Errorf("storage: list reviews: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // Session records an OpenCode session bound to an attempt.
@@ -511,6 +682,8 @@ func (db *DB) CreateApproval(ctx context.Context, conn Conn, a Approval) error {
 
 // DecideApproval moves a pending approval to approved or rejected.
 // Deciding twice or deciding a settled approval fails loudly.
+// Engine code must go through the guarded decision flows (ApprovePlan,
+// RequestReplan); calling this directly bypasses the run transition.
 func (db *DB) DecideApproval(ctx context.Context, conn Conn, id, status, decidedBy, reason string) error {
 	if status != ApprovalApproved && status != ApprovalRejected {
 		return fmt.Errorf("storage: unknown approval decision %q", status)

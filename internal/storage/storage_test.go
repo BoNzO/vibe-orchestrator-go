@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -292,8 +293,21 @@ func TestAttemptGateReviewBudgetFlow(t *testing.T) {
 		t.Fatalf("expected 1 attempt, got %d %v", n, err)
 	}
 	exit := 0
-	if err := db.FinishAttempt(ctx, db, "att-1", "succeeded", &exit, "outhash"); err != nil {
+	if err := db.FinishAttempt(ctx, db, "att-1", "succeeded", &exit, "outhash", storage.AttemptAudit{
+		PromptHash: "ph", CLIVersion: "1.18.34", SessionID: "ses_1", PID: 4242,
+		InputTokens: 100, OutputTokens: 50, Cost: 0.01,
+	}); err != nil {
 		t.Fatal(err)
+	}
+	att, err := db.GetAttempt(ctx, db, "t1", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if att.PromptHash != "ph" || att.CLIVersion != "1.18.34" || att.SessionID != "ses_1" {
+		t.Fatalf("audit not persisted: %+v", att)
+	}
+	if att.PID != 4242 || att.InputTokens != 100 || att.OutputTokens != 50 || att.Cost != 0.01 {
+		t.Fatalf("usage not persisted: %+v", att)
 	}
 	if err := db.CreateGateResult(ctx, db, storage.GateResult{
 		ID: "g-1", RunID: "run-1", TaskID: "t1", AttemptID: "att-1",
@@ -403,7 +417,11 @@ func TestMigrationVersionsAndBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A pre-upgrade backup must exist and be a usable database.
-	backup := path + ".bak.1795089600"
+	matches, err := filepath.Glob(path + ".bak.*")
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("expected one backup, got %v %v", matches, err)
+	}
+	backup := matches[0]
 	bdb, err := storage.Open(backup, fixedClock())
 	if err != nil {
 		t.Fatalf("backup missing or unusable: %v", err)
@@ -456,5 +474,25 @@ func TestOpenEscapedPath(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	if err := db.Migrate(context.Background()); err != nil {
 		t.Fatalf("escaped path must migrate: %v", err)
+	}
+}
+
+func TestDatabaseFilesAreOwnerOnly(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "nested", "state.db")
+	db, err := storage.Open(path, fixedClock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "nested")); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("run dir perms: %v %v", fi, err)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("db perms: %v %v", fi, err)
 	}
 }

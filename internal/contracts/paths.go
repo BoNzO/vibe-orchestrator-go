@@ -12,13 +12,19 @@ var reservedTopDirs = []string{".git", ".vibe"}
 
 // ValidateWorkspacePath rejects agent-declared file paths that escape the
 // workspace or touch reserved directories. Paths must be relative,
-// forward-slash, and free of ".." segments.
+// forward-slash, drive-letter free, and contain no ".." segments.
 func ValidateWorkspacePath(p string) error {
 	if p == "" {
 		return fmt.Errorf("path must not be empty")
 	}
 	if path.IsAbs(p) {
 		return fmt.Errorf("path %q must be relative to the workspace", p)
+	}
+	if len(p) >= 2 && p[1] == ':' && isDriveLetter(p[0]) {
+		return fmt.Errorf("path %q must not use a Windows drive letter", p)
+	}
+	if strings.Contains(p, "\\") {
+		return fmt.Errorf("path %q must use forward slashes", p)
 	}
 	clean := path.Clean(p)
 	if clean == "." {
@@ -39,4 +45,8 @@ func ValidateWorkspacePath(p string) error {
 		return fmt.Errorf("path %q is not canonical (use %q)", p, clean)
 	}
 	return nil
+}
+
+func isDriveLetter(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }

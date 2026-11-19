@@ -1,0 +1,363 @@
+package orchestrator_test
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+)
+
+// queueStub answers each agent run with the next canned outcome.
+type queueStub struct {
+	outcomes []opencode.Outcome
+	calls    int
+}
+
+func (s *queueStub) Run(context.Context, opencode.RunConfig) (opencode.Outcome, error) {
+	s.calls++
+	if s.calls > len(s.outcomes) {
+		return opencode.Outcome{}, fmt.Errorf("queue stub exhausted")
+	}
+	return s.outcomes[s.calls-1], nil
+}
+
+func reviewOutcomeFor(t *testing.T, verdict contracts.Verdict, taskID string, evidence map[string]string) opencode.Outcome {
+	t.Helper()
+	findings := "[]"
+	if verdict == contracts.VerdictRework {
+		findings = `[{"severity":"major","file":"a.go","line":1,"scenario":"bug","remediation":"fix"}]`
+	}
+	ev := "{}"
+	if len(evidence) > 0 {
+		ev = `{"FR-01":"gate green"}`
+	}
+	doc := fmt.Sprintf(`{"schema_version":1,"task_id":%q,"verdict":%q,"findings":%s,"requirement_evidence":%s,"rationale":"reviewed"}`,
+		taskID, string(verdict), findings, ev)
+	return opencode.Outcome{
+		SessionID: "ses_rev",
+		Result: opencode.Result{
+			Texts:          []string{doc},
+			TerminalReason: "stop",
+		},
+	}
+}
+
+func setupReviewRun(t *testing.T, db *storage.DB, workDir string, status string) {
+	t.Helper()
+	ctx := context.Background()
+	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateRun(ctx, conn, "run-1", "running", "h", "p"); err != nil {
+			return err
+		}
+		plan := devTaskPlan()
+		if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
+			return err
+		}
+		if err := db.CreateTasks(ctx, conn, "run-1", "pv-1", status, plan.Tasks); err != nil {
+			return err
+		}
+		if err := db.CreateAttempt(ctx, conn, storage.Attempt{
+			ID: "att-1", RunID: "run-1", TaskID: "t1", N: 1,
+			Status: "succeeded", LeaseToken: 1,
+		}); err != nil {
+			return err
+		}
+		if err := db.FinishAttempt(ctx, conn, "att-1", "succeeded", intPtr(0), "outhash", storage.AttemptAudit{}); err != nil {
+			return err
+		}
+		return db.CreateGateResult(ctx, conn, storage.GateResult{
+			ID: "g-1", RunID: "run-1", TaskID: "t1", AttemptID: "att-1",
+			CommandJSON: `["go","test","./..."]`, ExitCode: 0,
+			OutputHash: "h", OutputExcerpt: "ok", Passed: true,
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func devTaskPlan() contracts.Plan {
+	return contracts.Plan{
+		SchemaVersion: contracts.SchemaVersion,
+		Requirements: []contracts.Requirement{
+			{ID: "FR-01", Text: "Setup", AcceptanceCriteria: "doctor green"},
+		},
+		Tasks: []contracts.PlanTask{devTask()},
+	}
+}
+
+func intPtr(i int) *int { return &i }
+
+func reviewReq(runDir, workDir string) orchestrator.ReviewRequest {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		panic(err)
+	}
+	return orchestrator.ReviewRequest{
+		RunID: "run-1", TaskID: "t1", AttemptID: "att-1",
+		RunDir: runDir, WorkspaceRoot: root, WorkDir: workDir,
+		ReviewerAgent: "reviewer", ReviewerModel: "test/model",
+		ReviewerEnabled: true,
+		SupervisorAgent: "architect", SupervisorModel: "test/model",
+		Executable: "fake-opencode", CLIVersion: "9.9.9",
+		SchemaRef:      "internal/contracts/schema/review.schema.json",
+		Timeout:        time.Minute,
+		MaxOutputBytes: 1 << 20,
+		Env:            []string{"PATH=/usr/bin:/bin"},
+		MaxAttempts:    3,
+		CorrelationID:  "corr-rev",
+	}
+}
+
+func TestRunTaskReviewsApprove(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+	}}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionApprove {
+		t.Fatalf("action: %+v", res)
+	}
+	if stub.calls != 2 {
+		t.Fatalf("expected R+X runs, got %d", stub.calls)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "approved" {
+		t.Fatalf("task: %+v %v", task, err)
+	}
+}
+
+func TestRunTaskReviewsRework(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		reviewOutcomeFor(t, contracts.VerdictRework, "t1", map[string]string{"FR-01": "partial"}),
+		reviewOutcomeFor(t, contracts.VerdictRework, "t1", map[string]string{"FR-01": "partial"}),
+	}}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionRework {
+		t.Fatalf("action: %+v", res)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "rework" {
+		t.Fatalf("task: %+v %v", task, err)
+	}
+}
+
+func TestRunTaskReviewsCriticalBlocks(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	rDoc := `{"schema_version":1,"task_id":"t1","verdict":"REWORK","findings":[{"severity":"critical","file":"a.go","line":1,"scenario":"hole","remediation":"fix"}],"requirement_evidence":{"FR-01":"partial"},"rationale":"bad"}`
+	xDoc := `{"schema_version":1,"task_id":"t1","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"gate green"},"rationale":"fine"}`
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		{SessionID: "s", Result: opencode.Result{Texts: []string{rDoc}, TerminalReason: "stop"}},
+		{SessionID: "s", Result: opencode.Result{Texts: []string{xDoc}, TerminalReason: "stop"}},
+	}}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionRework {
+		t.Fatalf("critical R finding must block approval, got %+v", res)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "rework" {
+		t.Fatalf("task: %+v %v", task, err)
+	}
+}
+
+func TestRunTaskReviewsReplanAction(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		reviewOutcomeFor(t, contracts.VerdictReplan, "t1", map[string]string{"FR-01": "x"}),
+		reviewOutcomeFor(t, contracts.VerdictReplan, "t1", map[string]string{"FR-01": "x"}),
+	}}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionReplan {
+		t.Fatalf("action: %+v", res)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "blocked" {
+		t.Fatalf("task must wait blocked for the replan decision: %+v %v", task, err)
+	}
+}
+
+func TestRunTaskReviewsRequiresVerifying(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "running")
+	_, err := orchestrator.RunTaskReviews(ctx, db, &stubRunner{outcome: okOutcome(`{}`)},
+		reviewReq(t.TempDir(), workDir))
+	if err == nil {
+		t.Fatal("expected rejection of non-verifying task")
+	}
+}
+
+func reviewReqNoR(runDir, workDir string) orchestrator.ReviewRequest {
+	r := reviewReq(runDir, workDir)
+	r.ReviewerEnabled = false
+	return r
+}
+
+func TestRunTaskReviewsWithoutReviewer(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+	}}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReqNoR(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionApprove {
+		t.Fatalf("action: %+v", res)
+	}
+	if stub.calls != 1 {
+		t.Fatalf("expected only the X call, got %d", stub.calls)
+	}
+}
+
+func TestRunTaskReviewsRunnerError(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	stub := &cancelStub{cancel: func() {}, err: context.DeadlineExceeded}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatalf("runner failure must be contained as blocked, got error: %v", err)
+	}
+	if res.Action != orchestrator.ReviewActionBlocked {
+		t.Fatalf("action: %+v", res)
+	}
+	task, rerr := db.GetTask(ctx, db, "t1")
+	if rerr != nil || task.Status != "blocked" {
+		t.Fatalf("review pipeline failure must block, got %+v %v", task, rerr)
+	}
+}
+
+func TestRunTaskReviewsBlockedVerdict(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		reviewOutcomeFor(t, contracts.VerdictBlocked, "t1", map[string]string{"FR-01": "x"}),
+		reviewOutcomeFor(t, contracts.VerdictBlocked, "t1", map[string]string{"FR-01": "x"}),
+	}}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionBlocked {
+		t.Fatalf("action: %+v", res)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "blocked" {
+		t.Fatalf("task: %+v %v", task, err)
+	}
+}
+
+func TestReadyForRetryBudget(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	setupDevRun(t, db, devTask(), "rework")
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		id, err := ids.New("att")
+		if err != nil {
+			return err
+		}
+		return db.CreateAttempt(ctx, conn, storage.Attempt{
+			ID: id, RunID: "run-1", TaskID: "t1", N: 1,
+			Status: "failed", LeaseToken: 1,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := orchestrator.ReadyForRetry(ctx, db, "t1", 1, "engine", "corr"); err == nil {
+		t.Fatal("expected budget rejection: 1 attempt used of 1 allowed")
+	}
+}
+
+func TestRunTaskReviewsReworkBudgetExhausted(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		reviewOutcomeFor(t, contracts.VerdictRework, "t1", map[string]string{"FR-01": "partial"}),
+		reviewOutcomeFor(t, contracts.VerdictRework, "t1", map[string]string{"FR-01": "partial"}),
+	}}
+	req := reviewReq(t.TempDir(), workDir)
+	req.MaxAttempts = 1
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionBlocked {
+		t.Fatalf("exhausted rework budget must block, got %+v", res)
+	}
+}
+
+func TestRunTaskReviewsSplitVerdict(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		reviewOutcomeFor(t, contracts.VerdictSplit, "t1", map[string]string{"FR-01": "x"}),
+		reviewOutcomeFor(t, contracts.VerdictSplit, "t1", map[string]string{"FR-01": "x"}),
+	}}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionBlocked {
+		t.Fatalf("action: %+v", res)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "blocked" {
+		t.Fatalf("task: %+v %v", task, err)
+	}
+}

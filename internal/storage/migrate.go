@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 )
 
 //go:embed migrations/*.sql
@@ -17,12 +18,43 @@ var migrationsFS embed.FS
 const splitMarker = "-- migrate: split"
 
 // currentVersion is the latest embedded migration version.
-const currentVersion = 2
+const currentVersion = 3
 
 // Migrate brings the database to currentVersion, applying every missing
 // migration in order, each in its own transaction. When an existing
 // database is behind, a consistent pre-upgrade copy is written first.
+// Busy errors are retried briefly: a second local process (e.g. CLI next
+// to a running serve) may hold the write lock.
 func (db *DB) Migrate(ctx context.Context) error {
+	var last error
+	deadline := db.clock.Now().Add(30 * time.Second)
+	for {
+		last = db.migrateOnce(ctx)
+		if last == nil {
+			return nil
+		}
+		if !isBusyError(last) || !db.clock.Now().Before(deadline) {
+			return last
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+func isBusyError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "database is locked") ||
+		strings.Contains(msg, "database table is locked") ||
+		strings.Contains(msg, "database is busy") ||
+		strings.Contains(msg, "busy")
+}
+
+func (db *DB) migrateOnce(ctx context.Context) error {
 	if err := db.ensureVersionTable(ctx); err != nil {
 		return err
 	}
@@ -97,7 +129,7 @@ func (db *DB) maybeBackup() error {
 	if _, err := os.Stat(db.path); err != nil {
 		return nil
 	}
-	backup := fmt.Sprintf("%s.bak.%d", db.path, db.clock.Now().Unix())
+	backup := fmt.Sprintf("%s.bak.%d.%d", db.path, db.clock.Now().Unix(), os.Getpid())
 	quoted := "'" + strings.ReplaceAll(backup, "'", "''") + "'"
 	if _, err := db.sql.Exec(`VACUUM INTO ` + quoted); err != nil {
 		return fmt.Errorf("storage: backup: %w", err)

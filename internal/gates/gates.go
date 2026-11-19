@@ -6,6 +6,7 @@ package gates
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -45,16 +46,21 @@ type GateRequest struct {
 	Timeout time.Duration
 	// MaxOutput caps captured stdout; 0 means DefaultStdoutCap.
 	MaxOutput int64
+	// Env is the filtered child environment. The runner rejects an empty
+	// environment so gates never inherit secrets by accident; callers
+	// compose it from an allowlist (see opencode.BuildEnv).
+	Env []string
 }
 
 // GateOutcome is the audited result of one gate.
 type GateOutcome struct {
-	ExitCode   int
-	Passed     bool
-	TimedOut   bool
-	OutputHash string
-	Excerpt    string
-	StderrTail string
+	ExitCode     int
+	Passed       bool
+	TimedOut     bool
+	OutputCapped bool
+	OutputHash   string
+	Excerpt      string
+	StderrTail   string
 }
 
 // ValidateGateCommand rejects empty commands and empty arguments.
@@ -71,10 +77,20 @@ func ValidateGateCommand(cmd []string) error {
 }
 
 // CheckVerificationAllowlist enforces the v1 command policy: the argv
-// must start with an allowlisted prefix.
+// must start with an allowlisted prefix. Write-capable formatters are
+// rejected even when their base command is allowlisted: verification runs
+// after diff validation, so a `gofmt -w` would rewrite files the gate
+// never saw.
 func CheckVerificationAllowlist(cmd []string) error {
 	if err := ValidateGateCommand(cmd); err != nil {
 		return err
+	}
+	if cmd[0] == "gofmt" {
+		for _, arg := range cmd[1:] {
+			if arg == "-w" {
+				return fmt.Errorf("gates: gofmt -w rewrites files; verification must not modify the worktree")
+			}
+		}
 	}
 	for _, prefix := range DefaultVerificationAllowlist {
 		if len(cmd) >= len(prefix) {
@@ -129,6 +145,9 @@ func RunGate(ctx context.Context, req GateRequest) (GateOutcome, error) {
 	if fi, err := os.Stat(req.WorkDir); err != nil || !fi.IsDir() {
 		return out, fmt.Errorf("gates: bad work dir %q", req.WorkDir)
 	}
+	if len(req.Env) == 0 {
+		return out, fmt.Errorf("gates: empty child environment; pass a filtered allowlist, never inherit secrets")
+	}
 	timeout := req.Timeout
 	if timeout <= 0 {
 		timeout = 10 * time.Minute
@@ -141,8 +160,15 @@ func RunGate(ctx context.Context, req GateRequest) (GateOutcome, error) {
 	defer cancel()
 
 	cmd := exec.CommandContext(deadlineCtx, req.Command[0], req.Command[1:]...)
+	setGroupAttr(cmd)
+	// On cancellation the whole process group goes down, not just the
+	// direct child: tool grandchildren must not outlive the run.
+	cmd.Cancel = func() error { return killTree(cmd) }
+	// Bound the internal stderr copy: a grandchild holding stderr open
+	// must not block Wait forever. Stdout is drained explicitly below.
+	cmd.WaitDelay = drainGracePeriod
+	cmd.Env = req.Env
 	cmd.Dir = req.WorkDir
-	cmd.Env = os.Environ()
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return out, fmt.Errorf("gates: pipe: %w", err)
@@ -167,15 +193,32 @@ func RunGate(ctx context.Context, req GateRequest) (GateOutcome, error) {
 	}()
 
 	waitErr := cmd.Wait()
+	// Reap the whole process group once the direct child is gone: a tool
+	// grandchild holding stdout open would otherwise keep the drain
+	// goroutine (and us) blocked forever. Best effort; the group may
+	// already be gone.
+	_ = killTree(cmd)
+	var drainErr error
 	if deadlineCtx.Err() == context.DeadlineExceeded || ctx.Err() != nil {
+		// Timeout or cancellation: close our read side immediately, as
+		// an escaped grandchild must not delay the verdict.
 		_ = pr.Close()
+		drainErr = <-parseDone
+	} else {
+		// Grandchildren may escape to their own process group (POSIX
+		// shells do this for background jobs), so the group kill above
+		// is not sufficient. Give the drain a grace period, then close
+		// our read side: whatever was captured stays as partial
+		// evidence, and the gate never hangs.
+		drainErr = drainWithGrace(pr, parseDone)
 	}
-	drainErr := <-parseDone
+	if errors.Is(drainErr, errDrainAbandoned) {
+		out.OutputCapped = true
+	}
 
 	out.ExitCode = -1
 	if cmd.ProcessState != nil {
 		out.ExitCode = cmd.ProcessState.ExitCode()
-		out.Passed = out.ExitCode == 0 && drainErr == nil
 	}
 	out.TimedOut = deadlineCtx.Err() == context.DeadlineExceeded
 	out.OutputHash = sink.digest()
@@ -187,7 +230,33 @@ func RunGate(ctx context.Context, req GateRequest) (GateOutcome, error) {
 	if waitErr != nil && out.ExitCode == -1 {
 		return out, fmt.Errorf("gates: wait %q: %w", req.Command, waitErr)
 	}
-	return out, drainErrAsError(req.Command, drainErr)
+	if drainErr != nil {
+		// An output cap is a gate failure with partial evidence, not an
+		// infrastructure error: the command ran, but its output cannot
+		// be audited in full.
+		out.OutputCapped = true
+		return out, nil
+	}
+	out.Passed = out.ExitCode == 0
+	return out, nil
+}
+
+// drainGracePeriod bounds how long the parent waits for the stdout drain
+// after the child exited before abandoning the pipe to an escaped
+// grandchild.
+const drainGracePeriod = 2 * time.Second
+
+var errDrainAbandoned = errors.New("gates: drain abandoned")
+
+func drainWithGrace(pr *os.File, parseDone <-chan error) error {
+	select {
+	case err := <-parseDone:
+		return err
+	case <-time.After(drainGracePeriod):
+		_ = pr.Close()
+		<-parseDone
+		return errDrainAbandoned
+	}
 }
 
 func minInt64(a, b int64) int64 {
@@ -195,11 +264,4 @@ func minInt64(a, b int64) int64 {
 		return a
 	}
 	return b
-}
-
-func drainErrAsError(cmd []string, err error) error {
-	if err == nil {
-		return nil
-	}
-	return fmt.Errorf("gates: output of %q: %w", cmd, err)
 }

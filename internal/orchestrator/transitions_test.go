@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
@@ -99,9 +100,8 @@ func TestApplyRunTransitionEmitsEvent(t *testing.T) {
 	}
 }
 
-func TestApplyTaskApprovalEndToEnd(t *testing.T) {
-	t.Parallel()
-	db := plannerDB(t)
+func setupApprovalRun(t *testing.T, db *storage.DB, status string) {
+	t.Helper()
 	ctx := context.Background()
 	plan := samplePlanForTransition()
 	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
@@ -111,23 +111,220 @@ func TestApplyTaskApprovalEndToEnd(t *testing.T) {
 		if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
 			return err
 		}
-		return db.CreateTasks(ctx, conn, "run-1", "pv-1", "verifying", plan.Tasks[:1])
+		if err := db.CreateTasks(ctx, conn, "run-1", "pv-1", status, plan.Tasks[:1]); err != nil {
+			return err
+		}
+		return db.CreateAttempt(ctx, conn, storage.Attempt{
+			ID: "att-1", RunID: "run-1", TaskID: "t1", N: 1,
+			Status: "succeeded", LeaseToken: 1,
+		})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	in := goodApprovalInput()
-	if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", 1, in, "X", "corr"); err != nil {
+}
+
+func recordGateAndReview(t *testing.T, db *storage.DB, attempt, reviewer string, verdict contracts.Verdict, evidence map[string]string, findings []contracts.Finding) {
+	t.Helper()
+	ctx := context.Background()
+	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		gid, err := ids.New("gate")
+		if err != nil {
+			return err
+		}
+		if err := db.CreateGateResult(ctx, conn, storage.GateResult{
+			ID: gid, RunID: "run-1", TaskID: "t1", AttemptID: attempt,
+			CommandJSON: `["go","test","./..."]`, ExitCode: 0,
+			OutputHash: "h", OutputExcerpt: "ok", Passed: true,
+		}); err != nil {
+			return err
+		}
+		rid, err := ids.New("rev")
+		if err != nil {
+			return err
+		}
+		return db.CreateReview(ctx, conn, rid, "run-1", "t1", attempt, reviewer, contracts.Review{
+			SchemaVersion: contracts.SchemaVersion, TaskID: "t1", Verdict: verdict,
+			Findings: findings, RequirementEvidence: evidence, Rationale: "r",
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestApplyTaskApprovalEndToEnd(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	setupApprovalRun(t, db, "verifying")
+	recordGateAndReview(t, db, "att-1", "reviewer", contracts.VerdictApprove,
+		map[string]string{"FR-01": "gate green"}, nil)
+	recordGateAndReview(t, db, "att-1", "architect", contracts.VerdictApprove,
+		map[string]string{"FR-01": "gate green"}, nil)
+	if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "X", "corr"); err != nil {
 		t.Fatalf("guarded approval failed: %v", err)
 	}
 	task, err := db.GetTask(ctx, db, "t1")
 	if err != nil || task.Status != "approved" {
 		t.Fatalf("task: %+v %v", task, err)
 	}
-	bad := goodApprovalInput()
-	bad.XVerdict = contracts.VerdictRework
-	if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", 2, bad, "X", "corr"); err == nil {
+	// A second approval on a terminal task fails.
+	if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "X", "corr"); err == nil {
 		t.Fatal("expected second approval to fail: task is terminal")
 	}
+}
+
+func TestApplyTaskApprovalRejects(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	setup := func(t *testing.T) *storage.DB {
+		db := plannerDB(t)
+		setupApprovalRun(t, db, "verifying")
+		return db
+	}
+	t.Run("no gates recorded", func(t *testing.T) {
+		t.Parallel()
+		db := setup(t)
+		if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "X", "corr"); err == nil {
+			t.Fatal("expected rejection without recorded gates")
+		}
+	})
+	t.Run("gate failed", func(t *testing.T) {
+		t.Parallel()
+		db := setup(t)
+		err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			return db.CreateGateResult(ctx, conn, storage.GateResult{
+				ID: "g-1", RunID: "run-1", TaskID: "t1", AttemptID: "att-1",
+				CommandJSON: `["go","test"]`, ExitCode: 1, Passed: false,
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		recordGateAndReview(t, db, "att-1", "architect", contracts.VerdictApprove,
+			map[string]string{"FR-01": "x"}, nil)
+		if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "X", "corr"); err == nil {
+			t.Fatal("expected rejection on red gate")
+		}
+	})
+	t.Run("x verdict not approve", func(t *testing.T) {
+		t.Parallel()
+		db := setup(t)
+		recordGateAndReview(t, db, "att-1", "architect", contracts.VerdictRework,
+			map[string]string{"FR-01": "x"}, nil)
+		if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "X", "corr"); err == nil {
+			t.Fatal("expected rejection on X REWORK")
+		}
+	})
+	t.Run("reviewer approve does not stand in for X", func(t *testing.T) {
+		t.Parallel()
+		db := setup(t)
+		recordGateAndReview(t, db, "att-1", "reviewer", contracts.VerdictApprove,
+			map[string]string{"FR-01": "x"}, nil)
+		recordGateAndReview(t, db, "att-1", "architect", contracts.VerdictRework,
+			map[string]string{"FR-01": "x"}, nil)
+		if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "X", "corr"); err == nil {
+			t.Fatal("expected rejection: R APPROVE cannot replace X APPROVE")
+		}
+	})
+	t.Run("critical finding blocks", func(t *testing.T) {
+		t.Parallel()
+		db := setup(t)
+		recordGateAndReview(t, db, "att-1", "architect", contracts.VerdictApprove,
+			map[string]string{"FR-01": "x"},
+			[]contracts.Finding{{Severity: contracts.SeverityCritical, File: "a.go", Scenario: "s", Remediation: "r"}})
+		if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "X", "corr"); err == nil {
+			t.Fatal("expected rejection on critical finding")
+		}
+	})
+	t.Run("missing evidence", func(t *testing.T) {
+		t.Parallel()
+		db := setup(t)
+		recordGateAndReview(t, db, "att-1", "architect", contracts.VerdictApprove, map[string]string{}, nil)
+		if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "X", "corr"); err == nil {
+			t.Fatal("expected rejection on missing evidence")
+		}
+	})
+	t.Run("wrong attempt", func(t *testing.T) {
+		t.Parallel()
+		db := setup(t)
+		if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-9", 1, "architect", "X", "corr"); err == nil {
+			t.Fatal("expected rejection for unknown attempt")
+		}
+	})
+}
+
+func TestApplyRunCompletion(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	fg := orchestrator.FinalGate{Command: `["./scripts/check"]`, ExitCode: 0, OutputHash: "h"}
+	t.Run("happy path", func(t *testing.T) {
+		t.Parallel()
+		db := plannerDB(t)
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			if err := db.CreateRun(ctx, conn, "run-1", "verifying", "h", "p"); err != nil {
+				return err
+			}
+			plan := samplePlanForTransition()
+			if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
+				return err
+			}
+			return db.CreateTasks(ctx, conn, "run-1", "pv-1", "approved", plan.Tasks[:1])
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", fg, "owner", "corr"); err != nil {
+			t.Fatalf("completion failed: %v", err)
+		}
+		run, err := db.GetRun(ctx, db, "run-1")
+		if err != nil || run.Status != "completed" {
+			t.Fatalf("run: %+v %v", run, err)
+		}
+		events, err := db.ListEvents(ctx, db, "run-1", 10)
+		if err != nil || len(events) == 0 || events[len(events)-1].Type != "run.completed" {
+			t.Fatalf("missing completion event: %+v", events)
+		}
+	})
+	t.Run("open task blocks", func(t *testing.T) {
+		t.Parallel()
+		db := plannerDB(t)
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			if err := db.CreateRun(ctx, conn, "run-1", "verifying", "h", "p"); err != nil {
+				return err
+			}
+			plan := samplePlanForTransition()
+			if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
+				return err
+			}
+			return db.CreateTasks(ctx, conn, "run-1", "pv-1", "verifying", plan.Tasks[:1])
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", fg, "owner", "corr"); err == nil {
+			t.Fatal("expected refusal with open tasks")
+		}
+	})
+	t.Run("red final gate blocks", func(t *testing.T) {
+		t.Parallel()
+		db := plannerDB(t)
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			if err := db.CreateRun(ctx, conn, "run-1", "verifying", "h", "p"); err != nil {
+				return err
+			}
+			plan := samplePlanForTransition()
+			if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
+				return err
+			}
+			return db.CreateTasks(ctx, conn, "run-1", "pv-1", "approved", plan.Tasks[:1])
+		}); err != nil {
+			t.Fatal(err)
+		}
+		bad := fg
+		bad.ExitCode = 1
+		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", bad, "owner", "corr"); err == nil {
+			t.Fatal("expected refusal on red final gate")
+		}
+	})
 }
 
 func samplePlanForTransition() contracts.Plan {
@@ -142,4 +339,143 @@ func samplePlanForTransition() contracts.Plan {
 				ExpectedFiles: []string{"vibe.yaml"}, Verification: []string{"vibe doctor"}},
 		},
 	}
+}
+
+func TestReadyForRetry(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := plannerDB(t)
+	plan := samplePlanForTransition()
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateRun(ctx, conn, "run-1", "running", "h", "p"); err != nil {
+			return err
+		}
+		if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
+			return err
+		}
+		if err := db.CreateTasks(ctx, conn, "run-1", "pv-1", "rework", plan.Tasks[:1]); err != nil {
+			return err
+		}
+		return db.CreateAttempt(ctx, conn, storage.Attempt{
+			ID: "att-1", RunID: "run-1", TaskID: "t1", N: 1,
+			Status: "failed", LeaseToken: 1,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := orchestrator.ReadyForRetry(ctx, db, "t1", 3, "engine", "corr"); err != nil {
+		t.Fatalf("retry rejected: %v", err)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "ready" {
+		t.Fatalf("task: %+v %v", task, err)
+	}
+	if err := orchestrator.ReadyForRetry(ctx, db, "t1", 3, "engine", "corr"); err == nil {
+		t.Fatal("expected rejection: task is no longer rework")
+	}
+}
+
+func TestRequestReplanTransitionGuarded(t *testing.T) {
+	t.Parallel()
+	if err := orchestrator.RequestReplanTransition(orchestrator.RunBlocked); err != nil {
+		t.Fatalf("blocked -> planning must be legal for replan: %v", err)
+	}
+	for _, from := range []orchestrator.RunStatus{"created", "planning", "ready", "running", "verifying", "completed"} {
+		if err := orchestrator.RequestReplanTransition(from); err == nil {
+			t.Fatalf("%s -> planning must be rejected outside blocked", from)
+		}
+	}
+	// The generic machine must not offer the edge: only the guarded
+	// replan path may use it.
+	if err := orchestrator.TransitionRun(orchestrator.RunBlocked, orchestrator.RunPlanning); err == nil {
+		t.Fatal("generic blocked -> planning must stay illegal")
+	}
+}
+
+func TestApplySkipTask(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	setup := func(t *testing.T, status string) *storage.DB {
+		db := plannerDB(t)
+		plan := samplePlanForTransition()
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			if err := db.CreateRun(ctx, conn, "run-1", "running", "h", "p"); err != nil {
+				return err
+			}
+			if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
+				return err
+			}
+			return db.CreateTasks(ctx, conn, "run-1", "pv-1", status, plan.Tasks[:1])
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	approve := func(t *testing.T, db *storage.DB, id string) {
+		t.Helper()
+		err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			if err := db.CreateApproval(ctx, conn, storage.Approval{
+				ID: id, RunID: "run-1", Kind: orchestrator.ApprovalKindSkip,
+				Payload: `{"task_id":"t1"}`, Risk: "scope",
+			}); err != nil {
+				return err
+			}
+			return db.DecideApproval(ctx, conn, id, storage.ApprovalApproved, "owner", "out of scope")
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("happy path", func(t *testing.T) {
+		t.Parallel()
+		db := setup(t, "ready")
+		approve(t, db, "ap-1")
+		if err := orchestrator.ApplySkipTask(ctx, db, "t1", "ap-1", "owner", "dropped", "corr"); err != nil {
+			t.Fatalf("skip failed: %v", err)
+		}
+		task, err := db.GetTask(ctx, db, "t1")
+		if err != nil || task.Status != "skipped" {
+			t.Fatalf("task: %+v %v", task, err)
+		}
+	})
+	t.Run("unapproved decision rejected", func(t *testing.T) {
+		t.Parallel()
+		db := setup(t, "ready")
+		err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			return db.CreateApproval(ctx, conn, storage.Approval{
+				ID: "ap-1", RunID: "run-1", Kind: orchestrator.ApprovalKindSkip,
+				Payload: `{"task_id":"t1"}`, Risk: "scope",
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := orchestrator.ApplySkipTask(ctx, db, "t1", "ap-1", "owner", "dropped", "corr"); err == nil {
+			t.Fatal("expected rejection of pending skip approval")
+		}
+	})
+	t.Run("wrong task binding rejected", func(t *testing.T) {
+		t.Parallel()
+		db := setup(t, "ready")
+		approve(t, db, "ap-1")
+		// Tamper the approval payload: approve another task instead.
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			_, err := conn.ExecContext(ctx, `UPDATE approvals SET payload_json = '{"task_id":"other"}' WHERE id = 'ap-1'`)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := orchestrator.ApplySkipTask(ctx, db, "t1", "ap-1", "owner", "dropped", "corr"); err == nil {
+			t.Fatal("expected rejection of mismatched skip approval")
+		}
+	})
+	t.Run("terminal task rejected", func(t *testing.T) {
+		t.Parallel()
+		db := setup(t, "failed")
+		approve(t, db, "ap-1")
+		if err := orchestrator.ApplySkipTask(ctx, db, "t1", "ap-1", "owner", "dropped", "corr"); err == nil {
+			t.Fatal("expected rejection on terminal task")
+		}
+	})
 }

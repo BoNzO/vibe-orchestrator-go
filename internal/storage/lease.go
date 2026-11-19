@@ -65,12 +65,25 @@ func (db *DB) AcquireLease(ctx context.Context, conn Conn, taskID, attemptID, ow
 		if token <= curToken {
 			return fmt.Errorf("%w: stored token %d, got %d", ErrLeaseMismatch, curToken, token)
 		}
-		_, err := conn.ExecContext(ctx,
+		// Compare-and-swap on the stored token: without it, two processes
+		// could read the same released lease and both take it over. The
+		// single-process engine serializes through one connection, but the
+		// store must not depend on that.
+		res, err := conn.ExecContext(ctx,
 			`UPDATE leases SET token = ?, attempt_id = ?, owner = ?,
-			 acquired_at = ?, expires_at = ?, released_at = NULL WHERE task_id = ?`,
-			token, attemptID, owner, db.now(), now.Add(ttl).UTC().Format(time.RFC3339Nano), taskID)
+			 acquired_at = ?, expires_at = ?, released_at = NULL
+			 WHERE task_id = ? AND token = ?`,
+			token, attemptID, owner, db.now(), now.Add(ttl).UTC().Format(time.RFC3339Nano),
+			taskID, curToken)
 		if err != nil {
 			return fmt.Errorf("storage: retake lease: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("storage: retake lease: %w", err)
+		}
+		if n == 0 {
+			return fmt.Errorf("%w: lease changed concurrently", ErrLeaseMismatch)
 		}
 		return nil
 	}

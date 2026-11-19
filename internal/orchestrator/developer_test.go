@@ -142,6 +142,17 @@ func TestExecuteTaskAttemptHappy(t *testing.T) {
 	if err := db.AcquireLease(ctx, db, "t1", "att-next", "engine", 2, time.Hour); err != nil {
 		t.Fatalf("lease not released: %v", err)
 	}
+	// Attempt audit persisted.
+	att, err := db.GetAttempt(ctx, db, "t1", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if att.PromptHash == "" || att.SessionID == "" || att.CLIVersion != "9.9.9" {
+		t.Fatalf("audit missing: %+v", att)
+	}
+	if att.PID <= 0 || att.InputTokens != 10 || att.OutputTokens != 5 || att.Cost != 0.002 {
+		t.Fatalf("usage missing: %+v", att)
+	}
 }
 
 func TestExecuteTaskAttemptRequiresReady(t *testing.T) {
@@ -160,11 +171,12 @@ func TestExecuteTaskAttemptRequiresReady(t *testing.T) {
 func TestExecuteTaskAttemptReworkPaths(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
-		env     []string
-		text    string
-		preFile string
-		verify  []string
-		gate    []string
+		env      []string
+		text     string
+		preFile  string
+		verify   []string
+		gate     []string
+		expected []string
 	}{
 		"missing claimed file": {
 			text: `{"schema_version":1,"task_id":"t1","summary":"x","changed_files":["y.txt"],"tests_claimed":[],"open_issues":[],"session_id":"s"}`,
@@ -172,6 +184,11 @@ func TestExecuteTaskAttemptReworkPaths(t *testing.T) {
 		"undeclared change": {
 			text:    `{"schema_version":1,"task_id":"t1","summary":"x","changed_files":[],"tests_claimed":[],"open_issues":[],"session_id":"s"}`,
 			preFile: "evil.txt",
+		},
+		"unlisted but claimed": {
+			text:     `{"schema_version":1,"task_id":"t1","summary":"x","changed_files":["y.txt"],"tests_claimed":[],"open_issues":[],"session_id":"s"}`,
+			env:      []string{"FAKECLI_MODE=write", "FAKECLI_TASK=t1"},
+			expected: []string{"z.txt"},
 		},
 		"invalid json": {
 			text: `{oops`,
@@ -197,6 +214,9 @@ func TestExecuteTaskAttemptReworkPaths(t *testing.T) {
 		task := devTask()
 		if c.verify != nil {
 			task.Verification = c.verify
+		}
+		if c.expected != nil {
+			task.ExpectedFiles = c.expected
 		}
 		setupDevRun(t, db, task, "ready")
 		if c.preFile != "" {
@@ -276,5 +296,96 @@ func TestBuildTaskPrompt(t *testing.T) {
 		if !strings.Contains(p, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, p)
 		}
+	}
+}
+
+func TestExecuteTaskAttemptNoProgress(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupDevRun(t, db, devTask(), "ready")
+	runner := opencode.FuncRunner(opencode.Run)
+	failReq := func() orchestrator.TaskAttemptRequest {
+		r := devReq(t.TempDir(), workDir, buildFakeCLI(t))
+		r.GateCommand = []string{"go", "list", "./does-not-exist-xyz"}
+		return r
+	}
+	res, err := orchestrator.ExecuteTaskAttempt(ctx, db, runner, failReq())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TaskStatus != "rework" {
+		t.Fatalf("first failure should rework, got %+v", res)
+	}
+	res2, err := orchestrator.ExecuteTaskAttempt(ctx, db, runner, failReq())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.TaskStatus != "blocked" {
+		t.Fatalf("repeated identical gate failure must block, got %+v", res2)
+	}
+}
+
+func TestExecuteTaskAttemptRunGuards(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	t.Run("run must be running", func(t *testing.T) {
+		t.Parallel()
+		db := plannerDB(t)
+		workDir := initTaskRepo(t)
+		setupDevRun(t, db, devTask(), "ready")
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			return db.UpdateRun(ctx, conn, "run-1", "created", "", "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := orchestrator.ExecuteTaskAttempt(ctx, db, &stubRunner{outcome: okOutcome(`{}`)},
+			devReq(t.TempDir(), workDir, "fake"))
+		if err == nil || !strings.Contains(err.Error(), "running") {
+			t.Fatalf("expected running-run requirement, got %v", err)
+		}
+	})
+	t.Run("task must belong to run", func(t *testing.T) {
+		t.Parallel()
+		db := plannerDB(t)
+		workDir := initTaskRepo(t)
+		setupDevRun(t, db, devTask(), "ready")
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			return db.CreateRun(ctx, conn, "run-2", "running", "h", "p")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		req := devReq(t.TempDir(), workDir, "fake")
+		req.RunID = "run-2"
+		_, err := orchestrator.ExecuteTaskAttempt(ctx, db, &stubRunner{outcome: okOutcome(`{}`)}, req)
+		if err == nil || !strings.Contains(err.Error(), "does not belong") {
+			t.Fatalf("expected cross-run rejection, got %v", err)
+		}
+	})
+}
+
+func TestExecuteTaskAttemptPostGateRevalidation(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("touch"); err != nil {
+		t.Skip("touch not available")
+	}
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupDevRun(t, db, devTask(), "ready")
+	runner := opencode.FuncRunner(opencode.Run)
+	req := devReq(t.TempDir(), workDir, buildFakeCLI(t))
+	req.GateCommand = []string{"touch", "postgate.txt"}
+	res, err := orchestrator.ExecuteTaskAttempt(ctx, db, runner, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TaskStatus != "rework" {
+		t.Fatalf("gate-modified worktree must rework, got %+v", res)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "rework" {
+		t.Fatalf("task: %+v %v", task, err)
 	}
 }

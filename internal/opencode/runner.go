@@ -15,6 +15,10 @@ import (
 // StderrCap bounds the captured stderr tail used for diagnostics.
 const StderrCap = 32 * 1024
 
+// drainGracePeriod bounds the stdout drain after the child has exited: a
+// grandchild holding the pipe open must delay the verdict, never hang it.
+const drainGracePeriod = 2 * time.Second
+
 // RunConfig bounds one non-interactive agent invocation.
 type RunConfig struct {
 	Executable string
@@ -82,6 +86,9 @@ func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
 	// On cancellation the whole process group goes down, not just the
 	// direct child: tool grandchildren must not outlive the run.
 	cmd.Cancel = func() error { return killTree(cmd) }
+	// Bound the internal stderr copy: a grandchild holding stderr open
+	// must not block Wait forever. Stdout is drained explicitly below.
+	cmd.WaitDelay = drainGracePeriod
 	cmd.Env = cfg.Env
 	if cfg.WorkDir != "" {
 		cmd.Dir = cfg.WorkDir
@@ -120,14 +127,23 @@ func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
 	out.ExitCode = exitCode(cmd)
 	out.StderrTail = stderr.String()
 	out.CLIVersion = cfg.CLIVersion
-	// On timeout or cancellation the parser may be blocked on a pipe held
-	// open by a tool grandchild: kill the group and close our read side
-	// BEFORE waiting for the parser, or the run hangs forever.
+	// On timeout or cancellation close our read side immediately: an
+	// escaped grandchild must not delay the verdict. Otherwise give the
+	// drain a grace period and then fail closed: a stream that cannot be
+	// fully captured is not a result.
+	var parsed parseResult
 	if deadlineCtx.Err() == context.DeadlineExceeded || ctx.Err() != nil {
 		_ = killTree(cmd)
 		_ = pr.Close()
+		parsed = <-parseDone
+	} else {
+		_ = killTree(cmd)
+		var drained bool
+		parsed, drained = waitParseDone(pr, parseDone, drainGracePeriod)
+		if !drained {
+			return out, fmt.Errorf("opencode: incomplete output: grandchild holding pipe")
+		}
 	}
-	parsed := <-parseDone
 	out.OutputHash = hex.EncodeToString(hasher.Sum(nil))
 	out.Result = parsed.res
 	out.SessionID = parsed.res.SessionID
@@ -157,6 +173,21 @@ func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
 type parseResult struct {
 	res Result
 	err error
+}
+
+// waitParseDone waits for the parser, closing our read side after a grace
+// period so an escaped grandchild cannot hang the verdict. It reports
+// whether the drain completed; the buffered channel guarantees the parser
+// goroutine never leaks.
+func waitParseDone(pr *os.File, parseDone <-chan parseResult, timeout time.Duration) (parseResult, bool) {
+	select {
+	case res := <-parseDone:
+		return res, true
+	case <-time.After(timeout):
+		_ = pr.Close()
+		<-parseDone
+		return parseResult{}, false
+	}
 }
 
 // FuncRunner adapts a Run-like function to interface callers, so the

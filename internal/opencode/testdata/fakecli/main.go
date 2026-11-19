@@ -73,17 +73,33 @@ func main() {
 		emit(`{"type":"error","timestamp":%d,"sessionID":%q,"error":{"name":"ProviderError","data":{"message":"no auth"}}}`, ts, session)
 		os.Exit(1)
 	case "grandchild":
-		// A tool grandchild inherits stdout and outlives the direct child:
-		// the runner must still return on timeout instead of hanging.
-		if _, err := exec.LookPath("sleep"); err != nil {
-			fmt.Fprintln(os.Stderr, "fake: sleep not found")
+		// A tool grandchild inherits stdout and outlives the direct child.
+		// It re-execs this same binary so the test stays hermetic (no
+		// external sleep needed): on Unix it detaches into its own
+		// process group, so the runner's group kill cannot reap it and
+		// the drain grace period is what saves the run from hanging.
+		self, serr := os.Executable()
+		if serr != nil {
+			fmt.Fprintln(os.Stderr, "fake: no executable:", serr)
 			os.Exit(2)
 		}
-		grandchild := exec.Command("sleep", "20")
+		grandchild := exec.Command(self)
+		grandchild.Env = append(os.Environ(), "FAKECLI_MODE=grandchild-child")
 		grandchild.Stdout = os.Stdout
-		_ = grandchild.Start()
+		grandchild.Stderr = os.Stderr
+		detach(grandchild)
+		if serr := grandchild.Start(); serr != nil {
+			fmt.Fprintln(os.Stderr, "fake: spawn:", serr)
+			os.Exit(2)
+		}
+		// Exit promptly with a complete stream while the grandchild
+		// keeps the pipe open.
 		emit("%s", stepStart)
-		time.Sleep(20 * time.Second)
+		emit("%s", textEv)
+		emit("%s", finish("stop"))
+	case "grandchild-child":
+		// Hold inherited stdout/stderr open past the parent's exit.
+		time.Sleep(30 * time.Second)
 	case "write":
 		// The developer writes exactly one file in the working directory.
 		task := os.Getenv("FAKECLI_TASK")

@@ -180,22 +180,29 @@ func TestRunTimeout(t *testing.T) {
 	}
 }
 
-func TestRunGrandchildTimeout(t *testing.T) {
+func TestRunGrandchild(t *testing.T) {
 	t.Parallel()
-	if _, err := exec.LookPath("sleep"); err != nil {
-		t.Skip("sleep not available")
-	}
 	bin := buildFake(t)
 	cfg := baseConfig(bin)
 	cfg.Env = append(cfg.Env, "FAKECLI_MODE=grandchild")
-	cfg.Timeout = 500 * time.Millisecond
+	cfg.Timeout = 60 * time.Second
 	start := time.Now()
 	out, err := opencode.Run(context.Background(), cfg)
-	if err == nil || !out.TimedOut {
-		t.Fatalf("expected timeout, got %+v %v", out, err)
+	if elapsed := time.Since(start); elapsed > 25*time.Second {
+		t.Fatalf("runner hung on escaped grandchild: %v", elapsed)
 	}
-	if time.Since(start) > 30*time.Second {
-		t.Fatal("timeout took too long: kill failed")
+	if err == nil {
+		// Unix without detachment: the group kill reaps everything, so
+		// the full stream is captured and the run succeeds.
+		if out.SessionID != "ses_fake_test" || out.Result.Text() != `{"schema_version": 1}` {
+			t.Fatalf("partial success: %+v", out)
+		}
+		return
+	}
+	// A grandchild that escaped the process group holds the pipe open:
+	// the run must fail closed, never hang or claim a partial stream.
+	if !strings.Contains(err.Error(), "grandchild") {
+		t.Fatalf("fail-open error: %v", err)
 	}
 }
 

@@ -236,14 +236,13 @@ func (c Config) Validate() error {
 	return errs.Valid()
 }
 
-// hasScriptsCheck requires the mandatory gate in the gate command.
+// hasScriptsCheck requires the mandatory gate as the command itself:
+// an extra argument mentioning ./scripts/check must not satisfy it.
 func hasScriptsCheck(cmd []string) bool {
-	for _, arg := range cmd {
-		if arg == "./scripts/check" || arg == "scripts/check" {
-			return true
-		}
+	if len(cmd) == 0 {
+		return false
 	}
-	return false
+	return cmd[0] == "./scripts/check" || cmd[0] == "scripts/check"
 }
 
 // validateStoragePath keeps the state database inside the workspace: the

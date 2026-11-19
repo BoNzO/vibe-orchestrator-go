@@ -1,8 +1,9 @@
 // Package orchestrator is the deterministic authority over runs and
 // tasks. It owns the state machines, the DAG, scheduling eligibility,
-// approval gating and budget checks as pure functions: no database, no
-// subprocess, no network. Adapters and services compose these with the
-// storage layer, so every transition can be tested without I/O.
+// approval gating and budget checks as pure functions, and the engine
+// services (planning, execution, review, replan) that compose those rules
+// with storage and the OpenCode adapter. No state transition and no side
+// effect happens outside an explicit, validated, audited service call.
 package orchestrator
 
 import "fmt"
@@ -91,18 +92,19 @@ const (
 	TaskSkipped   TaskStatus = "skipped"
 )
 
-// taskTransitions lists every legal move. "approved" is deliberately
-// absent: it is only reachable through ApproveTaskTransition, which
-// enforces gate, verdict, evidence and findings. Approved, failed and
-// skipped are terminal: rework of approved work needs a new plan version,
-// never a silent reopen.
+// taskTransitions lists every legal move. "approved" and "skipped" are
+// deliberately absent: approval is only reachable through
+// ApproveTaskTransition, and skipping in-scope work only through
+// ApplySkipTask, which requires an approved scope decision. Approved,
+// failed and skipped are terminal: rework of approved work needs a new
+// plan version, never a silent reopen.
 var taskTransitions = map[TaskStatus][]TaskStatus{
-	TaskPending:   {TaskReady, TaskSkipped, TaskFailed},
-	TaskReady:     {TaskRunning, TaskSkipped, TaskBlocked, TaskFailed},
+	TaskPending:   {TaskReady, TaskFailed},
+	TaskReady:     {TaskRunning, TaskBlocked, TaskFailed},
 	TaskRunning:   {TaskVerifying, TaskRework, TaskBlocked, TaskFailed},
 	TaskVerifying: {TaskRework, TaskBlocked, TaskFailed},
 	TaskRework:    {TaskReady, TaskBlocked, TaskFailed},
-	TaskBlocked:   {TaskReady, TaskSkipped, TaskFailed},
+	TaskBlocked:   {TaskReady, TaskFailed},
 }
 
 // TransitionTask validates one task move.
@@ -117,6 +119,15 @@ func TransitionTask(from, to TaskStatus) error {
 		want = append(want, string(next))
 	}
 	return TransitionError{Kind: "task", From: string(from), To: string(to), Want: want}
+}
+
+// RequestReplanTransition is the only path back to planning: replans
+// start exclusively from blocked, after an explicit versioned decision.
+func RequestReplanTransition(from RunStatus) error {
+	if from != RunBlocked {
+		return TransitionError{Kind: "run", From: string(from), To: string(RunPlanning), Want: []string{string(RunBlocked)}}
+	}
+	return nil
 }
 
 // IsTerminalRun reports terminal run states.

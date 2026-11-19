@@ -139,10 +139,17 @@ func ingestLine(line []byte, res *Result) {
 			return
 		}
 		msg := e.Error.Message
+		if e.Error.Data.Message != "" {
+			msg = e.Error.Data.Message
+		}
 		if e.Message != "" {
 			msg = e.Message
 		}
-		res.Errors = append(res.Errors, SessionError{Name: e.Error.Name, Message: msg})
+		name := e.Error.Name
+		if name == "" {
+			name = "UnknownError"
+		}
+		res.Errors = append(res.Errors, SessionError{Name: name, Message: msg})
 	default:
 		res.UnknownTypes[ev.Type]++
 	}

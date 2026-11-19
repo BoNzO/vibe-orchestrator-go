@@ -8,7 +8,7 @@ hermetic tests, bilingual docs (EN/IT).
 
 ## Vibe Development Platform — design PRD
 
-The X/Y/R orchestration platform with CLI + local web dashboard and controlled autonomy is **specified, with the foundation already implemented as libraries**. See the [English PRD](docs/en/PRD.md), [Italian PRD](docs/it/PRD.md) and [proposed config](config/orchestrator.example.yaml). Implemented and hermetically tested: typed agent contracts, validated `vibe.yaml` config, SQLite state with migrations and fenced leases, deterministic state machines and scheduler, OpenCode CLI adapter with fake CLI, X planner service with plan approval, and the Y executor with diff validation and gates. The `vibe plan/run/serve` commands and the web dashboard do not exist yet. Architecture decisions live in [docs/en/adr/](docs/en/adr/).
+The X/Y/R orchestration platform with CLI + local web dashboard and controlled autonomy is **specified, with the foundation already implemented as libraries**. See the [English PRD](docs/en/PRD.md), [Italian PRD](docs/it/PRD.md) and [proposed config](config/orchestrator.example.yaml). Implemented and hermetically tested: typed agent contracts, validated `vibe.yaml` config, SQLite state with migrations and fenced leases, deterministic state machines and scheduler, OpenCode CLI adapter with fake CLI, X planner service with plan approval, the Y executor with diff validation and gates, and the R/X review loop with bounded rework and versioned replans. The `vibe plan/run/serve` commands and the web dashboard do not exist yet. Architecture decisions live in [docs/en/adr/](docs/en/adr/).
 
 ## Quickstart
 
