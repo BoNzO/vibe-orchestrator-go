@@ -40,6 +40,10 @@ A task is done when all of the following hold:
 - Use temp dirs and fakes; never touch the developer's real files.
 - New behavior ships with a regression test.
 
+## Lessons learned
+
+- In workflows with consecutive tasks and uncommitted changes, validate each task's diff against the worktree state at the start of that attempt, not against the whole dirty worktree.
+
 ## Reference
 
 - Rule catalog: `docs/en/RULES.md` (Italian: `docs/it/RULES.md`)

@@ -39,6 +39,10 @@ Un task è fatto quando valgono tutte queste condizioni:
 - Usa directory temporanee e fake; mai toccare i file reali dello sviluppatore.
 - Ogni nuovo comportamento arriva con un test di regressione.
 
+## Lezioni apprese
+
+- Nei workflow con task consecutivi e modifiche non committate, valida il diff di ogni task rispetto allo stato del worktree all’inizio del tentativo, non rispetto all’intero worktree modificato.
+
 ## Riferimenti
 
 - Catalogo regole: `docs/it/RULES.md` (inglese: `docs/en/RULES.md`)
