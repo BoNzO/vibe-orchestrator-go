@@ -12,6 +12,16 @@ say_bad() { printf 'MISSING: %s\n' "$1"; warn=2; }
 have go && say_ok "go $(go version 2>/dev/null)" || say_bad "go (https://go.dev/dl/)"
 have git && say_ok "git" || say_bad "git"
 have make && say_ok "make" || say_bad "make"
+if have opencode; then
+  say_ok "opencode $(opencode --version 2>/dev/null)"
+  if opencode run --help 2>&1 | grep -q -- '--format'; then
+    say_ok "opencode run --format json supported"
+  else
+    say_warn "opencode run has no --format flag — adapter needs a newer CLI"
+  fi
+else
+  say_warn "opencode not installed — only the fake CLI (tests) is available"
+fi
 if [ -f go.mod ] && grep -q "^module github.com/BoNzO/vibe-boilerplate-go$" go.mod 2>/dev/null; then
   say_warn "default module path still in place — rename it (see README)"
 else

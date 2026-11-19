@@ -1,0 +1,210 @@
+package opencode
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"time"
+)
+
+// StderrCap bounds the captured stderr tail used for diagnostics.
+const StderrCap = 32 * 1024
+
+// RunConfig bounds one non-interactive agent invocation.
+type RunConfig struct {
+	Executable string
+	Agent      string
+	Model      string
+	WorkDir    string
+	// SessionID resumes an OpenCode session; empty starts a new one.
+	SessionID string
+	// Message is the short argv message, usually pointing at a prompt file.
+	Message string
+	Timeout time.Duration
+	// MaxOutputBytes caps stdout; 0 means DefaultMaxOutputBytes.
+	MaxOutputBytes int64
+	// Env is the allowlisted child environment (see FilterEnv).
+	Env []string
+	// CLIVersion is recorded on the attempt for drift detection.
+	CLIVersion string
+	// OnStart observes the child PID in tests.
+	OnStart func(pid int)
+}
+
+// Outcome is the audited result of one CLI invocation.
+type Outcome struct {
+	SessionID  string
+	ExitCode   int
+	TimedOut   bool
+	Cancelled  bool
+	Result     Result
+	CLIVersion string
+	OutputHash string
+	StderrTail string
+}
+
+// Run spawns the CLI with argv (never a shell), streams stdout through
+// the tolerant parser, and kills the whole process group on timeout or
+// cancellation. A nonzero exit, an output-cap breach or a stream without
+// a terminal step_finish("stop") is an error, never a result.
+func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
+	var out Outcome
+	if err := cfg.validate(); err != nil {
+		return out, err
+	}
+	maxBytes := cfg.MaxOutputBytes
+	if maxBytes <= 0 {
+		maxBytes = DefaultMaxOutputBytes
+	}
+	deadlineCtx, cancel := context.WithTimeout(ctx, cfg.Timeout)
+	defer cancel()
+
+	args := []string{"run", "--format", "json", "--agent", cfg.Agent}
+	if cfg.Model != "" {
+		args = append(args, "--model", cfg.Model)
+	}
+	if cfg.WorkDir != "" {
+		args = append(args, "--dir", cfg.WorkDir)
+	}
+	if cfg.SessionID != "" {
+		args = append(args, "--session", cfg.SessionID)
+	}
+	args = append(args, cfg.Message)
+
+	cmd := exec.CommandContext(deadlineCtx, cfg.Executable, args...)
+	setGroupAttr(cmd)
+	cmd.Env = cfg.Env
+	if cfg.WorkDir != "" {
+		cmd.Dir = cfg.WorkDir
+	}
+	// An explicit os.Pipe (not StdoutPipe): Wait must not close the read
+	// side while the parser goroutine is still draining it.
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return out, fmt.Errorf("opencode: pipe: %w", err)
+	}
+	cmd.Stdout = pw
+	var stderr limitedBuffer
+	stderr.cap = StderrCap
+	cmd.Stderr = &stderr
+
+	hasher := sha256.New()
+	if err := cmd.Start(); err != nil {
+		_ = pr.Close()
+		_ = pw.Close()
+		return out, fmt.Errorf("opencode: start: %w", err)
+	}
+	// The child keeps its own copy; closing ours delivers EOF on exit.
+	_ = pw.Close()
+	if cfg.OnStart != nil {
+		cfg.OnStart(cmd.Process.Pid)
+	}
+	parseDone := make(chan parseResult, 1)
+	go func() {
+		defer func() { _ = pr.Close() }()
+		res, perr := ParseStream(io.TeeReader(pr, hasher), maxBytes)
+		parseDone <- parseResult{res: res, err: perr}
+	}()
+
+	waitErr := cmd.Wait()
+	parsed := <-parseDone
+
+	out.ExitCode = exitCode(cmd, waitErr)
+	out.StderrTail = stderr.String()
+	out.CLIVersion = cfg.CLIVersion
+	out.OutputHash = hex.EncodeToString(hasher.Sum(nil))
+	out.Result = parsed.res
+	out.SessionID = parsed.res.SessionID
+	if deadlineCtx.Err() == context.DeadlineExceeded {
+		out.TimedOut = true
+		_ = killTree(cmd)
+		return out, fmt.Errorf("opencode: timeout after %s (exit %d): %s",
+			cfg.Timeout, out.ExitCode, truncate(out.StderrTail, 500))
+	}
+	if ctx.Err() == context.Canceled {
+		out.Cancelled = true
+		_ = killTree(cmd)
+		return out, fmt.Errorf("opencode: cancelled: %s", truncate(out.StderrTail, 500))
+	}
+	if waitErr != nil {
+		return out, fmt.Errorf("opencode: exit %d: %s", out.ExitCode, truncate(out.StderrTail, 500))
+	}
+	if parsed.err != nil {
+		return out, parsed.err
+	}
+	if out.SessionID == "" {
+		return out, fmt.Errorf("opencode: no session id captured")
+	}
+	return out, nil
+}
+
+type parseResult struct {
+	res Result
+	err error
+}
+
+func (c RunConfig) validate() error {
+	if c.Executable == "" {
+		return fmt.Errorf("opencode: empty executable")
+	}
+	if c.Agent == "" {
+		return fmt.Errorf("opencode: empty agent")
+	}
+	if c.Message == "" {
+		return fmt.Errorf("opencode: empty message")
+	}
+	if c.Timeout <= 0 {
+		return fmt.Errorf("opencode: non-positive timeout")
+	}
+	if c.MaxOutputBytes < 0 {
+		return fmt.Errorf("opencode: negative output cap")
+	}
+	if c.WorkDir != "" {
+		fi, err := os.Stat(c.WorkDir)
+		if err != nil || !fi.IsDir() {
+			return fmt.Errorf("opencode: bad work dir %q", c.WorkDir)
+		}
+	}
+	return nil
+}
+
+func exitCode(cmd *exec.Cmd, waitErr error) int {
+	if cmd.ProcessState == nil {
+		return -1
+	}
+	return cmd.ProcessState.ExitCode()
+}
+
+// limitedBuffer keeps the last cap bytes for diagnostics.
+type limitedBuffer struct {
+	cap int
+	buf bytes.Buffer
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if _, err := b.buf.Write(p); err != nil {
+		return 0, err
+	}
+	if b.cap > 0 && b.buf.Len() > b.cap {
+		tail := append([]byte(nil), b.buf.Bytes()[b.buf.Len()-b.cap:]...)
+		b.buf.Reset()
+		b.buf.Write(tail)
+	}
+	return len(p), nil
+}
+
+func (b *limitedBuffer) String() string {
+	return b.buf.String()
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}

@@ -1,0 +1,78 @@
+// Command fakecli is a hermetic stand-in for `opencode run --format
+// json`. It is compiled from the repo toolchain into a temp dir by tests
+// (never installed, never on PATH) and emits canned JSONL streams:
+//
+//	FAKECLI_MODE=ok|tool|invalid|empty|hang|big|nonzero|crash|error-event
+//	FAKECLI_SESSION overrides the session id, FAKECLI_TEXT the text chunk.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+)
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--version" {
+		fmt.Println("9.9.9-fake")
+		return
+	}
+	session := os.Getenv("FAKECLI_SESSION")
+	if session == "" {
+		session = "ses_fake_test"
+	}
+	text := os.Getenv("FAKECLI_TEXT")
+	if text == "" {
+		text = `{"schema_version": 1}`
+	}
+	ts := time.Now().UnixMilli()
+	emit := func(format string, args ...any) {
+		fmt.Printf(format+"\n", args...)
+	}
+	stepStart := fmt.Sprintf(`{"type":"step_start","timestamp":%d,"sessionID":%q,"part":{"id":"prt_1","sessionID":%q,"messageID":"msg_1","type":"step-start"}}`, ts, session, session)
+	finish := func(reason string) string {
+		return fmt.Sprintf(`{"type":"step_finish","timestamp":%d,"sessionID":%q,"part":{"id":"prt_9","sessionID":%q,"messageID":"msg_2","type":"step-finish","reason":%q,"cost":0.002,"tokens":{"input":10,"output":5,"reasoning":0,"cache":{"read":0,"write":0}}}}`, ts, session, session, reason)
+	}
+	textEv := fmt.Sprintf(`{"type":"text","timestamp":%d,"sessionID":%q,"part":{"id":"prt_3","sessionID":%q,"messageID":"msg_2","type":"text","text":%q}}`, ts, session, session, text)
+
+	switch os.Getenv("FAKECLI_MODE") {
+	case "tool":
+		emit("%s", stepStart)
+		emit(`{"type":"tool_use","timestamp":%d,"sessionID":%q,"part":{"id":"prt_2","sessionID":%q,"messageID":"msg_1","type":"tool","callID":"call_1","tool":"bash","state":{"status":"completed","input":{"command":"go test ./..."},"output":"ok","title":"t","metadata":{"exit":0},"time":{"start":1,"end":2}}}}`, ts, session, session)
+		emit("%s", textEv)
+		emit("%s", finish("stop"))
+	case "invalid":
+		fmt.Println("this is not json")
+		fmt.Println()
+		emit("%s", stepStart)
+		emit("%s", textEv)
+		emit(`{"type":"future_kind","timestamp":%d,"sessionID":%q}`, ts, session)
+		emit("%s", finish("stop"))
+	case "empty":
+		// No output at all.
+	case "hang":
+		time.Sleep(120 * time.Second)
+	case "big":
+		chunk := strings.Repeat("x", 64*1024)
+		for range 48 {
+			fmt.Println(chunk)
+		}
+		emit("%s", finish("stop"))
+	case "nonzero":
+		fmt.Fprintln(os.Stderr, "fake: bad model name")
+		os.Exit(3)
+	case "crash":
+		emit("%s", stepStart)
+		fmt.Printf(`{"type":"text","timestamp":%d,"sessionID":%q,"part":{"id":"prt_3","type":"tex`, ts, session)
+		os.Exit(1)
+	case "error-event":
+		emit("%s", stepStart)
+		emit(`{"type":"error","timestamp":%d,"sessionID":%q,"error":{"name":"ProviderError","data":{"message":"no auth"}}}`, ts, session)
+		os.Exit(1)
+	default: // ok
+		emit("%s", stepStart)
+		emit("%s", textEv)
+		emit("%s", finish("stop"))
+	}
+}

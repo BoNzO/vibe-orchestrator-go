@@ -50,9 +50,12 @@ func Contain(root, p string) (string, error) {
 }
 
 // WriteFileAtomic writes data with perm via a temp file plus rename,
-// so readers never observe a partial file.
+// so readers never observe a partial file. Missing parents are created.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("fsx: mkdir: %w", err)
+	}
 	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
 		return fmt.Errorf("fsx: temp file: %w", err)
