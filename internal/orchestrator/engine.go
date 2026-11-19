@@ -1,0 +1,388 @@
+package orchestrator
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+)
+
+// Run event types for the E8 engine services. Strings are audit
+// contract: dashboards match on them.
+const (
+	EventRunStarted       = "run.started"
+	EventRunPaused        = "run.paused"
+	EventRunResumed       = "run.resumed"
+	EventRunVerifying     = "run.verifying"
+	EventRunRecovered     = "run.recovered"
+	EventRunAwaitingHuman = "run.awaiting_human"
+)
+
+// DefaultSkipApprovalTTL bounds how long a scope-skip decision stays
+// applicable. A skip approved today must not silently drop in-scope
+// work weeks later.
+const DefaultSkipApprovalTTL = 24 * time.Hour
+
+// StartRun moves a ready run to running and ensures its budget row
+// exists. Caps come from validated config; a zero cap means unset
+// (unlimited). The run and the budget commit atomically so execution
+// never starts untracked.
+func StartRun(ctx context.Context, db *storage.DB, runID string, lim Limits, engineOwner, actor, corrID string) error {
+	if engineOwner == "" {
+		return fmt.Errorf("orchestrator: engine owner is required")
+	}
+	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		run, err := db.GetRun(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		if err := TransitionRun(RunStatus(run.Status), RunRunning); err != nil {
+			return err
+		}
+		if err := ensureBudget(ctx, db, conn, runID, lim); err != nil {
+			return err
+		}
+		if err := db.UpdateRun(ctx, conn, runID, string(RunRunning), run.PlanVersionID, engineOwner); err != nil {
+			return err
+		}
+		return db.AppendEvent(ctx, conn, runID, "", EventRunStarted, actor,
+			`{"engine_owner":"`+jsonEscape(engineOwner)+`"}`, corrID)
+	})
+}
+
+// PauseRun parks a running run. Attempts in flight keep their leases;
+// the engine loop must stop scheduling new attempts while paused.
+func PauseRun(ctx context.Context, db *storage.DB, runID, actor, reason, corrID string) error {
+	return ApplyRunTransition(ctx, db, runID, RunPaused, "", "", actor,
+		EventRunPaused, `{"reason":"`+jsonEscape(reason)+`"}`, corrID)
+}
+
+// ResumeRun returns a paused or human-waiting run to running. Blocked
+// runs resume through the same edge after an explicit recovery decision.
+func ResumeRun(ctx context.Context, db *storage.DB, runID, actor, corrID string) error {
+	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		run, err := db.GetRun(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		from := RunStatus(run.Status)
+		if from != RunPaused && from != RunAwaitingHuman && from != RunBlocked {
+			return fmt.Errorf("orchestrator: run %s is %s, resume requires paused, awaiting_human or blocked", runID, run.Status)
+		}
+		if err := TransitionRun(from, RunRunning); err != nil {
+			return err
+		}
+		if err := db.UpdateRun(ctx, conn, runID, string(RunRunning), run.PlanVersionID, run.EngineOwner); err != nil {
+			return err
+		}
+		return db.AppendEvent(ctx, conn, runID, "", EventRunResumed, actor,
+			`{"from":"`+string(from)+`"}`, corrID)
+	})
+}
+
+// RequestHuman parks a running run waiting for a human decision. Unlike
+// pausing, it records that the engine is stuck on a judgment call, not
+// on an operator stop.
+func RequestHuman(ctx context.Context, db *storage.DB, runID, actor, reason, corrID string) error {
+	return ApplyRunTransition(ctx, db, runID, RunAwaitingHuman, "", "", actor,
+		EventRunAwaitingHuman, `{"reason":"`+jsonEscape(reason)+`"}`, corrID)
+}
+
+// ApplyRunVerifying moves a running run to verifying once every task of
+// the active plan is approved or skipped with an explicit decision. It
+// is the only engine path that arms ApplyRunCompletion.
+func ApplyRunVerifying(ctx context.Context, db *storage.DB, runID, actor, corrID string) error {
+	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		run, err := db.GetRun(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		tasks, err := db.ListTasks(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		if run.PlanVersionID == "" {
+			return fmt.Errorf("orchestrator: run %s has no active plan", runID)
+		}
+		allDone := true
+		activeCount := 0
+		for _, t := range tasks {
+			if t.PlanVersionID != run.PlanVersionID {
+				continue
+			}
+			activeCount++
+			if TaskStatus(t.Status) != TaskApproved && TaskStatus(t.Status) != TaskSkipped {
+				allDone = false
+				break
+			}
+		}
+		if activeCount == 0 {
+			return fmt.Errorf("orchestrator: run %s has no tasks in active plan", runID)
+		}
+		if !allDone {
+			return fmt.Errorf("orchestrator: run %s still has open tasks", runID)
+		}
+		if err := TransitionRun(RunStatus(run.Status), RunVerifying); err != nil {
+			return err
+		}
+		if err := db.UpdateRun(ctx, conn, runID, string(RunVerifying), run.PlanVersionID, run.EngineOwner); err != nil {
+			return err
+		}
+		return db.AppendEvent(ctx, conn, runID, "", EventRunVerifying, actor, `{}`, corrID)
+	})
+}
+
+// RecoverRun reconciles a run after a crash or a dead engine. Every task
+// still marked running has its latest attempt examined: a running
+// attempt is marked unknown (never blindly replayed), its lease is
+// released with the stored fencing token, and the task moves to blocked
+// for an explicit decision. A running run moves to blocked as well; a
+// paused or awaiting run keeps its status but still gets its tasks
+// reconciled. Recovery assumes the previous engine is dead; the fencing
+// token fails closed if a live engine advanced the lease meanwhile.
+func RecoverRun(ctx context.Context, db *storage.DB, runID, engineOwner, actor, corrID string) error {
+	var recovered, unknown int
+	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		run, err := db.GetRun(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		if IsTerminalRun(RunStatus(run.Status)) {
+			return fmt.Errorf("orchestrator: run %s is terminal (%s), nothing to recover", runID, run.Status)
+		}
+		tasks, err := db.ListTasks(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		for _, t := range tasks {
+			if TaskStatus(t.Status) != TaskRunning {
+				continue
+			}
+			n, err := db.CountAttempts(ctx, conn, t.ID)
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				// Running with no attempt: no work to mark, just block.
+				if err := TransitionTask(TaskRunning, TaskBlocked); err != nil {
+					return err
+				}
+				if err := db.UpdateTaskStatus(ctx, conn, t.ID, string(TaskBlocked), t.AttemptCount); err != nil {
+					return err
+				}
+				if err := db.AppendEvent(ctx, conn, runID, t.ID, EventTaskBlocked, actor,
+					`{"reason":"recovered: running without attempt"}`, corrID); err != nil {
+					return err
+				}
+				recovered++
+				continue
+			}
+			att, err := db.GetAttempt(ctx, conn, t.ID, n)
+			if err != nil {
+				return err
+			}
+			if att.Status != "running" {
+				// A finished attempt with a stale running flag: block
+				// without inventing an outcome.
+				if err := TransitionTask(TaskRunning, TaskBlocked); err != nil {
+					return err
+				}
+				if err := db.UpdateTaskStatus(ctx, conn, t.ID, string(TaskBlocked), t.AttemptCount); err != nil {
+					return err
+				}
+				if err := db.AppendEvent(ctx, conn, runID, t.ID, EventTaskBlocked, actor,
+					`{"reason":"recovered: attempt `+att.ID+` already `+att.Status+`"}`, corrID); err != nil {
+					return err
+				}
+				recovered++
+				continue
+			}
+			if err := db.FinishAttempt(ctx, conn, att.ID, "unknown", nil, "", storage.AttemptAudit{}); err != nil {
+				return err
+			}
+			unknown++
+			// Release with the stored fencing token: if a live engine
+			// advanced the lease, the mismatch fails closed instead of
+			// releasing a newer attempt's claim.
+			if lease, lerr := db.GetLease(ctx, conn, t.ID); lerr == nil && lease.ReleasedAt == "" {
+				if rerr := db.ReleaseLease(ctx, conn, t.ID, lease.Token); rerr != nil {
+					return fmt.Errorf("orchestrator: recovery lease conflict on task %s: %w", t.ID, rerr)
+				}
+			} else if lerr != nil && lerr != storage.ErrNotFound {
+				return lerr
+			}
+			if err := TransitionTask(TaskRunning, TaskBlocked); err != nil {
+				return err
+			}
+			if err := db.UpdateTaskStatus(ctx, conn, t.ID, string(TaskBlocked), t.AttemptCount); err != nil {
+				return err
+			}
+			if err := db.AppendEvent(ctx, conn, runID, t.ID, EventTaskBlocked, actor,
+				`{"reason":"recovered: attempt `+att.ID+` marked unknown"}`, corrID); err != nil {
+				return err
+			}
+			recovered++
+		}
+		if RunStatus(run.Status) == RunRunning {
+			if err := TransitionRun(RunRunning, RunBlocked); err != nil {
+				return err
+			}
+			owner := run.EngineOwner
+			if engineOwner != "" {
+				owner = engineOwner
+			}
+			if err := db.UpdateRun(ctx, conn, runID, string(RunBlocked), run.PlanVersionID, owner); err != nil {
+				return err
+			}
+		}
+		return db.AppendEvent(ctx, conn, runID, "", EventRunRecovered, actor,
+			`{"tasks_recovered":`+itoa(recovered)+`,"attempts_unknown":`+itoa(unknown)+`}`, corrID)
+	})
+	return err
+}
+
+// ensureBudget creates the run budget row when missing. Caps come from
+// validated config; zero means unset (unlimited). Existing rows are
+// never rewritten: caps are decided at start, not mid-run.
+func ensureBudget(ctx context.Context, db *storage.DB, conn storage.Conn, runID string, lim Limits) error {
+	if _, err := db.GetBudget(ctx, conn, runID); err == nil {
+		return nil
+	} else if err != storage.ErrNotFound {
+		return err
+	}
+	return db.CreateBudget(ctx, conn, storage.Budget{
+		RunID: runID, MaxAttempts: int64(lim.MaxAttempts),
+		MaxReplans: int64(lim.MaxReplans), MaxWallSeconds: lim.MaxWallSeconds,
+	})
+}
+
+// EnsureBudget creates the run budget row when missing without touching
+// anything else. Engines call it at start; recordAttemptUsage calls it
+// lazily so usage is tracked even when the budget was never capped.
+func EnsureBudget(ctx context.Context, db *storage.DB, runID string, lim Limits) error {
+	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return ensureBudget(ctx, db, conn, runID, lim)
+	})
+}
+
+// RunUsage derives the consumed budget of a run from persisted rows:
+// started attempts, replans used (versions beyond the first) and
+// wall-clock seconds since creation. Token and cost totals are tracked
+// per budget row, not per attempt sum, so they stay unknown here.
+func RunUsage(ctx context.Context, db *storage.DB, runID string) (Usage, error) {
+	var u Usage
+	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		n, err := db.CountRunAttempts(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		u.Attempts = n
+		versions, err := db.CountPlanVersions(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		if versions > 0 {
+			u.Replans = versions - 1
+		}
+		run, err := db.GetRun(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		created, err := time.Parse(time.RFC3339Nano, run.CreatedAt)
+		if err != nil {
+			return fmt.Errorf("orchestrator: run %s has an unreadable creation time: %w", runID, err)
+		}
+		if wall := db.Now().Sub(created); wall > 0 {
+			u.WallSecs = int64(wall / time.Second)
+		}
+		return nil
+	})
+	if err != nil {
+		return u, err
+	}
+	return u, nil
+}
+
+// CheckRunBudget refuses work that already exhausted a configured limit.
+// Engines call it before starting attempts and replans.
+func CheckRunBudget(ctx context.Context, db *storage.DB, runID string, lim Limits) error {
+	u, err := RunUsage(ctx, db, runID)
+	if err != nil {
+		return err
+	}
+	return CheckUsage(lim, u)
+}
+
+// RecordUsage accumulates one attempt's provider usage on the run
+// budget, creating an uncapped budget row when none exists so usage is
+// never silently dropped.
+func RecordUsage(ctx context.Context, db *storage.DB, runID string, audit storage.AttemptAudit) error {
+	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := ensureBudget(ctx, db, conn, runID, Limits{}); err != nil {
+			return err
+		}
+		return db.AddUsage(ctx, conn, runID, audit.InputTokens, audit.OutputTokens, audit.Cost)
+	})
+}
+
+// recordAttemptUsage is the engine-internal hook the developer executor
+// calls when an attempt finishes: usage lands in the same transaction
+// story as the attempt itself, never as an afterthought.
+func recordAttemptUsage(ctx context.Context, db *storage.DB, conn storage.Conn, runID string, audit storage.AttemptAudit) error {
+	if err := ensureBudget(ctx, db, conn, runID, Limits{}); err != nil {
+		return err
+	}
+	return db.AddUsage(ctx, conn, runID, audit.InputTokens, audit.OutputTokens, audit.Cost)
+}
+
+// RequestSkipApproval opens a human scope decision to drop one in-scope
+// task. The approval binds the exact task id, carries a risk note and an
+// expiry; ApplySkipTask enforces all three. Requesting is allowed from
+// pending, ready or blocked: the same states ApplySkipTask accepts.
+func RequestSkipApproval(ctx context.Context, db *storage.DB, runID, taskID, risk string, ttl time.Duration, requester, corrID string) (string, error) {
+	var approvalID string
+	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		run, err := db.GetRun(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		if IsTerminalRun(RunStatus(run.Status)) {
+			return fmt.Errorf("orchestrator: run %s is terminal (%s), no scope changes", runID, run.Status)
+		}
+		task, err := db.GetTask(ctx, conn, taskID)
+		if err != nil {
+			return err
+		}
+		if task.RunID != runID {
+			return fmt.Errorf("orchestrator: task %s does not belong to run %s", taskID, runID)
+		}
+		switch TaskStatus(task.Status) {
+		case TaskPending, TaskReady, TaskBlocked:
+		default:
+			return fmt.Errorf("orchestrator: task %s is %s, only pending/ready/blocked work can be skipped", taskID, task.Status)
+		}
+		if ttl <= 0 {
+			ttl = DefaultSkipApprovalTTL
+		}
+		id, err := ids.New("appr")
+		if err != nil {
+			return err
+		}
+		expires := db.Now().Add(ttl).UTC().Format(time.RFC3339Nano)
+		if err := db.CreateApproval(ctx, conn, storage.Approval{
+			ID: id, RunID: runID, TaskID: taskID, Kind: ApprovalKindSkip,
+			Payload: `{"task_id":"` + taskID + `"}`, Risk: risk, ExpiresAt: expires,
+		}); err != nil {
+			return err
+		}
+		approvalID = id
+		return db.AppendEvent(ctx, conn, runID, taskID, "task.skip_requested", requester,
+			`{"approval_id":"`+id+`"}`, corrID)
+	})
+	if err != nil {
+		return "", err
+	}
+	return approvalID, nil
+}

@@ -55,7 +55,9 @@ func Contain(root, p string) (string, error) {
 // a crash cannot lose committed run artifacts (prompts, snapshots).
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	// Runtime artifacts (prompts, snapshots) live here: the directory
+	// itself is owner-only so filenames leak nothing to other users.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("fsx: mkdir: %w", err)
 	}
 	tmp, err := os.CreateTemp(dir, ".tmp-*")

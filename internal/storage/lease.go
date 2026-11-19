@@ -128,3 +128,23 @@ func (db *DB) CheckLease(ctx context.Context, conn Conn, taskID, attemptID strin
 	}
 	return nil
 }
+
+// GetLease loads the current lease of a task for crash reconciliation.
+// Recovery needs the fencing token to release a dead attempt's claim
+// without touching a newer attempt that took over meanwhile.
+func (db *DB) GetLease(ctx context.Context, conn Conn, taskID string) (Lease, error) {
+	var l Lease
+	err := conn.QueryRowContext(ctx,
+		`SELECT task_id, token, attempt_id, owner, acquired_at, expires_at,
+		        COALESCE(released_at, '') FROM leases WHERE task_id = ?`,
+		taskID).
+		Scan(&l.TaskID, &l.Token, &l.AttemptID, &l.Owner,
+			&l.AcquiredAt, &l.ExpiresAt, &l.ReleasedAt)
+	if err == sql.ErrNoRows {
+		return l, ErrNotFound
+	}
+	if err != nil {
+		return l, fmt.Errorf("storage: get lease: %w", err)
+	}
+	return l, nil
+}

@@ -261,6 +261,12 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 			if err := db.FinishAttempt(ctx, conn, attemptID, finished, &exit, audit.OutputHash, audit); err != nil {
 				return err
 			}
+			// Provider usage lands on the run budget in the same
+			// transaction as the attempt outcome: cost is audit, and
+			// audit must never have a gap.
+			if err := recordAttemptUsage(ctx, db, conn, req.RunID, audit); err != nil {
+				return err
+			}
 			if audit.SessionID != "" {
 				sid, err := ids.New("sess")
 				if err != nil {

@@ -314,21 +314,26 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 			return reworkOrBlock(ctx, db, req, attemptN, "approval gate failed: "+logging.Redact(err.Error()))
 		}
 		out.Action = ReviewActionApprove
+		out.Reason = "supervisor approved with green gates and evidence"
 		log.Info("task approved", map[string]any{"run": req.RunID, "task": req.TaskID})
 		return out, nil
 	case contracts.VerdictRework:
 		return reworkOrBlock(ctx, db, req, attemptN, "supervisor requested rework")
 	case contracts.VerdictReplan:
 		out.Action = ReviewActionReplan
+		out.Reason = "supervisor requested replan"
 		return out, blockTaskWithReason(ctx, db, req, "supervisor requested replan", true)
 	case contracts.VerdictSplit:
 		out.Action = ReviewActionBlocked
+		out.Reason = "supervisor requested a task split"
 		return out, blockTaskWithReason(ctx, db, req, "supervisor requested a task split", false)
 	case contracts.VerdictBlocked, contracts.VerdictReject:
 		out.Action = ReviewActionBlocked
+		out.Reason = fmt.Sprintf("supervisor verdict: %s", xReview.Verdict)
 		return out, blockTaskWithReason(ctx, db, req, fmt.Sprintf("supervisor verdict: %s", xReview.Verdict), false)
 	default:
 		out.Action = ReviewActionBlocked
+		out.Reason = fmt.Sprintf("unknown supervisor verdict %q", xReview.Verdict)
 		return out, blockTask(ctx, db, req, fmt.Sprintf("unknown supervisor verdict %q", xReview.Verdict))
 	}
 }
@@ -339,6 +344,7 @@ func failReview(ctx context.Context, db *storage.DB, req ReviewRequest, reason s
 	var out ReviewOutcome
 	out.AttemptID = req.AttemptID
 	out.Action = ReviewActionBlocked
+	out.Reason = reason
 	return out, blockTask(ctx, db, req, reason)
 }
 
@@ -347,6 +353,7 @@ func failReview(ctx context.Context, db *storage.DB, req ReviewRequest, reason s
 func reworkOrBlock(ctx context.Context, db *storage.DB, req ReviewRequest, attemptN int, reason string) (ReviewOutcome, error) {
 	var out ReviewOutcome
 	out.AttemptID = req.AttemptID
+	out.Reason = reason
 	if attemptN >= req.MaxAttempts {
 		out.Action = ReviewActionBlocked
 		if err := ApplyTaskTransition(ctx, db, req.TaskID, TaskBlocked, attemptN, ActorOrchestrator, EventTaskBlocked, `{"reason":"`+jsonEscape(reason)+`"}`, req.CorrelationID); err != nil {

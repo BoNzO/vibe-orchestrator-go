@@ -163,6 +163,9 @@ func ApplyTaskApproval(ctx context.Context, db *storage.DB, taskID, attemptID st
 		if err != nil {
 			return err
 		}
+		if attemptCount < task.AttemptCount {
+			return fmt.Errorf("orchestrator: attempt count cannot regress (%d < %d)", attemptCount, task.AttemptCount)
+		}
 		if err := ApproveTaskTransition(TaskStatus(task.Status), in); err != nil {
 			return err
 		}
@@ -287,7 +290,7 @@ func ReadyForRetry(ctx context.Context, db *storage.DB, taskID string, maxAttemp
 			return err
 		}
 		return db.AppendEvent(ctx, conn, task.RunID, taskID, EventTaskReady, actor,
-			`{"attempt_budget_left":`+itoa(n)+`}`, corrID)
+			`{"attempt_budget_left":`+itoa(maxAttempts-n)+`}`, corrID)
 	})
 }
 
@@ -319,6 +322,17 @@ func ApplySkipTask(ctx context.Context, db *storage.DB, taskID, approvalID, appr
 		}
 		if appr.RunID != task.RunID || appr.Kind != ApprovalKindSkip || appr.Status != storage.ApprovalApproved {
 			return fmt.Errorf("orchestrator: approval %s is not an approved skip for task %s", approvalID, taskID)
+		}
+		// A scope decision goes stale: applying it after its expiry
+		// would drop in-scope work on an outdated human judgment.
+		if appr.ExpiresAt != "" {
+			expires, err := time.Parse(time.RFC3339Nano, appr.ExpiresAt)
+			if err != nil {
+				return fmt.Errorf("orchestrator: skip approval %s has an unreadable expiry: %w", approvalID, err)
+			}
+			if !db.Now().Before(expires) {
+				return fmt.Errorf("orchestrator: skip approval %s expired", approvalID)
+			}
 		}
 		var payload skipTaskPayload
 		if err := json.Unmarshal([]byte(appr.Payload), &payload); err != nil {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -38,10 +39,23 @@ var quotedValuePattern = regexp.MustCompile(`(?i)(token|secret|password|api[_-]?
 var secretPattern = regexp.MustCompile(`(?i)(token|secret|password|api[_-]?key|bearer|authorization)[\s:=]+[^,\s}"]+`)
 
 // RedactValue redacts secrets inside structured values: map keys that
-// look like secret names have their values replaced, slices are walked
-// (including typed string slices and maps), and strings go through
-// Redact. Anything else passes through untouched.
+// look like secret names have their values replaced, slices and maps of
+// any element type are walked, and strings go through Redact. Anything
+// else passes through untouched. Reflection handles nested typed maps
+// (e.g. map[string]map[string]string) that a type switch would miss; a
+// depth cap keeps adversarial cyclic structures from hanging the logger.
 func RedactValue(v any) any {
+	return redactValue(v, 0)
+}
+
+// maxRedactDepth bounds the reflection walk: logs are shallow data, and
+// anything deeper is either a bug or an attack on the logger.
+const maxRedactDepth = 32
+
+func redactValue(v any, depth int) any {
+	if depth > maxRedactDepth {
+		return "[REDACTED: too deep]"
+	}
 	switch t := v.(type) {
 	case string:
 		return Redact(t)
@@ -52,7 +66,7 @@ func RedactValue(v any) any {
 				out[k] = "[REDACTED]"
 				continue
 			}
-			out[k] = RedactValue(val)
+			out[k] = redactValue(val, depth+1)
 		}
 		return out
 	case map[string]string:
@@ -68,7 +82,7 @@ func RedactValue(v any) any {
 	case []any:
 		out := make([]any, len(t))
 		for i, val := range t {
-			out[i] = RedactValue(val)
+			out[i] = redactValue(val, depth+1)
 		}
 		return out
 	case []string:
@@ -78,8 +92,71 @@ func RedactValue(v any) any {
 		}
 		return out
 	default:
+		return redactReflect(v, depth)
+	}
+}
+
+// redactReflect walks arbitrary maps and slices via reflection. Structs
+// are left untouched: field names are code, not secret keys, and their
+// string fields already pass through Redact at the call sites that
+// matter. Pointers and interfaces are unwrapped one level at a time.
+func redactReflect(v any, depth int) any {
+	if v == nil {
+		return nil
+	}
+	rv := reflect.ValueOf(v)
+	for rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface {
+		if rv.IsNil() {
+			return v
+		}
+		rv = rv.Elem()
+	}
+	switch rv.Kind() {
+	case reflect.Map:
+		out := reflect.MakeMapWithSize(rv.Type(), rv.Len())
+		elem := rv.Type().Elem()
+		for _, k := range rv.MapKeys() {
+			if k.Kind() == reflect.String && isSecretKey(k.String()) {
+				red := reflect.Zero(elem)
+				if elem.Kind() == reflect.String {
+					red = reflect.ValueOf("[REDACTED]").Convert(elem)
+				}
+				out.SetMapIndex(k, red)
+				continue
+			}
+			out.SetMapIndex(k, redactInto(rv.MapIndex(k), elem, depth+1))
+		}
+		return out.Interface()
+	case reflect.Slice, reflect.Array:
+		out := reflect.MakeSlice(reflect.SliceOf(rv.Type().Elem()), rv.Len(), rv.Len())
+		for i := 0; i < rv.Len(); i++ {
+			out.Index(i).Set(redactInto(rv.Index(i), rv.Type().Elem(), depth+1))
+		}
+		return out.Interface()
+	default:
 		return v
 	}
+}
+
+// redactInto redacts one reflected element and converts it back to the
+// container's element type. A nil redaction stays nil instead of
+// panicking on reflect.ValueOf(nil).
+func redactInto(rv reflect.Value, elem reflect.Type, depth int) reflect.Value {
+	if !rv.IsValid() {
+		return reflect.Zero(elem)
+	}
+	red := redactReflect(rv.Interface(), depth)
+	if red == nil {
+		return reflect.Zero(elem)
+	}
+	val := reflect.ValueOf(red)
+	if val.Type().AssignableTo(elem) {
+		return val
+	}
+	if val.Type().ConvertibleTo(elem) {
+		return val.Convert(elem)
+	}
+	return reflect.Zero(elem)
 }
 
 // isSecretKey matches secret-looking object keys. Comparison ignores case

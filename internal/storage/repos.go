@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 )
@@ -454,6 +455,19 @@ func (db *DB) CountAttempts(ctx context.Context, conn Conn, taskID string) (int,
 	return n, nil
 }
 
+// CountRunAttempts returns how many attempts all tasks of a run have
+// started. The run-level attempt budget counts every try, so a run that
+// burns attempts across many tasks still stops.
+func (db *DB) CountRunAttempts(ctx context.Context, conn Conn, runID string) (int, error) {
+	var n int
+	err := conn.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM attempts WHERE run_id = ?`, runID).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("storage: count run attempts: %w", err)
+	}
+	return n, nil
+}
+
 // GetAttempt loads one attempt by task and sequence number.
 func (db *DB) GetAttempt(ctx context.Context, conn Conn, taskID string, n int) (Attempt, error) {
 	var a Attempt
@@ -681,12 +695,30 @@ func (db *DB) CreateApproval(ctx context.Context, conn Conn, a Approval) error {
 }
 
 // DecideApproval moves a pending approval to approved or rejected.
-// Deciding twice or deciding a settled approval fails loudly.
+// Deciding twice or deciding a settled approval fails loudly. An expired
+// approval can never be decided: expiry is enforced here so every caller
+// (plan flow, skip flow, future CLI) fails closed on stale decisions.
 // Engine code must go through the guarded decision flows (ApprovePlan,
 // RequestReplan); calling this directly bypasses the run transition.
 func (db *DB) DecideApproval(ctx context.Context, conn Conn, id, status, decidedBy, reason string) error {
 	if status != ApprovalApproved && status != ApprovalRejected {
 		return fmt.Errorf("storage: unknown approval decision %q", status)
+	}
+	appr, err := db.GetApproval(ctx, conn, id)
+	if err != nil {
+		return err
+	}
+	if appr.Status != ApprovalPending {
+		return fmt.Errorf("storage: approval %s is not pending: %w", id, ErrNotFound)
+	}
+	if appr.ExpiresAt != "" {
+		expires, err := time.Parse(time.RFC3339Nano, appr.ExpiresAt)
+		if err != nil {
+			return fmt.Errorf("storage: approval %s has an unreadable expiry: %w", id, err)
+		}
+		if !db.clock.Now().UTC().Before(expires) {
+			return fmt.Errorf("storage: approval %s expired: %w", id, ErrNotFound)
+		}
 	}
 	res, err := conn.ExecContext(ctx,
 		`UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?, reason = ?

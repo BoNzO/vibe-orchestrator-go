@@ -28,12 +28,15 @@ const currentVersion = 3
 func (db *DB) Migrate(ctx context.Context) error {
 	var last error
 	deadline := db.clock.Now().Add(30 * time.Second)
-	for {
+	// The deadline uses the injectable clock for hermetic tests. A frozen
+	// clock plus a persistent busy error would spin forever, so the loop
+	// is also bounded by iteration count: either bound stops the retry.
+	for i := 0; ; i++ {
 		last = db.migrateOnce(ctx)
 		if last == nil {
 			return nil
 		}
-		if !isBusyError(last) || !db.clock.Now().Before(deadline) {
+		if !isBusyError(last) || !db.clock.Now().Before(deadline) || i >= 300 {
 			return last
 		}
 		select {
