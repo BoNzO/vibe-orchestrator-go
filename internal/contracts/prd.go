@@ -5,11 +5,13 @@ import (
 	"encoding/hex"
 	"regexp"
 	"sort"
+	"strings"
 )
 
 // prdRequirementPattern matches stable requirement IDs such as FR-01 or
-// NFR-12 in Markdown tables and headings.
-var prdRequirementPattern = regexp.MustCompile(`\b([A-Z]{2,}-[0-9]{2,})\b`)
+// NFR-12. The prefix allowlist is deliberate: generic LETTERS-## patterns
+// also match technical tokens such as SHA-256 or ISO-8601.
+var prdRequirementPattern = regexp.MustCompile(`\b((?:FR|NFR)-[0-9]{2,})\b`)
 
 // ExtractRequirementIDs returns the sorted unique requirement IDs found in
 // a PRD snapshot. IDs are the canonical requirement set: plans must cover
@@ -25,6 +27,62 @@ func ExtractRequirementIDs(markdown string) []string {
 	}
 	sort.Strings(ids)
 	return ids
+}
+
+// ExtractRequirements parses Markdown table rows whose first cell is a
+// requirement ID and returns the canonical text per ID. Tables are the
+// normative form (`| FR-01 | priority | requirement | acceptance |`);
+// prose mentions are covered by ExtractRequirementIDs but carry no text.
+func ExtractRequirements(markdown string) []Requirement {
+	byID := map[string]Requirement{}
+	var order []string
+	for _, line := range strings.Split(markdown, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "|") {
+			continue
+		}
+		cells := splitTableRow(line)
+		if len(cells) == 0 {
+			continue
+		}
+		id := strings.TrimSpace(cells[0])
+		if !prdRequirementPattern.MatchString(id) || id != prdRequirementPattern.FindString(id) {
+			continue
+		}
+		if _, ok := byID[id]; !ok {
+			order = append(order, id)
+		}
+		r := Requirement{ID: id}
+		if len(cells) >= 3 {
+			r.Text = strings.TrimSpace(cells[2])
+		}
+		if len(cells) >= 4 {
+			r.AcceptanceCriteria = strings.TrimSpace(cells[3])
+		}
+		if r.Text == "" && len(cells) > 1 {
+			r.Text = strings.TrimSpace(strings.Join(cells[1:], " / "))
+		}
+		byID[id] = r
+	}
+	sort.Strings(order)
+	out := make([]Requirement, 0, len(order))
+	for _, id := range order {
+		out = append(out, byID[id])
+	}
+	return out
+}
+
+// splitTableRow splits a Markdown table row into trimmed cells, dropping
+// the empty strings produced by leading and trailing pipes.
+func splitTableRow(line string) []string {
+	parts := strings.Split(line, "|")
+	var cells []string
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			cells = append(cells, t)
+		}
+	}
+	return cells
 }
 
 // SnapshotHash returns the SHA-256 hex digest of a PRD snapshot,

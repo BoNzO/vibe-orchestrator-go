@@ -1,7 +1,6 @@
 package opencode
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 
@@ -20,6 +19,6 @@ func WritePromptFile(dir, name string, content []byte) (string, string, error) {
 	if err := fsx.WriteFileAtomic(contained, content, 0o600); err != nil {
 		return "", "", err
 	}
-	sum := sha256.Sum256(bytes.TrimSpace(content))
+	sum := sha256.Sum256(content)
 	return contained, hex.EncodeToString(sum[:]), nil
 }

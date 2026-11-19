@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -152,6 +154,17 @@ func (c Config) Validate() error {
 	if c.OpenCode.MaxOutputBytes <= 0 {
 		add("opencode.max_output_bytes", "must be positive")
 	}
+	if len(c.OpenCode.EnvAllowlist) == 0 {
+		add("opencode.env_allowlist", "must list the environment passed to agents (fail-closed: no implicit inheritance)")
+	}
+	for _, rule := range c.OpenCode.EnvAllowlist {
+		if rule == "" {
+			add("opencode.env_allowlist", "rules must not be empty")
+		}
+		if rule == "*" {
+			add("opencode.env_allowlist", "\"*\" would leak every secret to the agent; list explicit names or PREFIX_*")
+		}
+	}
 	if c.Agents.Architect.Name == "" {
 		add("agents.architect.name", "must not be empty")
 	}
@@ -196,8 +209,16 @@ func (c Config) Validate() error {
 	if c.Execution.AutoCommit || c.Execution.AutoPush || c.Execution.AutoDeploy {
 		add("execution.auto_*", "automatic commit/push/deploy are forbidden in v1")
 	}
-	if c.Execution.RequireQualityGate && len(c.Execution.QualityGateCommand) == 0 {
-		add("execution.quality_gate_command", "required when require_quality_gate is true")
+	if !c.Execution.RequireQualityGate {
+		add("execution.require_quality_gate", "quality gates are mandatory in v1 and cannot be disabled")
+	}
+	if len(c.Execution.QualityGateCommand) == 0 {
+		add("execution.quality_gate_command", "required: the mandatory gate command")
+	} else if !hasScriptsCheck(c.Execution.QualityGateCommand) {
+		add("execution.quality_gate_command", "must include ./scripts/check, the mandatory gate")
+	}
+	if !c.Web.RequireAuthForMutations {
+		add("web.require_auth_for_mutations", "authentication for mutating API calls is mandatory in v1")
 	}
 	switch c.Web.Bind {
 	case "127.0.0.1", "::1", "localhost":
@@ -209,6 +230,37 @@ func (c Config) Validate() error {
 	}
 	if c.Storage.Path == "" {
 		add("storage.path", "must not be empty")
+	} else if err := validateStoragePath(c.Storage.Path); err != nil {
+		add("storage.path", err.Error())
 	}
 	return errs.Valid()
+}
+
+// hasScriptsCheck requires the mandatory gate in the gate command.
+func hasScriptsCheck(cmd []string) bool {
+	for _, arg := range cmd {
+		if arg == "./scripts/check" || arg == "scripts/check" {
+			return true
+		}
+	}
+	return false
+}
+
+// validateStoragePath keeps the state database inside the workspace: the
+// path must be relative and canonical so config cannot redirect state to
+// system locations.
+func validateStoragePath(p string) error {
+	if path.IsAbs(p) {
+		return fmt.Errorf("must be relative to the workspace, got %q", p)
+	}
+	clean := path.Clean(p)
+	for _, seg := range strings.Split(clean, "/") {
+		if seg == ".." {
+			return fmt.Errorf("must not escape the workspace, got %q", p)
+		}
+	}
+	if clean != p {
+		return fmt.Errorf("must be canonical (use %q)", clean)
+	}
+	return nil
 }

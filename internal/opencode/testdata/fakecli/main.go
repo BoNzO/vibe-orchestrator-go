@@ -9,6 +9,8 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -70,6 +72,32 @@ func main() {
 		emit("%s", stepStart)
 		emit(`{"type":"error","timestamp":%d,"sessionID":%q,"error":{"name":"ProviderError","data":{"message":"no auth"}}}`, ts, session)
 		os.Exit(1)
+	case "grandchild":
+		// A tool grandchild inherits stdout and outlives the direct child:
+		// the runner must still return on timeout instead of hanging.
+		if _, err := exec.LookPath("sleep"); err != nil {
+			fmt.Fprintln(os.Stderr, "fake: sleep not found")
+			os.Exit(2)
+		}
+		grandchild := exec.Command("sleep", "20")
+		grandchild.Stdout = os.Stdout
+		_ = grandchild.Start()
+		emit("%s", stepStart)
+		time.Sleep(20 * time.Second)
+	case "write":
+		// The developer writes exactly one file in the working directory.
+		task := os.Getenv("FAKECLI_TASK")
+		if task == "" {
+			task = "t1"
+		}
+		if err := os.WriteFile("y.txt", []byte("hello\n"), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "fake: write:", err)
+			os.Exit(1)
+		}
+		emit("%s", stepStart)
+		emit(`{"type":"text","timestamp":%d,"sessionID":%q,"part":{"id":"prt_3","sessionID":%q,"messageID":"msg_2","type":"text","text":%q}}`,
+			ts, session, session, `{"schema_version":1,"task_id":`+strconv.Quote(task)+`,"summary":"wrote y","changed_files":["y.txt"],"tests_claimed":["TestY"],"open_issues":[],"session_id":`+strconv.Quote(session)+`}`)
+		emit("%s", finish("stop"))
 	default: // ok
 		emit("%s", stepStart)
 		emit("%s", textEv)

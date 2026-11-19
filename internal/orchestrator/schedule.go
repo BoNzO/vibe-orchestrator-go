@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"fmt"
 	"sort"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
@@ -43,16 +44,22 @@ func Eligible(tasks []TaskNode, deps map[string][]string, approved map[string]bo
 }
 
 // NodesFromPlan builds the scheduling view from a validated plan and the
-// persisted statuses. Unknown statuses are treated as pending so a corrupt
-// row fails loudly at transition time, never silently.
-func NodesFromPlan(tasks []contracts.PlanTask, statuses map[string]TaskStatus) []TaskNode {
+// persisted statuses. Unknown statuses are rejected: silently treating a
+// corrupt row as pending could re-run approved work.
+func NodesFromPlan(tasks []contracts.PlanTask, statuses map[string]TaskStatus) ([]TaskNode, error) {
 	out := make([]TaskNode, 0, len(tasks))
 	for i, t := range tasks {
 		status, ok := statuses[t.ID]
 		if !ok {
 			status = TaskPending
 		}
+		switch status {
+		case TaskPending, TaskReady, TaskRunning, TaskVerifying,
+			TaskApproved, TaskRework, TaskBlocked, TaskFailed, TaskSkipped:
+		default:
+			return nil, fmt.Errorf("orchestrator: task %s has unknown status %q", t.ID, status)
+		}
 		out = append(out, TaskNode{ID: t.ID, Seq: i, Status: status})
 	}
-	return out
+	return out, nil
 }

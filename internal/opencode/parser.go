@@ -130,7 +130,12 @@ func ingestLine(line []byte, res *Result) {
 	case EventError:
 		var e ErrorEvent
 		if err := json.Unmarshal(trimmed, &e); err != nil {
-			res.MalformedLines++
+			// Fail closed: an unreadable error event must never be
+			// mistaken for a clean stream that later terminates.
+			res.Errors = append(res.Errors, SessionError{
+				Name:    "UnknownError",
+				Message: "unreadable error event: " + truncateBytes(trimmed, 200),
+			})
 			return
 		}
 		msg := e.Error.Message
@@ -141,6 +146,15 @@ func ingestLine(line []byte, res *Result) {
 	default:
 		res.UnknownTypes[ev.Type]++
 	}
+}
+
+// truncateBytes caps raw payloads kept for diagnostics.
+func truncateBytes(b []byte, n int) string {
+	s := string(b)
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
 }
 
 func parseToolPart(raw json.RawMessage) (ToolUse, bool) {

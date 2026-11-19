@@ -1,0 +1,224 @@
+package gates_test
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/gates"
+)
+
+func TestValidateGateCommand(t *testing.T) {
+	t.Parallel()
+	if err := gates.ValidateGateCommand([]string{"go", "version"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]string{nil, {}, {"go", ""}} {
+		if err := gates.ValidateGateCommand(bad); err == nil {
+			t.Fatalf("expected rejection of %q", bad)
+		}
+	}
+}
+
+func TestCheckVerificationAllowlist(t *testing.T) {
+	t.Parallel()
+	for _, ok := range [][]string{
+		{"go", "test", "./..."},
+		{"go", "vet", "./..."},
+		{"gofmt", "-l", "."},
+		{"./scripts/check"},
+		{"go", "version"},
+	} {
+		if err := gates.CheckVerificationAllowlist(ok); err != nil {
+			t.Errorf("%q should be allowlisted: %v", ok, err)
+		}
+	}
+	for _, bad := range [][]string{
+		{"curl", "https://x"},
+		{"go", "install", "./..."},
+		{"sh", "-c", "go test ./..."},
+		{"git", "push"},
+		{"go"},
+	} {
+		if err := gates.CheckVerificationAllowlist(bad); err == nil {
+			t.Errorf("%q should be rejected", bad)
+		}
+	}
+}
+
+func TestSplitVerification(t *testing.T) {
+	t.Parallel()
+	argv, err := gates.SplitVerification("go test ./... -run TestX")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(argv) != 5 || argv[0] != "go" || argv[4] != "TestX" {
+		t.Fatalf("argv: %q", argv)
+	}
+	for _, bad := range []string{"", "  ", "go test; rm -rf /", "go test $(x)", "a\nb", "go `test`"} {
+		if _, err := gates.SplitVerification(bad); err == nil {
+			t.Errorf("%q should be rejected", bad)
+		}
+	}
+}
+
+func TestRunGateSuccess(t *testing.T) {
+	t.Parallel()
+	out, err := gates.RunGate(context.Background(), gates.GateRequest{
+		Command: []string{"go", "version"},
+		WorkDir: t.TempDir(),
+		Timeout: time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Passed || out.ExitCode != 0 || out.TimedOut {
+		t.Fatalf("outcome: %+v", out)
+	}
+	if out.OutputHash == "" || !strings.Contains(out.Excerpt, "go version") {
+		t.Fatalf("evidence: %+v", out)
+	}
+}
+
+func TestRunGateFailure(t *testing.T) {
+	t.Parallel()
+	out, err := gates.RunGate(context.Background(), gates.GateRequest{
+		Command: []string{"go", "list", "./does-not-exist-xyz"},
+		WorkDir: t.TempDir(),
+		Timeout: time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Passed || out.ExitCode == 0 {
+		t.Fatalf("expected failure: %+v", out)
+	}
+}
+
+func TestRunGateTimeout(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("sleep not available")
+	}
+	out, err := gates.RunGate(context.Background(), gates.GateRequest{
+		Command: []string{"sleep", "30"},
+		WorkDir: t.TempDir(),
+		Timeout: 300 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.TimedOut || out.Passed {
+		t.Fatalf("expected timeout: %+v", out)
+	}
+}
+
+func initGitRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "HOME="+dir)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("init")
+	run("config", "user.email", "test@example.com")
+	run("config", "user.name", "test")
+	if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "-A")
+	run("commit", "-qm", "baseline")
+	return dir
+}
+
+func TestCollectChanges(t *testing.T) {
+	t.Parallel()
+	dir := initGitRepo(t)
+	changes, err := gates.CollectChanges(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes.All()) != 0 {
+		t.Fatalf("clean repo: %+v", changes)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "deep.txt"), []byte("d\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changes, err = gates.CollectChanges(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := changes.All()
+	want := []string{"base.txt", "new.txt", "sub/deep.txt"}
+	if len(got) != len(want) {
+		t.Fatalf("expected %v, got %v", want, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("expected %v, got %v", want, got)
+		}
+	}
+	if err := os.Remove(filepath.Join(dir, "base.txt")); err != nil {
+		t.Fatal(err)
+	}
+	changes, err = gates.CollectChanges(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range changes.Deleted {
+		if p == "base.txt" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("deleted not reported: %+v", changes)
+	}
+	if _, err := gates.CollectChanges(t.TempDir()); err == nil {
+		t.Fatal("expected error outside a git repo")
+	}
+}
+
+func TestValidateDiff(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	changes := gates.WorktreeChanges{
+		Modified:  []string{"a.go"},
+		Untracked: []string{"b.txt"},
+	}
+	if err := gates.ValidateDiff(dir, changes, []string{"a.go", "b.txt"}); err != nil {
+		t.Fatalf("exact match rejected: %v", err)
+	}
+	if err := gates.ValidateDiff(dir, changes, []string{"a.go"}); err == nil {
+		t.Fatal("expected undeclared change rejection")
+	}
+	if err := gates.ValidateDiff(dir, changes, []string{"a.go", "b.txt", "c.go"}); err == nil {
+		t.Fatal("expected missing file rejection")
+	}
+	evil := gates.WorktreeChanges{Untracked: []string{"../escape.txt"}}
+	if err := gates.ValidateDiff(dir, evil, []string{"../escape.txt"}); err == nil {
+		t.Fatal("expected traversal rejection")
+	}
+	reserved := gates.WorktreeChanges{Untracked: []string{".git/hooks/x"}}
+	if err := gates.ValidateDiff(dir, reserved, []string{".git/hooks/x"}); err == nil {
+		t.Fatal("expected reserved dir rejection")
+	}
+}

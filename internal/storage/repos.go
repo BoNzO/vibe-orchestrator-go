@@ -54,6 +54,25 @@ func (db *DB) GetRun(ctx context.Context, conn Conn, id string) (Run, error) {
 	return r, nil
 }
 
+// AdoptPRDHash stores the snapshot hash on a legacy run created before
+// hashing existed. It never changes status or plan linkage.
+func (db *DB) AdoptPRDHash(ctx context.Context, conn Conn, id, prdHash string) error {
+	res, err := conn.ExecContext(ctx,
+		`UPDATE runs SET prd_hash = ?, updated_at = ? WHERE id = ? AND (prd_hash IS NULL OR prd_hash = '')`,
+		prdHash, db.now(), id)
+	if err != nil {
+		return fmt.Errorf("storage: adopt PRD hash: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("storage: adopt PRD hash: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("storage: run %s already has a snapshot hash: %w", id, ErrNotFound)
+	}
+	return nil
+}
+
 // UpdateRun persists status, plan version and engine ownership. Status
 // validity is decided by the orchestrator state machine, never here.
 func (db *DB) UpdateRun(ctx context.Context, conn Conn, id, status, planVersionID, engineOwner string) error {
@@ -161,7 +180,9 @@ type Task struct {
 }
 
 // CreateTasks stores the tasks of one plan version with their dependencies.
-// Seq follows plan order, which keeps scheduling deterministic.
+// Seq follows plan order, which keeps scheduling deterministic. All tasks
+// are inserted before any dependency: forward references are legal in a
+// plan, so a single pass would violate the foreign key.
 func (db *DB) CreateTasks(ctx context.Context, conn Conn, runID, planVersionID, status string, tasks []contracts.PlanTask) error {
 	for i, t := range tasks {
 		reqIDs, err := json.Marshal(t.RequirementIDs)
@@ -190,6 +211,8 @@ func (db *DB) CreateTasks(ctx context.Context, conn Conn, runID, planVersionID, 
 			string(reqIDs), string(exp), string(ver), string(acc), now, now); err != nil {
 			return fmt.Errorf("storage: create task %s: %w", t.ID, err)
 		}
+	}
+	for _, t := range tasks {
 		for _, dep := range t.DependsOn {
 			if _, err := conn.ExecContext(ctx,
 				`INSERT INTO dependencies(run_id, task_id, depends_on) VALUES(?, ?, ?)`,
@@ -421,18 +444,26 @@ func (db *DB) CreateGateResult(ctx context.Context, conn Conn, g GateResult) err
 	return nil
 }
 
-// CreateReview stores a typed review verdict.
+// CreateReview stores a typed review verdict with its findings and the
+// requirement evidence cited for the decision.
 func (db *DB) CreateReview(ctx context.Context, conn Conn, id, runID, taskID, attemptID, reviewer string, review contracts.Review) error {
 	findings, err := json.Marshal(review.Findings)
 	if err != nil {
 		return fmt.Errorf("storage: marshal findings: %w", err)
 	}
+	evidence, err := json.Marshal(review.RequirementEvidence)
+	if err != nil {
+		return fmt.Errorf("storage: marshal evidence: %w", err)
+	}
+	if string(evidence) == "null" {
+		evidence = []byte("{}")
+	}
 	_, err = conn.ExecContext(ctx,
 		`INSERT INTO reviews(id, run_id, task_id, attempt_id, reviewer, verdict,
-		 findings_json, rationale, created_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 findings_json, requirement_evidence_json, rationale, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, runID, taskID, attemptID, reviewer, string(review.Verdict),
-		string(findings), review.Rationale, db.now())
+		string(findings), string(evidence), review.Rationale, db.now())
 	if err != nil {
 		return fmt.Errorf("storage: create review: %w", err)
 	}
@@ -494,6 +525,27 @@ func (db *DB) DecideApproval(ctx context.Context, conn Conn, id, status, decided
 	n, err := res.RowsAffected()
 	if err != nil {
 		return fmt.Errorf("storage: decide approval: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("storage: approval %s is not pending: %w", id, ErrNotFound)
+	}
+	return nil
+}
+
+// ExpireApproval marks a pending approval as expired. Expired approvals
+// can never be decided; the run must move to blocked or cancelled through
+// an explicit transition instead of silently dropping the request.
+func (db *DB) ExpireApproval(ctx context.Context, conn Conn, id, decidedBy, reason string) error {
+	res, err := conn.ExecContext(ctx,
+		`UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?, reason = ?
+		 WHERE id = ? AND status = ?`,
+		ApprovalExpired, db.now(), decidedBy, reason, id, ApprovalPending)
+	if err != nil {
+		return fmt.Errorf("storage: expire approval: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("storage: expire approval: %w", err)
 	}
 	if n == 0 {
 		return fmt.Errorf("storage: approval %s is not pending: %w", id, ErrNotFound)

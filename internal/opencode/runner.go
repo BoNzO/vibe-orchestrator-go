@@ -38,6 +38,7 @@ type RunConfig struct {
 
 // Outcome is the audited result of one CLI invocation.
 type Outcome struct {
+	PID        int
 	SessionID  string
 	ExitCode   int
 	TimedOut   bool
@@ -78,6 +79,9 @@ func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
 
 	cmd := exec.CommandContext(deadlineCtx, cfg.Executable, args...)
 	setGroupAttr(cmd)
+	// On cancellation the whole process group goes down, not just the
+	// direct child: tool grandchildren must not outlive the run.
+	cmd.Cancel = func() error { return killTree(cmd) }
 	cmd.Env = cfg.Env
 	if cfg.WorkDir != "" {
 		cmd.Dir = cfg.WorkDir
@@ -99,6 +103,7 @@ func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
 		_ = pw.Close()
 		return out, fmt.Errorf("opencode: start: %w", err)
 	}
+	out.PID = cmd.Process.Pid
 	// The child keeps its own copy; closing ours delivers EOF on exit.
 	_ = pw.Close()
 	if cfg.OnStart != nil {
@@ -112,11 +117,17 @@ func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
 	}()
 
 	waitErr := cmd.Wait()
-	parsed := <-parseDone
-
 	out.ExitCode = exitCode(cmd)
 	out.StderrTail = stderr.String()
 	out.CLIVersion = cfg.CLIVersion
+	// On timeout or cancellation the parser may be blocked on a pipe held
+	// open by a tool grandchild: kill the group and close our read side
+	// BEFORE waiting for the parser, or the run hangs forever.
+	if deadlineCtx.Err() == context.DeadlineExceeded || ctx.Err() != nil {
+		_ = killTree(cmd)
+		_ = pr.Close()
+	}
+	parsed := <-parseDone
 	out.OutputHash = hex.EncodeToString(hasher.Sum(nil))
 	out.Result = parsed.res
 	out.SessionID = parsed.res.SessionID
@@ -178,6 +189,12 @@ func (c RunConfig) validate() error {
 		if err != nil || !fi.IsDir() {
 			return fmt.Errorf("opencode: bad work dir %q", c.WorkDir)
 		}
+	}
+	// Fail closed on the child environment: nil inherits the whole parent
+	// process environment (secrets included), so an explicit allowlist
+	// composition is required. See FilterEnv and BuildEnv.
+	if len(c.Env) == 0 {
+		return fmt.Errorf("opencode: empty child environment; pass FilterEnv output")
 	}
 	return nil
 }

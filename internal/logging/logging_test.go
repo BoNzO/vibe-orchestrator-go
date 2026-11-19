@@ -18,17 +18,52 @@ func TestRedactSecrets(t *testing.T) {
 		"password: hunter2 rejected",
 		"api_key xyz denied",
 		"Authorization: Bearer seekrit",
+		`token: "quoted-secret" here`,
+		`{"api_key":"json-secret","ok":true}`,
+		`{"Password":"caps-secret"}`,
 		"OPENCODE_API_KEY=abc",
 	} {
 		got := logging.Redact(in)
-		if strings.Contains(got, "abc123") || strings.Contains(got, "hunter2") ||
-			strings.Contains(got, "xyz") || strings.Contains(got, "seekrit") ||
-			strings.Contains(got, "abc") {
-			t.Fatalf("secret leaked in %q", got)
+		for _, leak := range []string{"abc123", "hunter2", "seekrit", "quoted-secret", "json-secret", "caps-secret", "abc"} {
+			if strings.Contains(got, leak) {
+				t.Fatalf("secret leaked in %q", got)
+			}
 		}
 		if !strings.Contains(got, "[REDACTED]") {
 			t.Fatalf("no redaction marker in %q", got)
 		}
+	}
+}
+
+func TestRedactValueNested(t *testing.T) {
+	t.Parallel()
+	in := map[string]any{
+		"apiKey":  "shhh",
+		"nested":  map[string]any{"password": "shhh", "safe": "visible"},
+		"list":    []any{"token=shhh", "visible"},
+		"message": `{"secret":"shhh"}`,
+		"count":   3,
+	}
+	got, ok := logging.RedactValue(in).(map[string]any)
+	if !ok {
+		t.Fatalf("wrong type %T", logging.RedactValue(in))
+	}
+	if got["apiKey"] != "[REDACTED]" {
+		t.Fatalf("top key: %v", got)
+	}
+	nested := got["nested"].(map[string]any)
+	if nested["password"] != "[REDACTED]" || nested["safe"] != "visible" {
+		t.Fatalf("nested: %v", nested)
+	}
+	list := got["list"].([]any)
+	if list[0] != "token=[REDACTED]" || list[1] != "visible" {
+		t.Fatalf("list: %v", list)
+	}
+	if got["message"] != `{"secret":"[REDACTED]"}` {
+		t.Fatalf("message: %v", got["message"])
+	}
+	if got["count"] != 3 {
+		t.Fatalf("count: %v", got["count"])
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"embed"
 	"fmt"
-	"io"
 	"os"
 	"sort"
 	"strings"
@@ -18,11 +17,11 @@ var migrationsFS embed.FS
 const splitMarker = "-- migrate: split"
 
 // currentVersion is the latest embedded migration version.
-const currentVersion = 1
+const currentVersion = 2
 
-// Migrate brings the database to currentVersion. When an existing,
-// non-empty database is behind, a timestamped backup copy is written
-// next to it before anything is applied.
+// Migrate brings the database to currentVersion, applying every missing
+// migration in order, each in its own transaction. When an existing
+// database is behind, a consistent pre-upgrade copy is written first.
 func (db *DB) Migrate(ctx context.Context) error {
 	if err := db.ensureVersionTable(ctx); err != nil {
 		return err
@@ -40,23 +39,30 @@ func (db *DB) Migrate(ctx context.Context) error {
 	if err := db.maybeBackup(); err != nil {
 		return err
 	}
-	statements, err := loadMigration(currentVersion)
-	if err != nil {
-		return err
-	}
-	return db.Transact(ctx, func(ctx context.Context, conn Conn) error {
-		for i, stmt := range statements {
-			if _, err := conn.ExecContext(ctx, stmt); err != nil {
-				return fmt.Errorf("storage: migration 1 statement %d: %w", i, err)
+	for v := have + 1; v <= currentVersion; v++ {
+		statements, err := loadMigration(v)
+		if err != nil {
+			return err
+		}
+		version := v
+		err = db.Transact(ctx, func(ctx context.Context, conn Conn) error {
+			for i, stmt := range statements {
+				if _, err := conn.ExecContext(ctx, stmt); err != nil {
+					return fmt.Errorf("storage: migration %d statement %d: %w", version, i, err)
+				}
 			}
+			if _, err := conn.ExecContext(ctx,
+				`INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`,
+				version, db.now()); err != nil {
+				return fmt.Errorf("storage: record migration %d: %w", version, err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
 		}
-		if _, err := conn.ExecContext(ctx,
-			`INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`,
-			currentVersion, db.now()); err != nil {
-			return fmt.Errorf("storage: record migration: %w", err)
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 func (db *DB) ensureVersionTable(ctx context.Context) error {
@@ -80,29 +86,24 @@ func (db *DB) migratedVersion(ctx context.Context) (int, error) {
 	return *v, nil
 }
 
-// maybeBackup copies a pre-existing, non-empty database file before
-// upgrading it. Fresh files and :memory: databases are left alone.
+// maybeBackup writes a consistent pre-upgrade copy next to the database.
+// Copying the main file would miss uncheckpointed WAL content, so the
+// backup goes through VACUUM INTO, which always produces a complete file.
+// Missing files need no backup.
 func (db *DB) maybeBackup() error {
 	if strings.HasPrefix(db.path, ":memory:") {
 		return nil
 	}
-	fi, err := os.Stat(db.path)
-	if err != nil || fi.Size() == 0 {
+	if _, err := os.Stat(db.path); err != nil {
 		return nil
 	}
 	backup := fmt.Sprintf("%s.bak.%d", db.path, db.clock.Now().Unix())
-	src, err := os.Open(db.path)
-	if err != nil {
-		return fmt.Errorf("storage: open for backup: %w", err)
+	quoted := "'" + strings.ReplaceAll(backup, "'", "''") + "'"
+	if _, err := db.sql.Exec(`VACUUM INTO ` + quoted); err != nil {
+		return fmt.Errorf("storage: backup: %w", err)
 	}
-	defer func() { _ = src.Close() }()
-	dst, err := os.OpenFile(backup, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("storage: create backup: %w", err)
-	}
-	defer func() { _ = dst.Close() }()
-	if _, err := io.Copy(dst, src); err != nil {
-		return fmt.Errorf("storage: backup copy: %w", err)
+	if err := os.Chmod(backup, 0o600); err != nil {
+		return fmt.Errorf("storage: backup perms: %w", err)
 	}
 	return nil
 }

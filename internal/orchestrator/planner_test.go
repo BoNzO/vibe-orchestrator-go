@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,7 +18,7 @@ import (
 
 const plannerPRD = "| FR-01 | Guided setup | init and doctor pass |\n| FR-02 | Snapshots | hash recorded |\n"
 
-const plannerPlan = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"Guided setup","acceptance_criteria":"init green"},{"id":"FR-02","text":"Snapshots","acceptance_criteria":"hash stored"}],"tasks":[{"id":"t1","title":"Setup","description":"Set up","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["doctor green"],"expected_files":["vibe.yaml"],"verification":["vibe doctor"]},{"id":"t2","title":"Snapshot","description":"Snapshot PRD","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["hash stored"],"expected_files":[".vibe/state.db"],"verification":["vibe status"]}],"risks":[],"open_questions":[]}`
+const plannerPlan = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"Guided setup","acceptance_criteria":"init green"},{"id":"FR-02","text":"Snapshots","acceptance_criteria":"hash stored"}],"tasks":[{"id":"t1","title":"Setup","description":"Set up","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["doctor green"],"expected_files":["vibe.yaml"],"verification":["vibe doctor"]},{"id":"t2","title":"Snapshot","description":"Snapshot PRD","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["hash stored"],"expected_files":["docs/plan.md"],"verification":["vibe status"]}],"risks":[],"open_questions":[]}`
 
 type stubRunner struct {
 	outcome opencode.Outcome
@@ -57,10 +58,15 @@ func plannerDB(t *testing.T) *storage.DB {
 }
 
 func plannerReq(runDir string) orchestrator.PlanRequest {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		panic(err)
+	}
 	return orchestrator.PlanRequest{
 		RunID:           "run-1",
 		PRDMarkdown:     plannerPRD,
 		RunDir:          runDir,
+		WorkspaceRoot:   root,
 		Agent:           "architect",
 		Model:           "test/model",
 		Executable:      "fake-opencode",
@@ -72,6 +78,10 @@ func plannerReq(runDir string) orchestrator.PlanRequest {
 		RequireApproval: true,
 		CorrelationID:   "corr-1",
 	}
+}
+
+func testClock() clock.Clock {
+	return clock.Fixed{T: time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)}
 }
 
 func TestPlanRunHappyWithApproval(t *testing.T) {
@@ -180,7 +190,7 @@ func TestApprovePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := orchestrator.ApprovePlan(ctx, db, "run-1", res.ApprovalID, "owner", true, "lgtm", "corr-2"); err != nil {
+	if err := orchestrator.ApprovePlan(ctx, db, testClock(), "run-1", res.ApprovalID, "owner", true, "lgtm", "corr-2"); err != nil {
 		t.Fatal(err)
 	}
 	run, err := db.GetRun(ctx, db, "run-1")
@@ -192,7 +202,7 @@ func TestApprovePlan(t *testing.T) {
 		t.Fatalf("approval: %+v %v", appr, err)
 	}
 	// Deciding twice fails: the run is no longer awaiting approval.
-	if err := orchestrator.ApprovePlan(ctx, db, "run-1", res.ApprovalID, "owner", true, "twice", "corr-3"); err == nil {
+	if err := orchestrator.ApprovePlan(ctx, db, testClock(), "run-1", res.ApprovalID, "owner", true, "twice", "corr-3"); err == nil {
 		t.Fatal("expected second decision to fail")
 	}
 }
@@ -205,7 +215,7 @@ func TestRejectPlanCancelsRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := orchestrator.ApprovePlan(ctx, db, "run-1", res.ApprovalID, "owner", false, "wrong scope", "corr-2"); err != nil {
+	if err := orchestrator.ApprovePlan(ctx, db, testClock(), "run-1", res.ApprovalID, "owner", false, "wrong scope", "corr-2"); err != nil {
 		t.Fatal(err)
 	}
 	run, err := db.GetRun(ctx, db, "run-1")
@@ -222,7 +232,7 @@ func TestApprovePlanRejectsMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := orchestrator.ApprovePlan(ctx, db, "run-1", "no-such-approval", "owner", true, "x", "c"); err == nil {
+	if err := orchestrator.ApprovePlan(ctx, db, testClock(), "run-1", "no-such-approval", "owner", true, "x", "c"); err == nil {
 		t.Fatal("expected unknown approval rejection")
 	}
 	// Foreign approval of another kind cannot release this run.
@@ -230,7 +240,7 @@ func TestApprovePlanRejectsMismatch(t *testing.T) {
 	if err := db.CreateApproval(ctx, db, other); err != nil {
 		t.Fatal(err)
 	}
-	if err := orchestrator.ApprovePlan(ctx, db, "run-1", "ap-other", "owner", true, "x", "c"); err == nil {
+	if err := orchestrator.ApprovePlan(ctx, db, testClock(), "run-1", "ap-other", "owner", true, "x", "c"); err == nil {
 		t.Fatal("expected kind mismatch rejection")
 	}
 	_ = res
@@ -350,3 +360,175 @@ var errBoom = errSentinelPlan("boom")
 type errSentinelPlan string
 
 func (e errSentinelPlan) Error() string { return string(e) }
+
+func TestPlanRunCanonicalText(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	prd := "| FR-01 | P0 | Canonical setup wording | init green |\n| FR-02 | P0 | Canonical snapshot wording | hash stored |\n"
+	plan := strings.Replace(plannerPlan, `"text":"Guided setup"`, `"text":"Paraphrased setup"`, 1)
+	plan = strings.Replace(plan, `"text":"Snapshots"`, `"text":"Paraphrased snapshot"`, 1)
+	req := plannerReq(t.TempDir())
+	req.PRDMarkdown = prd
+	if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plan)}, req); err != nil {
+		t.Fatal(err)
+	}
+	var text string
+	err := db.QueryRowContext(ctx,
+		`SELECT text FROM requirements WHERE run_id = 'run-1' AND id = 'FR-01'`).Scan(&text)
+	if err != nil || text != "Canonical setup wording" {
+		t.Fatalf("stored text: %q %v", text, err)
+	}
+}
+
+func TestPlanRunSnapshotImmutable(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	runDir := t.TempDir()
+	stub := &stubRunner{outcome: okOutcome(plannerPlan)}
+	if _, err := orchestrator.PlanRun(ctx, db, stub, plannerReq(runDir)); err != nil {
+		t.Fatal(err)
+	}
+	other := strings.Replace(plannerPRD, "Guided setup", "Something else", 1)
+	req := plannerReq(runDir)
+	req.PRDMarkdown = other
+	if _, err := orchestrator.PlanRun(ctx, db, stub, req); err == nil {
+		t.Fatal("expected rejection of a different PRD")
+	}
+	data, err := os.ReadFile(filepath.Join(runDir, "prd.md"))
+	if err != nil || string(data) != plannerPRD {
+		t.Fatalf("snapshot overwritten: %q %v", data, err)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "awaiting_plan_approval" {
+		t.Fatalf("run changed: %+v %v", run, err)
+	}
+}
+
+type cancelStub struct {
+	cancel func()
+	err    error
+}
+
+func (s *cancelStub) Run(ctx context.Context, _ opencode.RunConfig) (opencode.Outcome, error) {
+	s.cancel()
+	return opencode.Outcome{}, s.err
+}
+
+func TestPlanRunCancelledContextBlocks(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	runDir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	stub := &cancelStub{cancel: cancel, err: errors.New("agent down")}
+	_, err := orchestrator.PlanRun(ctx, db, stub, plannerReq(runDir))
+	if err == nil || !strings.Contains(err.Error(), "agent down") {
+		t.Fatalf("expected agent error, got %v", err)
+	}
+	run, rerr := db.GetRun(context.Background(), db, "run-1")
+	if rerr != nil || run.Status != "blocked" {
+		t.Fatalf("run not blocked after cancel: %+v %v", run, rerr)
+	}
+}
+
+func TestApprovePlanBindingMismatch(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, plannerReq(t.TempDir())); err != nil {
+		t.Fatal(err)
+	}
+	other := storage.Approval{
+		ID: "ap-foreign", RunID: "run-1", Kind: "plan_approval",
+		Payload: `{"plan_version_id":"plan-other"}`, Risk: "scope",
+		ExpiresAt: "2100-01-01T00:00:00Z",
+	}
+	if err := db.CreateApproval(ctx, db, other); err != nil {
+		t.Fatal(err)
+	}
+	err := orchestrator.ApprovePlan(ctx, db, testClock(), "run-1", "ap-foreign", "owner", true, "x", "c")
+	if err == nil || !strings.Contains(err.Error(), "plan version") {
+		t.Fatalf("expected version binding rejection, got %v", err)
+	}
+}
+
+func TestApprovePlanExpiryBlocks(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateRun(ctx, conn, "run-1", "awaiting_plan_approval", "h", "p"); err != nil {
+			return err
+		}
+		if err := db.UpdateRun(ctx, conn, "run-1", "awaiting_plan_approval", "pv-1", ""); err != nil {
+			return err
+		}
+		return db.CreateApproval(ctx, conn, storage.Approval{
+			ID: "ap-old", RunID: "run-1", Kind: "plan_approval",
+			Payload: `{"plan_version_id":"pv-1"}`, Risk: "scope",
+			ExpiresAt: "2020-01-01T00:00:00Z",
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err := orchestrator.ApprovePlan(ctx, db, testClock(), "run-1", "ap-old", "owner", true, "late", "c")
+	if err == nil || !strings.Contains(err.Error(), "expired") {
+		t.Fatalf("expected expiry rejection, got %v", err)
+	}
+	run, rerr := db.GetRun(ctx, db, "run-1")
+	if rerr != nil || run.Status != "blocked" {
+		t.Fatalf("run not blocked: %+v %v", run, rerr)
+	}
+	appr, aerr := db.GetApproval(ctx, db, "ap-old")
+	if aerr != nil || appr.Status != "expired" {
+		t.Fatalf("approval not expired: %+v %v", appr, aerr)
+	}
+}
+
+func TestPlanRunRelativeRunDir(t *testing.T) {
+	// No t.Parallel: this test changes the process working directory.
+	base := t.TempDir()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(base); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(cwd) }()
+
+	db := plannerDB(t)
+	ctx := context.Background()
+	stub := &stubRunner{outcome: okOutcome(plannerPlan)}
+	req := plannerReq(filepath.Join("runs", "rel"))
+	if _, err := orchestrator.PlanRun(ctx, db, stub, req); err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(stub.last.Message) && !strings.Contains(stub.last.Message, base) {
+		t.Fatalf("agent message must reference absolute prompt path: %q", stub.last.Message)
+	}
+	abs, _ := filepath.Abs(filepath.Join("runs", "rel", "prompts", "plan.md"))
+	if _, err := os.Stat(abs); err != nil {
+		t.Fatalf("prompt file missing at %s: %v", abs, err)
+	}
+}
+
+func TestPlanRunAdoptsLegacyRunWithoutHash(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return db.CreateRun(ctx, conn, "run-1", "created", "", "prd.md")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := plannerReq(t.TempDir())
+	if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req); err != nil {
+		t.Fatalf("legacy run without hash must be adopted: %v", err)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.PRDHash == "" {
+		t.Fatalf("hash not adopted: %+v %v", run, err)
+	}
+}

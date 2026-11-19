@@ -34,9 +34,10 @@ func leaseExpired(expiresAt string, now time.Time) bool {
 }
 
 // AcquireLease claims the task for attemptID, or takes over when the
-// previous lease was released or expired. The token must be greater than
-// any token the caller has seen for this task: a stale worker holding an
-// old token can never commit over a newer attempt (fencing).
+// previous lease was released or expired. Fencing is enforced on the
+// token: it must be strictly greater than the stored token, so a stale
+// worker holding an old token can never commit over a newer attempt.
+// Call inside the same transaction as the attempt creation.
 func (db *DB) AcquireLease(ctx context.Context, conn Conn, taskID, attemptID, owner string, token int64, ttl time.Duration) error {
 	now := db.clock.Now().UTC()
 	var task string
@@ -61,6 +62,9 @@ func (db *DB) AcquireLease(ctx context.Context, conn Conn, taskID, attemptID, ow
 		return fmt.Errorf("storage: read lease: %w", err)
 	}
 	if released.Valid || leaseExpired(expires, now) {
+		if token <= curToken {
+			return fmt.Errorf("%w: stored token %d, got %d", ErrLeaseMismatch, curToken, token)
+		}
 		_, err := conn.ExecContext(ctx,
 			`UPDATE leases SET token = ?, attempt_id = ?, owner = ?,
 			 acquired_at = ?, expires_at = ?, released_at = NULL WHERE task_id = ?`,

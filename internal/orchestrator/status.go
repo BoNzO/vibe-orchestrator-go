@@ -29,13 +29,17 @@ const (
 // runTransitions lists every legal move. Terminal states
 // (completed, failed, cancelled) have no outgoing edge: a terminal run
 // never resumes, only a new run or an explicit versioned operation does.
+// "completed" is deliberately absent: it is only reachable through
+// CompleteRunTransition, which enforces the final gate. "blocked" is
+// reachable from awaiting_plan_approval so an expired or rejected plan
+// approval lands in a resumable state instead of vanishing.
 var runTransitions = map[RunStatus][]RunStatus{
 	RunCreated:              {RunPlanning, RunFailed, RunCancelled},
 	RunPlanning:             {RunAwaitingPlanApproval, RunReady, RunBlocked, RunFailed, RunCancelled},
-	RunAwaitingPlanApproval: {RunReady, RunCancelled},
+	RunAwaitingPlanApproval: {RunReady, RunCancelled, RunBlocked},
 	RunReady:                {RunRunning, RunCancelled},
 	RunRunning:              {RunVerifying, RunPaused, RunAwaitingHuman, RunBlocked, RunFailed, RunCancelled},
-	RunVerifying:            {RunCompleted, RunBlocked, RunFailed, RunCancelled},
+	RunVerifying:            {RunBlocked, RunFailed, RunCancelled},
 	RunPaused:               {RunRunning, RunCancelled},
 	RunAwaitingHuman:        {RunRunning, RunFailed, RunCancelled},
 	RunBlocked:              {RunRunning, RunFailed, RunCancelled},
@@ -87,14 +91,16 @@ const (
 	TaskSkipped   TaskStatus = "skipped"
 )
 
-// taskTransitions lists every legal move. Approved, failed and skipped are
-// terminal: rework of approved work needs a new plan version, never a
-// silent reopen.
+// taskTransitions lists every legal move. "approved" is deliberately
+// absent: it is only reachable through ApproveTaskTransition, which
+// enforces gate, verdict, evidence and findings. Approved, failed and
+// skipped are terminal: rework of approved work needs a new plan version,
+// never a silent reopen.
 var taskTransitions = map[TaskStatus][]TaskStatus{
 	TaskPending:   {TaskReady, TaskSkipped, TaskFailed},
 	TaskReady:     {TaskRunning, TaskSkipped, TaskBlocked, TaskFailed},
-	TaskRunning:   {TaskVerifying, TaskBlocked, TaskFailed},
-	TaskVerifying: {TaskApproved, TaskRework, TaskBlocked, TaskFailed},
+	TaskRunning:   {TaskVerifying, TaskRework, TaskBlocked, TaskFailed},
+	TaskVerifying: {TaskRework, TaskBlocked, TaskFailed},
 	TaskRework:    {TaskReady, TaskBlocked, TaskFailed},
 	TaskBlocked:   {TaskReady, TaskSkipped, TaskFailed},
 }
@@ -121,4 +127,29 @@ func IsTerminalRun(s RunStatus) bool {
 // IsTerminalTask reports terminal task states.
 func IsTerminalTask(s TaskStatus) bool {
 	return s == TaskApproved || s == TaskFailed || s == TaskSkipped
+}
+
+// ApproveTaskTransition is the only path to TaskApproved: the task must be
+// verifying and the independent approval gate must pass. Generic
+// TransitionTask calls can never approve, by construction.
+func ApproveTaskTransition(from TaskStatus, in ApprovalInput) error {
+	if from != TaskVerifying {
+		return TransitionError{Kind: "task", From: string(from), To: string(TaskApproved), Want: []string{string(TaskVerifying)}}
+	}
+	return CanApproveTask(in)
+}
+
+// CompleteRunTransition is the only path to RunCompleted: the run must be
+// verifying, every in-scope task approved, and the final gate green.
+func CompleteRunTransition(from RunStatus, allApproved, finalGatePassed bool) error {
+	if from != RunVerifying {
+		return TransitionError{Kind: "run", From: string(from), To: string(RunCompleted), Want: []string{string(RunVerifying)}}
+	}
+	if !allApproved {
+		return TransitionError{Kind: "run", From: string(from), To: string(RunCompleted), Want: []string{"all tasks approved"}}
+	}
+	if !finalGatePassed {
+		return TransitionError{Kind: "run", From: string(from), To: string(RunCompleted), Want: []string{"final gate passed"}}
+	}
+	return nil
 }

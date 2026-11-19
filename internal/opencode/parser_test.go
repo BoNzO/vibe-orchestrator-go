@@ -82,6 +82,21 @@ func TestParseStreamRejectsIncomplete(t *testing.T) {
 	}
 }
 
+func TestParseStreamRejectsMalformedError(t *testing.T) {
+	t.Parallel()
+	// A malformed error event must fail closed, even with a later stop.
+	stream := `{"type":"step_start","sessionID":"ses_x","part":{"type":"step-start"}}` + "\n" +
+		`{"type":"error","sessionID":"ses_x","error":"boom"}` + "\n" +
+		`{"type":"step_finish","sessionID":"ses_x","part":{"type":"step-finish","reason":"stop"}}` + "\n"
+	res, err := opencode.ParseStream(strings.NewReader(stream), 0)
+	if err == nil {
+		t.Fatal("expected malformed error event to fail the run")
+	}
+	if len(res.Errors) != 1 {
+		t.Fatalf("errors: %+v", res.Errors)
+	}
+}
+
 func TestParseStreamOutputCap(t *testing.T) {
 	t.Parallel()
 	if _, err := opencode.ParseStream(strings.NewReader(sessionFixture), 10); err != opencode.ErrOutputCap {

@@ -1,0 +1,198 @@
+package gates
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"hash"
+	"io"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/fsx"
+)
+
+// tailHash hashes the full stream while retaining only the last cap bytes.
+type tailHash struct {
+	cap int
+	buf []byte
+	sum hash.Hash
+}
+
+func (t *tailHash) Write(p []byte) (int, error) {
+	if t.sum == nil {
+		t.sum = sha256.New()
+	}
+	_, _ = t.sum.Write(p)
+	t.buf = append(t.buf, p...)
+	if t.cap > 0 && len(t.buf) > t.cap {
+		t.buf = append([]byte(nil), t.buf[len(t.buf)-t.cap:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tailHash) digest() string {
+	if t.sum == nil {
+		sum := sha256.Sum256(nil)
+		return hex.EncodeToString(sum[:])
+	}
+	return hex.EncodeToString(t.sum.Sum(nil))
+}
+
+func (t *tailHash) tailString(n int) string {
+	if len(t.buf) <= n {
+		return string(t.buf)
+	}
+	return string(t.buf[len(t.buf)-n:])
+}
+
+// writeBounded copies r to w, failing once more than max bytes flow.
+func writeBounded(r io.Reader, w io.Writer, max int64) (int64, error) {
+	var total int64
+	buf := make([]byte, 32*1024)
+	for {
+		n, rerr := r.Read(buf)
+		if n > 0 {
+			total += int64(n)
+			if total > max {
+				return total, fmt.Errorf("gates: output exceeds %d bytes", max)
+			}
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return total, werr
+			}
+		}
+		if rerr == io.EOF {
+			return total, nil
+		}
+		if rerr != nil {
+			return total, rerr
+		}
+	}
+}
+
+// WorktreeChanges is the uncommitted state of the workspace: every path
+// below is repo-relative, forward-slash separated.
+type WorktreeChanges struct {
+	Modified  []string
+	Untracked []string
+	Deleted   []string
+}
+
+// All returns the deduplicated sorted union of changed paths.
+func (c WorktreeChanges) All() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, p := range append(append(append([]string{}, c.Modified...), c.Untracked...), c.Deleted...) {
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// CollectChanges snapshots `git status` in workDir. The workspace must be
+// a git repository; anything else is an infrastructure error.
+func CollectChanges(workDir string) (WorktreeChanges, error) {
+	var changes WorktreeChanges
+	// --untracked-files=all lists untracked files individually instead of
+	// collapsing whole directories into "dir/".
+	out, err := exec.Command("git", "-C", workDir, "status", "--porcelain=v1", "--untracked-files=all").Output()
+	if err != nil {
+		return changes, fmt.Errorf("gates: git status in %q: %w", workDir, err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if len(line) < 4 {
+			continue
+		}
+		xy, rest := line[:2], strings.TrimSpace(line[3:])
+		if i := strings.Index(rest, " -> "); i >= 0 {
+			rest = rest[i+4:]
+		}
+		path, err := unquotePath(rest)
+		if err != nil {
+			return changes, err
+		}
+		switch {
+		case xy == "??":
+			changes.Untracked = append(changes.Untracked, path)
+		case strings.Contains(xy, "D"):
+			changes.Deleted = append(changes.Deleted, path)
+		default:
+			changes.Modified = append(changes.Modified, path)
+		}
+	}
+	sort.Strings(changes.Modified)
+	sort.Strings(changes.Untracked)
+	sort.Strings(changes.Deleted)
+	return changes, nil
+}
+
+// unquotePath decodes the C-style quoting git uses for unusual paths.
+func unquotePath(p string) (string, error) {
+	if !strings.HasPrefix(p, `"`) {
+		return filepath.ToSlash(p), nil
+	}
+	unq, err := strconv.Unquote(p)
+	if err != nil {
+		return "", fmt.Errorf("gates: unparseable git path %q", p)
+	}
+	return filepath.ToSlash(unq), nil
+}
+
+// ValidateDiff enforces the claiming contract: every actual change must be
+// claimed by the developer result and every claimed file must exist in the
+// worktree, with all paths contained in the workspace and outside reserved
+// directories. Extra work or lies both fail the attempt.
+func ValidateDiff(workDir string, changes WorktreeChanges, claimed []string) error {
+	actual := changes.All()
+	for _, p := range actual {
+		if _, err := fsx.Contain(workDir, p); err != nil {
+			return fmt.Errorf("gates: change escapes workspace: %w", err)
+		}
+		if err := contracts.ValidateWorkspacePath(p); err != nil {
+			return fmt.Errorf("gates: forbidden change: %w", err)
+		}
+	}
+	have := map[string]bool{}
+	for _, p := range claimed {
+		if err := contracts.ValidateWorkspacePath(p); err != nil {
+			return fmt.Errorf("gates: forbidden claim: %w", err)
+		}
+		have[p] = true
+	}
+	want := map[string]bool{}
+	for _, p := range actual {
+		want[p] = true
+	}
+	var undeclared, missing []string
+	for _, p := range actual {
+		if !have[p] {
+			undeclared = append(undeclared, p)
+		}
+	}
+	for _, p := range claimed {
+		if !want[p] {
+			missing = append(missing, p)
+		}
+	}
+	if len(undeclared) > 0 || len(missing) > 0 {
+		return fmt.Errorf("gates: diff mismatch: undeclared=%v missing=%v", undeclared, missing)
+	}
+	return nil
+}
+
+// CommandJSON renders argv for audit rows.
+func CommandJSON(cmd []string) string {
+	raw, err := json.Marshal(cmd)
+	if err != nil {
+		return "[]"
+	}
+	return string(raw)
+}

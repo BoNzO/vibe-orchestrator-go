@@ -22,7 +22,7 @@ const validPlan = `{
      "verification": ["vibe doctor"]},
     {"id": "t2", "title": "Snapshot", "description": "Snapshot PRD",
      "depends_on": ["t1"], "requirement_ids": ["FR-02"],
-     "acceptance_criteria": ["hash stored"], "expected_files": [".vibe/state.db"],
+     "acceptance_criteria": ["hash stored"], "expected_files": ["docs/plan.md"],
      "verification": ["vibe status"]}
   ],
   "risks": ["drift"],
@@ -57,6 +57,45 @@ func TestDecodePlanRejects(t *testing.T) {
 	for name, doc := range cases {
 		if _, err := contracts.DecodePlan([]byte(doc)); err == nil {
 			t.Errorf("%s: expected rejection", name)
+		}
+	}
+}
+
+func TestDecodePlanRejectsUnmappedRequirement(t *testing.T) {
+	t.Parallel()
+	// FR-02 is declared but no task maps it: coverage must fail.
+	doc := strings.Replace(validPlan, `"requirement_ids": ["FR-02"]`, `"requirement_ids": ["FR-01"]`, 1)
+	if _, err := contracts.DecodePlan([]byte(doc)); err == nil {
+		t.Fatal("expected rejection of unmapped requirement")
+	}
+}
+
+func TestDecodePlanRejectsUnsafePaths(t *testing.T) {
+	t.Parallel()
+	for name, path := range map[string]string{
+		"absolute":      "/etc/passwd",
+		"traversal":     "../escape.txt",
+		"git metadata":  ".git/config",
+		"runtime state": ".vibe/state.db",
+		"empty":         "",
+	} {
+		doc := strings.Replace(validPlan, `"expected_files": ["vibe.yaml"]`, `"expected_files": ["`+path+`"]`, 1)
+		if _, err := contracts.DecodePlan([]byte(doc)); err == nil {
+			t.Errorf("%s: expected rejection of %q", name, path)
+		}
+	}
+}
+
+func TestValidateWorkspacePath(t *testing.T) {
+	t.Parallel()
+	for _, ok := range []string{"a.go", "cmd/vibe/main.go", "docs/plan.md", "./x.txt"} {
+		if err := contracts.ValidateWorkspacePath(ok); err != nil {
+			t.Errorf("%q should be valid: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "/abs", "../up", "a/../../b", ".git/x", ".vibe/db", "a//b", "a/"} {
+		if err := contracts.ValidateWorkspacePath(bad); err == nil {
+			t.Errorf("%q should be rejected", bad)
 		}
 	}
 }
@@ -137,6 +176,64 @@ func TestExtractRequirementIDs(t *testing.T) {
 	}
 }
 
+// Technical tokens that look like IDs must never become requirements.
+func TestExtractIgnoresTechnicalTokens(t *testing.T) {
+	t.Parallel()
+	md := "SHA-256 hash, ISO-8601 dates, RFC-2119 wording, UTF-8 text, FR-1 short, F-01 short\n| FR-01 | real |\n"
+	got := contracts.ExtractRequirementIDs(md)
+	if len(got) != 1 || got[0] != "FR-01" {
+		t.Fatalf("expected only [FR-01], got %v", got)
+	}
+}
+
+// The shipped PRDs must extract exactly the FR/NFR set, no more.
+func TestExtractRealPRDs(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"en", "it"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "docs", lang, "PRD.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := contracts.ExtractRequirementIDs(string(data))
+		for _, tech := range []string{"SHA-256"} {
+			for _, id := range got {
+				if id == tech {
+					t.Fatalf("docs/%s/PRD.md: technical token %s extracted", lang, tech)
+				}
+			}
+		}
+		var fr, nfr int
+		for _, id := range got {
+			switch {
+			case strings.HasPrefix(id, "FR-"):
+				fr++
+			case strings.HasPrefix(id, "NFR-"):
+				nfr++
+			default:
+				t.Fatalf("docs/%s/PRD.md: unexpected prefix in %s", lang, id)
+			}
+		}
+		if fr != 15 || nfr != 8 {
+			t.Fatalf("docs/%s/PRD.md: expected 15 FR + 8 NFR, got %d + %d (%v)", lang, fr, nfr, got)
+		}
+	}
+}
+
+func TestExtractRequirementsTables(t *testing.T) {
+	t.Parallel()
+	md := "| ID | Priority | Requirement | Acceptance |\n|---|---|---|---|\n" +
+		"| FR-01 | P0 | Guided setup | init green |\n" +
+		"| FR-02 | P1 | Snapshots | hash stored |\n" +
+		"prose FR-03 without table text\n"
+	got := contracts.ExtractRequirements(md)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 table requirements, got %+v", got)
+	}
+	if got[0].ID != "FR-01" || got[0].Text != "Guided setup" || got[0].AcceptanceCriteria != "init green" {
+		t.Fatalf("canonical text: %+v", got[0])
+	}
+}
+
 func TestLoadConfigExample(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join("..", "..", "config", "orchestrator.example.yaml")
@@ -167,13 +264,20 @@ func TestLoadConfigRejects(t *testing.T) {
 		return out
 	}
 	cases := map[string]string{
-		"parallel tasks":   mutate("max_parallel_tasks: 1", "max_parallel_tasks: 4"),
-		"auto push":        mutate("auto_push: false", "auto_push: true"),
-		"public bind":      mutate("bind: 127.0.0.1", "bind: 0.0.0.0"),
-		"unknown field":    string(raw) + "\nbogus_field: true\n",
-		"multi document":   string(raw) + "\n---\nversion: 1\n",
-		"zero attempts":    mutate("max_attempts_per_task: 3", "max_attempts_per_task: 0"),
-		"missing gate cmd": mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: []"),
+		"parallel tasks":     mutate("max_parallel_tasks: 1", "max_parallel_tasks: 4"),
+		"auto push":          mutate("auto_push: false", "auto_push: true"),
+		"public bind":        mutate("bind: 127.0.0.1", "bind: 0.0.0.0"),
+		"unknown field":      string(raw) + "\nbogus_field: true\n",
+		"multi document":     string(raw) + "\n---\nversion: 1\n",
+		"zero attempts":      mutate("max_attempts_per_task: 3", "max_attempts_per_task: 0"),
+		"missing gate cmd":   mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: []"),
+		"gate without check": mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\"]"),
+		"gate disabled":      mutate("require_quality_gate: true", "require_quality_gate: false"),
+		"auth disabled":      mutate("require_auth_for_mutations: true", "require_auth_for_mutations: false"),
+		"empty env allow":    mutate("env_allowlist: [\"PATH\", \"HOME\", \"TMPDIR\", \"LANG\", \"OPENCODE_*\"]", "env_allowlist: []"),
+		"wildcard env":       mutate("\"OPENCODE_*\"", "\"*\""),
+		"absolute db path":   mutate("path: .vibe/state.db", "path: /tmp/state.db"),
+		"escaping db path":   mutate("path: .vibe/state.db", "path: ../state.db"),
 	}
 	// Writable-architect mutation needs its own replacement.
 	cases["writable X"] = strings.Replace(string(raw), "    read_only: true", "    read_only: false", 1)

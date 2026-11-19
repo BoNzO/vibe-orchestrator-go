@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"regexp"
 )
 
@@ -59,13 +60,16 @@ func strictDecode(data []byte, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return FieldError{Path: "$", Reason: "malformed JSON: " + err.Error()}
 	}
-	if dec.More() {
+	// dec.More is only meaningful inside arrays/objects; a second Decode
+	// against io.EOF is the reliable trailing-data check at top level.
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
 		return FieldError{Path: "$", Reason: "trailing data after JSON document"}
 	}
 	return nil
 }
 
-var requirementIDPattern = regexp.MustCompile(`^[A-Z]{2,}-[0-9]{2,}$`)
+var requirementIDPattern = regexp.MustCompile(`^(FR|NFR)-[0-9]{2,}$`)
 
 // ValidatePlan enforces structural and semantic rules. Cycle detection is
 // owned by the orchestrator DAG, which is the single place for graph logic.
@@ -84,7 +88,7 @@ func ValidatePlan(p Plan) error {
 	for i, r := range p.Requirements {
 		path := fmt.Sprintf("requirements[%d]", i)
 		if !requirementIDPattern.MatchString(r.ID) {
-			add(path+".id", "must match LETTERS-## (e.g. FR-01)")
+			add(path+".id", "must match FR-## or NFR-## (e.g. FR-01)")
 		}
 		if reqIDs[r.ID] {
 			add(path+".id", "duplicate requirement id")
@@ -141,8 +145,26 @@ func ValidatePlan(p Plan) error {
 		if len(t.ExpectedFiles) == 0 {
 			add(path+".expected_files", "at least one expected file is required")
 		}
+		for i, f := range t.ExpectedFiles {
+			if err := ValidateWorkspacePath(f); err != nil {
+				add(fmt.Sprintf("%s.expected_files[%d]", path, i), err.Error())
+			}
+		}
 		if len(t.Verification) == 0 {
 			add(path+".verification", "at least one verification step is required")
+		}
+	}
+	// Every plan requirement must be mapped to at least one task:
+	// declaring a requirement without implementing it fails coverage.
+	covered := map[string]bool{}
+	for _, t := range p.Tasks {
+		for _, rid := range t.RequirementIDs {
+			covered[rid] = true
+		}
+	}
+	for id := range reqIDs {
+		if !covered[id] {
+			add("tasks", "requirement "+id+" is declared but mapped to no task")
 		}
 	}
 	return errs.Valid()
@@ -174,6 +196,11 @@ func ValidateDeveloperResult(r DeveloperResult) error {
 	}
 	if r.Summary == "" {
 		add("summary", "must not be empty")
+	}
+	for i, f := range r.ChangedFiles {
+		if err := ValidateWorkspacePath(f); err != nil {
+			add(fmt.Sprintf("changed_files[%d]", i), err.Error())
+		}
 	}
 	if r.SessionID == "" {
 		add("session_id", "must not be empty")

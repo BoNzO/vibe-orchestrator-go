@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
@@ -48,7 +49,7 @@ func Open(path string, c clock.Clock) (*DB, error) {
 	if c == nil {
 		c = clock.System{}
 	}
-	dsn := "file:" + path +
+	dsn := "file:" + escapeDSNPath(path) +
 		"?_pragma=foreign_keys(1)" +
 		"&_pragma=journal_mode(WAL)" +
 		"&_pragma=busy_timeout(5000)" +
@@ -103,8 +104,27 @@ func (db *DB) Transact(ctx context.Context, fn func(context.Context, Conn) error
 	return nil
 }
 
+// escapeDSNPath escapes the characters that would otherwise terminate the
+// SQLite URI path: '?' starts the query string, '#' the fragment, and '%'
+// is the escape itself. Spaces are legal unescaped in SQLite URIs.
+func escapeDSNPath(path string) string {
+	return strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(path)
+}
+
+// Now returns the current UTC time for callers that need a clock outside
+// transactions, such as approval expiry computation.
+func (db *DB) Now() time.Time {
+	return db.clock.Now().UTC()
+}
+
+// timestampFormat is fixed-width RFC3339 with nanoseconds always present,
+// so lexical ordering of stored timestamps matches chronological order.
+// time.RFC3339Nano omits trailing zeros and would misorder "…:00Z" after
+// "…:00.5Z".
+const timestampFormat = "2006-01-02T15:04:05.000000000Z07:00"
+
 func (db *DB) now() string {
-	return db.clock.Now().UTC().Format(time.RFC3339Nano)
+	return db.clock.Now().UTC().Format(timestampFormat)
 }
 
 func nullIfEmpty(s string) sql.NullString {

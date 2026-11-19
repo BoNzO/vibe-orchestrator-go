@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 var requiredFiles = []string{
@@ -206,5 +208,50 @@ func TestPRDSpecificationPresent(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "config", "orchestrator.example.yaml")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func agentPermission(t *testing.T, root, name string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, ".opencode", "agents", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if !strings.HasPrefix(text, "---\n") {
+		t.Fatalf("%s: missing frontmatter", name)
+	}
+	end := strings.Index(text[len("---\n"):], "\n---")
+	if end < 0 {
+		t.Fatalf("%s: unterminated frontmatter", name)
+	}
+	fm := text[len("---\n") : len("---\n")+end]
+	var doc struct {
+		Permission map[string]any `yaml:"permission"`
+	}
+	if err := yaml.Unmarshal([]byte(fm), &doc); err != nil {
+		t.Fatalf("%s: invalid frontmatter: %v", name, err)
+	}
+	return doc.Permission
+}
+
+// TestAgentReadOnlyPermissions pins the least-privilege contract: X and R
+// agents must deny edits, and the developer must deny arbitrary shell.
+func TestAgentReadOnlyPermissions(t *testing.T) {
+	t.Parallel()
+	root := repoRoot(t)
+	for _, name := range []string{"architect.md", "code-reviewer.md", "explore.md"} {
+		perm := agentPermission(t, root, name)
+		if perm["edit"] != "deny" {
+			t.Errorf("%s: edit must be deny, got %v", name, perm["edit"])
+		}
+	}
+	dev := agentPermission(t, root, "developer.md")
+	bash, ok := dev["bash"].(map[string]any)
+	if !ok {
+		t.Fatal("developer.md: bash allowlist missing")
+	}
+	if bash["*"] != "deny" {
+		t.Errorf("developer.md: bash \"*\" must be deny, got %v", bash["*"])
 	}
 }

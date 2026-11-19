@@ -22,8 +22,8 @@ func TestRunTransitions(t *testing.T) {
 		{"paused", "running"},
 		{"awaiting_human", "running"},
 		{"blocked", "running"},
-		{"verifying", "completed"},
 		{"verifying", "blocked"},
+		{"awaiting_plan_approval", "blocked"},
 		{"running", "cancelled"},
 		{"blocked", "cancelled"},
 	}
@@ -36,6 +36,7 @@ func TestRunTransitions(t *testing.T) {
 		{"created", "ready"},
 		{"created", "completed"},
 		{"planning", "completed"},
+		{"verifying", "completed"},
 		{"ready", "ready"},
 		{"running", "ready"},
 		{"completed", "running"},
@@ -64,7 +65,7 @@ func TestTaskTransitions(t *testing.T) {
 		{"pending", "ready"},
 		{"ready", "running"},
 		{"running", "verifying"},
-		{"verifying", "approved"},
+		{"running", "rework"},
 		{"verifying", "rework"},
 		{"rework", "ready"},
 		{"verifying", "blocked"},
@@ -77,9 +78,12 @@ func TestTaskTransitions(t *testing.T) {
 			t.Errorf("%s -> %s should be legal: %v", l[0], l[1], err)
 		}
 	}
+	// Approval and completion bypass the generic machine on purpose:
+	// they are only reachable through their guarded transitions.
 	illegal := [][2]orchestrator.TaskStatus{
 		{"pending", "running"},
 		{"pending", "approved"},
+		{"verifying", "approved"},
 		{"verifying", "ready"},
 		{"approved", "rework"},
 		{"approved", "ready"},

@@ -4,6 +4,10 @@ opencode:
   executable: opencode
   timeout: 45m
   max_output_bytes: 10485760
+  # Explicit allowlist: the child environment is built ONLY from these.
+  # Never use "*": it would leak every secret. Add provider credentials
+  # explicitly (e.g. OPENCODE_API_KEY) only where the model needs them.
+  env_allowlist: ["PATH", "HOME", "TMPDIR", "LANG", "OPENCODE_*"]
 agents:
   architect:
     name: architect

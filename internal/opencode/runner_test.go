@@ -57,9 +57,14 @@ func TestRunSuccess(t *testing.T) {
 	bin := buildFake(t)
 	cfg := baseConfig(bin)
 	cfg.Env = append(cfg.Env, "FAKECLI_MODE=ok")
+	var pid int
+	cfg.OnStart = func(p int) { pid = p }
 	out, err := opencode.Run(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if out.PID <= 0 || out.PID != pid {
+		t.Fatalf("pid not recorded: %+v", out)
 	}
 	if out.ExitCode != 0 || out.TimedOut || out.Cancelled {
 		t.Fatalf("unexpected outcome: %+v", out)
@@ -175,6 +180,42 @@ func TestRunTimeout(t *testing.T) {
 	}
 }
 
+func TestRunGrandchildTimeout(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("sleep not available")
+	}
+	bin := buildFake(t)
+	cfg := baseConfig(bin)
+	cfg.Env = append(cfg.Env, "FAKECLI_MODE=grandchild")
+	cfg.Timeout = 500 * time.Millisecond
+	start := time.Now()
+	out, err := opencode.Run(context.Background(), cfg)
+	if err == nil || !out.TimedOut {
+		t.Fatalf("expected timeout, got %+v %v", out, err)
+	}
+	if time.Since(start) > 30*time.Second {
+		t.Fatal("timeout took too long: kill failed")
+	}
+}
+
+func TestBuildEnv(t *testing.T) {
+	// No t.Parallel: Setenv forbids it.
+	t.Setenv("VIBE_TEST_BUILD_KEEP", "yes")
+	t.Setenv("VIBE_TEST_BUILD_DROP", "no")
+	got := opencode.BuildEnv([]string{"VIBE_TEST_BUILD_KEEP"}, "EXTRA_ADDED=1", "VIBE_TEST_BUILD_KEEP=override")
+	joined := strings.Join(got, "\n")
+	if !strings.Contains(joined, "VIBE_TEST_BUILD_KEEP=yes") {
+		t.Fatalf("allowlist lost: %v", got)
+	}
+	if strings.Contains(joined, "VIBE_TEST_BUILD_DROP") || strings.Contains(joined, "override") {
+		t.Fatalf("leak or override: %v", got)
+	}
+	if !strings.Contains(joined, "EXTRA_ADDED=1") {
+		t.Fatalf("extra missing: %v", got)
+	}
+}
+
 func TestRunValidation(t *testing.T) {
 	t.Parallel()
 	bin := buildFake(t)
@@ -182,6 +223,11 @@ func TestRunValidation(t *testing.T) {
 	cfg.Agent = ""
 	if _, err := opencode.Run(context.Background(), cfg); err == nil {
 		t.Fatal("expected empty agent rejection")
+	}
+	cfg = baseConfig(bin)
+	cfg.Env = nil
+	if _, err := opencode.Run(context.Background(), cfg); err == nil {
+		t.Fatal("expected nil environment rejection: fail closed, never inherit")
 	}
 	cfg = baseConfig(bin)
 	cfg.WorkDir = filepath.Join(t.TempDir(), "missing")

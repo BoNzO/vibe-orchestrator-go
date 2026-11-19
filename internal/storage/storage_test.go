@@ -329,3 +329,132 @@ func TestAttemptGateReviewBudgetFlow(t *testing.T) {
 		t.Fatalf("unexpected task: %+v %v", task, err)
 	}
 }
+
+func TestForwardDependenciesPersist(t *testing.T) {
+	t.Parallel()
+	db, _ := openMigrated(t)
+	ctx := context.Background()
+
+	plan := samplePlan()
+	// t1 depends on t2, declared later: legal in a plan, must persist.
+	plan.Tasks[0].DependsOn = []string{"t2"}
+	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateRun(ctx, conn, "run-1", "created", "h", "p"); err != nil {
+			return err
+		}
+		if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
+			return err
+		}
+		return db.CreateTasks(ctx, conn, "run-1", "pv-1", "pending", plan.Tasks)
+	})
+	if err != nil {
+		t.Fatalf("forward dependency must persist: %v", err)
+	}
+	deps, err := db.TaskDependencies(ctx, db, "run-1")
+	if err != nil || len(deps["t1"]) != 1 || deps["t1"][0] != "t2" {
+		t.Fatalf("deps: %v %v", deps, err)
+	}
+}
+
+func TestLeaseTokenMonotonic(t *testing.T) {
+	t.Parallel()
+	db, _ := openMigrated(t)
+	ctx := context.Background()
+
+	setup := func(ctx context.Context, conn storage.Conn) error {
+		plan := samplePlan()
+		if err := db.CreateRun(ctx, conn, "run-1", "running", "h", "p"); err != nil {
+			return err
+		}
+		if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
+			return err
+		}
+		return db.CreateTasks(ctx, conn, "run-1", "pv-1", "running", plan.Tasks[:1])
+	}
+	if err := db.Transact(ctx, setup); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AcquireLease(ctx, db, "t1", "att-1", "engine", 2, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReleaseLease(ctx, db, "t1", 2); err != nil {
+		t.Fatal(err)
+	}
+	// A stale worker with an equal or lower token cannot take over.
+	for _, token := range []int64{2, 1} {
+		if err := db.AcquireLease(ctx, db, "t1", "att-stale", "engine", token, time.Hour); err == nil {
+			t.Fatalf("token %d must be rejected after token 2", token)
+		}
+	}
+	if err := db.AcquireLease(ctx, db, "t1", "att-2", "engine", 3, time.Hour); err != nil {
+		t.Fatalf("higher token must win: %v", err)
+	}
+}
+
+func TestMigrationVersionsAndBackup(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.db")
+	db, err := storage.Open(path, fixedClock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// A pre-upgrade backup must exist and be a usable database.
+	backup := path + ".bak.1795089600"
+	bdb, err := storage.Open(backup, fixedClock())
+	if err != nil {
+		t.Fatalf("backup missing or unusable: %v", err)
+	}
+	defer func() { _ = bdb.Close() }()
+	var tables int
+	if err := bdb.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`).Scan(&tables); err != nil || tables != 1 {
+		t.Fatalf("backup is not a usable database: %d %v", tables, err)
+	}
+	// Review evidence round-trips through migration 0002.
+	ctx := context.Background()
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		plan := samplePlan()
+		if err := db.CreateRun(ctx, conn, "run-1", "running", "h", "p"); err != nil {
+			return err
+		}
+		if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
+			return err
+		}
+		return db.CreateTasks(ctx, conn, "run-1", "pv-1", "running", plan.Tasks[:1])
+	}); err != nil {
+		t.Fatal(err)
+	}
+	review := contracts.Review{
+		SchemaVersion: contracts.SchemaVersion, TaskID: "t1",
+		Verdict:             contracts.VerdictRework,
+		RequirementEvidence: map[string]string{"FR-01": "missing test"},
+		Rationale:           "add TestX",
+	}
+	if err := db.CreateReview(ctx, db, "rev-1", "run-1", "t1", "att-1", "R", review); err != nil {
+		t.Fatal(err)
+	}
+	var evidence string
+	err = db.QueryRowContext(ctx,
+		`SELECT requirement_evidence_json FROM reviews WHERE id = 'rev-1'`).Scan(&evidence)
+	if err != nil || evidence != `{"FR-01":"missing test"}` {
+		t.Fatalf("evidence: %q %v", evidence, err)
+	}
+}
+
+func TestOpenEscapedPath(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "we?ird #name.db")
+	db, err := storage.Open(path, fixedClock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(context.Background()); err != nil {
+		t.Fatalf("escaped path must migrate: %v", err)
+	}
+}
