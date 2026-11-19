@@ -2,8 +2,9 @@
 
 A task is done when ALL of the following hold:
 
-1. `make check` is green on a clean checkout (format, lint, types, tests,
-   secret scan, docs contract).
+1. `make check` is green on a clean checkout (format, build, vet, tests,
+   docs contract; optional local lint and scans). CI runs the pinned linter
+   and security scans.
 2. New behavior has automated tests, including at least one regression
    test for every fixed bug.
 3. Touched docs are updated: `README.md` (with "Last updated" date),

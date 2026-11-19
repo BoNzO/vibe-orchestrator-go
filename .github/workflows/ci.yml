@@ -16,6 +16,9 @@ jobs:
       - run: gofmt -l cmd internal tests | tee /tmp/fmt && test ! -s /tmp/fmt
       - run: go build ./...
       - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.63.4
       - run: go mod tidy && git diff --exit-code -- go.mod go.sum
       - run: go test -race -count=1 ./...
       # Pinned: latest govulncheck requires a newer Go than the CI toolchain.

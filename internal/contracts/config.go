@@ -184,6 +184,9 @@ func (c Config) Validate() error {
 		add("agents.developer.read_only", "developer Y must be allowed to write")
 	}
 	if c.Agents.Reviewer.Enabled == nil || *c.Agents.Reviewer.Enabled {
+		if c.Agents.Reviewer.Name != "" && c.Agents.Reviewer.Name == c.Agents.Architect.Name {
+			add("agents.reviewer.name", "reviewer and architect must have distinct names")
+		}
 		if c.Agents.Reviewer.Name == "" {
 			add("agents.reviewer.name", "must not be empty when reviewer is enabled")
 		}

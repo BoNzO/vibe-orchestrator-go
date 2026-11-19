@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/gates"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
@@ -116,13 +118,13 @@ func BuildApprovalInput(ctx context.Context, db *storage.DB, taskID, attemptID, 
 			if err := json.Unmarshal([]byte(r.Evidence), &ev); err != nil {
 				return fmt.Errorf("orchestrator: unreadable evidence for review %s: %w", r.ID, err)
 			}
-			for k, v := range ev {
-				if v != "" {
-					in.Evidence[k] = v
-				}
-			}
 			if r.Reviewer == xReviewer {
 				in.XVerdict = contracts.Verdict(r.Verdict)
+				for k, v := range ev {
+					if v != "" {
+						in.Evidence[k] = v
+					}
+				}
 				if in.XVerdict == contracts.VerdictApprove {
 					xSeen = true
 				}
@@ -171,11 +173,13 @@ func ApplyTaskApproval(ctx context.Context, db *storage.DB, taskID, attemptID st
 	})
 }
 
-// FinalGate is the recorded evidence of the final quality gate of a run.
+// FinalGate describes the command the orchestrator executes before
+// completing a run. Its outcome is never supplied by the caller.
 type FinalGate struct {
-	Command    string
-	ExitCode   int
-	OutputHash string
+	Command []string
+	WorkDir string
+	Timeout time.Duration
+	Env     []string
 }
 
 // ApplyReplanTransition is the only engine path back to planning: it
@@ -199,14 +203,20 @@ func ApplyReplanTransition(ctx context.Context, db *storage.DB, runID, reason, c
 }
 
 // ApplyRunCompletion is the only engine path to RunCompleted. It verifies
-// every in-scope task from the database (approved or skipped with an
-// explicit decision) and requires a green recorded final gate.
+// every task in the active plan (approved or skipped with an explicit
+// decision), executes the final gate, and records its real outcome.
 func ApplyRunCompletion(ctx context.Context, db *storage.DB, runID string, fg FinalGate, actor, corrID string) error {
-	if fg.ExitCode != 0 {
-		return fmt.Errorf("orchestrator: final gate failed (exit %d): %s", fg.ExitCode, fg.Command)
+	if err := gates.ValidateGateCommand(fg.Command); err != nil {
+		return err
 	}
-	if fg.OutputHash == "" {
-		return fmt.Errorf("orchestrator: final gate has no recorded output hash")
+	gateOutcome, err := gates.RunGate(ctx, gates.GateRequest{
+		Command: fg.Command, WorkDir: fg.WorkDir, Timeout: fg.Timeout, Env: fg.Env,
+	})
+	if err != nil {
+		return fmt.Errorf("orchestrator: final gate: %w", err)
+	}
+	if !gateOutcome.Passed {
+		return fmt.Errorf("orchestrator: final gate failed (exit %d): %v", gateOutcome.ExitCode, fg.Command)
 	}
 	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		run, err := db.GetRun(ctx, conn, runID)
@@ -217,15 +227,23 @@ func ApplyRunCompletion(ctx context.Context, db *storage.DB, runID string, fg Fi
 		if err != nil {
 			return err
 		}
-		if len(tasks) == 0 {
-			return fmt.Errorf("orchestrator: run %s has no tasks", runID)
+		if run.PlanVersionID == "" {
+			return fmt.Errorf("orchestrator: run %s has no active plan", runID)
 		}
 		allDone := true
+		activeCount := 0
 		for _, t := range tasks {
+			if t.PlanVersionID != run.PlanVersionID {
+				continue
+			}
+			activeCount++
 			if TaskStatus(t.Status) != TaskApproved && TaskStatus(t.Status) != TaskSkipped {
 				allDone = false
 				break
 			}
+		}
+		if activeCount == 0 {
+			return fmt.Errorf("orchestrator: run %s has no tasks in active plan", runID)
 		}
 		if err := CompleteRunTransition(RunStatus(run.Status), allDone, true); err != nil {
 			return err
@@ -234,7 +252,7 @@ func ApplyRunCompletion(ctx context.Context, db *storage.DB, runID string, fg Fi
 			return err
 		}
 		payload, _ := json.Marshal(map[string]string{
-			"final_gate": fg.Command, "output_hash": fg.OutputHash,
+			"final_gate": gates.CommandJSON(fg.Command), "output_hash": gateOutcome.OutputHash,
 		})
 		return db.AppendEvent(ctx, conn, runID, "", "run.completed", actor, string(payload), corrID)
 	})

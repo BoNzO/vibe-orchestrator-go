@@ -2,8 +2,10 @@ package orchestrator_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +26,28 @@ func jsonUnmarshal(data []byte, v any) error {
 const plannerPRD = "| FR-01 | Guided setup | init and doctor pass |\n| FR-02 | Snapshots | hash recorded |\n"
 
 const plannerPlan = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"Guided setup","acceptance_criteria":"init green"},{"id":"FR-02","text":"Snapshots","acceptance_criteria":"hash stored"}],"tasks":[{"id":"t1","title":"Setup","description":"Set up","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["doctor green"],"expected_files":["vibe.yaml"],"verification":["vibe doctor"]},{"id":"t2","title":"Snapshot","description":"Snapshot PRD","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["hash stored"],"expected_files":["docs/plan.md"],"verification":["vibe status"]}],"risks":[],"open_questions":[]}`
+
+func runtimeID(runID string, version int, taskID string) string {
+	return fmt.Sprintf("r%s.v%d.t%s", base64.RawURLEncoding.EncodeToString([]byte(runID)),
+		version, base64.RawURLEncoding.EncodeToString([]byte(taskID)))
+}
+
+func TestPlanRunTaskIDsAreScopedToRun(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	for _, runID := range []string{"run-1", "run-2"} {
+		req := plannerReq(t.TempDir())
+		req.RunID = runID
+		res, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req)
+		if err != nil {
+			t.Fatalf("plan %s: %v", runID, err)
+		}
+		if len(res.Order) != 2 || res.Order[0] != runtimeID(runID, 1, "t1") {
+			t.Fatalf("wrong runtime task ids for %s: %v", runID, res.Order)
+		}
+	}
+}
 
 type stubRunner struct {
 	outcome opencode.Outcome
@@ -109,7 +133,7 @@ func TestPlanRunHappyWithApproval(t *testing.T) {
 	if res.Version != 1 || res.PlanVersionID == "" || res.ApprovalID == "" {
 		t.Fatalf("result: %+v", res)
 	}
-	if len(res.Order) != 2 || res.Order[0] != "t1" {
+	if len(res.Order) != 2 || res.Order[0] != runtimeID("run-1", 1, "t1") {
 		t.Fatalf("order: %v", res.Order)
 	}
 	run, err := db.GetRun(ctx, db, "run-1")
@@ -123,11 +147,11 @@ func TestPlanRunHappyWithApproval(t *testing.T) {
 		t.Fatal("missing PRD hash")
 	}
 	tasks, err := db.ListTasks(ctx, db, "run-1")
-	if err != nil || len(tasks) != 2 || tasks[0].ID != "t1" || tasks[1].ID != "t2" {
+	if err != nil || len(tasks) != 2 || tasks[0].ID != runtimeID("run-1", 1, "t1") || tasks[1].ID != runtimeID("run-1", 1, "t2") {
 		t.Fatalf("tasks: %+v %v", tasks, err)
 	}
 	deps, err := db.TaskDependencies(ctx, db, "run-1")
-	if err != nil || len(deps["t2"]) != 1 || deps["t2"][0] != "t1" {
+	if err != nil || len(deps[runtimeID("run-1", 1, "t2")]) != 1 || deps[runtimeID("run-1", 1, "t2")][0] != runtimeID("run-1", 1, "t1") {
 		t.Fatalf("deps: %v %v", deps, err)
 	}
 	ids, err := db.RequirementIDs(ctx, db, "run-1")
@@ -610,7 +634,7 @@ func TestRequestReplan(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-			return db.UpdateTaskStatus(ctx, conn, "t1", "blocked", 1)
+			return db.UpdateTaskStatus(ctx, conn, runtimeID("run-1", 1, "t1"), "blocked", 1)
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -633,7 +657,7 @@ func TestRequestReplan(t *testing.T) {
 			}
 			seen[tk.ID] = true
 		}
-		if !seen["v2-a1"] || !seen["t1"] {
+		if !seen[runtimeID("run-1", 2, "a1")] || !seen[runtimeID("run-1", 1, "t1")] {
 			t.Fatalf("expected namespaced v2 tasks plus v1 history, got %v", seen)
 		}
 		run, err := db.GetRun(ctx, db, "run-1")

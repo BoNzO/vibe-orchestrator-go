@@ -143,6 +143,10 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	}
 	log := loggerOrDiscard(req.Log).WithCorrelation(req.CorrelationID)
 	log.Info("attempt start", map[string]any{"run": req.RunID, "task": req.TaskID})
+	baseline, err := gates.SnapshotChanges(workDir)
+	if err != nil {
+		return out, fmt.Errorf("orchestrator: snapshot worktree: %w", err)
+	}
 
 	// Start the attempt: state, intent, lease and event in one transaction.
 	var attemptID string
@@ -308,9 +312,6 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		status := TaskRework
 		if n >= req.MaxAttempts {
 			status = TaskBlocked
-		} else if noProgress(db, req.TaskID, n, results) {
-			status = TaskBlocked
-			reason += " (no progress: same gate failing as previous attempt)"
 		}
 		return complete(status, false, reason, results, audit)
 	}
@@ -359,10 +360,11 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	if result.TaskID != req.TaskID {
 		return fail(fmt.Sprintf("result targets task %q, want %q", result.TaskID, req.TaskID), nil, audit)
 	}
-	changes, err := gates.CollectChanges(workDir)
+	agentSnapshot, err := gates.SnapshotChanges(workDir)
 	if err != nil {
 		return fail("diff collection failed: "+logging.Redact(err.Error()), nil, audit)
 	}
+	changes := gates.ChangesSince(baseline, agentSnapshot)
 	// The plan's expected files bound the worktree diff: claiming an
 	// unlisted file is rejected even when the claim matches the diff.
 	if err := gates.ValidateDiff(workDir, changes, result.ChangedFiles, task.ExpectedFiles); err != nil {
@@ -414,11 +416,14 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	// worktree, and anything they changed after the first check (e.g. a
 	// formatter with write access) must fail the attempt instead of
 	// flowing into verifying with an unaudited diff.
-	after, err := gates.CollectChanges(workDir)
+	after, err := gates.SnapshotChanges(workDir)
 	if err != nil {
 		return fail("post-gate diff collection failed: "+logging.Redact(err.Error()), results, audit)
 	}
-	if err := gates.ValidateDiff(workDir, after, result.ChangedFiles, task.ExpectedFiles); err != nil {
+	if len(gates.ChangesSince(agentSnapshot, after).All()) != 0 {
+		return fail("gate changed the worktree after agent validation", results, audit)
+	}
+	if err := gates.ValidateDiff(workDir, gates.ChangesSince(baseline, after), result.ChangedFiles, task.ExpectedFiles); err != nil {
 		return fail("post-gate diff rejected: "+logging.Redact(err.Error()), results, audit)
 	}
 	return complete(TaskVerifying, true, "gates green", results, audit)
@@ -432,41 +437,6 @@ type gateResult struct {
 	hash    string
 	excerpt string
 	passed  bool
-}
-
-// noProgress reports whether the same gate already failed the previous
-// attempt with the same exit code. Repeating a failing gate without new
-// evidence is a loop, not progress: the task must go to a human instead
-// of burning the remaining budget. Reads use a detached context because
-// they run after the agent context may have been cancelled; they are
-// local and bounded.
-func noProgress(db *storage.DB, taskID string, n int, results []gateResult) bool {
-	var cur string
-	for _, g := range results {
-		if !g.passed {
-			cur = g.command + "\x00" + itoa(g.exit)
-			break
-		}
-	}
-	if cur == "" || n < 2 {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	prev, err := db.GetAttempt(ctx, db, taskID, n-1)
-	if err != nil || prev.Status == "succeeded" {
-		return false
-	}
-	prevGates, err := db.ListGateResults(ctx, db, prev.ID)
-	if err != nil {
-		return false
-	}
-	for _, g := range prevGates {
-		if !g.Passed {
-			return g.CommandJSON+"\x00"+itoa(g.ExitCode) == cur
-		}
-	}
-	return false
 }
 
 func truncateRunes(s string, n int) string {

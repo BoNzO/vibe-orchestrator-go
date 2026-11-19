@@ -84,6 +84,81 @@ type WorktreeChanges struct {
 	Deleted   []string
 }
 
+// WorktreeSnapshot fingerprints the dirty files at one point in time.
+// Comparing two snapshots attributes only changes made during an attempt,
+// even when approved work from earlier tasks is still uncommitted.
+type WorktreeSnapshot map[string]string
+
+// SnapshotChanges records the current dirty paths and their content. It
+// rejects symlinks that lead outside the workspace before reading them.
+func SnapshotChanges(workDir string) (WorktreeSnapshot, error) {
+	changes, err := CollectChanges(workDir)
+	if err != nil {
+		return nil, err
+	}
+	snapshot := make(WorktreeSnapshot, len(changes.All()))
+	for _, p := range changes.All() {
+		if _, err := fsx.Contain(workDir, p); err != nil {
+			return nil, err
+		}
+		full := filepath.Join(workDir, filepath.FromSlash(p))
+		if err := contracts.ValidateWorkspacePath(p); err != nil {
+			return nil, err
+		}
+		info, err := os.Lstat(full)
+		if os.IsNotExist(err) {
+			snapshot[p] = "deleted"
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("gates: stat %q: %w", p, err)
+		}
+		h := sha256.New()
+		_, _ = io.WriteString(h, info.Mode().String())
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(full)
+			if err != nil {
+				return nil, fmt.Errorf("gates: read symlink %q: %w", p, err)
+			}
+			_, _ = io.WriteString(h, target)
+		} else if info.Mode().IsRegular() {
+			f, err := os.Open(full)
+			if err != nil {
+				return nil, fmt.Errorf("gates: open %q: %w", p, err)
+			}
+			_, copyErr := io.Copy(h, f)
+			closeErr := f.Close()
+			if copyErr != nil || closeErr != nil {
+				return nil, fmt.Errorf("gates: hash %q: %v %v", p, copyErr, closeErr)
+			}
+		}
+		snapshot[p] = hex.EncodeToString(h.Sum(nil))
+	}
+	return snapshot, nil
+}
+
+// ChangesSince returns paths whose worktree content differs from the
+// baseline, including paths that became clean or were removed.
+func ChangesSince(before, after WorktreeSnapshot) WorktreeChanges {
+	var out WorktreeChanges
+	seen := make(map[string]bool, len(before)+len(after))
+	for p := range before {
+		seen[p] = true
+	}
+	for p := range after {
+		seen[p] = true
+	}
+	for p := range seen {
+		old, hadOld := before[p]
+		newValue, hasNew := after[p]
+		if hadOld != hasNew || old != newValue {
+			out.Modified = append(out.Modified, p)
+		}
+	}
+	sort.Strings(out.Modified)
+	return out
+}
+
 // All returns the deduplicated sorted union of changed paths.
 func (c WorktreeChanges) All() []string {
 	seen := map[string]bool{}

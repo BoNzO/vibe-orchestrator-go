@@ -4,11 +4,11 @@ Go project boilerplate for AI-assisted development with OpenCode.
 Opinionated defaults: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 hermetic tests, bilingual docs (EN/IT).
 
-[Italiano](README.it.md) · Last updated: 2026-11-19
+[Italiano](README.it.md) · Last updated: 2026-11-20
 
 ## Vibe Development Platform — design PRD
 
-The X/Y/R orchestration platform with CLI + local web dashboard and controlled autonomy is **specified, with the foundation already implemented as libraries**. See the [English PRD](docs/en/PRD.md), [Italian PRD](docs/it/PRD.md) and [proposed config](config/orchestrator.example.yaml). Implemented and hermetically tested: typed agent contracts, validated `vibe.yaml` config, SQLite state with migrations and fenced leases, deterministic state machines and scheduler, OpenCode CLI adapter with fake CLI, X planner service with plan approval, the Y executor with diff validation and gates, and the R/X review loop with bounded rework and versioned replans. The `vibe plan/run/serve` commands and the web dashboard do not exist yet. Architecture decisions live in [docs/en/adr/](docs/en/adr/).
+The X/Y/R orchestration platform with CLI + local web dashboard and controlled autonomy is **specified, with the foundation already implemented as libraries**. See the [English PRD](docs/en/PRD.md), [Italian PRD](docs/it/PRD.md) and [proposed config](config/orchestrator.example.yaml). Implemented and hermetically tested: typed agent contracts, validated `vibe.yaml` config, SQLite state with migrations and fenced leases, deterministic state machines and scheduler, OpenCode CLI adapter with fake CLI, X planner service with plan approval, the Y executor with per-attempt diff validation and gates, and the R/X review loop with bounded rework and versioned replans. Task IDs are unique across runs; completion executes a final gate against the active plan. Run-level time and token budgets remain planned for E8. The `vibe plan/run/serve` commands and the web dashboard do not exist yet. Architecture decisions live in [docs/en/adr/](docs/en/adr/).
 
 ## Quickstart
 
@@ -17,7 +17,7 @@ git clone <this-repo> my-project
 cd my-project
 make setup     # go mod download + git hooks
 make doctor    # verify toolchain
-make check     # full gate: format, lint, types, tests, secrets, docs
+make check     # format, build, vet, tests; optional local lint/scans
 make test      # fast test run
 ```
 
@@ -44,7 +44,7 @@ Rename the module: change `module` in `go.mod` and the import paths.
 | ---------------- | --------------------------------------------- |
 | `make setup`     | download modules, install hooks               |
 | `make doctor`    | check toolchain, hook, env, placeholders      |
-| `make check`     | full gate (format, lint, types, tests, scans) |
+| `make check`     | format, build, vet, tests; lint/scans if installed |
 | `make test`      | go test ./...                                  |
 | `make lint`      | gofmt + go vet                       |
 | `make format`    | gofmt -w                      |

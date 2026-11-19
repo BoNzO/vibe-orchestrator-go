@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -279,12 +280,9 @@ func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner
 			return err
 		}
 		version := count + 1
-		runtimeTasks := plan.Tasks
-		if version > 1 {
-			// Namespaced IDs keep the new version's tasks distinct from
-			// every previous version while preserving history.
-			runtimeTasks = namespaceTasks(plan.Tasks, version)
-		}
+		// Task IDs are global primary keys. Namespace every version by
+		// run as well as version, including the initial plan.
+		runtimeTasks := namespaceTasks(plan.Tasks, p.runID, version)
 		stored := plan
 		stored.Requirements = append([]contracts.Requirement(nil), plan.Requirements...)
 		stored.Tasks = runtimeTasks
@@ -333,7 +331,9 @@ func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner
 			return err
 		}
 		res.Plan = stored
-		res.Order = order
+		for _, id := range order {
+			res.Order = append(res.Order, runtimeTaskID(p.runID, version, id))
+		}
 		res.PlanVersionID = planID
 		res.Version = version
 		res.ApprovalID = approvalID
@@ -517,18 +517,23 @@ func jsonEscape(s string) string {
 	}, s)
 }
 
-// namespaceTasks prefixes task IDs (and their dependency edges) with the
-// plan version, so a replan's tasks never collide with previous versions'
-// rows while the full history is preserved.
-func namespaceTasks(tasks []contracts.PlanTask, version int) []contracts.PlanTask {
-	prefix := fmt.Sprintf("v%d-", version)
+// runtimeTaskID makes a task ID unique across runs and plan versions.
+func runtimeTaskID(runID string, version int, taskID string) string {
+	return fmt.Sprintf("r%s.v%d.t%s",
+		base64.RawURLEncoding.EncodeToString([]byte(runID)), version,
+		base64.RawURLEncoding.EncodeToString([]byte(taskID)))
+}
+
+// namespaceTasks prefixes task IDs and their dependency edges with the
+// run and plan version, preserving prior plan versions in the same DB.
+func namespaceTasks(tasks []contracts.PlanTask, runID string, version int) []contracts.PlanTask {
 	out := make([]contracts.PlanTask, 0, len(tasks))
 	for _, t := range tasks {
 		nt := t
-		nt.ID = prefix + t.ID
+		nt.ID = runtimeTaskID(runID, version, t.ID)
 		deps := make([]string, 0, len(t.DependsOn))
 		for _, d := range t.DependsOn {
-			deps = append(deps, prefix+d)
+			deps = append(deps, runtimeTaskID(runID, version, d))
 		}
 		nt.DependsOn = deps
 		out = append(out, nt)

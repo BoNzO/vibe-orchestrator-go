@@ -183,7 +183,7 @@ Unit test: parser, DAG cicli, scheduler, policy, state transitions, budget, leas
 ## 17. Rischi e mitigazioni
 
 - **Hallucination/false success:** JSON tipizzato + gate indipendente + evidenze di requisito.
-- **Loop infinito:** retry/replan limit, no-progress detector e budget.
+- **Loop infinito:** limiti espliciti di retry e replan, con budget della run.
 - **Prompt injection da PRD/repo:** trattare contenuto come dati non fidati; policy non delegabile al modello.
 - **OpenCode API/CLI drift:** adapter versionato e test di compatibilità; fallback blocked.
 - **Crash e side effects:** journal, lease, reconciliation, no blind retry.

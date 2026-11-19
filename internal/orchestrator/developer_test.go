@@ -173,17 +173,12 @@ func TestExecuteTaskAttemptReworkPaths(t *testing.T) {
 	cases := map[string]struct {
 		env      []string
 		text     string
-		preFile  string
 		verify   []string
 		gate     []string
 		expected []string
 	}{
 		"missing claimed file": {
 			text: `{"schema_version":1,"task_id":"t1","summary":"x","changed_files":["y.txt"],"tests_claimed":[],"open_issues":[],"session_id":"s"}`,
-		},
-		"undeclared change": {
-			text:    `{"schema_version":1,"task_id":"t1","summary":"x","changed_files":[],"tests_claimed":[],"open_issues":[],"session_id":"s"}`,
-			preFile: "evil.txt",
 		},
 		"unlisted but claimed": {
 			text:     `{"schema_version":1,"task_id":"t1","summary":"x","changed_files":["y.txt"],"tests_claimed":[],"open_issues":[],"session_id":"s"}`,
@@ -219,11 +214,6 @@ func TestExecuteTaskAttemptReworkPaths(t *testing.T) {
 			task.ExpectedFiles = c.expected
 		}
 		setupDevRun(t, db, task, "ready")
-		if c.preFile != "" {
-			if err := os.WriteFile(filepath.Join(workDir, c.preFile), []byte("x\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
 		env := []string{"PATH=/usr/bin:/bin"}
 		if c.env != nil {
 			env = append(env, c.env...)
@@ -299,15 +289,22 @@ func TestBuildTaskPrompt(t *testing.T) {
 	}
 }
 
-func TestExecuteTaskAttemptNoProgress(t *testing.T) {
+func TestExecuteTaskAttemptHonorsRetryBudget(t *testing.T) {
 	t.Parallel()
 	db := plannerDB(t)
 	ctx := context.Background()
 	workDir := initTaskRepo(t)
 	setupDevRun(t, db, devTask(), "ready")
-	runner := opencode.FuncRunner(opencode.Run)
+	attempt := 0
+	runner := opencode.FuncRunner(func(context.Context, opencode.RunConfig) (opencode.Outcome, error) {
+		attempt++
+		if err := os.WriteFile(filepath.Join(workDir, "y.txt"), []byte(strings.Repeat("x", attempt)), 0o644); err != nil {
+			return opencode.Outcome{}, err
+		}
+		return okOutcome(`{"schema_version":1,"task_id":"t1","summary":"changed","changed_files":["y.txt"],"tests_claimed":[],"open_issues":[],"session_id":"s"}`), nil
+	})
 	failReq := func() orchestrator.TaskAttemptRequest {
-		r := devReq(t.TempDir(), workDir, buildFakeCLI(t))
+		r := devReq(t.TempDir(), workDir, "stub")
 		r.GateCommand = []string{"go", "list", "./does-not-exist-xyz"}
 		return r
 	}
@@ -322,8 +319,42 @@ func TestExecuteTaskAttemptNoProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res2.TaskStatus != "blocked" {
-		t.Fatalf("repeated identical gate failure must block, got %+v", res2)
+	if res2.TaskStatus != "rework" {
+		t.Fatalf("a changed implementation must retain its remaining retry, got %+v", res2)
+	}
+	res3, err := orchestrator.ExecuteTaskAttempt(ctx, db, runner, failReq())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res3.TaskStatus != "blocked" {
+		t.Fatalf("third failure must exhaust the budget, got %+v", res3)
+	}
+}
+
+func TestExecuteTaskAttemptIgnoresEarlierTaskChanges(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	// An approved task's uncommitted file is already in the worktree.
+	if err := os.WriteFile(filepath.Join(workDir, "y.txt"), []byte("approved\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	task := devTask()
+	task.ID = "t2"
+	task.ExpectedFiles = []string{"z.txt"}
+	setupDevRun(t, db, task, "ready")
+	runner := opencode.FuncRunner(func(context.Context, opencode.RunConfig) (opencode.Outcome, error) {
+		if err := os.WriteFile(filepath.Join(workDir, "z.txt"), []byte("new\n"), 0o644); err != nil {
+			return opencode.Outcome{}, err
+		}
+		return okOutcome(`{"schema_version":1,"task_id":"t2","summary":"changed","changed_files":["z.txt"],"tests_claimed":[],"open_issues":[],"session_id":"s"}`), nil
+	})
+	req := devReq(t.TempDir(), workDir, "stub")
+	req.TaskID = "t2"
+	res, err := orchestrator.ExecuteTaskAttempt(ctx, db, runner, req)
+	if err != nil || res.TaskStatus != orchestrator.TaskVerifying {
+		t.Fatalf("second task rejected because of prior work: %+v %v", res, err)
 	}
 }
 
@@ -387,5 +418,21 @@ func TestExecuteTaskAttemptPostGateRevalidation(t *testing.T) {
 	task, err := db.GetTask(ctx, db, "t1")
 	if err != nil || task.Status != "rework" {
 		t.Fatalf("task: %+v %v", task, err)
+	}
+}
+
+func TestExecuteTaskAttemptRejectsGateRewriteOfExpectedFile(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not available")
+	}
+	db := plannerDB(t)
+	workDir := initTaskRepo(t)
+	setupDevRun(t, db, devTask(), "ready")
+	req := devReq(t.TempDir(), workDir, buildFakeCLI(t))
+	req.GateCommand = []string{"sh", "-c", "printf 'rewritten\\n' > y.txt"}
+	res, err := orchestrator.ExecuteTaskAttempt(context.Background(), db, opencode.FuncRunner(opencode.Run), req)
+	if err != nil || res.TaskStatus != orchestrator.TaskRework {
+		t.Fatalf("gate rewrite of claimed path must fail: %+v %v", res, err)
 	}
 }

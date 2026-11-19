@@ -137,6 +137,9 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 	if req.ReviewerEnabled && req.ReviewerAgent == "" {
 		return out, fmt.Errorf("orchestrator: reviewer enabled but no reviewer agent named")
 	}
+	if req.ReviewerEnabled && req.ReviewerAgent == req.SupervisorAgent {
+		return out, fmt.Errorf("orchestrator: reviewer and supervisor must have distinct agent names")
+	}
 	if req.MaxAttempts < 1 {
 		return out, fmt.Errorf("orchestrator: max attempts must be >= 1")
 	}
@@ -192,6 +195,10 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 	if err != nil {
 		return out, blockTask(ctx, db, req, "review diff collection failed: "+logging.Redact(err.Error()))
 	}
+	reviewBaseline, err := gates.SnapshotChanges(workDir)
+	if err != nil {
+		return out, blockTask(ctx, db, req, "review snapshot failed: "+logging.Redact(err.Error()))
+	}
 	gatesRows, err := db.ListGateResults(ctx, db, req.AttemptID)
 	if err != nil {
 		return out, blockTask(ctx, db, req, "review gate lookup failed: "+logging.Redact(err.Error()))
@@ -234,6 +241,13 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		if outcome.Result.TerminalReason != "stop" {
 			return contracts.Review{}, fmt.Errorf("review run has no terminal step")
 		}
+		current, err := gates.SnapshotChanges(workDir)
+		if err != nil {
+			return contracts.Review{}, err
+		}
+		if len(gates.ChangesSince(reviewBaseline, current).All()) != 0 {
+			return contracts.Review{}, fmt.Errorf("reviewer changed the worktree after the gates")
+		}
 		review, err := contracts.DecodeReview([]byte(outcome.Result.Text()))
 		if err != nil {
 			return contracts.Review{}, err
@@ -272,7 +286,8 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		}
 		var sb strings.Builder
 		for _, r := range reviews {
-			fmt.Fprintf(&sb, "- %s verdict=%s rationale=%s\n", r.Reviewer, r.Verdict, r.Rationale)
+			fmt.Fprintf(&sb, "- %s verdict=%s rationale=%s findings=%s\n",
+				r.Reviewer, r.Verdict, r.Rationale, r.Findings)
 		}
 		prior = sb.String()
 	}

@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
@@ -174,6 +175,19 @@ func TestApplyTaskApprovalEndToEnd(t *testing.T) {
 	}
 }
 
+func TestApplyTaskApprovalRequiresSupervisorEvidence(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	setupApprovalRun(t, db, "verifying")
+	recordGateAndReview(t, db, "att-1", "reviewer", contracts.VerdictApprove,
+		map[string]string{"FR-01": "R supplied evidence"}, nil)
+	recordGateAndReview(t, db, "att-1", "architect", contracts.VerdictApprove, nil, nil)
+	if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "X", "corr"); err == nil {
+		t.Fatal("R's evidence must not substitute for missing supervisor evidence")
+	}
+}
+
 func TestApplyTaskApprovalRejects(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -257,7 +271,12 @@ func TestApplyTaskApprovalRejects(t *testing.T) {
 func TestApplyRunCompletion(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	fg := orchestrator.FinalGate{Command: `["./scripts/check"]`, ExitCode: 0, OutputHash: "h"}
+	finalGate := func(t *testing.T, command ...string) orchestrator.FinalGate {
+		t.Helper()
+		return orchestrator.FinalGate{
+			Command: command, WorkDir: t.TempDir(), Env: []string{"PATH=" + os.Getenv("PATH")},
+		}
+	}
 	t.Run("happy path", func(t *testing.T) {
 		t.Parallel()
 		db := plannerDB(t)
@@ -269,11 +288,14 @@ func TestApplyRunCompletion(t *testing.T) {
 			if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
 				return err
 			}
-			return db.CreateTasks(ctx, conn, "run-1", "pv-1", "approved", plan.Tasks[:1])
+			if err := db.CreateTasks(ctx, conn, "run-1", "pv-1", "approved", plan.Tasks[:1]); err != nil {
+				return err
+			}
+			return db.UpdateRun(ctx, conn, "run-1", "verifying", "pv-1", "")
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", fg, "owner", "corr"); err != nil {
+		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", finalGate(t, "go", "version"), "owner", "corr"); err != nil {
 			t.Fatalf("completion failed: %v", err)
 		}
 		run, err := db.GetRun(ctx, db, "run-1")
@@ -296,11 +318,14 @@ func TestApplyRunCompletion(t *testing.T) {
 			if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
 				return err
 			}
-			return db.CreateTasks(ctx, conn, "run-1", "pv-1", "verifying", plan.Tasks[:1])
+			if err := db.CreateTasks(ctx, conn, "run-1", "pv-1", "verifying", plan.Tasks[:1]); err != nil {
+				return err
+			}
+			return db.UpdateRun(ctx, conn, "run-1", "verifying", "pv-1", "")
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", fg, "owner", "corr"); err == nil {
+		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", finalGate(t, "go", "version"), "owner", "corr"); err == nil {
 			t.Fatal("expected refusal with open tasks")
 		}
 	})
@@ -315,14 +340,47 @@ func TestApplyRunCompletion(t *testing.T) {
 			if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
 				return err
 			}
-			return db.CreateTasks(ctx, conn, "run-1", "pv-1", "approved", plan.Tasks[:1])
+			if err := db.CreateTasks(ctx, conn, "run-1", "pv-1", "approved", plan.Tasks[:1]); err != nil {
+				return err
+			}
+			return db.UpdateRun(ctx, conn, "run-1", "verifying", "pv-1", "")
 		}); err != nil {
 			t.Fatal(err)
 		}
-		bad := fg
-		bad.ExitCode = 1
-		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", bad, "owner", "corr"); err == nil {
+		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", finalGate(t, "go", "test", "./nonexistent"), "owner", "corr"); err == nil {
 			t.Fatal("expected refusal on red final gate")
+		}
+	})
+	t.Run("superseded blocked task does not block completion", func(t *testing.T) {
+		t.Parallel()
+		db := plannerDB(t)
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			if err := db.CreateRun(ctx, conn, "run-1", "verifying", "h", "p"); err != nil {
+				return err
+			}
+			oldPlan := samplePlanForTransition()
+			oldPlan.Tasks = oldPlan.Tasks[:1]
+			if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, oldPlan); err != nil {
+				return err
+			}
+			if err := db.CreateTasks(ctx, conn, "run-1", "pv-1", "blocked", oldPlan.Tasks); err != nil {
+				return err
+			}
+			newPlan := oldPlan
+			newPlan.Tasks = append([]contracts.PlanTask(nil), oldPlan.Tasks...)
+			newPlan.Tasks[0].ID = "v2-t1"
+			if err := db.CreatePlanVersion(ctx, conn, "pv-2", "run-1", 2, newPlan); err != nil {
+				return err
+			}
+			if err := db.CreateTasks(ctx, conn, "run-1", "pv-2", "approved", newPlan.Tasks); err != nil {
+				return err
+			}
+			return db.UpdateRun(ctx, conn, "run-1", "verifying", "pv-2", "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", finalGate(t, "go", "version"), "owner", "corr"); err != nil {
+			t.Fatalf("active plan should be completable: %v", err)
 		}
 	})
 }

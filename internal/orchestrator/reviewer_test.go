@@ -3,7 +3,9 @@ package orchestrator_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,10 +20,14 @@ import (
 type queueStub struct {
 	outcomes []opencode.Outcome
 	calls    int
+	onRun    func(int)
 }
 
 func (s *queueStub) Run(context.Context, opencode.RunConfig) (opencode.Outcome, error) {
 	s.calls++
+	if s.onRun != nil {
+		s.onRun(s.calls)
+	}
 	if s.calls > len(s.outcomes) {
 		return opencode.Outcome{}, fmt.Errorf("queue stub exhausted")
 	}
@@ -190,6 +196,50 @@ func TestRunTaskReviewsCriticalBlocks(t *testing.T) {
 	}
 }
 
+func TestRunTaskReviewsPassesFindingsToSupervisor(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	runDir := t.TempDir()
+	rDoc := `{"schema_version":1,"task_id":"t1","verdict":"REWORK","findings":[{"severity":"major","file":"a.go","line":1,"scenario":"R-major-problem","remediation":"fix"}],"requirement_evidence":{},"rationale":"needs review"}`
+	xDoc := `{"schema_version":1,"task_id":"t1","verdict":"REWORK","findings":[],"requirement_evidence":{},"rationale":"agreed"}`
+	var supervisorPrompt string
+	stub := &queueStub{outcomes: []opencode.Outcome{okOutcome(rDoc), okOutcome(xDoc)}}
+	stub.onRun = func(call int) {
+		if call == 2 {
+			content, err := os.ReadFile(filepath.Join(runDir, "prompts", "review-t1-1.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			supervisorPrompt = string(content)
+		}
+	}
+	if _, err := orchestrator.RunTaskReviews(context.Background(), db, stub, reviewReq(runDir, workDir)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(supervisorPrompt, "R-major-problem") {
+		t.Fatalf("supervisor did not receive R's finding: %s", supervisorPrompt)
+	}
+}
+
+func TestRunTaskReviewsRejectsReviewerWorktreeChanges(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	runner := opencode.FuncRunner(func(context.Context, opencode.RunConfig) (opencode.Outcome, error) {
+		if err := os.WriteFile(filepath.Join(workDir, "tampered.go"), []byte("package tampered\n"), 0o644); err != nil {
+			return opencode.Outcome{}, err
+		}
+		return reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}), nil
+	})
+	res, err := orchestrator.RunTaskReviews(context.Background(), db, runner, reviewReq(t.TempDir(), workDir))
+	if err != nil || res.Action != orchestrator.ReviewActionBlocked {
+		t.Fatalf("reviewer modification must block approval: %+v %v", res, err)
+	}
+}
+
 func TestRunTaskReviewsReplanAction(t *testing.T) {
 	t.Parallel()
 	db := plannerDB(t)
@@ -223,6 +273,18 @@ func TestRunTaskReviewsRequiresVerifying(t *testing.T) {
 		reviewReq(t.TempDir(), workDir))
 	if err == nil {
 		t.Fatal("expected rejection of non-verifying task")
+	}
+}
+
+func TestRunTaskReviewsRequiresDistinctReviewers(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	req := reviewReq(t.TempDir(), workDir)
+	req.ReviewerAgent = req.SupervisorAgent
+	if _, err := orchestrator.RunTaskReviews(context.Background(), db, &queueStub{}, req); err == nil {
+		t.Fatal("R and X must have distinct persisted identities")
 	}
 }
 

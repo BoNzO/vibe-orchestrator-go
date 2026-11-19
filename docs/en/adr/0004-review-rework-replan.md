@@ -11,30 +11,35 @@ self-approval, unbounded loops, or silent plan changes.
 ## Decision
 
 - **Two reviews per attempt, both persisted.** R (optional, read-only)
-  reports concrete findings; X (mandatory, read-only) issues a typed
-  verdict. Review output or gate evidence is never trusted from memory:
+  reports concrete findings; X (mandatory, read-only) receives those
+  findings and issues a typed verdict. R and X have distinct agent names;
+  a reviewer worktree change blocks the task. Review output or gate
+  evidence is never trusted from memory:
   `BuildApprovalInput` derives requirement IDs, gate passage, verdict
   and critical findings from persisted rows only, and the X verdict must
-  come from a review recorded under the supervisor's agent name.
+  come from a review recorded under the supervisor's agent name. Evidence
+  required for approval must also come from X, not R.
 - **Approval is derive-then-transition.** `ApplyTaskApproval` refuses
   when any gate failed, when X did not say APPROVE, when evidence is
   missing for a mapped requirement, or when any persisted finding is
   critical. A failed attempt leaves the task open for bounded rework.
-- **Rework is bounded and explicit.** Attempts are capped per task with a
-  no-progress detector (same gate failing twice in a row blocks the task
-  instead of burning the budget); returning to `ready` requires an
-  explicit, audited `ReadyForRetry` step.
+- **Rework is bounded and explicit.** Attempts are capped per task. The
+  same gate exit code does not prove lack of progress, so it does not
+  shorten the configured retry budget. Returning to `ready` is audited.
 - **Replans are versioned, never silent.** Only a blocked run can replan
   (`RequestReplanTransition`: blocked → planning, unavailable on the
   generic machine), the PRD snapshot must be unchanged, replans are
   budgeted, each plan version stores canonical PRD wording, and task IDs
-  are namespaced per version so history is preserved and collisions are
-  impossible.
-- **Expected files are an allowlist, enforced twice.** `ValidateDiff`
-  rejects any worktree change outside the task's `expected_files`, and a
-  second validation runs after the gates, so a verification step that
-  writes files (e.g. a formatter) cannot smuggle unreviewed changes into
-  `verifying`.
+  are namespaced by run and version. Completion checks only the active
+  plan; old blocked tasks remain as history.
+- **Expected files are an allowlist, enforced twice.** A content snapshot
+  before the agent isolates its changes from approved uncommitted work.
+  `ValidateDiff` rejects changes outside the task's `expected_files`;
+  another snapshot after the gates rejects any gate rewrite, including a
+  rewrite of a file already listed by the task.
+- **The final gate runs inside completion.** `ApplyRunCompletion` executes
+  the command and records its real output hash. Callers cannot supply an
+  asserted exit code or hash.
 - **Gates run with a filtered environment and a process-group kill plus a
   bounded drain.** A grandchild that outlives the child can delay the
   verdict but never hang it; an incomplete drain fails the gate instead

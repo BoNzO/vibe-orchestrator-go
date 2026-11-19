@@ -28,9 +28,10 @@ controllo e possono cambiare tra versioni della CLI.
   (split su spazi, niente metacaratteri shell), output limitato con code
   di evidenza redatte. La verifica non fidata dal piano non può eseguire
   fuori allowlist.
-- **Validazione diff contro il worktree reale** (`git status`): ogni
-  modifica reale deve essere dichiarata e ogni file dichiarato deve
-  esistere, con path dentro il workspace e fuori `.git`/`.vibe`.
+- **Validazione diff contro il worktree reale** (`git status`): snapshot
+  dei contenuti separano ogni tentativo dalle modifiche già presenti
+  all’avvio. Ogni nuova modifica deve essere dichiarata, con path dentro
+  il workspace e fuori `.git`/`.vibe`.
 - **Fake CLI ermetica** compilata dal toolchain del repo: modalità ok,
   tool, invalid, hang, grandchild-hang, big, nonzero, crash, error,
   write. Nessun test chiama un provider reale.

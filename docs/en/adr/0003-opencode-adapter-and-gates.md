@@ -28,9 +28,10 @@ drift between CLI versions.
   (whitespace-split, no shell metacharacters), bounded output with
   redacted evidence tails. Untrusted verification from plan output can
   never execute outside the allowlist.
-- **Diff validation against the real worktree** (`git status`): every
-  actual change must be claimed and every claimed file must exist, with
-  paths contained in the workspace and outside `.git`/`.vibe`.
+- **Diff validation against the real worktree** (`git status`): content
+  snapshots isolate each attempt from changes already present at its
+  start. Every new change must be claimed, with paths contained in the
+  workspace and outside `.git`/`.vibe`.
 - **Hermetic fake CLI** compiled from the repo toolchain covers ok,
   tool, invalid, hang, grandchild-hang, big, nonzero, crash, error and
   write modes. No test calls a real provider.

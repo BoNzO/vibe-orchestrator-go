@@ -30,7 +30,7 @@ if command -v golangci-lint >/dev/null 2>&1; then
   step "golangci-lint"
   if golangci-lint run ./... >"$LOGDIR/lint.log" 2>&1; then ok "lint"; else ko "lint"; tail -30 "$LOGDIR/lint.log"; fi
 else
-  echo "skip: golangci-lint not installed (CI runs it if configured)"
+  echo "skip: golangci-lint not installed (CI runs the pinned linter)"
 fi
 
 step "docs contract"

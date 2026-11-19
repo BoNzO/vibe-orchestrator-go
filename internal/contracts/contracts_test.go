@@ -268,21 +268,22 @@ func TestLoadConfigRejects(t *testing.T) {
 		return out
 	}
 	cases := map[string]string{
-		"parallel tasks":     mutate("max_parallel_tasks: 1", "max_parallel_tasks: 4"),
-		"auto push":          mutate("auto_push: false", "auto_push: true"),
-		"public bind":        mutate("bind: 127.0.0.1", "bind: 0.0.0.0"),
-		"unknown field":      string(raw) + "\nbogus_field: true\n",
-		"multi document":     string(raw) + "\n---\nversion: 1\n",
-		"zero attempts":      mutate("max_attempts_per_task: 3", "max_attempts_per_task: 0"),
-		"missing gate cmd":   mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: []"),
-		"gate without check": mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\"]"),
-		"gate via extra arg": mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\", \"./scripts/check\"]"),
-		"gate disabled":      mutate("require_quality_gate: true", "require_quality_gate: false"),
-		"auth disabled":      mutate("require_auth_for_mutations: true", "require_auth_for_mutations: false"),
-		"empty env allow":    mutate("env_allowlist: [\"PATH\", \"HOME\", \"TMPDIR\", \"LANG\", \"OPENCODE_*\"]", "env_allowlist: []"),
-		"wildcard env":       mutate("\"OPENCODE_*\"", "\"*\""),
-		"absolute db path":   mutate("path: .vibe/state.db", "path: /tmp/state.db"),
-		"escaping db path":   mutate("path: .vibe/state.db", "path: ../state.db"),
+		"parallel tasks":      mutate("max_parallel_tasks: 1", "max_parallel_tasks: 4"),
+		"auto push":           mutate("auto_push: false", "auto_push: true"),
+		"public bind":         mutate("bind: 127.0.0.1", "bind: 0.0.0.0"),
+		"unknown field":       string(raw) + "\nbogus_field: true\n",
+		"multi document":      string(raw) + "\n---\nversion: 1\n",
+		"zero attempts":       mutate("max_attempts_per_task: 3", "max_attempts_per_task: 0"),
+		"missing gate cmd":    mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: []"),
+		"gate without check":  mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\"]"),
+		"gate via extra arg":  mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\", \"./scripts/check\"]"),
+		"gate disabled":       mutate("require_quality_gate: true", "require_quality_gate: false"),
+		"auth disabled":       mutate("require_auth_for_mutations: true", "require_auth_for_mutations: false"),
+		"empty env allow":     mutate("env_allowlist: [\"PATH\", \"HOME\", \"TMPDIR\", \"LANG\", \"OPENCODE_*\"]", "env_allowlist: []"),
+		"wildcard env":        mutate("\"OPENCODE_*\"", "\"*\""),
+		"absolute db path":    mutate("path: .vibe/state.db", "path: /tmp/state.db"),
+		"escaping db path":    mutate("path: .vibe/state.db", "path: ../state.db"),
+		"same reviewer and X": mutate("name: code-reviewer", "name: architect"),
 	}
 	// Writable-architect mutation needs its own replacement.
 	cases["writable X"] = strings.Replace(string(raw), "    read_only: true", "    read_only: false", 1)
