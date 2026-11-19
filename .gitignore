@@ -1,0 +1,38 @@
+# Go
+/bin/
+/dist/
+*.test
+*.out
+coverage.out
+coverage.html
+
+# Secrets and local config (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*token*
+*secret*
+id_rsa*
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/settings.json
+.idea/
+
+# Runtime files (logs, local state)
+*.log
+.run/
+.local/
+*.sqlite
+*.db
+
+.bench/
+
+# Vibe Development Platform runtime state (design spec)
+.vibe/

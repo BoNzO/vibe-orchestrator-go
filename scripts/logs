@@ -1,0 +1,16 @@
+#!/bin/sh
+# Tail local logs (if the app writes any). Never prints secrets: redacts
+# lines matching common secret patterns before output.
+set -u
+cd "$(dirname "$0")/.."
+
+FILES=".logs/app.log app.log logs/app.log"
+found=0
+for f in $FILES; do
+  if [ -f "$f" ]; then
+    found=1
+    echo "--- $f (last 100 lines, redacted) ---"
+    tail -100 "$f" | sed -E 's/(token|secret|password|api[_-]?key)[=:][^ ]*/\1=[REDACTED]/gi'
+  fi
+done
+[ "$found" -eq 1 ] || echo "no local log files found (.logs/app.log, app.log, logs/app.log)"

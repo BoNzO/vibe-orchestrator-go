@@ -1,0 +1,23 @@
+#!/bin/sh
+# Collect a redacted support bundle: versions, git state, recent logs.
+# Usage: scripts/support-bundle [OUTDIR]  (default /tmp/<repo>-support)
+set -u
+cd "$(dirname "$0")/.."
+
+OUT="${1:-/tmp/$(basename "$PWD")-support}"
+mkdir -p "$OUT"
+{
+  echo "## versions"
+  command -v python3 >/dev/null 2>&1 && python3 --version 2>&1 || echo "python3: n/a (this repo does not require it)"
+  make --version 2>&1 | head -1
+  git --version 2>&1
+  echo "## git"
+  git status --short 2>&1 | head -20 || true
+  git log --oneline -5 2>&1 || true
+  echo "## env (non-secret)"
+  echo "PATH=$PATH"
+} > "$OUT/info.txt" 2>&1
+if [ -f .logs/app.log ]; then
+  sed -E 's/(token|secret|password|api[_-]?key)[=:][^ ]*/\1=[REDACTED]/gi' .logs/app.log | tail -200 > "$OUT/app.log.tail"
+fi
+echo "bundle in $OUT"

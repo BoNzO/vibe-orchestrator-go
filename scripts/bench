@@ -1,0 +1,15 @@
+#!/bin/sh
+# Benchmark: wall-clock timing of the test suite, stored for comparison.
+# Usage: scripts/bench [OUT]  (default .bench/last.json, git-ignored)
+set -eu
+cd "$(dirname "$0")/.."
+OUT="${1:-.bench/last.json}"
+mkdir -p "$(dirname "$OUT")"
+START=$(date +%s)
+go test -count=1 ./... >/tmp/vibe-bench.log 2>&1
+RC=$?
+END=$(date +%s)
+printf '{"rc": %d, "seconds": %d}\n' "$RC" "$((END - START))" > "$OUT"
+echo "bench: $((END - START))s rc=$RC -> $OUT"
+tail -2 /tmp/vibe-bench.log
+exit "$RC"

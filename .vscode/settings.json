@@ -1,0 +1,9 @@
+{
+  "go.useLanguageServer": true,
+  "go.lintTool": "default",
+  "go.testFlags": ["-count=1"],
+  "editor.formatOnSave": true,
+  "[go]": {
+    "editor.defaultFormatter": "golang.go"
+  }
+}

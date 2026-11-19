@@ -1,0 +1,36 @@
+# SPECIFICATION EXAMPLE ONLY — current CLI does not load this file.
+version: 1
+opencode:
+  executable: opencode
+  timeout: 45m
+  max_output_bytes: 10485760
+agents:
+  architect:
+    name: architect
+    model: provider/model-x # replace with an installed model ID
+    read_only: true
+  developer:
+    name: developer
+    model: provider/model-y
+    read_only: false
+  reviewer:
+    enabled: true
+    name: code-reviewer
+    model: provider/model-r
+    read_only: true
+execution:
+  max_parallel_tasks: 1
+  max_attempts_per_task: 3
+  max_replans: 3
+  require_plan_approval: true
+  auto_commit: false
+  auto_push: false
+  auto_deploy: false
+  require_quality_gate: true
+  quality_gate_command: ["./scripts/check"]
+web:
+  bind: 127.0.0.1
+  port: 8787
+  require_auth_for_mutations: true
+storage:
+  path: .vibe/state.db

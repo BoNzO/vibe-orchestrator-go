@@ -1,0 +1,64 @@
+# vibe-boilerplate-go
+
+Go project boilerplate for AI-assisted development with OpenCode.
+Opinionated defaults: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
+hermetic tests, bilingual docs (EN/IT).
+
+[Italiano](README.it.md) · Last updated: 2026-11-19
+
+## Vibe Development Platform — design PRD
+
+The X/Y/R orchestration platform with CLI + local web dashboard and controlled autonomy is **specified, not yet implemented**. See the [English PRD](docs/en/PRD.md), [Italian PRD](docs/it/PRD.md) and [proposed config](config/orchestrator.example.yaml). The `vibe plan/run/serve` commands described in the PRD do not exist yet.
+
+## Quickstart
+
+```bash
+git clone <this-repo> my-project
+cd my-project
+make setup     # go mod download + git hooks
+make doctor    # verify toolchain
+make check     # full gate: format, lint, types, tests, secrets, docs
+make test      # fast test run
+```
+
+Rename the module: change `module` in `go.mod` and the import paths.
+
+## Layout
+
+```text
+.
+├── AGENTS.md / AGENTS.it.md   agent instructions (EN canonical + IT)
+├── cmd/         application entrypoints
+├── internal/    private packages
+├── tests/       repo contract tests (`go test ./...`)
+├── scripts/                   check, doctor, logs, bench, support-bundle
+├── opencode/                  shared conventions, rules, commands, agents
+├── .opencode/                 project OpenCode config (LSP, agents, commands)
+├── docs/en|it/                rules, guardrails, debugging, security, DoD
+└── .github/workflows/         CI (lint, types, tests, security)
+```
+
+## Everyday commands
+
+| Command          | What it does                                  |
+| ---------------- | --------------------------------------------- |
+| `make setup`     | download modules, install hooks               |
+| `make doctor`    | check toolchain, hook, env, placeholders      |
+| `make check`     | full gate (format, lint, types, tests, scans) |
+| `make test`      | go test ./...                                  |
+| `make lint`      | gofmt + go vet                       |
+| `make format`    | gofmt -w                      |
+| `make typecheck` | go vet                                           |
+| `make logs`      | tail local logs (if any)                      |
+| `make bench`     | baseline timing of the test suite             |
+| `make clean`     | remove caches and build output                  |
+
+With OpenCode: `/menu` lists available commands, `/review` reviews the diff,
+`/check` runs the gate and reports.
+
+## Conventions
+
+- Conventional Commits: `feat|fix|refactor|docs|test|chore` + scope.
+- Docs ship with code changes (`README.md`, `docs/`, command `description`s).
+- Tests are hermetic: temp dirs, fakes, no network, no real user data.
+- No secrets in the repo, ever. See `docs/en/SECURITY.md`.

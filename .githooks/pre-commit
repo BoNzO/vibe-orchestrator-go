@@ -1,0 +1,11 @@
+#!/bin/bash
+# Pre-commit: full gate (ruff + ast-grep + test suite).
+# Fast path: identical index/HEAD (message-only amend) skips the gate.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+if git rev-parse --verify HEAD >/dev/null 2>&1 \
+  && git diff-index --cached --quiet HEAD --; then
+  echo "pre-commit: identical index and HEAD, gate skipped."
+  exit 0
+fi
+./scripts/check

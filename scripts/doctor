@@ -1,0 +1,26 @@
+#!/bin/sh
+# Doctor: toolchain, hooks, env, placeholders. Warns; exits 2 on hard failures.
+set -u
+cd "$(dirname "$0")/.."
+
+warn=0
+have() { command -v "$1" >/dev/null 2>&1; }
+say_ok() { printf 'ok: %s\n' "$1"; }
+say_warn() { printf 'WARN: %s\n' "$1"; }
+say_bad() { printf 'MISSING: %s\n' "$1"; warn=2; }
+
+have go && say_ok "go $(go version 2>/dev/null)" || say_bad "go (https://go.dev/dl/)"
+have git && say_ok "git" || say_bad "git"
+have make && say_ok "make" || say_bad "make"
+if [ -f go.mod ] && grep -q "^module github.com/BoNzO/vibe-boilerplate-go$" go.mod 2>/dev/null; then
+  say_warn "default module path still in place — rename it (see README)"
+else
+  say_ok "module path customized"
+fi
+if [ "$(git config core.hooksPath 2>/dev/null)" = ".githooks" ]; then say_ok "git hooks (.githooks)"; else say_warn "hooks not installed — run: make hooks"; fi
+if [ -f .env ]; then
+  if git check-ignore -q .env 2>/dev/null; then say_ok ".env ignored"; else say_bad ".env tracked or not ignored!"; fi
+else
+  say_ok "no .env file"
+fi
+exit "$warn"

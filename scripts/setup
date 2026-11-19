@@ -1,0 +1,13 @@
+#!/bin/sh
+# First-time setup: toolchain check, deps, git hooks.
+set -eu
+cd "$(dirname "$0")/.."
+
+command -v go >/dev/null 2>&1 || { echo "setup: go not found (https://go.dev/dl/)" >&2; exit 1; }
+command -v git >/dev/null 2>&1 || { echo "setup: git not found" >&2; exit 1; }
+echo "downloading modules..."
+go mod download
+echo "installing git hooks..."
+git config core.hooksPath .githooks
+chmod +x .githooks/pre-commit scripts/* 2>/dev/null || true
+echo "done. Next: make doctor && make check"

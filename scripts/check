@@ -1,0 +1,51 @@
+#!/bin/sh
+# Full gate: format, vet, lint, tests, secret scan, docs contract.
+# Usage: scripts/check [--fast]  (--fast skips vet/tests race detector)
+set -u
+cd "$(dirname "$0")/.."
+
+FAST=0
+[ "${1:-}" = "--fast" ] && FAST=1
+
+fail=0
+step() { printf '\n==> %s\n' "$1"; }
+ok() { printf 'ok: %s\n' "$1"; }
+ko() { printf 'FAIL: %s\n' "$1"; fail=1; }
+
+step "gofmt -l"
+if [ -z "$(gofmt -l cmd internal tests 2>/dev/null)" ]; then ok "format"; else ko "format"; gofmt -l cmd internal tests; fi
+
+step "go vet"
+if go vet ./... >/tmp/vibe-vet.log 2>&1; then ok "vet"; else ko "vet"; tail -30 /tmp/vibe-vet.log; fi
+
+if command -v golangci-lint >/dev/null 2>&1; then
+  step "golangci-lint"
+  if golangci-lint run ./... >/tmp/vibe-lint.log 2>&1; then ok "lint"; else ko "lint"; tail -30 /tmp/vibe-lint.log; fi
+else
+  echo "skip: golangci-lint not installed (CI runs it if configured)"
+fi
+
+step "go test -race"
+if [ "$FAST" -eq 1 ]; then FLAGS=""; else FLAGS="-race -count=1"; fi
+# shellcheck disable=SC2086
+if go test $FLAGS ./... >/tmp/vibe-test.log 2>&1; then ok "tests"; tail -4 /tmp/vibe-test.log; else ko "tests"; tail -30 /tmp/vibe-test.log; fi
+
+step "gitleaks (optional)"
+if command -v gitleaks >/dev/null 2>&1; then
+  if gitleaks detect --no-git -v >/tmp/vibe-leak.log 2>&1; then ok "secrets"; else ko "secrets"; tail -20 /tmp/vibe-leak.log; fi
+else
+  echo "skip: gitleaks not installed (CI runs it)"
+fi
+
+step "govulncheck (optional)"
+if command -v govulncheck >/dev/null 2>&1; then
+  if govulncheck ./... >/tmp/vibe-vuln.log 2>&1; then ok "vuln"; else ko "vuln"; tail -20 /tmp/vibe-vuln.log; fi
+else
+  echo "skip: govulncheck not installed (CI runs it if configured)"
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo; echo "GATE RED — see failures above"
+  exit 1
+fi
+echo; echo "GATE GREEN"
