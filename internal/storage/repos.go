@@ -130,6 +130,18 @@ func (db *DB) CreatePlanVersion(ctx context.Context, conn Conn, id, runID string
 	return nil
 }
 
+// CountPlanVersions returns how many plan versions a run has, so the next
+// version number is deterministic.
+func (db *DB) CountPlanVersions(ctx context.Context, conn Conn, runID string) (int, error) {
+	var n int
+	err := conn.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM plan_versions WHERE run_id = ?`, runID).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("storage: count plan versions: %w", err)
+	}
+	return n, nil
+}
+
 // Task is a persisted plan task.
 type Task struct {
 	ID                 string
@@ -491,20 +503,49 @@ func (db *DB) DecideApproval(ctx context.Context, conn Conn, id, status, decided
 
 // GetApproval loads one approval.
 func (db *DB) GetApproval(ctx context.Context, conn Conn, id string) (Approval, error) {
-	var a Approval
-	var taskID, decidedAt, expiresAt sql.NullString
-	err := conn.QueryRowContext(ctx,
+	a, err := scanApproval(conn.QueryRowContext(ctx,
 		`SELECT id, run_id, COALESCE(task_id, ''), kind, payload_json, risk,
 		        status, requested_at, COALESCE(decided_at, ''),
 		        decided_by, reason, COALESCE(expires_at, '')
-		 FROM approvals WHERE id = ?`, id).
-		Scan(&a.ID, &a.RunID, &taskID, &a.Kind, &a.Payload, &a.Risk,
-			&a.Status, &a.Requested, &decidedAt, &a.DecidedBy, &a.Reason, &expiresAt)
+		 FROM approvals WHERE id = ?`, id).Scan)
 	if err == sql.ErrNoRows {
 		return a, ErrNotFound
 	}
 	if err != nil {
 		return a, fmt.Errorf("storage: get approval: %w", err)
+	}
+	return a, nil
+}
+
+// ListApprovals returns the approvals of a run, newest first.
+func (db *DB) ListApprovals(ctx context.Context, conn Conn, runID string) ([]Approval, error) {
+	rows, err := conn.QueryContext(ctx,
+		`SELECT id, run_id, COALESCE(task_id, ''), kind, payload_json, risk,
+		        status, requested_at, COALESCE(decided_at, ''),
+		        decided_by, reason, COALESCE(expires_at, '')
+		 FROM approvals WHERE run_id = ? ORDER BY requested_at DESC, id DESC`, runID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list approvals: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Approval
+	for rows.Next() {
+		a, err := scanApproval(rows.Scan)
+		if err != nil {
+			return nil, fmt.Errorf("storage: list approvals: %w", err)
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func scanApproval(scan func(dest ...any) error) (Approval, error) {
+	var a Approval
+	var taskID, decidedAt, expiresAt sql.NullString
+	err := scan(&a.ID, &a.RunID, &taskID, &a.Kind, &a.Payload, &a.Risk,
+		&a.Status, &a.Requested, &decidedAt, &a.DecidedBy, &a.Reason, &expiresAt)
+	if err != nil {
+		return a, err
 	}
 	a.TaskID = taskID.String
 	a.DecidedAt = decidedAt.String

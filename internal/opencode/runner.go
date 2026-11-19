@@ -90,7 +90,7 @@ func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
 	}
 	cmd.Stdout = pw
 	var stderr limitedBuffer
-	stderr.cap = StderrCap
+	stderr.max = StderrCap
 	cmd.Stderr = &stderr
 
 	hasher := sha256.New()
@@ -114,7 +114,7 @@ func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
 	waitErr := cmd.Wait()
 	parsed := <-parseDone
 
-	out.ExitCode = exitCode(cmd, waitErr)
+	out.ExitCode = exitCode(cmd)
 	out.StderrTail = stderr.String()
 	out.CLIVersion = cfg.CLIVersion
 	out.OutputHash = hex.EncodeToString(hasher.Sum(nil))
@@ -148,6 +148,15 @@ type parseResult struct {
 	err error
 }
 
+// FuncRunner adapts a Run-like function to interface callers, so the
+// orchestrator depends on a narrow interface and tests inject stubs.
+type FuncRunner func(ctx context.Context, cfg RunConfig) (Outcome, error)
+
+// Run implements the caller interface.
+func (f FuncRunner) Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
+	return f(ctx, cfg)
+}
+
 func (c RunConfig) validate() error {
 	if c.Executable == "" {
 		return fmt.Errorf("opencode: empty executable")
@@ -173,16 +182,16 @@ func (c RunConfig) validate() error {
 	return nil
 }
 
-func exitCode(cmd *exec.Cmd, waitErr error) int {
+func exitCode(cmd *exec.Cmd) int {
 	if cmd.ProcessState == nil {
 		return -1
 	}
 	return cmd.ProcessState.ExitCode()
 }
 
-// limitedBuffer keeps the last cap bytes for diagnostics.
+// limitedBuffer keeps the last max bytes for diagnostics.
 type limitedBuffer struct {
-	cap int
+	max int
 	buf bytes.Buffer
 }
 
@@ -190,8 +199,8 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	if _, err := b.buf.Write(p); err != nil {
 		return 0, err
 	}
-	if b.cap > 0 && b.buf.Len() > b.cap {
-		tail := append([]byte(nil), b.buf.Bytes()[b.buf.Len()-b.cap:]...)
+	if b.max > 0 && b.buf.Len() > b.max {
+		tail := append([]byte(nil), b.buf.Bytes()[b.buf.Len()-b.max:]...)
 		b.buf.Reset()
 		b.buf.Write(tail)
 	}
@@ -206,5 +215,9 @@ func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	runes := []rune(s)
+	if len(runes) <= n {
+		return s
+	}
+	return string(runes[:n]) + "…"
 }

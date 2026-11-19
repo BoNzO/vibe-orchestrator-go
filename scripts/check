@@ -1,6 +1,6 @@
 #!/bin/sh
 # Full gate: format, build, vet, lint, docs contract, tests, secret scan.
-# Usage: scripts/check [--fast]  (--fast skips build/vet/tests race detector)
+# Usage: scripts/check [--fast]  (--fast runs tests without -race)
 set -u
 cd "$(dirname "$0")/.."
 

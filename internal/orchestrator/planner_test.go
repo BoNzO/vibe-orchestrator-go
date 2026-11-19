@@ -1,0 +1,352 @@
+package orchestrator_test
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+)
+
+const plannerPRD = "| FR-01 | Guided setup | init and doctor pass |\n| FR-02 | Snapshots | hash recorded |\n"
+
+const plannerPlan = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"Guided setup","acceptance_criteria":"init green"},{"id":"FR-02","text":"Snapshots","acceptance_criteria":"hash stored"}],"tasks":[{"id":"t1","title":"Setup","description":"Set up","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["doctor green"],"expected_files":["vibe.yaml"],"verification":["vibe doctor"]},{"id":"t2","title":"Snapshot","description":"Snapshot PRD","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["hash stored"],"expected_files":[".vibe/state.db"],"verification":["vibe status"]}],"risks":[],"open_questions":[]}`
+
+type stubRunner struct {
+	outcome opencode.Outcome
+	err     error
+	calls   int
+	last    opencode.RunConfig
+}
+
+func (s *stubRunner) Run(_ context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
+	s.calls++
+	s.last = cfg
+	return s.outcome, s.err
+}
+
+func okOutcome(text string) opencode.Outcome {
+	return opencode.Outcome{
+		SessionID: "ses_plan_1",
+		Result: opencode.Result{
+			Texts:          []string{text},
+			TerminalReason: "stop",
+		},
+	}
+}
+
+func plannerDB(t *testing.T) *storage.DB {
+	t.Helper()
+	db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"),
+		clock.Fixed{T: time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func plannerReq(runDir string) orchestrator.PlanRequest {
+	return orchestrator.PlanRequest{
+		RunID:           "run-1",
+		PRDMarkdown:     plannerPRD,
+		RunDir:          runDir,
+		Agent:           "architect",
+		Model:           "test/model",
+		Executable:      "fake-opencode",
+		CLIVersion:      "9.9.9",
+		SchemaRef:       "internal/contracts/schema/plan.schema.json",
+		Timeout:         time.Minute,
+		MaxOutputBytes:  1 << 20,
+		Env:             []string{"PATH=/usr/bin:/bin"},
+		RequireApproval: true,
+		CorrelationID:   "corr-1",
+	}
+}
+
+func TestPlanRunHappyWithApproval(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	runDir := t.TempDir()
+
+	stub := &stubRunner{outcome: okOutcome(plannerPlan)}
+	res, err := orchestrator.PlanRun(ctx, db, stub, plannerReq(runDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stub.calls != 1 {
+		t.Fatalf("expected 1 agent call, got %d", stub.calls)
+	}
+	if !strings.Contains(stub.last.Message, "prompts/plan.md") {
+		t.Fatalf("message must reference the prompt file: %q", stub.last.Message)
+	}
+	if res.Version != 1 || res.PlanVersionID == "" || res.ApprovalID == "" {
+		t.Fatalf("result: %+v", res)
+	}
+	if len(res.Order) != 2 || res.Order[0] != "t1" {
+		t.Fatalf("order: %v", res.Order)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != "awaiting_plan_approval" || run.PlanVersionID != res.PlanVersionID {
+		t.Fatalf("run: %+v", run)
+	}
+	if run.PRDHash == "" {
+		t.Fatal("missing PRD hash")
+	}
+	tasks, err := db.ListTasks(ctx, db, "run-1")
+	if err != nil || len(tasks) != 2 || tasks[0].ID != "t1" || tasks[1].ID != "t2" {
+		t.Fatalf("tasks: %+v %v", tasks, err)
+	}
+	deps, err := db.TaskDependencies(ctx, db, "run-1")
+	if err != nil || len(deps["t2"]) != 1 || deps["t2"][0] != "t1" {
+		t.Fatalf("deps: %v %v", deps, err)
+	}
+	ids, err := db.RequirementIDs(ctx, db, "run-1")
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("requirements: %v %v", ids, err)
+	}
+	apprs, err := db.ListApprovals(ctx, db, "run-1")
+	if err != nil || len(apprs) != 1 || apprs[0].Kind != "plan_approval" || apprs[0].Status != "pending" {
+		t.Fatalf("approvals: %+v %v", apprs, err)
+	}
+	// Snapshot file persisted with restrictive permissions.
+	data, err := os.ReadFile(filepath.Join(runDir, "prd.md"))
+	if err != nil || string(data) != plannerPRD {
+		t.Fatalf("snapshot: %q %v", data, err)
+	}
+	fi, err := os.Stat(filepath.Join(runDir, "prd.md"))
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("snapshot perm: %v %v", fi, err)
+	}
+	events, err := db.ListEvents(ctx, db, "run-1", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var types []string
+	for _, e := range events {
+		types = append(types, e.Type)
+	}
+	for _, want := range []string{"run.created", "run.planning", "run.plan_ready"} {
+		found := false
+		for _, got := range types {
+			if got == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("missing event %s in %v", want, types)
+		}
+	}
+}
+
+func TestPlanRunWithoutApprovalGoesReady(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	req := plannerReq(t.TempDir())
+	req.RequireApproval = false
+	if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req); err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "ready" {
+		t.Fatalf("run: %+v %v", run, err)
+	}
+	apprs, err := db.ListApprovals(ctx, db, "run-1")
+	if err != nil || len(apprs) != 0 {
+		t.Fatalf("unexpected approvals: %+v %v", apprs, err)
+	}
+}
+
+func TestApprovePlan(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	res, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, plannerReq(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := orchestrator.ApprovePlan(ctx, db, "run-1", res.ApprovalID, "owner", true, "lgtm", "corr-2"); err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "ready" {
+		t.Fatalf("run: %+v %v", run, err)
+	}
+	appr, err := db.GetApproval(ctx, db, res.ApprovalID)
+	if err != nil || appr.Status != "approved" || appr.DecidedBy != "owner" {
+		t.Fatalf("approval: %+v %v", appr, err)
+	}
+	// Deciding twice fails: the run is no longer awaiting approval.
+	if err := orchestrator.ApprovePlan(ctx, db, "run-1", res.ApprovalID, "owner", true, "twice", "corr-3"); err == nil {
+		t.Fatal("expected second decision to fail")
+	}
+}
+
+func TestRejectPlanCancelsRun(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	res, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, plannerReq(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := orchestrator.ApprovePlan(ctx, db, "run-1", res.ApprovalID, "owner", false, "wrong scope", "corr-2"); err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "cancelled" {
+		t.Fatalf("run: %+v %v", run, err)
+	}
+}
+
+func TestApprovePlanRejectsMismatch(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	res, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, plannerReq(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := orchestrator.ApprovePlan(ctx, db, "run-1", "no-such-approval", "owner", true, "x", "c"); err == nil {
+		t.Fatal("expected unknown approval rejection")
+	}
+	// Foreign approval of another kind cannot release this run.
+	other := storage.Approval{ID: "ap-other", RunID: "run-1", Kind: "scope_change", Payload: `{}`, Risk: "low"}
+	if err := db.CreateApproval(ctx, db, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := orchestrator.ApprovePlan(ctx, db, "run-1", "ap-other", "owner", true, "x", "c"); err == nil {
+		t.Fatal("expected kind mismatch rejection")
+	}
+	_ = res
+}
+
+func TestPlanRunFailuresBlockRun(t *testing.T) {
+	t.Parallel()
+	badPlan := strings.Replace(plannerPlan, `"FR-02"`, `"FR-99"`, 1)
+	cases := map[string]struct {
+		outcome opencode.Outcome
+		err     error
+	}{
+		"runner error":   {err: errBoom},
+		"invalid json":   {outcome: okOutcome(`{nope`)},
+		"coverage gap":   {outcome: okOutcome(badPlan)},
+		"non-json text":  {outcome: okOutcome(`just prose, no JSON`)},
+		"empty terminal": {outcome: opencode.Outcome{SessionID: "s", Result: opencode.Result{Texts: []string{plannerPlan}}}},
+	}
+	for name, c := range cases {
+		db := plannerDB(t)
+		ctx := context.Background()
+		_, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: c.outcome, err: c.err}, plannerReq(t.TempDir()))
+		if err == nil {
+			t.Fatalf("%s: expected failure", name)
+			continue
+		}
+		run, rerr := db.GetRun(ctx, db, "run-1")
+		if rerr != nil || run.Status != "blocked" {
+			t.Fatalf("%s: run not blocked: %+v %v", name, run, rerr)
+		}
+		tasks, terr := db.ListTasks(ctx, db, "run-1")
+		if terr != nil || len(tasks) != 0 {
+			t.Fatalf("%s: partial tasks persisted: %+v", name, tasks)
+		}
+	}
+}
+
+func TestPlanRunCycleBlocked(t *testing.T) {
+	t.Parallel()
+	cycle := `{"schema_version":1,"requirements":[{"id":"FR-01","text":"A","acceptance_criteria":"a"},{"id":"FR-02","text":"B","acceptance_criteria":"b"}],"tasks":[{"id":"t1","title":"A","description":"d","depends_on":["t2"],"requirement_ids":["FR-01"],"acceptance_criteria":["a"],"expected_files":["a"],"verification":["v"]},{"id":"t2","title":"B","description":"d","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["a"],"expected_files":["a"],"verification":["v"]}],"risks":[],"open_questions":[]}`
+	db := plannerDB(t)
+	ctx := context.Background()
+	_, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(cycle)}, plannerReq(t.TempDir()))
+	if err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("expected cycle rejection, got %v", err)
+	}
+	run, rerr := db.GetRun(ctx, db, "run-1")
+	if rerr != nil || run.Status != "blocked" {
+		t.Fatalf("run not blocked: %+v %v", run, rerr)
+	}
+}
+
+func TestPlanRunRequiresRequirementIDs(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	req := plannerReq(t.TempDir())
+	req.PRDMarkdown = "A PRD without any markers."
+	_, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req)
+	if err == nil {
+		t.Fatal("expected rejection of ID-less PRD")
+	}
+	if _, rerr := db.GetRun(ctx, db, "run-1"); rerr != storage.ErrNotFound {
+		t.Fatalf("run must not exist, got %v", rerr)
+	}
+}
+
+func TestPlanRunRequiresCreated(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	stub := &stubRunner{outcome: okOutcome(plannerPlan)}
+	if _, err := orchestrator.PlanRun(ctx, db, stub, plannerReq(t.TempDir())); err != nil {
+		t.Fatal(err)
+	}
+	// A second planning attempt on the same run is rejected.
+	if _, err := orchestrator.PlanRun(ctx, db, stub, plannerReq(t.TempDir())); err == nil {
+		t.Fatal("expected rejection of second planning")
+	}
+	if stub.calls != 1 {
+		t.Fatalf("agent must not run twice, calls=%d", stub.calls)
+	}
+}
+
+func TestPlanRunFakeEndToEnd(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "fakecli")
+	cmd := exec.Command("go", "build", "-o", bin, "./internal/opencode/testdata/fakecli")
+	root, _ := filepath.Abs(filepath.Join("..", ".."))
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build fakecli: %v\n%s", err, out)
+	}
+	db := plannerDB(t)
+	ctx := context.Background()
+	runDir := t.TempDir()
+	req := plannerReq(runDir)
+	req.Executable = bin
+	req.Env = append(req.Env, "FAKECLI_MODE=ok", "FAKECLI_TEXT="+plannerPlan)
+	runner := opencode.FuncRunner(opencode.Run)
+	res, err := orchestrator.PlanRun(ctx, db, runner, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Order) != 2 || res.ApprovalID == "" {
+		t.Fatalf("e2e result: %+v", res)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "awaiting_plan_approval" {
+		t.Fatalf("e2e run: %+v %v", run, err)
+	}
+}
+
+var errBoom = errSentinelPlan("boom")
+
+type errSentinelPlan string
+
+func (e errSentinelPlan) Error() string { return string(e) }

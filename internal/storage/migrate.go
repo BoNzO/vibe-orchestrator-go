@@ -37,7 +37,7 @@ func (db *DB) Migrate(ctx context.Context) error {
 	if have == currentVersion {
 		return nil
 	}
-	if err := db.maybeBackup(have); err != nil {
+	if err := db.maybeBackup(); err != nil {
 		return err
 	}
 	statements, err := loadMigration(currentVersion)
@@ -82,7 +82,7 @@ func (db *DB) migratedVersion(ctx context.Context) (int, error) {
 
 // maybeBackup copies a pre-existing, non-empty database file before
 // upgrading it. Fresh files and :memory: databases are left alone.
-func (db *DB) maybeBackup(_ int) error {
+func (db *DB) maybeBackup() error {
 	if strings.HasPrefix(db.path, ":memory:") {
 		return nil
 	}

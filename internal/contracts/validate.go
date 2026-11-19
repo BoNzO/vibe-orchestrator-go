@@ -113,15 +113,19 @@ func ValidatePlan(p Plan) error {
 		if t.Title == "" {
 			add(path+".title", "must not be empty")
 		}
+		seenDep := map[string]bool{}
 		for _, dep := range t.DependsOn {
 			switch {
 			case dep == "":
 				add(path+".depends_on", "dependency must not be empty")
 			case dep == t.ID:
 				add(path+".depends_on", "task cannot depend on itself")
+			case seenDep[dep]:
+				add(path+".depends_on", fmt.Sprintf("duplicate dependency %q", dep))
 			case !taskIDs[dep] && !dependsOnLater(p.Tasks, i, dep):
 				add(path+".depends_on", fmt.Sprintf("unknown task %q", dep))
 			}
+			seenDep[dep] = true
 		}
 		if len(t.RequirementIDs) == 0 {
 			add(path+".requirement_ids", "at least one requirement mapping is required")

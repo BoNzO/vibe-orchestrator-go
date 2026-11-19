@@ -3,6 +3,7 @@ package contracts
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -106,6 +107,12 @@ func LoadConfig(path string) (Config, error) {
 	dec.KnownFields(true)
 	if err := dec.Decode(&c); err != nil {
 		return c, fmt.Errorf("contracts: parse config: %w", err)
+	}
+	// A second document is configuration noise or a merge accident:
+	// reject it loudly instead of silently ignoring it.
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return c, fmt.Errorf("contracts: parse config: multiple YAML documents are not allowed")
 	}
 	c.applyDefaults()
 	if err := c.Validate(); err != nil {

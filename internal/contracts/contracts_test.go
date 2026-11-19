@@ -48,6 +48,7 @@ func TestDecodePlanRejects(t *testing.T) {
 		"missing requirement":         strings.Replace(validPlan, `"FR-02"`, `"FR-99"`, 1),
 		"unknown dependency":          strings.Replace(validPlan, `"depends_on": ["t1"]`, `"depends_on": ["nope"]`, 1),
 		"self dependency":             strings.Replace(validPlan, `"depends_on": ["t1"]`, `"depends_on": ["t2"]`, 1),
+		"duplicate dependency":        strings.Replace(validPlan, `"depends_on": ["t1"]`, `"depends_on": ["t1", "t1"]`, 1),
 		"duplicate task":              strings.Replace(validPlan, `"id": "t2"`, `"id": "t1"`, 1),
 		"not json":                    `{oops`,
 		"trailing data":               validPlan + `{}`,
@@ -170,6 +171,7 @@ func TestLoadConfigRejects(t *testing.T) {
 		"auto push":        mutate("auto_push: false", "auto_push: true"),
 		"public bind":      mutate("bind: 127.0.0.1", "bind: 0.0.0.0"),
 		"unknown field":    string(raw) + "\nbogus_field: true\n",
+		"multi document":   string(raw) + "\n---\nversion: 1\n",
 		"zero attempts":    mutate("max_attempts_per_task: 3", "max_attempts_per_task: 0"),
 		"missing gate cmd": mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: []"),
 	}
