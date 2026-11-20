@@ -323,13 +323,16 @@ func RecoverRun(ctx context.Context, db *storage.DB, runID, engineOwner, actor, 
 	return err
 }
 
-// RetryRecoveredTask lets a human explicitly retry an uncertain attempt.
-// The task returns to ready only when its last attempt is unknown, the
-// budget allows it and no live lease claims it. If the run itself is
-// blocked, the same explicit decision returns it to running: the lease
-// check above already proved no live worker owns the work, so there is
-// nothing left to recover. A paused run stays paused.
-func RetryRecoveredTask(ctx context.Context, db *storage.DB, runID, taskID string, maxAttempts int, actor, corrID string) error {
+// RetryRecoveredTask lets a human explicitly retry a blocked task.
+// Without force it only retries an uncertain (recovered) attempt within
+// the attempt budget. With force (explicit human override, audited) it
+// also retries a failed attempt past the per-task budget and raises the
+// run-level budget by one attempt so the loop can schedule it. A
+// succeeded or still-running attempt can never be retried, and an
+// active lease always blocks: force overrides budgets, never fencing.
+// If the run itself is blocked, the same explicit decision returns it
+// to running. A paused run stays paused.
+func RetryRecoveredTask(ctx context.Context, db *storage.DB, runID, taskID string, maxAttempts int, actor string, force bool, corrID string) error {
 	if maxAttempts < 1 {
 		return fmt.Errorf("orchestrator: max attempts must be >= 1")
 	}
@@ -354,20 +357,45 @@ func RetryRecoveredTask(ctx context.Context, db *storage.DB, runID, taskID strin
 		if err != nil {
 			return err
 		}
-		if n == 0 || n >= maxAttempts {
-			return fmt.Errorf("orchestrator: no retry available for task %s (%d/%d)", taskID, n, maxAttempts)
+		if n == 0 {
+			return fmt.Errorf("orchestrator: task %s has no attempt to retry", taskID)
 		}
 		att, err := db.GetAttempt(ctx, conn, taskID, n)
 		if err != nil {
 			return err
 		}
-		if att.Status != "unknown" {
-			return fmt.Errorf("orchestrator: task %s has no uncertain attempt to retry", taskID)
+		switch att.Status {
+		case "unknown":
+			// Recovered crash: retryable, within budget unless forced.
+		case "failed":
+			if !force {
+				return fmt.Errorf("orchestrator: task %s failed its last attempt; use --force to explicitly override", taskID)
+			}
+		default:
+			return fmt.Errorf("orchestrator: task %s has no retryable attempt (last: %s)", taskID, att.Status)
+		}
+		if n >= maxAttempts && !force {
+			return fmt.Errorf("orchestrator: no retry available for task %s (%d/%d); use --force to explicitly override", taskID, n, maxAttempts)
 		}
 		if lease, err := db.GetLease(ctx, conn, taskID); err == nil && lease.ReleasedAt == "" {
 			return fmt.Errorf("orchestrator: task %s still has an active lease", taskID)
 		} else if err != nil && err != storage.ErrNotFound {
 			return err
+		}
+		forced := ""
+		if force {
+			// Grant exactly one more run-level attempt so the loop can
+			// schedule the forced retry: max() keeps it a no-op when
+			// the cap still has headroom.
+			if used, err := db.CountRunAttempts(ctx, conn, runID); err != nil {
+				return err
+			} else if err := db.BumpAttemptCap(ctx, conn, runID, int64(used+1)); err != nil {
+				return err
+			}
+			if err := db.SetTaskForced(ctx, conn, taskID, true); err != nil {
+				return err
+			}
+			forced = `,"forced":true`
 		}
 		if err := TransitionTask(TaskBlocked, TaskReady); err != nil {
 			return err
@@ -376,7 +404,7 @@ func RetryRecoveredTask(ctx context.Context, db *storage.DB, runID, taskID strin
 			return err
 		}
 		if err := db.AppendEvent(ctx, conn, runID, taskID, EventTaskReady, actor,
-			`{"reason":"explicit retry after recovery"}`, corrID); err != nil {
+			`{"reason":"explicit retry after recovery"`+forced+`}`, corrID); err != nil {
 			return err
 		}
 		if RunStatus(run.Status) == RunBlocked {

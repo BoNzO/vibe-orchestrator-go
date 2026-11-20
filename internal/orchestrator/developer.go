@@ -148,6 +148,9 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	var attemptID string
 	var n int
 	var task contracts.PlanTask
+	// forcedAttempt records that this attempt consumed a one-shot human
+	// grant, so the post-transaction budget guard lets it execute.
+	var forcedAttempt bool
 	err = db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		run, err := db.GetRun(ctx, conn, req.RunID)
 		if err != nil {
@@ -190,7 +193,18 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 			return err
 		}
 		n++
-		if n > req.MaxAttempts {
+		forced := stored.ForceNextAttempt
+		if forced {
+			// Consume the one-shot grant from an explicit human retry:
+			// every grant authorizes exactly the next attempt, whether
+			// or not it ends up past the budget, so a stale grant can
+			// never authorize a later attempt on its own.
+			if err := db.SetTaskForced(ctx, conn, req.TaskID, false); err != nil {
+				return err
+			}
+			forcedAttempt = true
+		}
+		if n > req.MaxAttempts && !forced {
 			if err := TransitionTask(cur, TaskBlocked); err != nil {
 				return err
 			}
@@ -231,7 +245,7 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		return out, err
 	}
 	out.AttemptID = attemptID
-	if n > req.MaxAttempts {
+	if n > req.MaxAttempts && !forcedAttempt {
 		out.TaskStatus = TaskBlocked
 		return out, nil
 	}

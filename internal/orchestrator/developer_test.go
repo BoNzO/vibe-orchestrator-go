@@ -2,9 +2,11 @@ package orchestrator_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +30,16 @@ func buildFakeCLI(t *testing.T) string {
 		t.Fatalf("build fakecli: %v\n%s", err, out)
 	}
 	return bin
+}
+
+// requireSh skips tests that execute the #!/bin/sh quality-gate stub:
+// Windows cannot run the extensionless script, even with git-bash on
+// PATH. Same rule as requireShGate in the CLI tests.
+func requireSh(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("sh quality-gate stub not available on Windows")
+	}
 }
 
 func initTaskRepo(t *testing.T) string {
@@ -124,6 +136,7 @@ func devReq(runDir, workDir, bin string) orchestrator.TaskAttemptRequest {
 
 func TestExecuteTaskAttemptHappy(t *testing.T) {
 	t.Parallel()
+	requireSh(t)
 	db := plannerDB(t)
 	ctx := context.Background()
 	workDir := initTaskRepo(t)
@@ -164,6 +177,7 @@ func TestExecuteTaskAttemptHappy(t *testing.T) {
 
 func TestExecuteTaskAttemptAuditsIgnoredFiles(t *testing.T) {
 	t.Parallel()
+	requireSh(t)
 	for _, tc := range []struct {
 		name       string
 		path       string
@@ -262,6 +276,7 @@ func TestExecuteTaskAttemptHonorsPersistedRunBudget(t *testing.T) {
 
 func TestExecuteTaskAttemptReworkPaths(t *testing.T) {
 	t.Parallel()
+	requireSh(t)
 	cases := map[string]struct {
 		env      []string
 		text     string
@@ -383,6 +398,7 @@ func TestBuildTaskPrompt(t *testing.T) {
 
 func TestExecuteTaskAttemptHonorsRetryBudget(t *testing.T) {
 	t.Parallel()
+	requireSh(t)
 	db := plannerDB(t)
 	ctx := context.Background()
 	workDir := initTaskRepo(t)
@@ -425,6 +441,7 @@ func TestExecuteTaskAttemptHonorsRetryBudget(t *testing.T) {
 
 func TestExecuteTaskAttemptIgnoresEarlierTaskChanges(t *testing.T) {
 	t.Parallel()
+	requireSh(t)
 	db := plannerDB(t)
 	ctx := context.Background()
 	workDir := initTaskRepo(t)
@@ -531,6 +548,7 @@ func TestExecuteTaskAttemptRejectsGateRewriteOfExpectedFile(t *testing.T) {
 
 func TestExecuteTaskAttemptToleratesConcurrentStateAccess(t *testing.T) {
 	t.Parallel()
+	requireSh(t)
 	workDir := initTaskRepo(t)
 	if err := os.WriteFile(filepath.Join(workDir, ".gitignore"), []byte(".vibe/\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -581,5 +599,74 @@ func TestExecuteTaskAttemptToleratesConcurrentStateAccess(t *testing.T) {
 	if res.TaskStatus != orchestrator.TaskVerifying || !res.GatePassed {
 		events, _ := db.ListEvents(context.Background(), db, "run-1", 100)
 		t.Fatalf("concurrent state access must not fail the attempt: %+v; events: %+v", res, events)
+	}
+}
+
+func TestForcedAttemptStartsPastBudgetAndConsumesGrant(t *testing.T) {
+	t.Parallel()
+	requireSh(t)
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupDevRun(t, db, devTask(), "ready")
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		for i := 1; i <= 3; i++ {
+			if err := db.CreateAttempt(ctx, conn, storage.Attempt{
+				ID: "att-f" + fmt.Sprint(i), RunID: "run-1", TaskID: "t1", N: i,
+				Status: "failed", LeaseToken: int64(i),
+			}); err != nil {
+				return err
+			}
+		}
+		return db.SetTaskForced(ctx, conn, "t1", true)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := devReq(t.TempDir(), workDir, buildFakeCLI(t))
+	res, err := orchestrator.ExecuteTaskAttempt(ctx, db, opencode.FuncRunner(opencode.Run), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.CountAttempts(ctx, db, "t1"); err != nil || n != 4 {
+		t.Fatalf("forced attempt must start past the budget: %d %v", n, err)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.ForceNextAttempt {
+		t.Fatalf("forced grant must be consumed by the attempt: %+v %v", task, err)
+	}
+	if res.TaskStatus == orchestrator.TaskBlocked {
+		t.Fatalf("forced attempt must execute instead of blocking: %+v", res)
+	}
+}
+
+func TestAttemptWithoutGrantBlocksPastBudget(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupDevRun(t, db, devTask(), "ready")
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		for i := 1; i <= 3; i++ {
+			if err := db.CreateAttempt(ctx, conn, storage.Attempt{
+				ID: "att-f" + fmt.Sprint(i), RunID: "run-1", TaskID: "t1", N: i,
+				Status: "failed", LeaseToken: int64(i),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := devReq(t.TempDir(), workDir, "fake")
+	res, err := orchestrator.ExecuteTaskAttempt(ctx, db, &stubRunner{outcome: okOutcome(`{}`)}, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TaskStatus != orchestrator.TaskBlocked {
+		t.Fatalf("attempt past budget without a grant must block: %+v", res)
+	}
+	if n, err := db.CountAttempts(ctx, db, "t1"); err != nil || n != 3 {
+		t.Fatalf("blocked start must not create an attempt: %d %v", n, err)
 	}
 }

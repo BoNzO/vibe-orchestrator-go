@@ -325,7 +325,7 @@ func replanStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg Loo
 		Model: cfg.ArchitectModel, Executable: cfg.Executable,
 		CLIVersion: cfg.CLIVersion, SchemaRef: cfg.SchemaPlan,
 		Timeout: cfg.TimeoutPlan, MaxOutputBytes: cfg.MaxOutputBytes,
-		Env: cfg.Env, MaxReplans: cfg.MaxReplans,
+		MaxAttempts: cfg.MaxAttempts, Env: cfg.Env, MaxReplans: cfg.MaxReplans,
 		Reason: "supervisor requested replan", CorrelationID: cfg.CorrelationID,
 	})
 	if err != nil {

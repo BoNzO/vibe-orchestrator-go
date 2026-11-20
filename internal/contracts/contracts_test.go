@@ -40,45 +40,45 @@ func TestDecodePlanValid(t *testing.T) {
 	}
 }
 
-func TestEnsureSchemasRefreshesStaleFile(t *testing.T) {
+func TestMaterializeSchemasOutsideWorktree(t *testing.T) {
 	t.Parallel()
 	workspace := t.TempDir()
-	dir := filepath.Join(workspace, ".vibe", "schemas")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "plan.schema.json")
-	if err := os.WriteFile(path, []byte(`{"stale":true}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := contracts.EnsureSchemas(workspace); err != nil {
-		t.Fatal(err)
-	}
-	want, err := contracts.SchemaText("plan")
+	dir, files, err := contracts.MaterializeSchemas()
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadFile(path)
-	if err != nil || string(got) != string(want) {
-		t.Fatalf("stale schema remains: %v", err)
+	for _, name := range []string{"plan", "developer", "review"} {
+		path, ok := files[name]
+		if !ok || !filepath.IsAbs(path) {
+			t.Fatalf("schema %s must map to an absolute path: %+v", name, files)
+		}
+		if filepath.Clean(dir) == filepath.Clean(workspace) ||
+			strings.HasPrefix(filepath.Clean(path), filepath.Clean(workspace)+string(os.PathSeparator)) {
+			t.Fatalf("schema %s lives inside the worktree: %s", name, path)
+		}
+		want, err := contracts.SchemaText(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != string(want) {
+			t.Fatalf("schema %s mismatch: %v", name, err)
+		}
 	}
 }
 
-func TestEnsureSchemasRejectsRedirectedDirectory(t *testing.T) {
+func TestMaterializeSchemasIsolatedPerCall(t *testing.T) {
 	t.Parallel()
-	workspace := t.TempDir()
-	outside := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(workspace, ".vibe"), 0o700); err != nil {
+	dir1, _, err := contracts.MaterializeSchemas()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(workspace, ".vibe", "schemas")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
+	dir2, _, err := contracts.MaterializeSchemas()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := contracts.EnsureSchemas(workspace); err == nil {
-		t.Fatal("redirected schema directory must be rejected")
-	}
-	if _, err := os.Stat(filepath.Join(outside, "plan.schema.json")); !os.IsNotExist(err) {
-		t.Fatalf("schema escaped workspace: %v", err)
+	if dir1 == dir2 {
+		t.Fatalf("calls must not share a directory: %s", dir1)
 	}
 }
 

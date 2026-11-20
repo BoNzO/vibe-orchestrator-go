@@ -220,8 +220,12 @@ type Task struct {
 	Verification       []string
 	AcceptanceCriteria []string
 	AttemptCount       int
-	CreatedAt          string
-	UpdatedAt          string
+	// ForceNextAttempt is a one-shot grant for an extra attempt past the
+	// per-task budget, set by an explicit human retry and consumed when
+	// that attempt starts.
+	ForceNextAttempt bool
+	CreatedAt        string
+	UpdatedAt        string
 }
 
 // CreateTasks stores the tasks of one plan version with their dependencies.
@@ -250,8 +254,8 @@ func (db *DB) CreateTasks(ctx context.Context, conn Conn, runID, planVersionID, 
 		if _, err := conn.ExecContext(ctx,
 			`INSERT INTO tasks(id, run_id, plan_version_id, seq, title, description,
 			 status, requirement_ids, expected_files, verification,
-			 acceptance_criteria, attempt_count, created_at, updated_at)
-			 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+			 acceptance_criteria, attempt_count, force_next_attempt, created_at, updated_at)
+			 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
 			t.ID, runID, planVersionID, i, t.Title, t.Description, status,
 			string(reqIDs), string(exp), string(ver), string(acc), now, now); err != nil {
 			return fmt.Errorf("storage: create task %s: %w", t.ID, err)
@@ -272,6 +276,7 @@ func (db *DB) CreateTasks(ctx context.Context, conn Conn, runID, planVersionID, 
 func scanTask(row *sql.Row, rows *sql.Rows) (Task, error) {
 	var t Task
 	var reqIDs, exp, ver, acc string
+	var forced int64
 	var scan func(dest ...any) error
 	if row != nil {
 		scan = row.Scan
@@ -279,10 +284,11 @@ func scanTask(row *sql.Row, rows *sql.Rows) (Task, error) {
 		scan = rows.Scan
 	}
 	err := scan(&t.ID, &t.RunID, &t.PlanVersionID, &t.Seq, &t.Title, &t.Description,
-		&t.Status, &reqIDs, &exp, &ver, &acc, &t.AttemptCount, &t.CreatedAt, &t.UpdatedAt)
+		&t.Status, &reqIDs, &exp, &ver, &acc, &t.AttemptCount, &forced, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		return t, err
 	}
+	t.ForceNextAttempt = forced != 0
 	decode := func(raw, field string) ([]string, error) {
 		var out []string
 		if raw == "" {
@@ -310,7 +316,7 @@ func scanTask(row *sql.Row, rows *sql.Rows) (Task, error) {
 
 const taskColumns = `id, run_id, plan_version_id, seq, title, description,
 	status, requirement_ids, expected_files, verification,
-	acceptance_criteria, attempt_count, created_at, updated_at`
+	acceptance_criteria, attempt_count, force_next_attempt, created_at, updated_at`
 
 // GetTask loads one task.
 func (db *DB) GetTask(ctx context.Context, conn Conn, id string) (Task, error) {
@@ -374,6 +380,31 @@ func (db *DB) UpdateTaskStatus(ctx context.Context, conn Conn, id, status string
 	n, err := res.RowsAffected()
 	if err != nil {
 		return fmt.Errorf("storage: update task: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetTaskForced records (true) or consumes (false) the one-shot grant
+// for an extra attempt past the per-task budget. The grant is set by an
+// explicit human retry and cleared when the forced attempt starts, so
+// each grant authorizes exactly one attempt.
+func (db *DB) SetTaskForced(ctx context.Context, conn Conn, id string, forced bool) error {
+	v := 0
+	if forced {
+		v = 1
+	}
+	res, err := conn.ExecContext(ctx,
+		`UPDATE tasks SET force_next_attempt = ?, updated_at = ? WHERE id = ?`,
+		v, db.now(), id)
+	if err != nil {
+		return fmt.Errorf("storage: set task forced: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("storage: set task forced: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound

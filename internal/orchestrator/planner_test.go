@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -358,6 +359,9 @@ func TestPlanRunFakeEndToEnd(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "fakecli")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	cmd := exec.Command("go", "build", "-o", bin, "./internal/opencode/testdata/fakecli")
 	root, _ := filepath.Abs(filepath.Join("..", ".."))
 	cmd.Dir = root
@@ -759,6 +763,69 @@ func TestRequestReplan(t *testing.T) {
 			t.Fatal("expected rejection of changed PRD on replan")
 		}
 	})
+}
+
+func TestRequestReplanRaisesAttemptCap(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := plannerDB(t)
+	runDir := t.TempDir()
+	plan3 := `{"schema_version":1,"requirements":[{"id":"FR-01","text":"A","acceptance_criteria":"a"},{"id":"FR-02","text":"B","acceptance_criteria":"b"}],"tasks":[{"id":"t1","title":"One","description":"d","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["a"],"expected_files":["f1"],"verification":["go version"]},{"id":"t2","title":"Two","description":"d","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["a"],"expected_files":["f2"],"verification":["go version"]},{"id":"t3","title":"Three","description":"d","depends_on":["t2"],"requirement_ids":["FR-01","FR-02"],"acceptance_criteria":["a"],"expected_files":["f3"],"verification":["go version"]}],"risks":[],"open_questions":[]}`
+	plan1 := `{"schema_version":1,"requirements":[{"id":"FR-01","text":"A","acceptance_criteria":"a"},{"id":"FR-02","text":"B","acceptance_criteria":"b"}],"tasks":[{"id":"solo","title":"Solo","description":"d","depends_on":[],"requirement_ids":["FR-01","FR-02"],"acceptance_criteria":["a"],"expected_files":["f1"],"verification":["go version"]}],"risks":[],"open_questions":[]}`
+	req := plannerReq(runDir)
+	req.MaxAttempts = 3
+	if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate the StartRun budget: 2 initial tasks * 3 attempts each.
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateBudget(ctx, conn, storage.Budget{RunID: "run-1", MaxAttempts: 6, MaxReplans: 3, MaxWallSeconds: 3600}); err != nil {
+			return err
+		}
+		return db.UpdateRun(ctx, conn, "run-1", "blocked", "", "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rreq := replanReq(runDir)
+	rreq.MaxAttempts = 3
+	rreq.MaxReplans = 3
+	res, err := orchestrator.RequestReplan(ctx, db, &stubRunner{outcome: okOutcome(plan3)}, rreq)
+	if err != nil {
+		t.Fatalf("replan with bigger plan failed: %v", err)
+	}
+	if res.Version != 2 {
+		t.Fatalf("expected plan version 2, got %+v", res)
+	}
+	b, err := db.GetBudget(ctx, db, "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.MaxAttempts != 9 {
+		t.Fatalf("replan must raise the cap to per-task*new tasks: %+v", b)
+	}
+	// A shrinking replan must not lower the cap.
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		run, err := db.GetRun(ctx, conn, "run-1")
+		if err != nil {
+			return err
+		}
+		return db.UpdateRun(ctx, conn, "run-1", "blocked", run.PlanVersionID, "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rreq2 := replanReq(runDir)
+	rreq2.MaxAttempts = 3
+	rreq2.MaxReplans = 3
+	if _, err := orchestrator.RequestReplan(ctx, db, &stubRunner{outcome: okOutcome(plan1)}, rreq2); err != nil {
+		t.Fatalf("shrinking replan failed: %v", err)
+	}
+	b, err = db.GetBudget(ctx, db, "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.MaxAttempts != 9 {
+		t.Fatalf("replan must never lower the cap: %+v", b)
+	}
 }
 
 func replanReq(runDir string) orchestrator.ReplanRequest {

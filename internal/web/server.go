@@ -58,7 +58,7 @@ func NewServer(db *storage.DB, cfg contracts.Config, workspace, token string, lo
 		log: log,
 	}
 	var err error
-	if s.schemas, err = contracts.EnsureSchemas(workspace); err != nil {
+	if _, s.schemas, err = contracts.MaterializeSchemas(); err != nil {
 		return nil, err
 	}
 	s.routes()

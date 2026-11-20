@@ -50,6 +50,27 @@ func (db *DB) AddUsage(ctx context.Context, conn Conn, runID string, inputTokens
 	return nil
 }
 
+// BumpAttemptCap raises the run-level attempt cap, never lowers it:
+// a replan that adds tasks must not inherit a cap computed for a
+// smaller plan. Plans that shrink keep the higher cap: it is only an
+// upper bound. A missing budget row is left alone (runs created before
+// StartRun have no configured caps).
+func (db *DB) BumpAttemptCap(ctx context.Context, conn Conn, runID string, cap int64) error {
+	if cap <= 0 {
+		return nil
+	}
+	res, err := conn.ExecContext(ctx,
+		`UPDATE budgets SET max_attempts = CASE WHEN max_attempts > ? THEN max_attempts ELSE ? END, updated_at = ? WHERE run_id = ?`,
+		cap, cap, db.now(), runID)
+	if err != nil {
+		return fmt.Errorf("storage: bump attempt cap: %w", err)
+	}
+	if _, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("storage: bump attempt cap: %w", err)
+	}
+	return nil
+}
+
 // GetBudget loads the budget of a run.
 func (db *DB) GetBudget(ctx context.Context, conn Conn, runID string) (Budget, error) {
 	var b Budget

@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -191,7 +192,7 @@ func TestRetryRecoveredTaskFromPausedRun(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := orchestrator.RetryRecoveredTask(ctx, db, "run-1", "t1", 3, "owner", "corr"); err != nil {
+	if err := orchestrator.RetryRecoveredTask(ctx, db, "run-1", "t1", 3, "owner", false, "corr"); err != nil {
 		t.Fatal(err)
 	}
 	task, err := db.GetTask(ctx, db, "t1")
@@ -424,7 +425,7 @@ func TestRetryRecoveredTaskResumesBlockedRun(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := orchestrator.RetryRecoveredTask(ctx, db, "run-1", "t1", 3, "owner", "corr"); err != nil {
+	if err := orchestrator.RetryRecoveredTask(ctx, db, "run-1", "t1", 3, "owner", false, "corr"); err != nil {
 		t.Fatal(err)
 	}
 	task, err := db.GetTask(ctx, db, "t1")
@@ -434,5 +435,106 @@ func TestRetryRecoveredTaskResumesBlockedRun(t *testing.T) {
 	run, err := db.GetRun(ctx, db, "run-1")
 	if err != nil || run.Status != "running" {
 		t.Fatalf("explicit retry must return a blocked run to running: %+v %v", run, err)
+	}
+}
+
+// seedFailedAttempts records n finished failed attempts for t1.
+func seedFailedAttempts(t *testing.T, db *storage.DB, ctx context.Context, n int) {
+	t.Helper()
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		for i := 1; i <= n; i++ {
+			if err := db.CreateAttempt(ctx, conn, storage.Attempt{
+				ID: "att-f" + fmt.Sprint(i), RunID: "run-1", TaskID: "t1", N: i,
+				Status: "failed", LeaseToken: int64(i),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRetryForcedOverridesExhaustedBudget(t *testing.T) {
+	t.Parallel()
+	db, ctx := setupEngineRun(t, "blocked", "blocked")
+	seedFailedAttempts(t, db, ctx, 3)
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return db.CreateBudget(ctx, conn, storage.Budget{RunID: "run-1", MaxAttempts: 3, MaxReplans: 1, MaxWallSeconds: 60})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	plain := orchestrator.RetryRecoveredTask(ctx, db, "run-1", "t1", 3, "owner", false, "corr")
+	if plain == nil || !strings.Contains(plain.Error(), "use --force") {
+		t.Fatalf("expected budget refusal pointing at --force, got %v", plain)
+	}
+	if err := orchestrator.RetryRecoveredTask(ctx, db, "run-1", "t1", 3, "owner", true, "corr"); err != nil {
+		t.Fatalf("forced retry: %v", err)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "ready" || !task.ForceNextAttempt {
+		t.Fatalf("forced task must be ready with the grant set: %+v %v", task, err)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "running" {
+		t.Fatalf("run: %+v %v", run, err)
+	}
+	b, err := db.GetBudget(ctx, db, "run-1")
+	if err != nil || b.MaxAttempts != 4 {
+		t.Fatalf("forced retry must buy exactly one run-level attempt: %+v %v", b, err)
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		events, err := db.ListEventsAfter(ctx, conn, "run-1", 0, 100)
+		if err != nil {
+			return err
+		}
+		for _, e := range events {
+			if e.TaskID == "t1" && e.Type == orchestrator.EventTaskReady &&
+				strings.Contains(e.Payload, `"forced":true`) {
+				return nil
+			}
+		}
+		return context.DeadlineExceeded
+	}); err != nil {
+		t.Fatalf("forced decision must be audited on the ready event: %v", err)
+	}
+}
+
+func TestRetryForcedRefusesNonRetryable(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{"succeeded", "running"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			db, ctx := setupEngineRun(t, "blocked", "blocked")
+			if err := db.CreateAttempt(ctx, db, storage.Attempt{
+				ID: "att-1", RunID: "run-1", TaskID: "t1", N: 1,
+				Status: status, LeaseToken: 1,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := orchestrator.RetryRecoveredTask(ctx, db, "run-1", "t1", 3, "owner", true, "corr"); err == nil {
+				t.Fatalf("forced retry must refuse a %s attempt", status)
+			}
+		})
+	}
+}
+
+func TestRetryForcedRefusesActiveLease(t *testing.T) {
+	t.Parallel()
+	db, ctx := setupEngineRun(t, "blocked", "blocked")
+	if err := db.CreateAttempt(ctx, db, storage.Attempt{
+		ID: "att-1", RunID: "run-1", TaskID: "t1", N: 1,
+		Status: "unknown", LeaseToken: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return db.AcquireLease(ctx, conn, "t1", "att-1", "engine", 1, time.Hour)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := orchestrator.RetryRecoveredTask(ctx, db, "run-1", "t1", 3, "owner", true, "corr"); err == nil {
+		t.Fatal("forced retry must refuse an active lease: force overrides budgets, never fencing")
 	}
 }

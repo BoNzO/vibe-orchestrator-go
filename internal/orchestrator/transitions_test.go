@@ -272,6 +272,7 @@ func TestApplyTaskApprovalRejects(t *testing.T) {
 
 func TestApplyRunCompletion(t *testing.T) {
 	t.Parallel()
+	requireSh(t)
 	ctx := context.Background()
 	finalGate := func(t *testing.T, args ...string) orchestrator.FinalGate {
 		t.Helper()

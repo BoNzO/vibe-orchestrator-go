@@ -255,14 +255,18 @@ func (c *command) cmdRecover(args []string) int {
 	return ExitOK
 }
 
-// cmdRetry records an explicit decision to retry a recovered attempt.
+// cmdRetry records an explicit decision to retry a blocked task. With
+// --force it also overrides an exhausted per-task budget and retries a
+// failed attempt; the override is audited on the task.ready event.
 func (c *command) cmdRetry(args []string) int {
 	var o globalOpts
 	var runID, taskID string
+	var force bool
 	if _, ok := c.parseFlags("retry", "", args, func(fs *flag.FlagSet) {
 		c.globals(fs, &o)
 		fs.StringVar(&runID, "run", "", "run id (required)")
 		fs.StringVar(&taskID, "task", "", "task id (required)")
+		fs.BoolVar(&force, "force", false, "explicitly override an exhausted attempt budget for one more attempt")
 	}); !ok {
 		return ExitError
 	}
@@ -275,7 +279,7 @@ func (c *command) cmdRetry(args []string) int {
 	}
 	defer func() { _ = db.Close() }()
 	if err := orchestrator.RetryRecoveredTask(context.Background(), db, runID, taskID,
-		st.config.Execution.MaxAttemptsPerTask, "owner", newCorrID()); err != nil {
+		st.config.Execution.MaxAttemptsPerTask, "owner", force, newCorrID()); err != nil {
 		return c.fail("%v", logging.Redact(err.Error()))
 	}
 	run, err := db.GetRun(context.Background(), db, runID)

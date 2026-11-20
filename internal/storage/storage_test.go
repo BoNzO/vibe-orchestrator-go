@@ -496,3 +496,39 @@ func TestDatabaseFilesAreOwnerOnly(t *testing.T) {
 		t.Fatalf("db perms: %v %v", fi, err)
 	}
 }
+
+func TestBumpAttemptCap(t *testing.T) {
+	t.Parallel()
+	db, _ := openMigrated(t)
+	ctx := context.Background()
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateRun(ctx, conn, "run-1", "ready", "h", "p"); err != nil {
+			return err
+		}
+		return db.CreateBudget(ctx, conn, storage.Budget{RunID: "run-1", MaxAttempts: 3, MaxReplans: 1, MaxWallSeconds: 60})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bump := func(cap int64) int64 {
+		t.Helper()
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			return db.BumpAttemptCap(ctx, conn, "run-1", cap)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		b, err := db.GetBudget(ctx, db, "run-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.MaxAttempts
+	}
+	if got := bump(6); got != 6 {
+		t.Fatalf("bump should raise the cap: got %d", got)
+	}
+	if got := bump(2); got != 6 {
+		t.Fatalf("bump must never lower the cap: got %d", got)
+	}
+	if got := bump(0); got != 6 {
+		t.Fatalf("non-positive bump must be a no-op: got %d", got)
+	}
+}

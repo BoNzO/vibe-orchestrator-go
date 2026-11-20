@@ -179,9 +179,21 @@ func TestInitNonDestructive(t *testing.T) {
 	if code, _, _ := runCLI(t, "init"); code != cli.ExitOK {
 		t.Fatalf("init: exit %d", code)
 	}
-	for _, f := range []string{"vibe.yaml", ".vibe/schemas/plan.schema.json", ".vibe/.gitignore"} {
+	for _, f := range []string{"vibe.yaml", ".vibe/.gitignore"} {
 		if _, err := os.Stat(filepath.Join(ws, f)); err != nil {
 			t.Fatalf("missing %s: %v", f, err)
+		}
+	}
+	// Agent schemas live outside the worktree: init must not leave
+	// service-owned files under .vibe that a later rewrite would hash
+	// into a worktree diff.
+	entries, err := os.ReadDir(filepath.Join(ws, ".vibe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() != "runs" && e.Name() != ".gitignore" {
+			t.Fatalf("unexpected .vibe entry %s: schemas stay out of the worktree", e.Name())
 		}
 	}
 	if code, _, _ := runCLI(t, "init"); code == cli.ExitOK {
@@ -407,6 +419,7 @@ func TestPlanRejectsEscapingRunID(t *testing.T) {
 }
 
 func TestRunWithZeroReplans(t *testing.T) {
+	requireShGate(t)
 	fake := buildFakeCLI(t)
 	dir := initWs(t, fake)
 	setE2E(t, "APPROVE")
@@ -421,6 +434,7 @@ func TestRunWithZeroReplans(t *testing.T) {
 }
 
 func TestRunResumesReadyTask(t *testing.T) {
+	requireShGate(t)
 	fake := buildFakeCLI(t)
 	initWs(t, fake)
 	setE2E(t, "APPROVE")
@@ -439,6 +453,7 @@ func TestRunResumesReadyTask(t *testing.T) {
 }
 
 func TestRecoverRetryAndResume(t *testing.T) {
+	requireShGate(t)
 	fake := buildFakeCLI(t)
 	initWs(t, fake)
 	setE2E(t, "APPROVE")

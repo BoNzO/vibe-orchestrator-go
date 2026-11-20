@@ -62,6 +62,7 @@ type PlanRequest struct {
 	SchemaRef       string
 	Timeout         time.Duration
 	MaxOutputBytes  int64
+	MaxAttempts     int
 	Env             []string
 	RequireApproval bool
 	CorrelationID   string
@@ -178,7 +179,7 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 		reqIDs: reqIDs, canonical: canonical,
 		agent: req.Agent, model: req.Model, executable: req.Executable,
 		cliVersion: req.CLIVersion, timeout: timeout,
-		maxOutput: req.MaxOutputBytes, env: req.Env,
+		maxOutput: req.MaxOutputBytes, maxAttempts: req.MaxAttempts, env: req.Env,
 		requireApproval: req.RequireApproval, corrID: req.CorrelationID,
 		log:        log,
 		promptName: "prompts/plan.md",
@@ -199,6 +200,7 @@ type planningParams struct {
 	cliVersion      string
 	timeout         time.Duration
 	maxOutput       int64
+	maxAttempts     int
 	env             []string
 	requireApproval bool
 	// forceApproval is set for replans: a revised plan after a failure
@@ -295,6 +297,15 @@ func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner
 		}
 		if err := db.CreateTasks(ctx, conn, p.runID, planID, string(TaskPending), runtimeTasks); err != nil {
 			return err
+		}
+		if n := len(runtimeTasks); p.maxAttempts > 0 && n > 0 {
+			// Raise (never lower) the run-level attempt cap so a replan
+			// with more tasks than the initial plan can still execute
+			// every task within its per-task budget. The budget stays
+			// decided at start for shrinking plans.
+			if err := db.BumpAttemptCap(ctx, conn, p.runID, int64(p.maxAttempts*n)); err != nil {
+				return err
+			}
 		}
 		sessionID, err := ids.New("sess")
 		if err != nil {
@@ -576,6 +587,7 @@ type ReplanRequest struct {
 	SchemaRef      string
 	Timeout        time.Duration
 	MaxOutputBytes int64
+	MaxAttempts    int
 	Env            []string
 	MaxReplans     int
 	Reason         string
@@ -669,7 +681,7 @@ func RequestReplan(ctx context.Context, db *storage.DB, runner AgentRunner, req 
 		reqIDs: reqIDs, canonical: canonical,
 		agent: req.Agent, model: req.Model, executable: req.Executable,
 		cliVersion: req.CLIVersion, timeout: timeout,
-		maxOutput: req.MaxOutputBytes, env: req.Env,
+		maxOutput: req.MaxOutputBytes, maxAttempts: req.MaxAttempts, env: req.Env,
 		corrID:        req.CorrelationID,
 		log:           log,
 		forceApproval: true,

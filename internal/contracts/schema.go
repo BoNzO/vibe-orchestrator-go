@@ -10,8 +10,6 @@ import (
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-
-	"github.com/BoNzO/vibe-boilerplate-go/internal/fsx"
 )
 
 //go:embed schema/*.json
@@ -56,9 +54,10 @@ func schemas() (map[string]*jsonschema.Schema, error) {
 }
 
 // SchemaText returns the embedded JSON schema document for one agent
-// contract ("plan", "developer" or "review"). CLIs materialize these
-// next to the workspace so agents can read the file the prompts point
-// at; the bytes always match the schemas validation enforces.
+// contract ("plan", "developer" or "review"). Runtimes materialize these
+// into a directory outside the worktree (MaterializeSchemas) so agents
+// can read the file the prompts point at; the bytes always match the
+// schemas validation enforces.
 func SchemaText(name string) ([]byte, error) {
 	switch name {
 	case "plan", "developer", "review":
@@ -72,34 +71,29 @@ func SchemaText(name string) ([]byte, error) {
 	return data, nil
 }
 
-// EnsureSchemas materializes the embedded agent schemas under the
-// workspace so prompts can point agents at a readable file. Existing
-// stale files are refreshed; the returned map links schema names to
-// workspace relative paths. Bytes match what validation enforces.
-func EnsureSchemas(workspace string) (map[string]string, error) {
+// MaterializeSchemas writes the embedded agent schemas into a fresh
+// temporary directory outside the worktree and returns the directory
+// plus a name-to-absolute-path map for prompts. Schemas must not live
+// under .vibe: the snapshot hashes worktree files, so rewriting them
+// mid-run would invalidate an in-flight attempt.
+func MaterializeSchemas() (string, map[string]string, error) {
+	dir, err := os.MkdirTemp("", "vibe-schemas-*")
+	if err != nil {
+		return "", nil, fmt.Errorf("contracts: schemas temp dir: %w", err)
+	}
 	out := map[string]string{}
 	for _, name := range []string{"plan", "developer", "review"} {
 		data, err := SchemaText(name)
 		if err != nil {
-			return nil, err
+			return "", nil, err
 		}
-		rel := filepath.Join(".vibe", "schemas", name+".schema.json")
-		full := filepath.Join(workspace, rel)
-		if _, err := fsx.Contain(workspace, full); err != nil {
-			return nil, err
+		full := filepath.Join(dir, name+".schema.json")
+		if err := os.WriteFile(full, data, 0o600); err != nil {
+			return "", nil, fmt.Errorf("contracts: write %s schema: %w", name, err)
 		}
-		existing, err := os.ReadFile(full)
-		if err != nil && !os.IsNotExist(err) {
-			return nil, err
-		}
-		if !bytes.Equal(existing, data) {
-			if err := fsx.WriteFileAtomic(full, data, 0o600); err != nil {
-				return nil, err
-			}
-		}
-		out[name] = rel
+		out[name] = full
 	}
-	return out, nil
+	return dir, out, nil
 }
 
 // Numbers decode as float64; the schemas use integer/minimum accordingly.

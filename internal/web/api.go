@@ -141,7 +141,7 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		Model: s.cfg.Agents.Architect.Model, Executable: s.cfg.OpenCode.Executable,
 		CLIVersion: version, SchemaRef: s.schemas["plan"],
 		Timeout:        orchestrator.DefaultPlannerTimeout,
-		MaxOutputBytes: s.cfg.OpenCode.MaxOutputBytes, Env: s.env,
+		MaxOutputBytes: s.cfg.OpenCode.MaxOutputBytes, MaxAttempts: s.cfg.Execution.MaxAttemptsPerTask, Env: s.env,
 		RequireApproval: s.cfg.Execution.RequirePlanApproval, CorrelationID: s.corrID(),
 	})
 	if err != nil {

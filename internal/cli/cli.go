@@ -181,7 +181,7 @@ func (c *command) setup(configPath string) (*storage.DB, *settings, error) {
 		_ = db.Close()
 		return nil, nil, err
 	}
-	schemas, err := contracts.EnsureSchemas(ws)
+	_, schemas, err := contracts.MaterializeSchemas()
 	if err != nil {
 		_ = db.Close()
 		return nil, nil, err

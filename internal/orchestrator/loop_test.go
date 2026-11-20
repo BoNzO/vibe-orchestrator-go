@@ -60,6 +60,7 @@ func seedVerifyingTask(t *testing.T, db *storage.DB, plan contracts.Plan, planID
 
 func TestLoopResumesVerifyingTask(t *testing.T) {
 	t.Parallel()
+	requireSh(t)
 	workDir := initTaskRepo(t)
 	db := plannerDB(t)
 	plan := devTaskPlan()
@@ -95,6 +96,7 @@ func TestLoopResumesVerifyingTask(t *testing.T) {
 
 func TestLoopCompletesVerifyingRun(t *testing.T) {
 	t.Parallel()
+	requireSh(t)
 	workDir := initTaskRepo(t)
 	db := plannerDB(t)
 	ctx := context.Background()
@@ -141,6 +143,7 @@ func TestLoopCompletesVerifyingRun(t *testing.T) {
 
 func TestLoopEnforcesAttemptBudget(t *testing.T) {
 	t.Parallel()
+	requireSh(t)
 	workDir := initTaskRepo(t)
 	if err := os.WriteFile(filepath.Join(workDir, ".gitignore"), []byte(".vibe/\n"), 0o600); err != nil {
 		t.Fatal(err)

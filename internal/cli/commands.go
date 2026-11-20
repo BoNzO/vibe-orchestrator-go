@@ -89,11 +89,10 @@ func (c *command) cmdInit(args []string) int {
 	}
 	// Run artifacts must never leak into the worktree diff the gates
 	// validate: ignore everything under .vibe with a file init owns.
+	// Agent schemas live in a temp dir outside the worktree
+	// (MaterializeSchemas), so nothing under .vibe changes mid-run.
 	if err := os.WriteFile(filepath.Join(vibeDir, ".gitignore"), []byte("*\n"), 0o600); err != nil {
 		return c.fail("write ignore: %v", err)
-	}
-	if _, err := contracts.EnsureSchemas(ws); err != nil {
-		return c.fail("write schemas: %v", err)
 	}
 	fmt.Fprintf(c.out, "initialized: %s\n", target)
 	return ExitOK
@@ -231,7 +230,7 @@ func (c *command) cmdPlan(args []string) int {
 		Model: cfg.Agents.Architect.Model, Executable: cfg.OpenCode.Executable,
 		CLIVersion: version, SchemaRef: st.schemas["plan"],
 		Timeout:        time.Duration(cfg.OpenCode.Timeout),
-		MaxOutputBytes: cfg.OpenCode.MaxOutputBytes, Env: st.env,
+		MaxOutputBytes: cfg.OpenCode.MaxOutputBytes, MaxAttempts: cfg.Execution.MaxAttemptsPerTask, Env: st.env,
 		RequireApproval: cfg.Execution.RequirePlanApproval, CorrelationID: corr,
 	})
 	if err != nil {
