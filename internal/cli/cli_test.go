@@ -112,6 +112,9 @@ storage:
 // the fake-driven one.
 func mkws(t *testing.T) string {
 	t.Helper()
+	// State defaults outside the worktree: pin the OS state dir into a
+	// temp dir so end-to-end runs never touch the real one.
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dir := t.TempDir()
 	scripts := filepath.Join(dir, "scripts")
 	if err := os.MkdirAll(scripts, 0o755); err != nil {

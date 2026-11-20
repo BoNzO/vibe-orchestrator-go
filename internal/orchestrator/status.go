@@ -33,10 +33,12 @@ const (
 // "completed" is deliberately absent: it is only reachable through
 // CompleteRunTransition, which enforces the final gate. "blocked" is
 // reachable from awaiting_plan_approval so an expired or rejected plan
-// approval lands in a resumable state instead of vanishing.
+// approval lands in a resumable state instead of vanishing. "created"
+// is reachable from planning so crash recovery can reset an
+// interrupted initial plan back to a plannable state.
 var runTransitions = map[RunStatus][]RunStatus{
 	RunCreated:              {RunPlanning, RunFailed, RunCancelled},
-	RunPlanning:             {RunAwaitingPlanApproval, RunReady, RunBlocked, RunFailed, RunCancelled},
+	RunPlanning:             {RunCreated, RunAwaitingPlanApproval, RunReady, RunBlocked, RunFailed, RunCancelled},
 	RunAwaitingPlanApproval: {RunReady, RunCancelled, RunBlocked},
 	RunReady:                {RunRunning, RunCancelled},
 	RunRunning:              {RunVerifying, RunPaused, RunAwaitingHuman, RunBlocked, RunFailed, RunCancelled},

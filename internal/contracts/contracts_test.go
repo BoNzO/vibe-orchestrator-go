@@ -310,24 +310,27 @@ func TestLoadConfigRejects(t *testing.T) {
 		return out
 	}
 	cases := map[string]string{
-		"parallel tasks":      mutate("max_parallel_tasks: 1", "max_parallel_tasks: 4"),
-		"auto push":           mutate("auto_push: false", "auto_push: true"),
-		"public bind":         mutate("bind: 127.0.0.1", "bind: 0.0.0.0"),
-		"unknown field":       string(raw) + "\nbogus_field: true\n",
-		"multi document":      string(raw) + "\n---\nversion: 1\n",
-		"zero attempts":       mutate("max_attempts_per_task: 3", "max_attempts_per_task: 0"),
-		"missing gate cmd":    mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: []"),
-		"gate without check":  mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\"]"),
-		"gate via extra arg":  mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\", \"./scripts/check\"]"),
-		"gate disabled":       mutate("require_quality_gate: true", "require_quality_gate: false"),
-		"auth disabled":       mutate("require_auth_for_mutations: true", "require_auth_for_mutations: false"),
-		"empty env allow":     mutate("env_allowlist: [\"PATH\", \"HOME\", \"TMPDIR\", \"LANG\", \"OPENCODE_*\"]", "env_allowlist: []"),
-		"wildcard env":        mutate("\"OPENCODE_*\"", "\"*\""),
-		"absolute db path":    mutate("path: .vibe/state.db", "path: /tmp/state.db"),
-		"escaping db path":    mutate("path: .vibe/state.db", "path: ../state.db"),
-		"windows drive path":  mutate("path: .vibe/state.db", `path: C:\state.db`),
-		"windows unc path":    mutate("path: .vibe/state.db", `path: \\server\share\state.db`),
-		"backslash escape":    mutate("path: .vibe/state.db", `path: ..\state.db`),
+		"parallel tasks":     mutate("max_parallel_tasks: 1", "max_parallel_tasks: 4"),
+		"auto push":          mutate("auto_push: false", "auto_push: true"),
+		"public bind":        mutate("bind: 127.0.0.1", "bind: 0.0.0.0"),
+		"unknown field":      string(raw) + "\nbogus_field: true\n",
+		"multi document":     string(raw) + "\n---\nversion: 1\n",
+		"zero attempts":      mutate("max_attempts_per_task: 3", "max_attempts_per_task: 0"),
+		"missing gate cmd":   mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: []"),
+		"gate without check": mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\"]"),
+		"gate via extra arg": mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\", \"./scripts/check\"]"),
+		"gate disabled":      mutate("require_quality_gate: true", "require_quality_gate: false"),
+		"auth disabled":      mutate("require_auth_for_mutations: true", "require_auth_for_mutations: false"),
+		"empty env allow":    mutate("env_allowlist: [\"PATH\", \"HOME\", \"TMPDIR\", \"LANG\", \"OPENCODE_*\"]", "env_allowlist: []"),
+		"wildcard env":       mutate("\"OPENCODE_*\"", "\"*\""),
+		"absolute db path":   mutate("storage: {}", "storage:\n  path: /tmp/state.db"),
+		"escaping db path":   mutate("storage: {}", "storage:\n  path: ../state.db"),
+		"windows drive path": mutate("storage: {}", `storage:
+  path: C:\state.db`),
+		"windows unc path": mutate("storage: {}", `storage:
+  path: \\server\share\state.db`),
+		"backslash escape": mutate("storage: {}", `storage:
+  path: ..\state.db`),
 		"same reviewer and X": mutate("name: code-reviewer", "name: architect"),
 	}
 	// Writable-architect mutation needs its own replacement.
@@ -349,5 +352,54 @@ func TestValidateWorkspacePathWindows(t *testing.T) {
 		if err := contracts.ValidateWorkspacePath(bad); err == nil {
 			t.Errorf("%q should be rejected", bad)
 		}
+	}
+}
+func TestDefaultStatePathOutsideWorktree(t *testing.T) {
+	t.Parallel()
+	ws := t.TempDir()
+	p, err := contracts.DefaultStatePath(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(ws, p)
+	if err != nil || rel == "." || !strings.HasPrefix(rel, "..") {
+		t.Fatalf("state path must live outside the worktree: %s", p)
+	}
+	if filepath.Base(p) != "state.db" {
+		t.Fatalf("state path must end in state.db: %s", p)
+	}
+}
+
+func TestDefaultStatePathHonorsXDGStateHome(t *testing.T) {
+	// No t.Parallel: Setenv forbids it, and the hermetic home keeps
+	// this test from touching the real state dir.
+	home := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", home)
+	p, err := contracts.DefaultStatePath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(p, filepath.Join(home, "vibe")+string(os.PathSeparator)) {
+		t.Fatalf("XDG_STATE_HOME not honored: %s", p)
+	}
+}
+
+func TestDefaultStatePathDistinctPerWorkspace(t *testing.T) {
+	t.Parallel()
+	wsa := t.TempDir()
+	wsb := t.TempDir()
+	a, err := contracts.DefaultStatePath(wsa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := contracts.DefaultStatePath(wsb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a == b {
+		t.Fatalf("distinct workspaces share a state path: %s", a)
+	}
+	if again, err := contracts.DefaultStatePath(wsa); err != nil || again != a {
+		t.Fatalf("same workspace must map stably: %s vs %s (%v)", again, a, err)
 	}
 }

@@ -132,9 +132,8 @@ func (c *Config) applyDefaults() {
 	if time.Duration(c.Execution.MaxWallTime) == 0 {
 		c.Execution.MaxWallTime = Duration(DefaultMaxWallTime)
 	}
-	if c.Storage.Path == "" {
-		c.Storage.Path = ".vibe/state.db"
-	}
+	// No default for storage.path: empty means the state database lives
+	// outside the worktree (see DefaultStatePath).
 }
 
 // Validate enforces every product invariant on configuration.
@@ -232,10 +231,12 @@ func (c Config) Validate() error {
 	if c.Web.Port < 1 || c.Web.Port > 65535 {
 		add("web.port", "must be a valid TCP port")
 	}
-	if c.Storage.Path == "" {
-		add("storage.path", "must not be empty")
-	} else if err := validateStoragePath(c.Storage.Path); err != nil {
-		add("storage.path", err.Error())
+	// Empty storage.path selects the default location outside the
+	// worktree; an explicit path must stay workspace-relative.
+	if c.Storage.Path != "" {
+		if err := validateStoragePath(c.Storage.Path); err != nil {
+			add("storage.path", err.Error())
+		}
 	}
 	return errs.Valid()
 }
@@ -249,11 +250,13 @@ func hasScriptsCheck(cmd []string) bool {
 	return cmd[0] == "./scripts/check" || cmd[0] == "scripts/check"
 }
 
-// validateStoragePath keeps the state database inside the workspace: the
-// path must be relative and canonical so config cannot redirect state to
-// system locations. Checks run on the slash-normalized form plus explicit
-// Windows drive and UNC rejection, so a config validated on Unix stays
-// safe when the workspace moves to Windows and vice versa.
+// validateStoragePath keeps an explicit state database location safe:
+// it must be relative and canonical so config cannot redirect state to
+// system locations (absolute paths stay rejected; the outside-worktree
+// default needs no configuration). Checks run on the slash-normalized
+// form plus explicit Windows drive and UNC rejection, so a config
+// validated on Unix stays safe when the workspace moves to Windows and
+// vice versa.
 func validateStoragePath(p string) error {
 	if p == "" {
 		return fmt.Errorf("must not be empty")

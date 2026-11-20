@@ -145,7 +145,7 @@ func TestRecoverRunMarksUnknown(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := orchestrator.RecoverRun(ctx, db, "run-1", "eng-2", "owner", "corr"); err != nil {
+	if err := orchestrator.RecoverRun(ctx, db, "run-1", t.TempDir(), "eng-2", "owner", "corr"); err != nil {
 		t.Fatal(err)
 	}
 	att, err := db.GetAttemptByID(ctx, db, "att-1")
@@ -178,7 +178,7 @@ func TestRecoverRunMarksUnknown(t *testing.T) {
 func TestRecoverRunRefusesTerminal(t *testing.T) {
 	t.Parallel()
 	db, ctx := setupEngineRun(t, "completed", "approved")
-	if err := orchestrator.RecoverRun(ctx, db, "run-1", "eng-2", "owner", "corr"); err == nil {
+	if err := orchestrator.RecoverRun(ctx, db, "run-1", t.TempDir(), "eng-2", "owner", "corr"); err == nil {
 		t.Fatal("expected recovery of a terminal run to fail")
 	}
 }
@@ -221,7 +221,7 @@ func TestRecoverRunPreservesNewerLease(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := orchestrator.RecoverRun(ctx, db, "run-1", "recovery", "owner", "corr"); err == nil {
+	if err := orchestrator.RecoverRun(ctx, db, "run-1", t.TempDir(), "recovery", "owner", "corr"); err == nil {
 		t.Fatal("recovery must fail when a newer lease owns the task")
 	}
 	lease, err := db.GetLease(ctx, db, "t1")
@@ -400,7 +400,7 @@ func TestResumeBlockedStrandedNeedsRecover(t *testing.T) {
 func TestRecoverParksCleanRunAsPaused(t *testing.T) {
 	t.Parallel()
 	db, ctx := setupEngineRun(t, "running", "pending")
-	if err := orchestrator.RecoverRun(ctx, db, "run-1", "eng", "owner", "corr"); err != nil {
+	if err := orchestrator.RecoverRun(ctx, db, "run-1", t.TempDir(), "eng", "owner", "corr"); err != nil {
 		t.Fatalf("recover: %v", err)
 	}
 	run, err := db.GetRun(ctx, db, "run-1")
@@ -536,5 +536,49 @@ func TestRetryForcedRefusesActiveLease(t *testing.T) {
 	}
 	if err := orchestrator.RetryRecoveredTask(ctx, db, "run-1", "t1", 3, "owner", true, "corr"); err == nil {
 		t.Fatal("forced retry must refuse an active lease: force overrides budgets, never fencing")
+	}
+}
+
+func TestRecoverPlanningRunWithoutVersionsResetsCreated(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return db.CreateRun(ctx, conn, "run-1", "planning", "h", "p")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := orchestrator.RecoverRun(ctx, db, "run-1", t.TempDir(), "eng", "owner", "corr"); err != nil {
+		t.Fatalf("recover planning: %v", err)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "created" {
+		t.Fatalf("planning without versions must reset to created: %+v %v", run, err)
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		events, err := db.ListEventsAfter(ctx, conn, "run-1", 0, 100)
+		if err != nil {
+			return err
+		}
+		for _, e := range events {
+			if e.Type == orchestrator.EventRunPlanningReset {
+				return nil
+			}
+		}
+		return context.DeadlineExceeded
+	}); err != nil {
+		t.Fatalf("planning reset must be audited: %v", err)
+	}
+}
+
+func TestRecoverPlanningRunWithVersionsBlocks(t *testing.T) {
+	t.Parallel()
+	db, ctx := setupEngineRun(t, "planning", "pending")
+	if err := orchestrator.RecoverRun(ctx, db, "run-1", t.TempDir(), "eng", "owner", "corr"); err != nil {
+		t.Fatalf("recover planning: %v", err)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "blocked" {
+		t.Fatalf("planning with versions must block for replan: %+v %v", run, err)
 	}
 }

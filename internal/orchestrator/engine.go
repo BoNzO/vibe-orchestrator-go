@@ -17,6 +17,7 @@ const (
 	EventRunResumed       = "run.resumed"
 	EventRunVerifying     = "run.verifying"
 	EventRunRecovered     = "run.recovered"
+	EventRunPlanningReset = "run.planning_reset"
 	EventRunAwaitingHuman = "run.awaiting_human"
 )
 
@@ -196,12 +197,20 @@ func ApplyRunVerifying(ctx context.Context, db *storage.DB, runID, actor, corrID
 // released with the stored fencing token, and the task moves to blocked
 // for an explicit decision. A running run with reconciled work moves to
 // blocked; a running run with nothing to reconcile is parked as paused
-// so a plain resume restarts it instead of deadlocking it. A paused or
-// awaiting run keeps its status but still gets its tasks reconciled.
-// Verifying tasks are left alone: the loop resumes their reviews.
-// Recovery assumes the previous engine is dead; the fencing token fails
-// closed if a live engine advanced the lease meanwhile.
-func RecoverRun(ctx context.Context, db *storage.DB, runID, engineOwner, actor, corrID string) error {
+// so a plain resume restarts it instead of deadlocking it. A run
+// stranded mid-planning returns to created when no plan version exists
+// (so `vibe plan` can retry) or to blocked otherwise (so `vibe replan`
+// or resume can proceed). A paused or awaiting run keeps its status but
+// still gets its tasks reconciled. Verifying tasks are left alone: the
+// loop resumes their reviews.
+// Recovery assumes the previous engine is dead, and enforces it: the
+// run lock check fails closed when another engine holds it, because
+// the fencing token cannot prove liveness (leases are never renewed
+// mid-attempt).
+func RecoverRun(ctx context.Context, db *storage.DB, runID, runDir, engineOwner, actor, corrID string) error {
+	if err := checkRunUnlocked(runDir, runID); err != nil {
+		return err
+	}
 	var recovered, unknown int
 	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		run, err := db.GetRun(ctx, conn, runID)
@@ -287,7 +296,41 @@ func RecoverRun(ctx context.Context, db *storage.DB, runID, engineOwner, actor, 
 			}
 			recovered++
 		}
-		if RunStatus(run.Status) != RunRunning {
+		if RunStatus(run.Status) == RunPlanning {
+			// A crash during planning leaves no usable state: no
+			// command accepts a planning run. With no plan version
+			// the initial plan never landed, so reset to created and
+			// let `vibe plan` retry; otherwise block, so `vibe
+			// replan` (which requires a version to revise) or resume
+			// can proceed.
+			versions, err := db.CountPlanVersions(ctx, conn, runID)
+			if err != nil {
+				return err
+			}
+			if versions == 0 {
+				if err := TransitionRun(RunPlanning, RunCreated); err != nil {
+					return err
+				}
+				if err := db.UpdateRun(ctx, conn, runID, string(RunCreated), run.PlanVersionID, run.EngineOwner); err != nil {
+					return err
+				}
+				if err := db.AppendEvent(ctx, conn, runID, "", EventRunPlanningReset, actor,
+					`{"reason":"recovered: planning interrupted before any plan version"}`, corrID); err != nil {
+					return err
+				}
+			} else {
+				if err := TransitionRun(RunPlanning, RunBlocked); err != nil {
+					return err
+				}
+				if err := db.UpdateRun(ctx, conn, runID, string(RunBlocked), run.PlanVersionID, run.EngineOwner); err != nil {
+					return err
+				}
+				if err := db.AppendEvent(ctx, conn, runID, "", EventRunBlocked, ActorOrchestrator,
+					`{"reason":"recovered: planning interrupted with a plan to revise"}`, corrID); err != nil {
+					return err
+				}
+			}
+		} else if RunStatus(run.Status) != RunRunning {
 			// Parked or blocked runs keep their status: recovery only
 			// reconciles tasks, it never resumes work by itself.
 		} else if recovered > 0 {

@@ -94,6 +94,16 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 	limits := Limits{MaxReplans: cfg.MaxReplans, MaxWallSeconds: cfg.MaxWallSeconds, MaxAttempts: runAttemptCap(ctx, db, cfg)}
 	log := loggerOrDiscard(cfg.Log).WithCorrelation(cfg.CorrelationID)
 
+	// One engine per run: a second `vibe run` on the same run could
+	// otherwise schedule different tasks concurrently on the same
+	// worktree, violating serial execution. The lock releases when
+	// this process dies, so crash recovery still proceeds.
+	unlock, err := acquireRunLock(cfg.RunDir, cfg.RunID)
+	if err != nil {
+		return out, err
+	}
+	defer unlock()
+
 	run, err := db.GetRun(ctx, db, cfg.RunID)
 	if err != nil {
 		return out, err

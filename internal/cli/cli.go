@@ -18,6 +18,7 @@ import (
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/fsx"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
@@ -150,6 +151,31 @@ type settings struct {
 	schemas   map[string]string
 }
 
+// resolveDBPath maps the configured storage.path to a database file.
+// Empty selects the default location outside the worktree; relative
+// paths resolve against the workspace (legacy layout). When the default
+// is selected but no database exists there yet, a legacy in-worktree
+// database is reused with a warning instead of silently forking state.
+func resolveDBPath(ws, configured string) (string, error) {
+	if configured != "" {
+		return filepath.Join(ws, configured), nil
+	}
+	def, err := contracts.DefaultStatePath(ws)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(def); err == nil {
+		return def, nil
+	}
+	if legacy, lerr := fsx.Contain(ws, filepath.Join(".vibe", "state.db")); lerr == nil {
+		if _, serr := os.Stat(legacy); serr == nil {
+			fmt.Fprintf(os.Stderr, "vibe: warning: using legacy in-worktree state database at %s; move it to %s to keep engine state out of worktree diffs\n", legacy, def)
+			return legacy, nil
+		}
+	}
+	return def, nil
+}
+
 func (c *command) setup(configPath string) (*storage.DB, *settings, error) {
 	ws, err := os.Getwd()
 	if err != nil {
@@ -169,9 +195,9 @@ func (c *command) setup(configPath string) (*storage.DB, *settings, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	dbPath := cfg.Storage.Path
-	if !filepath.IsAbs(dbPath) {
-		dbPath = filepath.Join(ws, dbPath)
+	dbPath, err := resolveDBPath(ws, cfg.Storage.Path)
+	if err != nil {
+		return nil, nil, err
 	}
 	db, err := storage.Open(dbPath, clock.System{})
 	if err != nil {

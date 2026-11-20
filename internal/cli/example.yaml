@@ -38,5 +38,9 @@ web:
   bind: 127.0.0.1
   port: 8787
   require_auth_for_mutations: true
-storage:
-  path: .vibe/state.db
+# storage.path is optional and empty by default: the state database
+# then lives outside the worktree in the OS state dir
+# (XDG_STATE_HOME/vibe/<workspace>-<hash>/state.db), so engine state can
+# never invalidate a worktree diff. Set an explicit path to override:
+# relative paths resolve against the workspace, absolute paths as-is.
+storage: {}

@@ -135,12 +135,10 @@ func (c *command) cmdDoctor(args []string) int {
 		checks = append(checks, doctorCheck{Name: "repo", OK: true, Info: "git worktree readable"})
 	}
 	if cfgErr == nil {
-		dbPath := cfg.Storage.Path
-		if !filepath.IsAbs(dbPath) {
-			dbPath = filepath.Join(ws, dbPath)
-		}
-		db, err := storage.Open(dbPath, clock.System{})
-		if err != nil {
+		dbPath, derr := resolveDBPath(ws, cfg.Storage.Path)
+		if derr != nil {
+			checks = append(checks, doctorCheck{Name: "state", Info: derr.Error()})
+		} else if db, err := storage.Open(dbPath, clock.System{}); err != nil {
 			checks = append(checks, doctorCheck{Name: "state", Info: err.Error()})
 		} else {
 			merr := db.Migrate(ctx)

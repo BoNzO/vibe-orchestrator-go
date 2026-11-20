@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/fsx"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
@@ -243,12 +244,16 @@ func (c *command) cmdRecover(args []string) int {
 	if runID == "" {
 		return c.fail("recover requires --run")
 	}
-	db, _, err := c.setup(o.config)
+	db, st, err := c.setup(o.config)
 	if err != nil {
 		return c.fail("%v", logging.Redact(err.Error()))
 	}
 	defer func() { _ = db.Close() }()
-	if err := orchestrator.RecoverRun(context.Background(), db, runID, "", "owner", newCorrID()); err != nil {
+	runDir, err := fsx.RunDir(st.workspace, runID)
+	if err != nil {
+		return c.fail("%v", logging.Redact(err.Error()))
+	}
+	if err := orchestrator.RecoverRun(context.Background(), db, runID, runDir, "", "owner", newCorrID()); err != nil {
 		return c.fail("%v", logging.Redact(err.Error()))
 	}
 	fmt.Fprintf(c.out, "run %s recovered; inspect blocked tasks before retry or resume\n", runID)
