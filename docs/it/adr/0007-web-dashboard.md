@@ -14,7 +14,8 @@ CDN o framework JavaScript.
 - **Server stdlib solo su loopback.** `vibe serve` binda l'indirizzo
   validato da config (loopback enforced allo start e sugli override)
   e serve API più file statici embedded. `serve` su indirizzo non
-  loopback è rifiutato, non un warning.
+  loopback è rifiutato, non un warning. Il loopback IPv6 usa la forma
+  host:porta con parentesi quadre.
 - **Bearer auth più same-origin per ogni mutazione.** Le letture
   restano pubbliche su localhost; le route POST richiedono
   `Authorization: Bearer` con confronto constant-time contro
@@ -27,11 +28,14 @@ CDN o framework JavaScript.
 - **Eventi in stream con fallback polling.** La console eventi segue
   `GET .../events/stream` (SSE, resumibile via `Last-Event-ID`) e
   ricade sul polling dell'endpoint eventi quando `EventSource` non
-  è disponibile.
+  è disponibile. Entrambi gli endpoint interrogano per ID evento ed
+  espongono gli stessi campi JSON minuscoli; SSE usa eventi message
+  standard per il listener della dashboard.
 - **La UI renderizza solo stato persistito** (report, eventi,
   approvazioni in attesa) e guida gli stessi path guarded
   dell'orchestrator usati dalla CLI: approvazioni piano, decisioni
-  skip, pause e resume.
+  skip, pause e resume. La creazione di run applica il controllo CLI
+  su percorsi e symlink prima della pianificazione.
 
 ## Conseguenze
 

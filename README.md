@@ -14,6 +14,8 @@ The execution services check persisted attempt, replan, and wall limits before s
 
 The CLI keeps run artifacts under `.vibe/runs`, applies approved skips to tasks, and can resume interrupted work with `vibe recover --run ID`, `vibe retry --run ID --task ID`, then `vibe resume --run ID`. The operator must ensure the previous engine has stopped before recovery. Exhausting the replan allowance still permits work on the approved plan.
 
+The web API applies the same run-directory guard as the CLI. Its event endpoint and SSE stream use an event ID cursor, so the dashboard can follow long-running runs; `serve` accepts IPv4 and IPv6 loopback addresses. Generated agent schemas are refreshed when they differ from the embedded version used for validation.
+
 ## Quickstart
 
 ```bash

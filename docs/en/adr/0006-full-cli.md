@@ -20,7 +20,9 @@ end-to-end coverage using the fake OpenCode CLI.
   initialized workspace and writes `.vibe/.gitignore` so run artifacts
   never leak into the gate-checked worktree diff. Agent schemas come
   from the embedded contracts and are materialized under `.vibe/`,
-  so prompts always point at the validated version.
+  so prompts always point at the validated version. Existing generated
+  schema files are refreshed when their content differs from the embedded
+  contracts.
 - **The loop lives in the orchestrator, the CLI only wires config.**
   `Loop` composes StartRun, the wall-time gate, attempts, reviews, rework,
   replan and completion; the CLI maps config to `LoopConfig` and the

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
@@ -60,7 +61,7 @@ func (c *command) cmdServe(args []string) int {
 	if err != nil {
 		return c.fail("%v", logging.Redact(err.Error()))
 	}
-	ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", bind, port))
+	ln, err := net.Listen("tcp", serveAddress(bind, port))
 	if err != nil {
 		return c.fail("listen: %v", logging.Redact(err.Error()))
 	}
@@ -69,4 +70,8 @@ func (c *command) cmdServe(args []string) int {
 		return c.fail("%v", logging.Redact(err.Error()))
 	}
 	return ExitOK
+}
+
+func serveAddress(bind string, port int) string {
+	return net.JoinHostPort(bind, strconv.Itoa(port))
 }

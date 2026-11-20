@@ -15,11 +15,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
-	"github.com/BoNzO/vibe-boilerplate-go/internal/fsx"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
@@ -215,32 +213,6 @@ func newCorrID() string {
 		return "corr-fallback"
 	}
 	return id
-}
-
-// runDirFor resolves the run artifact directory for one run id.
-func runDirFor(workspace, runID string) (string, error) {
-	if runID == "" || runID == "." || runID == ".." || strings.ContainsAny(runID, `/\\`) {
-		return "", fmt.Errorf("invalid run id %q: expected one path component", runID)
-	}
-	root := filepath.Join(workspace, ".vibe", "runs")
-	realWorkspace, err := filepath.EvalSymlinks(workspace)
-	if err != nil {
-		return "", err
-	}
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return "", err
-	}
-	if realRoot != filepath.Join(realWorkspace, ".vibe", "runs") {
-		return "", fmt.Errorf("run artifacts directory is redirected")
-	}
-	full := filepath.Join(root, runID)
-	if info, err := os.Lstat(full); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return "", fmt.Errorf("run directory %q is a symlink", runID)
-	} else if err != nil && !os.IsNotExist(err) {
-		return "", err
-	}
-	return fsx.Contain(root, full)
 }
 
 // probeVersion records the CLI version for drift detection. A CLI that

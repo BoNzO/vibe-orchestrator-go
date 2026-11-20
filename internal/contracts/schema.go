@@ -74,8 +74,8 @@ func SchemaText(name string) ([]byte, error) {
 
 // EnsureSchemas materializes the embedded agent schemas under the
 // workspace so prompts can point agents at a readable file. Existing
-// files are kept; the returned map links schema names to workspace
-// relative paths. Bytes always match what validation enforces.
+// stale files are refreshed; the returned map links schema names to
+// workspace relative paths. Bytes match what validation enforces.
 func EnsureSchemas(workspace string) (map[string]string, error) {
 	out := map[string]string{}
 	for _, name := range []string{"plan", "developer", "review"} {
@@ -85,9 +85,16 @@ func EnsureSchemas(workspace string) (map[string]string, error) {
 		}
 		rel := filepath.Join(".vibe", "schemas", name+".schema.json")
 		full := filepath.Join(workspace, rel)
-		if _, serr := os.Stat(full); serr != nil {
-			if werr := fsx.WriteFileAtomic(full, data, 0o600); werr != nil {
-				return nil, werr
+		if _, err := fsx.Contain(workspace, full); err != nil {
+			return nil, err
+		}
+		existing, err := os.ReadFile(full)
+		if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+		if !bytes.Equal(existing, data) {
+			if err := fsx.WriteFileAtomic(full, data, 0o600); err != nil {
+				return nil, err
 			}
 		}
 		out[name] = rel

@@ -20,7 +20,9 @@ stdlib e copertura end-to-end ermetica via fake OpenCode CLI.
   workspace già inizializzato e scrive `.vibe/.gitignore` così gli
   artefatti non inquinano mai il diff controllato dai gate. Gli schemi
   agenti vengono dai contratti embedded e sono materializzati sotto
-  `.vibe/`, così i prompt puntano sempre alla versione validata.
+  `.vibe/`, così i prompt puntano sempre alla versione validata. I file
+  degli schemi generati vengono aggiornati quando differiscono dai
+  contratti embedded.
 - **Il loop vive nell'orchestrator, la CLI collega solo la config.**
   `Loop` compone StartRun, il limite di durata, attempt, review, rework,
   replan e completamento; la CLI mappa la config su `LoopConfig` e il

@@ -14,7 +14,8 @@ a JavaScript framework.
 - **Stdlib server on loopback only.** `vibe serve` binds the validated
   config address (loopback enforced at startup and on flag override)
   and serves the API plus embedded static files. `serve` on a
-  non-loopback address is refused, not warned about.
+  non-loopback address is refused, not warned about. IPv6 loopback uses
+  the bracketed host:port form.
 - **Bearer auth plus same-origin for every mutation.** Reads stay
   public on localhost; POST routes require `Authorization: Bearer`
   with a constant-time comparison against `VIBE_AUTH_TOKEN`, and a
@@ -27,10 +28,13 @@ a JavaScript framework.
 - **Events stream with polling fallback.** The event console tails
   `GET .../events/stream` (SSE, resumable via `Last-Event-ID`) and
   falls back to polling the plain events endpoint when
-  `EventSource` is unavailable.
+  `EventSource` is unavailable. Both endpoints query by event ID and
+  expose the same lower-case JSON fields; SSE uses default message events
+  for the dashboard listener.
 - **The UI renders only persisted state** (reports, events, pending
   approvals) and drives the same guarded orchestrator paths as the
-  CLI: plan approvals, skip decisions, pause and resume.
+  CLI: plan approvals, skip decisions, pause and resume. Run creation
+  applies the CLI's path and symlink guard before starting planning.
 
 ## Consequences
 

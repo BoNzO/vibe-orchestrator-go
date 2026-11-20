@@ -33,13 +33,20 @@ func (db *DB) AppendEvent(ctx context.Context, conn Conn, runID, taskID, typ, ac
 
 // ListEvents returns the audit trail of a run in insertion order.
 func (db *DB) ListEvents(ctx context.Context, conn Conn, runID string, limit int) ([]Event, error) {
+	return db.ListEventsAfter(ctx, conn, runID, 0, limit)
+}
+
+// ListEventsAfter returns a page of events after the global event ID.
+// The cursor is applied in SQL so long-running streams can reach events
+// beyond the first page without repeatedly reading the full history.
+func (db *DB) ListEventsAfter(ctx context.Context, conn Conn, runID string, after int64, limit int) ([]Event, error) {
 	if limit <= 0 {
 		limit = 1000
 	}
 	rows, err := conn.QueryContext(ctx,
 		`SELECT id, run_id, COALESCE(task_id, ''), type, actor,
 		        payload_json, correlation_id, created_at
-		 FROM events WHERE run_id = ? ORDER BY id LIMIT ?`, runID, limit)
+		 FROM events WHERE run_id = ? AND id > ? ORDER BY id LIMIT ?`, runID, after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list events: %w", err)
 	}

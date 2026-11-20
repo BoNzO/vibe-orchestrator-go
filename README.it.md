@@ -14,6 +14,8 @@ I servizi di esecuzione controllano i limiti persistiti di attempt, replan e dur
 
 La CLI mantiene gli artefatti in `.vibe/runs`, applica gli skip approvati ai task e consente di riprendere il lavoro interrotto con `vibe recover --run ID`, `vibe retry --run ID --task ID`, poi `vibe resume --run ID`. Prima del recovery l'operatore deve verificare che il precedente engine sia fermo. L'esaurimento dei replan consentiti non impedisce di lavorare sul piano approvato.
 
+L'API web applica lo stesso controllo delle directory delle run usato dalla CLI. L'endpoint eventi e lo stream SSE usano un cursore basato sull'ID evento, così la dashboard segue anche le run lunghe; `serve` accetta indirizzi loopback IPv4 e IPv6. Gli schemi agente generati vengono aggiornati quando differiscono dalla versione embedded usata per la validazione.
+
 ## Avvio rapido
 
 ```bash

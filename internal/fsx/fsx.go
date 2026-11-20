@@ -49,6 +49,33 @@ func Contain(root, p string) (string, error) {
 	return abs, nil
 }
 
+// RunDir resolves a single run's artifact directory without allowing
+// path segments or symlinks to redirect writes outside .vibe/runs.
+func RunDir(workspace, runID string) (string, error) {
+	if runID == "" || runID == "." || runID == ".." || strings.ContainsAny(runID, `/\\`) {
+		return "", fmt.Errorf("invalid run id %q: expected one path component", runID)
+	}
+	root := filepath.Join(workspace, ".vibe", "runs")
+	realWorkspace, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		return "", err
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	if realRoot != filepath.Join(realWorkspace, ".vibe", "runs") {
+		return "", fmt.Errorf("run artifacts directory is redirected")
+	}
+	full := filepath.Join(root, runID)
+	if info, err := os.Lstat(full); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("run directory %q is a symlink", runID)
+	} else if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	return Contain(root, full)
+}
+
 // WriteFileAtomic writes data with perm via a temp file plus rename,
 // so readers never observe a partial file. Missing parents are created.
 // The file is fsynced before the rename and the directory afterwards, so

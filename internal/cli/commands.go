@@ -10,6 +10,7 @@ import (
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/fsx"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/gates"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
@@ -218,7 +219,7 @@ func (c *command) cmdPlan(args []string) int {
 	if corr == "" {
 		corr = newCorrID()
 	}
-	runDir, err := runDirFor(ws, runID)
+	runDir, err := fsx.RunDir(ws, runID)
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -289,7 +290,7 @@ func (c *command) cmdRunLoop(args []string) int {
 	if corr == "" {
 		corr = newCorrID()
 	}
-	runDir, err := runDirFor(ws, runID)
+	runDir, err := fsx.RunDir(ws, runID)
 	if err != nil {
 		return c.fail("%v", err)
 	}

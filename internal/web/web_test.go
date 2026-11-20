@@ -1,12 +1,15 @@
 package web_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -79,7 +82,12 @@ func seedDB(t *testing.T) *storage.DB {
 
 func startServer(t *testing.T, db *storage.DB, token string) string {
 	t.Helper()
-	srv, err := web.NewServer(db, testConfig(), t.TempDir(), token, nil)
+	return startServerAt(t, db, token, t.TempDir())
+}
+
+func startServerAt(t *testing.T, db *storage.DB, token, workspace string) string {
+	t.Helper()
+	srv, err := web.NewServer(db, testConfig(), workspace, token, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +99,30 @@ func startServer(t *testing.T, db *storage.DB, token string) string {
 	t.Cleanup(cancel)
 	go func() { _ = srv.Serve(ctx, ln) }()
 	return "http://" + ln.Addr().String()
+}
+
+func TestCreateRunRejectsUnsafeID(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workspace, ".vibe", "runs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := startServerAt(t, seedDB(t), testToken, workspace)
+	ids := []string{"../../../escape", "a/b"}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(workspace, ".vibe", "runs", "redirect")); err == nil {
+		ids = append(ids, "redirect")
+	}
+	for _, id := range ids {
+		code, data := do(t, "POST", base+"/api/v1/runs", testToken, "",
+			map[string]string{"run_id": id, "prd_markdown": "FR-01: test"})
+		if code != http.StatusBadRequest {
+			t.Errorf("run id %q: expected 400, got %d: %s", id, code, data)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(outside, "prd.md")); !os.IsNotExist(err) {
+		t.Fatalf("symlinked run wrote outside workspace: %v", err)
+	}
 }
 
 func do(t *testing.T, method, url, token, origin string, body any) (int, []byte) {
@@ -259,6 +291,9 @@ func TestEventsAndStream(t *testing.T) {
 	if err := json.Unmarshal(data, &events); err != nil || len(events) != 2 {
 		t.Fatalf("events: %v %s", err, data)
 	}
+	if _, ok := events[0]["id"].(float64); !ok || events[0]["type"] != "run.note" || events[0]["payload_json"] != "{}" {
+		t.Fatalf("event JSON does not match dashboard contract: %s", data)
+	}
 	// SSE tail: first data frame arrives within the poll interval.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -273,7 +308,7 @@ func TestEventsAndStream(t *testing.T) {
 	}
 	buf := make([]byte, 0, 4096)
 	tmp := make([]byte, 512)
-	for !strings.Contains(string(buf), "data:") {
+	for !strings.Contains(string(buf), "\n\n") {
 		n, err := res.Body.Read(tmp)
 		if n > 0 {
 			buf = append(buf, tmp[:n]...)
@@ -284,6 +319,44 @@ func TestEventsAndStream(t *testing.T) {
 	}
 	if !strings.Contains(string(buf), "run.note") {
 		t.Fatalf("stream must replay audit events: %s", buf)
+	}
+	if strings.Contains(string(buf), "event:") || !strings.Contains(string(buf), `"id":`) {
+		t.Fatalf("stream must deliver default message events with dashboard JSON: %s", buf)
+	}
+}
+
+func TestStreamResumesBeyondFirstThousandEvents(t *testing.T) {
+	t.Parallel()
+	db := seedDB(t)
+	if err := db.Transact(context.Background(), func(ctx context.Context, conn storage.Conn) error {
+		for i := 0; i < 1000; i++ {
+			if err := db.AppendEvent(ctx, conn, "r1", "", "run.note", "test", `{}`, "corr"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	base := startServer(t, db, testToken)
+	code, data := do(t, "GET", base+"/api/v1/runs/r1/events?after=1000", "", "", nil)
+	if code != http.StatusOK || !strings.Contains(string(data), `"id":1001`) {
+		t.Fatalf("cursor query missed later events: %d %s", code, data)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", base+"/api/v1/runs/r1/events/stream?after=1000", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("stream did not resume after event 1000: %v", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	line, err := bufio.NewReader(res.Body).ReadString('\n')
+	if err != nil || line != "id: 1001\n" {
+		t.Fatalf("stream missed event 1001: %v %q", err, line)
 	}
 }
 

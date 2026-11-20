@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/fsx"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
@@ -54,6 +54,27 @@ type runSummary struct {
 	Status      string `json:"status"`
 	PlanVersion string `json:"plan_version_id"`
 	UpdatedAt   string `json:"updated_at"`
+}
+
+// eventResponse is the web API shape consumed by the dashboard. The
+// storage Event keeps its existing JSON shape for CLI --json callers.
+type eventResponse struct {
+	ID            int64  `json:"id"`
+	RunID         string `json:"run_id"`
+	TaskID        string `json:"task_id"`
+	Type          string `json:"type"`
+	Actor         string `json:"actor"`
+	Payload       string `json:"payload_json"`
+	CorrelationID string `json:"correlation_id"`
+	CreatedAt     string `json:"created_at"`
+}
+
+func toEventResponse(e storage.Event) eventResponse {
+	return eventResponse{
+		ID: e.ID, RunID: e.RunID, TaskID: e.TaskID, Type: e.Type,
+		Actor: e.Actor, Payload: e.Payload, CorrelationID: e.CorrelationID,
+		CreatedAt: e.CreatedAt,
+	}
 }
 
 func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
@@ -103,13 +124,18 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		}
 		runID = id
 	}
+	runDir, err := fsx.RunDir(s.workspace, runID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	version, err := opencode.ProbeVersion(ctx, s.cfg.OpenCode.Executable)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "opencode probe: " + logging.Redact(err.Error())})
 		return
 	}
 	res, err := orchestrator.PlanRun(ctx, s.db, opencode.FuncRunner(opencode.Run), orchestrator.PlanRequest{
-		RunID: runID, PRDMarkdown: req.PRDMarkdown, RunDir: runDirFor(s.workspace, runID),
+		RunID: runID, PRDMarkdown: req.PRDMarkdown, RunDir: runDir,
 		WorkspaceRoot: s.workspace, Agent: s.cfg.Agents.Architect.Name,
 		Model: s.cfg.Agents.Architect.Model, Executable: s.cfg.OpenCode.Executable,
 		CLIVersion: version, SchemaRef: s.schemas["plan"],
@@ -199,22 +225,17 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	var out []storage.Event
+	var out []eventResponse
 	err := s.db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		if _, err := s.db.GetRun(ctx, conn, id); err != nil {
 			return err
 		}
-		events, err := s.db.ListEvents(ctx, conn, id, limit+after+1)
+		events, err := s.db.ListEventsAfter(ctx, conn, id, int64(after), limit)
 		if err != nil {
 			return err
 		}
 		for _, e := range events {
-			if int(e.ID) > after {
-				out = append(out, e)
-				if len(out) >= limit {
-					break
-				}
-			}
+			out = append(out, toEventResponse(e))
 		}
 		return nil
 	})
@@ -223,7 +244,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if out == nil {
-		out = []storage.Event{}
+		out = []eventResponse{}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -271,15 +292,11 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		case <-ticker.C:
 			var fresh []storage.Event
 			err := s.db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-				events, err := s.db.ListEvents(ctx, conn, id, 1000)
+				events, err := s.db.ListEventsAfter(ctx, conn, id, int64(after), 1000)
 				if err != nil {
 					return err
 				}
-				for _, e := range events {
-					if int(e.ID) > after {
-						fresh = append(fresh, e)
-					}
-				}
+				fresh = events
 				return nil
 			})
 			if err != nil {
@@ -295,8 +312,8 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			}
 			idle = 0
 			for _, e := range fresh {
-				raw, _ := json.Marshal(e)
-				_, _ = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", e.ID, e.Type, raw)
+				raw, _ := json.Marshal(toEventResponse(e))
+				_, _ = fmt.Fprintf(w, "id: %d\ndata: %s\n\n", e.ID, raw)
 				after = int(e.ID)
 			}
 			flusher.Flush()
@@ -432,8 +449,4 @@ func (s *Server) handleDecision(w http.ResponseWriter, r *http.Request) {
 		status = "rejected"
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"approval": id, "status": status})
-}
-
-func runDirFor(workspace, runID string) string {
-	return filepath.Join(workspace, ".vibe", "runs", runID)
 }
