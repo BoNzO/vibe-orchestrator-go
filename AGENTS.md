@@ -44,6 +44,7 @@ A task is done when all of the following hold:
 
 - In workflows with consecutive tasks and uncommitted changes, validate each task's diff against the worktree state at the start of that attempt, not against the whole dirty worktree.
 - Enforce persisted limits and mandatory gates in the service that starts work; configuration validation alone does not prevent callers from bypassing them.
+- When CLI and HTTP expose the same operation, share its safety guard and test the data contract consumed by the browser, including JSON fields, SSE event types and cursors.
 
 ## Reference
 

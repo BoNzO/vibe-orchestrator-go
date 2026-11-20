@@ -43,6 +43,7 @@ Un task è fatto quando valgono tutte queste condizioni:
 
 - Nei workflow con task consecutivi e modifiche non committate, valida il diff di ogni task rispetto allo stato del worktree all’inizio del tentativo, non rispetto all’intero worktree modificato.
 - Applica limiti persistiti e gate obbligatori nel servizio che avvia il lavoro; la sola validazione della configurazione non impedisce ai chiamanti di aggirarli.
+- Quando CLI e HTTP espongono la stessa operazione, condividi il relativo controllo di sicurezza e testa il contratto dati usato dal browser, inclusi campi JSON, tipi di eventi SSE e cursori.
 
 ## Riferimenti
 
