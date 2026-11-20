@@ -642,7 +642,7 @@ func TestHoldResume(t *testing.T) {
 	}
 }
 
-func TestResumeBlockedNeedsRecover(t *testing.T) {
+func TestResumeBlockedCleanRun(t *testing.T) {
 	fake := buildFakeCLI(t)
 	initWs(t, fake)
 	setE2E(t, "APPROVE")
@@ -673,7 +673,65 @@ func TestResumeBlockedNeedsRecover(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if code, _, _ := runCLI(t, "resume", "--run", "r1"); code == cli.ExitOK {
-		t.Fatal("resume on a blocked run must fail: recover first")
+	if code, out, _ := runCLI(t, "resume", "--run", "r1"); code != cli.ExitOK {
+		t.Fatalf("resume on a clean blocked run must succeed: %d %s", code, out)
+	}
+}
+
+func TestResumeBlockedStrandedNeedsRecover(t *testing.T) {
+	fake := buildFakeCLI(t)
+	initWs(t, fake)
+	setE2E(t, "APPROVE")
+	code, out, _ := runCLI(t, "plan", "--prd", "prd.md", "--run", "r1", "--json")
+	if code != cli.ExitNeedsHuman {
+		t.Fatalf("plan: exit %d", code)
+	}
+	var planned map[string]any
+	_ = json.Unmarshal([]byte(out), &planned)
+	if code, _, _ := runCLI(t, "approve", "--approval", planned["approval"].(string)); code != cli.ExitOK {
+		t.Fatal("approve must succeed")
+	}
+	// Simulate a crash mid-attempt: stranded lease means resume must
+	// refuse and point at recover.
+	var taskID string
+	openRun(t, func(db *storage.DB, ctx context.Context) {
+		if err := orchestrator.StartRun(ctx, db, "r1",
+			orchestrator.Limits{MaxAttempts: 10, MaxReplans: 3, MaxWallSeconds: 3600},
+			"eng", "owner", "corr"); err != nil {
+			t.Fatal(err)
+		}
+		tasks, err := db.ListTasks(ctx, db, "r1")
+		if err != nil || len(tasks) == 0 {
+			t.Fatalf("tasks: %+v %v", tasks, err)
+		}
+		taskID = tasks[0].ID
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			if err := db.CreateAttempt(ctx, conn, storage.Attempt{
+				ID: "att-1", RunID: "r1", TaskID: taskID, N: 1,
+				Status: "running", LeaseToken: 1,
+			}); err != nil {
+				return err
+			}
+			if err := db.UpdateTaskStatus(ctx, conn, taskID, "running", 1); err != nil {
+				return err
+			}
+			return db.AcquireLease(ctx, conn, taskID, "att-1", "engine", 1, time.Hour)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			run, err := db.GetRun(ctx, conn, "r1")
+			if err != nil {
+				return err
+			}
+			return db.UpdateRun(ctx, conn, "r1", "blocked", run.PlanVersionID, "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code, _, errOut := runCLI(t, "resume", "--run", "r1"); code == cli.ExitOK {
+		t.Fatal("resume with stranded work must fail")
+	} else if !strings.Contains(errOut, "recover") {
+		t.Fatalf("expected a recover hint, got: %s", errOut)
 	}
 }

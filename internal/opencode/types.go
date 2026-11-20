@@ -132,7 +132,6 @@ type Result struct {
 	Cost           float64
 	Errors         []SessionError
 	MalformedLines int
-	UnknownTypes   map[string]int
 	BytesRead      int64
 }
 

@@ -91,7 +91,7 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 	if owner == "" {
 		owner = EngineOwner
 	}
-	limits := Limits{MaxReplans: cfg.MaxReplans, MaxWallSeconds: cfg.MaxWallSeconds}
+	limits := Limits{MaxReplans: cfg.MaxReplans, MaxWallSeconds: cfg.MaxWallSeconds, MaxAttempts: runAttemptCap(ctx, db, cfg)}
 	log := loggerOrDiscard(cfg.Log).WithCorrelation(cfg.CorrelationID)
 
 	run, err := db.GetRun(ctx, db, cfg.RunID)
@@ -111,8 +111,16 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 		out.Reason = "run " + run.Status
 		out.ApprovalPending = RunStatus(run.Status) == RunAwaitingHuman
 		return out, nil
+	case RunVerifying:
+		// A crash between verification and completion leaves a
+		// verifying run behind: re-attempt the final gate instead of
+		// stranding it, since resume refuses verifying runs.
+		if _, err := completeRun(ctx, db, cfg, &out); err != nil {
+			return out, err
+		}
+		return out, nil
 	default:
-		return out, fmt.Errorf("orchestrator: run %s is %s, loop requires ready or running", cfg.RunID, run.Status)
+		return out, fmt.Errorf("orchestrator: run %s is %s, resume a parked run or recover a blocked one first", cfg.RunID, run.Status)
 	}
 
 	for i := 0; i < maxIter; i++ {
@@ -120,13 +128,7 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
-		if err := CheckRunWallBudget(ctx, db, cfg.RunID); err != nil {
-			blockRunReason(ctx, db, cfg.RunID, "budget exhausted: "+logging.Redact(err.Error()), cfg.CorrelationID)
-			out.Reason = "budget exhausted"
-			out.RunStatus = string(RunBlocked)
-			return out, nil
-		}
-		stop, err := loopStep(ctx, db, runner, cfg, limits, log, &out)
+		stop, err := loopStep(ctx, db, runner, cfg, log, &out)
 		if err != nil {
 			return out, err
 		}
@@ -137,9 +139,24 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 	return out, fmt.Errorf("orchestrator: loop iteration budget exhausted (%d)", maxIter)
 }
 
+// runAttemptCap derives the run-level attempt budget from config and
+// plan size: every task may burn its own per-task allowance. Zero tasks
+// still allow one attempt so the cap never blocks a run by itself;
+// replanned runs keep the cap decided at start.
+func runAttemptCap(ctx context.Context, db *storage.DB, cfg LoopConfig) int {
+	if cfg.MaxAttempts < 1 {
+		return 0
+	}
+	plan, _, _, err := LatestPlan(ctx, db, cfg.RunID)
+	if err != nil || len(plan.Tasks) == 0 {
+		return cfg.MaxAttempts
+	}
+	return cfg.MaxAttempts * len(plan.Tasks)
+}
+
 // loopStep executes one scheduling step. It reports whether the run
 // reached a resting state (completed, blocked, or awaiting a human).
-func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfig, limits Limits, log *logging.Logger, out *LoopResult) (bool, error) {
+func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfig, log *logging.Logger, out *LoopResult) (bool, error) {
 	run, err := db.GetRun(ctx, db, cfg.RunID)
 	if err != nil {
 		return false, err
@@ -182,9 +199,44 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 	for id, st := range statuses {
 		satisfied[id] = st == TaskApproved || st == TaskSkipped
 	}
+	// A crash between attempt and review leaves verifying tasks behind
+	// with a succeeded attempt: resume their reviews instead of
+	// dead-ending the run. Anything else stuck in verifying is corrupt
+	// state, so block loudly rather than looping on it.
+	if run.PlanVersionID != "" {
+		for _, t := range tasks {
+			if t.PlanVersionID != run.PlanVersionID || TaskStatus(t.Status) != TaskVerifying {
+				continue
+			}
+			n, err := db.CountAttempts(ctx, db, t.ID)
+			if err != nil {
+				return false, err
+			}
+			if n == 0 {
+				return stopBlocked(ctx, db, cfg, "task "+t.ID+" verifying without attempts", out)
+			}
+			att, err := db.GetAttempt(ctx, db, t.ID, n)
+			if err != nil {
+				return false, err
+			}
+			if att.Status != "succeeded" {
+				return stopBlocked(ctx, db, cfg, "task "+t.ID+" verifying with "+att.Status+" attempt", out)
+			}
+			return reviewStep(ctx, db, runner, cfg, t.ID, att.ID, out)
+		}
+	}
 	eligible := Eligible(nodes, deps, satisfied)
 	if len(eligible) == 0 {
 		return finishOrBlock(ctx, db, cfg, out)
+	}
+	// Budgets gate new work, not completion bookkeeping: a run whose
+	// tasks are all done must still be able to verify and complete,
+	// even at the budget limit.
+	if err := CheckRunBudget(ctx, db, cfg.RunID); err != nil {
+		blockRunReason(ctx, db, cfg.RunID, "budget exhausted: "+logging.Redact(err.Error()), cfg.CorrelationID)
+		out.RunStatus = string(RunBlocked)
+		out.Reason = "budget exhausted"
+		return true, nil
 	}
 	next := eligible[0]
 	stored, err := db.GetTask(ctx, db, next.ID)
@@ -294,6 +346,13 @@ func finishOrBlock(ctx context.Context, db *storage.DB, cfg LoopConfig, out *Loo
 		out.Reason = "no eligible tasks"
 		return true, nil
 	}
+	return completeRun(ctx, db, cfg, out)
+}
+
+// completeRun runs the final gate on a verified run and completes it.
+// Used both after ApplyRunVerifying and when the loop resumes a run
+// that crashed between verification and completion.
+func completeRun(ctx context.Context, db *storage.DB, cfg LoopConfig, out *LoopResult) (bool, error) {
 	if err := ApplyRunCompletion(ctx, db, cfg.RunID, FinalGate{
 		Command: cfg.GateCommand, WorkDir: cfg.WorkDir,
 		Timeout: cfg.TimeoutGate, Env: cfg.Env,

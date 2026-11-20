@@ -59,10 +59,54 @@ func PauseRun(ctx context.Context, db *storage.DB, runID, actor, reason, corrID 
 		EventRunPaused, `{"reason":"`+jsonEscape(reason)+`"}`, corrID)
 }
 
+// HasStrandedWork reports whether resuming a run is unsafe: an
+// active-plan task still marked running, or an unreleased lease on one
+// (a live engine may own it). Verifying tasks with released leases are
+// resumable: the loop re-runs their reviews instead of duplicating
+// work.
+func HasStrandedWork(ctx context.Context, db *storage.DB, runID string) (bool, error) {
+	var stranded bool
+	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		var err error
+		stranded, err = hasStrandedWork(ctx, db, conn, runID)
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	return stranded, nil
+}
+
+func hasStrandedWork(ctx context.Context, db *storage.DB, conn storage.Conn, runID string) (bool, error) {
+	run, err := db.GetRun(ctx, conn, runID)
+	if err != nil {
+		return false, err
+	}
+	tasks, err := db.ListTasks(ctx, conn, runID)
+	if err != nil {
+		return false, err
+	}
+	for _, t := range tasks {
+		if t.PlanVersionID != run.PlanVersionID {
+			continue
+		}
+		if TaskStatus(t.Status) == TaskRunning {
+			return true, nil
+		}
+		lease, err := db.GetLease(ctx, conn, t.ID)
+		if err == nil && lease.ReleasedAt == "" {
+			return true, nil
+		} else if err != nil && err != storage.ErrNotFound {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
 // ResumeRun returns a paused or human-waiting run to running. A blocked
-// run cannot resume directly: tasks may be stranded mid-attempt with
-// live leases, so recovery (vibe recover) must reconcile them first.
-// Pausing is for clean stops; blocking is for incidents.
+// run resumes only when nothing is stranded mid-attempt: stranded work
+// means recovery (vibe recover) must reconcile it first. Pausing is for
+// clean stops; blocking is for incidents.
 func ResumeRun(ctx context.Context, db *storage.DB, runID, actor, corrID string) error {
 	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		run, err := db.GetRun(ctx, conn, runID)
@@ -70,11 +114,18 @@ func ResumeRun(ctx context.Context, db *storage.DB, runID, actor, corrID string)
 			return err
 		}
 		from := RunStatus(run.Status)
-		if from == RunBlocked {
-			return fmt.Errorf("orchestrator: run %s is blocked, recover it first (vibe recover)", runID)
-		}
-		if from != RunPaused && from != RunAwaitingHuman {
-			return fmt.Errorf("orchestrator: run %s is %s, resume requires paused or awaiting_human", runID, run.Status)
+		switch from {
+		case RunPaused, RunAwaitingHuman:
+		case RunBlocked:
+			stranded, err := hasStrandedWork(ctx, db, conn, runID)
+			if err != nil {
+				return err
+			}
+			if stranded {
+				return fmt.Errorf("orchestrator: run %s has stranded work, recover it first (vibe recover)", runID)
+			}
+		default:
+			return fmt.Errorf("orchestrator: run %s is %s, resume requires a parked run", runID, run.Status)
 		}
 		if err := TransitionRun(from, RunRunning); err != nil {
 			return err
@@ -143,10 +194,13 @@ func ApplyRunVerifying(ctx context.Context, db *storage.DB, runID, actor, corrID
 // still marked running has its latest attempt examined: a running
 // attempt is marked unknown (never blindly replayed), its lease is
 // released with the stored fencing token, and the task moves to blocked
-// for an explicit decision. A running run moves to blocked as well; a
-// paused or awaiting run keeps its status but still gets its tasks
-// reconciled. Recovery assumes the previous engine is dead; the fencing
-// token fails closed if a live engine advanced the lease meanwhile.
+// for an explicit decision. A running run with reconciled work moves to
+// blocked; a running run with nothing to reconcile is parked as paused
+// so a plain resume restarts it instead of deadlocking it. A paused or
+// awaiting run keeps its status but still gets its tasks reconciled.
+// Verifying tasks are left alone: the loop resumes their reviews.
+// Recovery assumes the previous engine is dead; the fencing token fails
+// closed if a live engine advanced the lease meanwhile.
 func RecoverRun(ctx context.Context, db *storage.DB, runID, engineOwner, actor, corrID string) error {
 	var recovered, unknown int
 	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
@@ -233,7 +287,10 @@ func RecoverRun(ctx context.Context, db *storage.DB, runID, engineOwner, actor, 
 			}
 			recovered++
 		}
-		if RunStatus(run.Status) == RunRunning {
+		if RunStatus(run.Status) != RunRunning {
+			// Parked or blocked runs keep their status: recovery only
+			// reconciles tasks, it never resumes work by itself.
+		} else if recovered > 0 {
 			if err := TransitionRun(RunRunning, RunBlocked); err != nil {
 				return err
 			}
@@ -242,6 +299,21 @@ func RecoverRun(ctx context.Context, db *storage.DB, runID, engineOwner, actor, 
 				owner = engineOwner
 			}
 			if err := db.UpdateRun(ctx, conn, runID, string(RunBlocked), run.PlanVersionID, owner); err != nil {
+				return err
+			}
+		} else {
+			// Nothing to reconcile and nothing in flight: park the run
+			// instead of blocking it, so a plain resume restarts the
+			// loop. Blocking with zero recovered tasks used to strand
+			// the run with no path forward.
+			if err := TransitionRun(RunRunning, RunPaused); err != nil {
+				return err
+			}
+			if err := db.UpdateRun(ctx, conn, runID, string(RunPaused), run.PlanVersionID, run.EngineOwner); err != nil {
+				return err
+			}
+			if err := db.AppendEvent(ctx, conn, runID, "", EventRunPaused, actor,
+				`{"reason":"recovered: nothing to reconcile"}`, corrID); err != nil {
 				return err
 			}
 		}
@@ -336,38 +408,13 @@ func ensureBudget(ctx context.Context, db *storage.DB, conn storage.Conn, runID 
 	})
 }
 
-// EnsureBudget creates the run budget row when missing without touching
-// anything else. Engines call it at start; recordAttemptUsage calls it
-// lazily so usage is tracked even when the budget was never capped.
-func EnsureBudget(ctx context.Context, db *storage.DB, runID string, lim Limits) error {
-	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		return ensureBudget(ctx, db, conn, runID, lim)
-	})
-}
-
-// RunUsage derives the consumed budget of a run from persisted rows:
-// started attempts, replans used (versions beyond the first) and
-// wall-clock seconds since creation. Token and cost totals are tracked
-// per budget row, not per attempt sum, so they stay unknown here.
-func RunUsage(ctx context.Context, db *storage.DB, runID string) (Usage, error) {
-	var u Usage
-	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		var err error
-		u, err = usageInTx(ctx, db, conn, runID)
-		return err
-	})
-	if err != nil {
-		return u, err
-	}
-	return u, nil
-}
+// CheckRunBudget checks persisted caps and current usage before more work.
 
 type budgetOperation int
 
 const (
 	budgetAttempt budgetOperation = iota
 	budgetReplan
-	budgetWall
 )
 
 // checkPersistedBudget runs in the same transaction as the operation it
@@ -418,33 +465,14 @@ func checkPersistedBudget(ctx context.Context, db *storage.DB, conn storage.Conn
 	return nil
 }
 
-// CheckRunBudget checks persisted caps and current usage before more work.
+// CheckRunBudget checks persisted attempt and wall-time caps before more
+// work. The replan allowance is deliberately excluded: it is enforced
+// when a replan is requested (ApplyReplanTransition), and an exhausted
+// replan budget must never strand a run that can still proceed on its
+// approved plan.
 func CheckRunBudget(ctx context.Context, db *storage.DB, runID string) error {
 	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		if err := checkPersistedBudget(ctx, db, conn, runID, budgetAttempt); err != nil {
-			return err
-		}
-		return checkPersistedBudget(ctx, db, conn, runID, budgetReplan)
-	})
-}
-
-// CheckRunWallBudget enforces elapsed time without treating an exhausted
-// retry or replan allowance as a reason to stop unrelated work.
-func CheckRunWallBudget(ctx context.Context, db *storage.DB, runID string) error {
-	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		return checkPersistedBudget(ctx, db, conn, runID, budgetWall)
-	})
-}
-
-// RecordUsage accumulates one attempt's provider usage on the run
-// budget, creating an uncapped budget row when none exists so usage is
-// never silently dropped.
-func RecordUsage(ctx context.Context, db *storage.DB, runID string, audit storage.AttemptAudit) error {
-	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		if err := ensureBudget(ctx, db, conn, runID, Limits{}); err != nil {
-			return err
-		}
-		return db.AddUsage(ctx, conn, runID, audit.InputTokens, audit.OutputTokens, audit.Cost)
+		return checkPersistedBudget(ctx, db, conn, runID, budgetAttempt)
 	})
 }
 

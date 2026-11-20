@@ -21,27 +21,32 @@ worktree changes.
 - **A skipped dependency satisfies dependents.** Skipping in-scope
   work must let the run proceed; completion already treated skipped
   tasks as done, and the scheduler now agrees instead of deadlocking.
-- **`resume` refuses blocked runs.** Blocked means incident, with
-  possibly stranded leases: only `vibe recover` may leave that
-  state, and the error message says so.
-- **`RetryRecoveredTask` returns a blocked run to running.** The
-  explicit human retry already verifies budget, an uncertain attempt
-  and a released lease, so the recovery decision itself restarts the
-  run; a following `resume` would otherwise fail. Paused runs stay
-  paused.
+- **Resume is guarded by stranded work, not by status alone.** A
+  blocked (or verifying) run resumes when no active-plan task is
+  running and no lease is unreleased; otherwise `vibe recover` is
+  required. `RecoverRun` parks a clean run as `paused` instead of
+  blocking it with no way forward, and the loop re-attempts a final
+  gate for runs stranded in `verifying`.
+- **The loop resumes crashed reviews.** A task left `verifying`
+  with a succeeded attempt re-enters review instead of blocking the
+  run; anything else stuck in `verifying` blocks loudly.
+- **Run-level attempt budgets are enforced.** `StartRun` persists a
+  cap derived from per-task allowance × active-plan tasks, and the
+  loop checks it before scheduling new work — but never as a
+  precondition for completing already-approved work. Replan budget
+  stays enforced only at replan time, so an exhausted allowance
+  cannot strand a completable run.
 - **`awaiting_human` is reachable.** `vibe hold` and `POST
   .../hold` park a running run for a human judgment call, distinct
   from an operator pause; `resume` and the loop already handled the
-  state on the way out.
-- **Run directories are created, not required.** `fsx.RunDir`
-  creates `.vibe/runs` (owner-only) so `plan`/`serve` work on a
-  workspace that only has `vibe.yaml`.
+  state in and out.
 
 ## Consequences
 
-- An open dashboard no longer fails attempts; skip flows complete;
-  blocked runs print the recovery path instead of looping silently.
-- Removed `InsertRequirements` (superseded by `UpsertRequirements`)
-  and `ReadyForRetry` (superseded by `RetryRecoveredTask`, which
-  additionally requires an uncertain attempt and a released lease).
-  `EnsureBudget`/`RecordUsage` stay as the tested public budget API.
+- An open dashboard no longer fails attempts; skips unblock
+  dependents; blocked runs resume when clean and name recovery when
+  stranded; crashed reviews and verifications complete instead of
+  deadlocking the run.
+- Removed dead code: `internal/health`, `IsTerminalTask`,
+  `opencode.Result.UnknownTypes`, `EnsureBudget`, `RunUsage`,
+  `RecordUsage`, `CheckRunWallBudget` (superseded by `CheckRunBudget`).

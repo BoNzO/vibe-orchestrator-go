@@ -87,7 +87,7 @@ func TestRunGateSuccess(t *testing.T) {
 		Command: []string{"go", "version"},
 		WorkDir: t.TempDir(),
 		Timeout: time.Minute,
-		Env:     []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()},
+		Env:     []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "GOTELEMETRY=off"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestRunGateFailure(t *testing.T) {
 		Command: []string{"go", "list", "./does-not-exist-xyz"},
 		WorkDir: t.TempDir(),
 		Timeout: time.Minute,
-		Env:     []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()},
+		Env:     []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "GOTELEMETRY=off"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -385,7 +385,7 @@ func TestRunGateOutputCapIsFailure(t *testing.T) {
 		WorkDir:   t.TempDir(),
 		Timeout:   time.Minute,
 		MaxOutput: 10,
-		Env:       []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()},
+		Env:       []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "GOTELEMETRY=off"},
 	})
 	if err != nil {
 		t.Fatalf("cap must be a gate failure, not an infra error: %v", err)

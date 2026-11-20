@@ -40,12 +40,10 @@ func (e *RunFailure) Error() string {
 }
 
 // ParseStream consumes the JSONL event stream. Unknown event types are
-// counted and ignored; malformed lines are counted and skipped; neither
-// can produce a result. Success requires a terminal step_finish with
-// reason "stop".
+// ignored; malformed lines are counted and skipped; neither can produce
+// a result. Success requires a terminal step_finish with reason "stop".
 func ParseStream(r io.Reader, maxBytes int64) (Result, error) {
 	var res Result
-	res.UnknownTypes = map[string]int{}
 	reader := bufio.NewReader(r)
 	for {
 		line, err := reader.ReadBytes('\n')
@@ -150,9 +148,9 @@ func ingestLine(line []byte, res *Result) {
 			name = "UnknownError"
 		}
 		res.Errors = append(res.Errors, SessionError{Name: name, Message: msg})
-	default:
-		res.UnknownTypes[ev.Type]++
 	}
+	// Unknown event kinds fall through with no action: forward
+	// compatibility with newer CLIs must not break parsing.
 }
 
 // truncateBytes caps raw payloads kept for diagnostics.

@@ -49,9 +49,6 @@ func TestParseStreamToleratesGarbage(t *testing.T) {
 	if res.MalformedLines != 1 {
 		t.Fatalf("malformed: %d", res.MalformedLines)
 	}
-	if res.UnknownTypes["future_kind"] != 1 {
-		t.Fatalf("unknown: %v", res.UnknownTypes)
-	}
 	if res.SessionID != "ses_test1" {
 		t.Fatalf("session lost: %+v", res)
 	}

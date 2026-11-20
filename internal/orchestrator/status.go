@@ -135,11 +135,6 @@ func IsTerminalRun(s RunStatus) bool {
 	return s == RunCompleted || s == RunFailed || s == RunCancelled
 }
 
-// IsTerminalTask reports terminal task states.
-func IsTerminalTask(s TaskStatus) bool {
-	return s == TaskApproved || s == TaskFailed || s == TaskSkipped
-}
-
 // ApproveTaskTransition is the only path to TaskApproved: the task must be
 // verifying and the independent approval gate must pass. Generic
 // TransitionTask calls can never approve, by construction.

@@ -109,7 +109,7 @@ func TestRunInvalidTolerated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Result.MalformedLines != 1 || out.Result.UnknownTypes["future_kind"] != 1 {
+	if out.Result.MalformedLines != 1 {
 		t.Fatalf("tolerance: %+v", out.Result)
 	}
 	if out.SessionID == "" {

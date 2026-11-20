@@ -237,15 +237,13 @@ func TestBudgetEnforceAndRecord(t *testing.T) {
 	t.Parallel()
 	db, ctx := setupEngineRun(t, "ready", "pending")
 	lim := orchestrator.Limits{MaxAttempts: 2, MaxReplans: 1, MaxWallSeconds: 3600}
-	if err := orchestrator.EnsureBudget(ctx, db, "run-1", lim); err != nil {
+	// StartRun persists the caps; usage is derived from persisted rows,
+	// never supplied by callers.
+	if err := orchestrator.StartRun(ctx, db, "run-1", lim, "eng", "owner", "corr"); err != nil {
 		t.Fatal(err)
 	}
 	if err := orchestrator.CheckRunBudget(ctx, db, "run-1"); err != nil {
 		t.Fatalf("fresh run should be within budget: %v", err)
-	}
-	u, err := orchestrator.RunUsage(ctx, db, "run-1")
-	if err != nil || u.Attempts != 0 || u.Replans != 0 || u.WallSecs != 0 {
-		t.Fatalf("usage: %+v %v", u, err)
 	}
 	// Two started attempts exhaust the budget.
 	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
@@ -265,13 +263,9 @@ func TestBudgetEnforceAndRecord(t *testing.T) {
 	if err := orchestrator.CheckRunBudget(ctx, db, "run-1"); err == nil {
 		t.Fatal("expected exhausted attempt budget to fail")
 	}
-	audit := storage.AttemptAudit{InputTokens: 10, OutputTokens: 5, Cost: 0.002}
-	if err := orchestrator.RecordUsage(ctx, db, "run-1", audit); err != nil {
-		t.Fatal(err)
-	}
 	b, err := db.GetBudget(ctx, db, "run-1")
-	if err != nil || b.UsedInputTokens != 10 || b.UsedOutputTokens != 5 || b.UsedCost != 0.002 {
-		t.Fatalf("budget: %+v %v", b, err)
+	if err != nil || b.MaxAttempts != 2 || b.MaxReplans != 1 || b.MaxWallSeconds != 3600 {
+		t.Fatalf("budget caps: %+v %v", b, err)
 	}
 }
 
@@ -362,17 +356,62 @@ func TestSkipApprovalStaleApply(t *testing.T) {
 	}
 }
 
-func TestResumeBlockedNeedsRecover(t *testing.T) {
+func TestResumeBlockedCleanRun(t *testing.T) {
 	t.Parallel()
 	db, ctx := setupEngineRun(t, "blocked", "pending")
+	if err := orchestrator.ResumeRun(ctx, db, "run-1", "owner", "corr"); err != nil {
+		t.Fatalf("clean blocked run should resume: %v", err)
+	}
+	run, _ := db.GetRun(ctx, db, "run-1")
+	if run.Status != "running" {
+		t.Fatalf("run: %s", run.Status)
+	}
+}
+
+func TestResumeBlockedStrandedNeedsRecover(t *testing.T) {
+	t.Parallel()
+	db, ctx := setupEngineRun(t, "blocked", "running")
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateAttempt(ctx, conn, storage.Attempt{
+			ID: "att-1", RunID: "run-1", TaskID: "t1", N: 1,
+			Status: "running", LeaseToken: 1,
+		}); err != nil {
+			return err
+		}
+		if err := db.UpdateTaskStatus(ctx, conn, "t1", "running", 1); err != nil {
+			return err
+		}
+		return db.AcquireLease(ctx, conn, "t1", "att-1", "engine", 1, time.Hour)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := orchestrator.ResumeRun(ctx, db, "run-1", "owner", "corr"); err == nil {
-		t.Fatal("expected resume from blocked to fail: recover first")
+		t.Fatal("expected resume with stranded work to fail: recover first")
 	} else if got := err.Error(); !strings.Contains(got, "recover") {
 		t.Fatalf("expected a recover hint, got: %v", err)
 	}
 	run, _ := db.GetRun(ctx, db, "run-1")
 	if run.Status != "blocked" {
 		t.Fatalf("run must stay blocked: %s", run.Status)
+	}
+}
+
+func TestRecoverParksCleanRunAsPaused(t *testing.T) {
+	t.Parallel()
+	db, ctx := setupEngineRun(t, "running", "pending")
+	if err := orchestrator.RecoverRun(ctx, db, "run-1", "eng", "owner", "corr"); err != nil {
+		t.Fatalf("recover: %v", err)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "paused" {
+		t.Fatalf("clean run must park as paused, got %+v %v", run, err)
+	}
+	if err := orchestrator.ResumeRun(ctx, db, "run-1", "owner", "corr"); err != nil {
+		t.Fatalf("parked run must resume: %v", err)
+	}
+	run, _ = db.GetRun(ctx, db, "run-1")
+	if run.Status != "running" {
+		t.Fatalf("run: %s", run.Status)
 	}
 }
 

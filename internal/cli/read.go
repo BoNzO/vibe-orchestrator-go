@@ -278,7 +278,15 @@ func (c *command) cmdRetry(args []string) int {
 		st.config.Execution.MaxAttemptsPerTask, "owner", newCorrID()); err != nil {
 		return c.fail("%v", logging.Redact(err.Error()))
 	}
-	fmt.Fprintf(c.out, "task %s ready; run %s resumed by the retry, run it to continue\n", taskID, runID)
+	run, err := db.GetRun(context.Background(), db, runID)
+	if err != nil {
+		return c.fail("%v", logging.Redact(err.Error()))
+	}
+	if run.Status == "running" {
+		fmt.Fprintf(c.out, "task %s ready; run %s resumed by the retry, run it to continue\n", taskID, runID)
+		return ExitOK
+	}
+	fmt.Fprintf(c.out, "task %s ready; run %s is %s, resume it to continue\n", taskID, runID, run.Status)
 	return ExitOK
 }
 
