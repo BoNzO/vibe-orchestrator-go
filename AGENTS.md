@@ -43,6 +43,7 @@ A task is done when all of the following hold:
 ## Lessons learned
 
 - In workflows with consecutive tasks and uncommitted changes, validate each task's diff against the worktree state at the start of that attempt, not against the whole dirty worktree.
+- Enforce persisted limits and mandatory gates in the service that starts work; configuration validation alone does not prevent callers from bypassing them.
 
 ## Reference
 

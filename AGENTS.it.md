@@ -42,6 +42,7 @@ Un task è fatto quando valgono tutte queste condizioni:
 ## Lezioni apprese
 
 - Nei workflow con task consecutivi e modifiche non committate, valida il diff di ogni task rispetto allo stato del worktree all’inizio del tentativo, non rispetto all’intero worktree modificato.
+- Applica limiti persistiti e gate obbligatori nel servizio che avvia il lavoro; la sola validazione della configurazione non impedisce ai chiamanti di aggirarli.
 
 ## Riferimenti
 
