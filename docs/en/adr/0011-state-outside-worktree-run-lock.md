@@ -34,13 +34,18 @@ theme: the engine trusts the operator where it could verify.
   legacy file is reused with a stderr warning instead of silently
   forking state. Tests pin `XDG_STATE_HOME` to a temp dir.
 - **One engine per run, enforced by a file lock.**
-  `Loop` holds an exclusive non-blocking `flock` on
-  `.vibe/runs/<id>/.engine.lock` for the whole run (`LockFileEx` on
-  Windows); a second engine fails fast with a clear message. The lock
-  file has stable content, so worktree snapshots never see it change.
-  `RecoverRun` probes the same lock and refuses a live engine, which
-  enforces the previously documented-only precondition ("ensure the
-  previous engine stopped").
+  `Loop`, `PlanRun` and `RequestReplan` hold an exclusive non-blocking
+  `flock` on `.vibe/runs/<id>/.engine.lock` for the whole operation
+  (`LockFileEx` on Windows); a second engine fails fast with a clear
+  message. The lock file has stable content, so worktree snapshots
+  never see it change. The grant is re-entrant in-process (so `Loop ->
+  replan` works) and cross-process exclusive. Releases use an explicit
+  `LOCK_UN` before close: `close()` alone is not a reliable release
+  when a forked-but-not-yet-exec'd child still references the open
+  file description. Acquisition retries a busy lock briefly (a live
+  engine still fails); `RecoverRun` probes the same lock and refuses a
+  live engine, which enforces the previously documented-only
+  precondition ("ensure the previous engine stopped").
 - **Recovery resets interrupted planning.**
   `RecoverRun` moves a `planning` run back to `created` when no plan
   version exists (so `vibe plan` retries) or to `blocked` otherwise

@@ -22,3 +22,11 @@ func lockFile(f *os.File) error {
 func lockErrBusy(err error) bool {
 	return err == windows.ERROR_LOCK_VIOLATION
 }
+
+// unlockFile releases the lock explicitly before close, mirroring the
+// unix path: close() alone may not release it while a child process
+// still references the open file description.
+func unlockFile(f *os.File) error {
+	var o windows.Overlapped
+	return windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, &o)
+}

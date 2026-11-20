@@ -126,7 +126,7 @@ Usare subprocess con argv separati, working directory esplicita e ambiente filtr
 
 ## 10. Persistenza e recovery
 
-SQLite in `.vibe/state.db` con `PRAGMA foreign_keys=ON`, WAL ove supportato, busy timeout, migrazioni. Tabelle minime: `runs`, `requirements`, `plan_versions`, `tasks`, `dependencies`, `attempts`, `sessions`, `reviews`, `gate_results`, `approvals`, `events`, `leases`, `budgets`. Ogni record include chiave primaria, run ID, timestamps e version/etag ove necessario. `events` append-only e redatti. Snapshot PRD in `.vibe/runs/<id>/prd.md`, diff/report in artifacts con permessi restrittivi.
+SQLite nella directory di stato dell'OS fuori dal worktree (default `<XDG_STATE_HOME>/vibe/<workspace>-<hash>/state.db`; `storage.path` relativo esplicito ancora supportato come legacy), con `PRAGMA foreign_keys=ON`, WAL ove supportato, busy timeout, migrazioni. Tabelle minime: `runs`, `requirements`, `plan_versions`, `tasks`, `dependencies`, `attempts`, `sessions`, `reviews`, `gate_results`, `approvals`, `events`, `leases`, `budgets`. Ogni record include chiave primaria, run ID, timestamps e version/etag ove necessario. `events` append-only e redatti. Snapshot PRD in `.vibe/runs/<id>/prd.md`, diff/report in artifacts con permessi restrittivi.
 
 **Crash protocol:** registrare intent+lease prima del processo; al restart verificare PID/sessione, riconciliare side effects e Git diff, marcare tentativo `unknown` se non dimostrabile; mai rilanciare ciecamente task con effetti esterni. Lease con fencing token impedisce a worker vecchi di completare nuovi tentativi. La run sospesa non è una garanzia di ripresa dello stesso contesto LLM: lo stato canonico è nel DB e negli snapshot.
 

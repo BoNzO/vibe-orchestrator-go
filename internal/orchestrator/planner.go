@@ -135,6 +135,16 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 		canonical[r.ID] = r
 	}
 
+	// Same single-engine rule as the execution loop: a concurrent
+	// `vibe run`, `vibe plan` or `vibe recover` on the same run must
+	// fail fast instead of racing the planner. The lock covers the
+	// synchronous pipeline below.
+	unlock, err := acquireRunLock(runDir, req.RunID)
+	if err != nil {
+		return out, err
+	}
+	defer unlock()
+
 	// Ensure the run exists and the snapshot matches BEFORE writing
 	// anything: a mismatched PRD must never overwrite the stored snapshot.
 	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
@@ -646,6 +656,16 @@ func RequestReplan(ctx context.Context, db *storage.DB, runner AgentRunner, req 
 	for _, r := range contracts.ExtractRequirements(req.PRDMarkdown) {
 		canonical[r.ID] = r
 	}
+
+	// Same single-engine rule as the execution loop: a concurrent
+	// `vibe run`, `vibe plan` or `vibe recover` on the same run must
+	// fail fast instead of racing the planner (re-entrant for the
+	// Loop -> replan path).
+	unlock, err := acquireRunLock(runDir, req.RunID)
+	if err != nil {
+		return out, err
+	}
+	defer unlock()
 
 	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		run, err := db.GetRun(ctx, conn, req.RunID)

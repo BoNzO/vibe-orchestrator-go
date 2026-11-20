@@ -178,9 +178,38 @@ func SnapshotChanges(workDir string, exclude ...string) (WorktreeSnapshot, error
 	return snapshot, nil
 }
 
+// skippedIgnoredDirs are dependency and build-cache directory names
+// whose content is never agent work. Hashing tens of thousands of
+// vendored files on every snapshot costs real time, and gate tools
+// legitimately rewrite caches (coverage reports, .vite, bundler
+// caches): fingerprinting those writes would fail the attempt for
+// unrelated activity. Matching is by exact path segment, so user
+// files merely named similarly (docs/node_modules_guide.md) are
+// still fingerprinted. Plans must not list these directories as
+// expected files.
+var skippedIgnoredDirs = map[string]bool{
+	"node_modules": true, ".npm": true, ".yarn": true, ".pnpm-store": true,
+	".venv": true, "venv": true, ".tox": true, ".nox": true,
+	"__pycache__": true, ".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true,
+	"vendor": true, "target": true, "dist": true, "build": true, "out": true,
+	".next": true, ".nuxt": true, ".parcel-cache": true, ".cache": true,
+	".nyc_output": true, "coverage": true, ".gradle": true, ".bundle": true,
+}
+
+func skippedIgnoredPath(p string) bool {
+	for _, seg := range strings.Split(filepath.ToSlash(p), "/") {
+		if skippedIgnoredDirs[seg] {
+			return true
+		}
+	}
+	return false
+}
+
 // ignoredFiles includes user files hidden by .gitignore in the attempt
 // fingerprint. Git emits NUL-delimited names so unusual filenames are
 // preserved. Service state is included so agent edits to it are rejected.
+// Dependency and build-cache directories are excluded (see
+// skippedIgnoredDirs): they are never agent work.
 func ignoredFiles(workDir string) ([]string, error) {
 	cmd := exec.Command("git", "-C", workDir, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
 	cmd.Env = gitEnv()
@@ -194,6 +223,9 @@ func ignoredFiles(workDir string) ([]string, error) {
 			continue
 		}
 		p := filepath.ToSlash(raw)
+		if skippedIgnoredPath(p) {
+			continue
+		}
 		paths = append(paths, p)
 	}
 	return paths, nil
@@ -317,6 +349,12 @@ func ValidateDiff(workDir string, changes WorktreeChanges, claimed, expected []s
 		if err := contracts.ValidateWorkspacePath(p); err != nil {
 			return fmt.Errorf("gates: forbidden change: %w", err)
 		}
+	}
+	if len(expected) > 0 && len(actual) == 0 {
+		// A task that names expected files must leave a real worktree
+		// change: a no-op attempt with an empty (or invented) claim
+		// must not reach verifying.
+		return fmt.Errorf("gates: no worktree changes for expected files %v", expected)
 	}
 	have := map[string]bool{}
 	for _, p := range claimed {

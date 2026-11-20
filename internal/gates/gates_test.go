@@ -87,7 +87,7 @@ func TestRunGateSuccess(t *testing.T) {
 		Command: []string{"go", "version"},
 		WorkDir: t.TempDir(),
 		Timeout: time.Minute,
-		Env:     []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "GOTELEMETRY=off"},
+		Env:     []string{"PATH=/usr/bin:/bin", "HOME=" + tempHome(t), "GOTELEMETRY=off"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestRunGateFailure(t *testing.T) {
 		Command: []string{"go", "list", "./does-not-exist-xyz"},
 		WorkDir: t.TempDir(),
 		Timeout: time.Minute,
-		Env:     []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "GOTELEMETRY=off"},
+		Env:     []string{"PATH=/usr/bin:/bin", "HOME=" + tempHome(t), "GOTELEMETRY=off"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -385,7 +385,7 @@ func TestRunGateOutputCapIsFailure(t *testing.T) {
 		WorkDir:   t.TempDir(),
 		Timeout:   time.Minute,
 		MaxOutput: 10,
-		Env:       []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "GOTELEMETRY=off"},
+		Env:       []string{"PATH=/usr/bin:/bin", "HOME=" + tempHome(t), "GOTELEMETRY=off"},
 	})
 	if err != nil {
 		t.Fatalf("cap must be a gate failure, not an infra error: %v", err)
@@ -427,6 +427,21 @@ func TestCollectChangesIgnoresGitWorkTreeEnv(t *testing.T) {
 			t.Fatalf("inspected the wrong worktree: %+v", changes.All())
 		}
 	}
+}
+
+// tempHome returns a hermetic HOME for spawning the real go toolchain.
+// The toolchain writes telemetry files asynchronously even with
+// GOTELEMETRY=off, so this must not be a t.TempDir: a late write would
+// fail its automatic cleanup and fail the test. Best-effort removal
+// instead: leftover telemetry in /tmp is harmless.
+func tempHome(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "vibe-test-home-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }
 
 func TestStateDBExclusions(t *testing.T) {
@@ -497,5 +512,46 @@ func TestSnapshotIgnoresStateDBSidecars(t *testing.T) {
 	}
 	if diff := gates.ChangesSince(before, after).All(); len(diff) != 1 || diff[0] != ".vibe/state.db" {
 		t.Fatalf("main db tampering must be detected: %+v", diff)
+	}
+}
+
+func TestSnapshotSkipsDependencyDirs(t *testing.T) {
+	t.Parallel()
+	dir := initGitRepo(t)
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".env\nnode_modules/\ntarget/\n.venv/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{".env", "node_modules/pkg/index.js", "src/node_modules/x.js", "target/debug/app", ".venv/lib/mod.py"} {
+		full := filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap, err := gates.SnapshotChanges(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := snap[".env"]; !ok {
+		t.Fatal("ignored user files must stay fingerprinted")
+	}
+	for _, p := range []string{"node_modules/pkg/index.js", "src/node_modules/x.js", "target/debug/app", ".venv/lib/mod.py"} {
+		if _, ok := snap[p]; ok {
+			t.Fatalf("dependency file must not be fingerprinted: %s", p)
+		}
+	}
+}
+
+func TestValidateDiffRequiresRealChange(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	empty := gates.WorktreeChanges{}
+	if err := gates.ValidateDiff(dir, empty, []string{}, []string{"y.txt"}); err == nil {
+		t.Fatal("empty diff with expected files must not validate")
+	}
+	if err := gates.ValidateDiff(dir, empty, []string{}, nil); err != nil {
+		t.Fatalf("tasks without expected files keep the old behavior: %v", err)
 	}
 }

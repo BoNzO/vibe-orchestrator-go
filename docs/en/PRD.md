@@ -88,7 +88,7 @@ Launch argv-based subprocesses with explicit cwd, filtered environment, timeouts
 
 ## 9. Storage and recovery
 
-SQLite `.vibe/state.db`, foreign keys enabled, WAL where supported, busy timeout, schema migrations. Tables: `runs`, `requirements`, `plan_versions`, `tasks`, `dependencies`, `attempts`, `sessions`, `reviews`, `gate_results`, `approvals`, `events`, `leases`, `budgets`. Store PRD snapshot under `.vibe/runs/<id>/prd.md` and redacted artifacts with restrictive permissions. Record intent+lease before subprocess; on restart reconcile PID/session and Git diff, mark uncertain attempts `unknown`, never blindly replay non-idempotent side effects. Fencing tokens prevent stale workers from committing newer attempts. SQLite and snapshots, not LLM conversation history, are authoritative.
+SQLite in the OS state dir outside the worktree (default `<XDG_STATE_HOME>/vibe/<workspace>-<hash>/state.db`; explicit relative `storage.path` stays supported as legacy), foreign keys enabled, WAL where supported, busy timeout, schema migrations. Tables: `runs`, `requirements`, `plan_versions`, `tasks`, `dependencies`, `attempts`, `sessions`, `reviews`, `gate_results`, `approvals`, `events`, `leases`, `budgets`. Store PRD snapshot under `.vibe/runs/<id>/prd.md` and redacted artifacts with restrictive permissions. Record intent+lease before subprocess; on restart reconcile PID/session and Git diff, mark uncertain attempts `unknown`, never blindly replay non-idempotent side effects. Fencing tokens prevent stale workers from committing newer attempts. SQLite and snapshots, not LLM conversation history, are authoritative.
 
 ## 10. Security and approvals
 
