@@ -325,6 +325,9 @@ func TestLoadConfigRejects(t *testing.T) {
 		"wildcard env":        mutate("\"OPENCODE_*\"", "\"*\""),
 		"absolute db path":    mutate("path: .vibe/state.db", "path: /tmp/state.db"),
 		"escaping db path":    mutate("path: .vibe/state.db", "path: ../state.db"),
+		"windows drive path":  mutate("path: .vibe/state.db", `path: C:\state.db`),
+		"windows unc path":    mutate("path: .vibe/state.db", `path: \\server\share\state.db`),
+		"backslash escape":    mutate("path: .vibe/state.db", `path: ..\state.db`),
 		"same reviewer and X": mutate("name: code-reviewer", "name: architect"),
 	}
 	// Writable-architect mutation needs its own replacement.

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -250,18 +251,32 @@ func hasScriptsCheck(cmd []string) bool {
 
 // validateStoragePath keeps the state database inside the workspace: the
 // path must be relative and canonical so config cannot redirect state to
-// system locations.
+// system locations. Checks run on the slash-normalized form plus explicit
+// Windows drive and UNC rejection, so a config validated on Unix stays
+// safe when the workspace moves to Windows and vice versa.
 func validateStoragePath(p string) error {
-	if path.IsAbs(p) {
+	if p == "" {
+		return fmt.Errorf("must not be empty")
+	}
+	if filepath.IsAbs(p) {
 		return fmt.Errorf("must be relative to the workspace, got %q", p)
 	}
-	clean := path.Clean(p)
-	for _, seg := range strings.Split(clean, "/") {
+	if len(p) >= 2 && p[1] == ':' && isDriveLetter(p[0]) {
+		return fmt.Errorf("must be relative to the workspace, got %q", p)
+	}
+	if strings.HasPrefix(p, `\\`) {
+		return fmt.Errorf("must be relative to the workspace, got %q", p)
+	}
+	slash := filepath.ToSlash(p)
+	clean := path.Clean(slash)
+	// Split on both separators: a config validated on Unix stays safe
+	// when the workspace moves to Windows, where backslash separates.
+	for _, seg := range strings.FieldsFunc(clean, func(r rune) bool { return r == '/' || r == '\\' }) {
 		if seg == ".." {
 			return fmt.Errorf("must not escape the workspace, got %q", p)
 		}
 	}
-	if clean != p {
+	if clean != slash {
 		return fmt.Errorf("must be canonical (use %q)", clean)
 	}
 	return nil

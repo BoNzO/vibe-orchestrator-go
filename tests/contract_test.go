@@ -30,7 +30,7 @@ var requiredFiles = []string{
 
 var docPairs = []string{
 	"RULES.md", "GUARDRAILS.md", "DEBUGGING.md",
-	"SECURITY.md", "DOD.md", "CORE.md", "PRD.md",
+	"SECURITY.md", "DOD.md", "CORE.md", "PRD.md", "RELEASE.md",
 }
 
 var skipDirs = map[string]bool{

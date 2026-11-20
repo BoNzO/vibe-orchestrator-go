@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -37,9 +38,22 @@ func runCLI(t *testing.T, args ...string) (int, string, string) {
 	return code, stdout.String(), stderr.String()
 }
 
+// requireShGate skips end-to-end run tests on Windows: the mandatory
+// quality gate is a sh script (./scripts/check), and config validation
+// rightly refuses anything else.
+func requireShGate(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("sh quality-gate stub not available on Windows")
+	}
+}
+
 func buildFakeCLI(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "fakecli")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	cmd := exec.Command("go", "build", "-o", bin, "./internal/opencode/testdata/fakecli")
 	// Build from the module root regardless of the test working dir.
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -250,6 +264,7 @@ func planApproved(t *testing.T) string {
 }
 
 func TestE2EFullRun(t *testing.T) {
+	requireShGate(t)
 	fake := buildFakeCLI(t)
 	dir := initWs(t, fake)
 	setE2E(t, "APPROVE")
@@ -328,6 +343,7 @@ func TestRejectCancelsRun(t *testing.T) {
 }
 
 func TestSkipFlow(t *testing.T) {
+	requireShGate(t)
 	fake := buildFakeCLI(t)
 	dir := initWs(t, fake)
 	setE2E(t, "APPROVE")
@@ -464,6 +480,7 @@ func TestRecoverRetryAndResume(t *testing.T) {
 }
 
 func TestPauseResume(t *testing.T) {
+	requireShGate(t)
 	fake := buildFakeCLI(t)
 	initWs(t, fake)
 	setE2E(t, "APPROVE")
@@ -503,6 +520,7 @@ func TestPauseResume(t *testing.T) {
 }
 
 func TestReplanFlow(t *testing.T) {
+	requireShGate(t)
 	fake := buildFakeCLI(t)
 	dir := initWs(t, fake)
 	setE2E(t, "REPLAN")
@@ -568,5 +586,19 @@ func TestExampleConfigMatchesCanonical(t *testing.T) {
 	}
 	if string(canonical) != string(cli.ExampleConfig()) {
 		t.Fatal("internal/cli/example.yaml drifted from config/orchestrator.example.yaml")
+	}
+}
+
+func TestVersion(t *testing.T) {
+	if code, out, _ := runCLI(t, "version"); code != cli.ExitOK || out == "" {
+		t.Fatalf("version: exit %d %q", code, out)
+	}
+	code, out, _ := runCLI(t, "version", "--json")
+	if code != cli.ExitOK {
+		t.Fatalf("version --json: exit %d", code)
+	}
+	var v map[string]string
+	if err := json.Unmarshal([]byte(out), &v); err != nil || v["version"] == "" {
+		t.Fatalf("version json: %v %q", err, out)
 	}
 }

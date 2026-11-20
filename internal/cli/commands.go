@@ -5,7 +5,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
@@ -273,7 +275,10 @@ func (c *command) cmdRunLoop(args []string) int {
 	if runID == "" {
 		return c.fail("run requires --run")
 	}
-	ctx := context.Background()
+	// Ctrl-C stops the loop between tasks: every attempt commits
+	// atomically, so interruption never leaves half-written state.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	ws, cfg, _, err := loadConfig(o.config)
 	if err != nil {
 		return c.fail("%v", err)

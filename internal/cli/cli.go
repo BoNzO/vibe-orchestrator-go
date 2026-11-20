@@ -83,6 +83,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return c.cmdSkip(rest)
 	case "serve":
 		return c.cmdServe(rest)
+	case "version":
+		return c.cmdVersion(rest)
 	case "report":
 		return c.cmdReport(rest)
 	default:
@@ -119,6 +121,7 @@ Commands:
   skip    --run ID --task ID   request a scope-skip decision
   report  --run ID     requirement traceability and evidence report
   serve                  embedded dashboard (loopback only, bearer auth)
+  version                build version
 
 Flags:
   --config PATH   config file (default vibe.yaml in the workspace root)
@@ -127,7 +130,7 @@ Flags:
 
 Exit codes: 0 success · 1 error · 2 human decision pending.
 Set VIBE_AUTH_TOKEN to authorize dashboard mutations.
-The web dashboard (serve) arrives with E10.
+Run vibe version to identify the release under test.
 `)
 }
 
