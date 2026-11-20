@@ -5,9 +5,13 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/fsx"
 )
 
 //go:embed schema/*.json
@@ -68,7 +72,29 @@ func SchemaText(name string) ([]byte, error) {
 	return data, nil
 }
 
-// checkSchema validates raw JSON against the named embedded schema.
+// EnsureSchemas materializes the embedded agent schemas under the
+// workspace so prompts can point agents at a readable file. Existing
+// files are kept; the returned map links schema names to workspace
+// relative paths. Bytes always match what validation enforces.
+func EnsureSchemas(workspace string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, name := range []string{"plan", "developer", "review"} {
+		data, err := SchemaText(name)
+		if err != nil {
+			return nil, err
+		}
+		rel := filepath.Join(".vibe", "schemas", name+".schema.json")
+		full := filepath.Join(workspace, rel)
+		if _, serr := os.Stat(full); serr != nil {
+			if werr := fsx.WriteFileAtomic(full, data, 0o600); werr != nil {
+				return nil, werr
+			}
+		}
+		out[name] = rel
+	}
+	return out, nil
+}
+
 // Numbers decode as float64; the schemas use integer/minimum accordingly.
 func checkSchema(name string, data []byte) error {
 	schs, err := schemas()

@@ -89,7 +89,7 @@ func (c *command) cmdInit(args []string) int {
 	if err := os.WriteFile(filepath.Join(vibeDir, ".gitignore"), []byte("*\n"), 0o600); err != nil {
 		return c.fail("write ignore: %v", err)
 	}
-	if _, err := ensureSchemas(ws); err != nil {
+	if _, err := contracts.EnsureSchemas(ws); err != nil {
 		return c.fail("write schemas: %v", err)
 	}
 	fmt.Fprintf(c.out, "initialized: %s\n", target)

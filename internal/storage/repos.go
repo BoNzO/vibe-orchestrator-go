@@ -55,6 +55,31 @@ func (db *DB) GetRun(ctx context.Context, conn Conn, id string) (Run, error) {
 	return r, nil
 }
 
+// ListRuns returns all runs, newest first.
+func (db *DB) ListRuns(ctx context.Context, conn Conn) ([]Run, error) {
+	rows, err := conn.QueryContext(ctx,
+		`SELECT id, status, prd_hash, prd_snapshot_path,
+		        COALESCE(plan_version_id, ''), COALESCE(engine_owner, ''),
+		        created_at, updated_at FROM runs ORDER BY updated_at DESC, id DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list runs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Run
+	for rows.Next() {
+		var r Run
+		var planVersion, owner sql.NullString
+		if err := rows.Scan(&r.ID, &r.Status, &r.PRDHash, &r.SnapshotPath,
+			&planVersion, &owner, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("storage: list runs: %w", err)
+		}
+		r.PlanVersionID = planVersion.String
+		r.EngineOwner = owner.String
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // AdoptPRDHash stores the snapshot hash on a legacy run created before
 // hashing existed. It never changes status or plan linkage.
 func (db *DB) AdoptPRDHash(ctx context.Context, conn Conn, id, prdHash string) error {

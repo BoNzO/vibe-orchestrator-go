@@ -83,6 +83,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return c.cmdDecide(rest, false)
 	case "skip":
 		return c.cmdSkip(rest)
+	case "serve":
+		return c.cmdServe(rest)
 	case "report":
 		return c.cmdReport(rest)
 	default:
@@ -118,6 +120,7 @@ Commands:
   reject  --approval ID   reject a pending plan or skip approval
   skip    --run ID --task ID   request a scope-skip decision
   report  --run ID     requirement traceability and evidence report
+  serve                  embedded dashboard (loopback only, bearer auth)
 
 Flags:
   --config PATH   config file (default vibe.yaml in the workspace root)
@@ -125,6 +128,7 @@ Flags:
   -h, --help      this help
 
 Exit codes: 0 success · 1 error · 2 human decision pending.
+Set VIBE_AUTH_TOKEN to authorize dashboard mutations.
 The web dashboard (serve) arrives with E10.
 `)
 }
@@ -173,7 +177,7 @@ func (c *command) setup(configPath string) (*storage.DB, *settings, error) {
 		_ = db.Close()
 		return nil, nil, err
 	}
-	schemas, err := ensureSchemas(ws)
+	schemas, err := contracts.EnsureSchemas(ws)
 	if err != nil {
 		_ = db.Close()
 		return nil, nil, err
@@ -183,28 +187,6 @@ func (c *command) setup(configPath string) (*storage.DB, *settings, error) {
 		env:     opencode.BuildEnv(cfg.OpenCode.EnvAllowlist),
 		schemas: schemas,
 	}, nil
-}
-
-// ensureSchemas materializes the embedded agent schemas next to the
-// workspace so prompts can point agents at a readable file. The bytes
-// always match what validation enforces; existing files are kept.
-func ensureSchemas(workspace string) (map[string]string, error) {
-	out := map[string]string{}
-	for _, name := range []string{"plan", "developer", "review"} {
-		data, err := contracts.SchemaText(name)
-		if err != nil {
-			return nil, err
-		}
-		rel := filepath.Join(".vibe", "schemas", name+".schema.json")
-		full := filepath.Join(workspace, rel)
-		if _, err := os.Stat(full); err != nil {
-			if werr := fsx.WriteFileAtomic(full, data, 0o600); werr != nil {
-				return nil, werr
-			}
-		}
-		out[name] = rel
-	}
-	return out, nil
 }
 
 func (c *command) parseFlags(name, usage string, args []string, fn func(fs *flag.FlagSet)) (*flag.FlagSet, bool) {

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibe — local runs</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <h1>Vibe runs</h1>
+  <div class="auth">
+    <label for="token">API token</label>
+    <input id="token" type="password" autocomplete="off" placeholder="VIBE_AUTH_TOKEN value">
+    <button id="save-token" type="button">Save</button>
+  </div>
+</header>
+<main id="main" tabindex="-1">
+  <section id="overview" aria-label="Runs">
+    <h2>Runs</h2>
+    <table>
+      <thead><tr><th scope="col">Run</th><th scope="col">Status</th><th scope="col">Plan</th><th scope="col">Updated</th></tr></thead>
+      <tbody id="runs"></tbody>
+    </table>
+  </section>
+  <section id="detail" aria-label="Run detail" hidden>
+    <p><a href="#" id="back">← all runs</a></p>
+    <h2 id="run-title">Run</h2>
+    <p id="run-meta"></p>
+    <h3>Tasks</h3>
+    <table>
+      <thead><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Attempts</th><th scope="col">Verdict</th><th scope="col">Gates</th></tr></thead>
+      <tbody id="tasks"></tbody>
+    </table>
+    <h3>Requirements</h3>
+    <ul id="reqs"></ul>
+    <h3>Approvals</h3>
+    <div id="approvals"></div>
+    <h3>Controls</h3>
+    <div class="row">
+      <button id="btn-pause" type="button">Pause</button>
+      <button id="btn-resume" type="button">Resume</button>
+      <label for="reason">Reason</label>
+      <input id="reason" type="text" placeholder="operator note">
+    </div>
+    <h3>Budget</h3>
+    <p id="budget"></p>
+    <h3>Events</h3>
+    <ol id="events" aria-live="polite"></ol>
+    <h3>Settings (read-only)</h3>
+    <p id="settings"></p>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
