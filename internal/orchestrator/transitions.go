@@ -197,6 +197,9 @@ func ApplyReplanTransition(ctx context.Context, db *storage.DB, runID, reason, c
 		if err := RequestReplanTransition(RunStatus(run.Status)); err != nil {
 			return err
 		}
+		if err := checkPersistedBudget(ctx, db, conn, runID, budgetReplan); err != nil {
+			return err
+		}
 		if err := db.UpdateRun(ctx, conn, runID, string(RunPlanning), run.PlanVersionID, run.EngineOwner); err != nil {
 			return err
 		}
@@ -209,7 +212,7 @@ func ApplyReplanTransition(ctx context.Context, db *storage.DB, runID, reason, c
 // every task in the active plan (approved or skipped with an explicit
 // decision), executes the final gate, and records its real outcome.
 func ApplyRunCompletion(ctx context.Context, db *storage.DB, runID string, fg FinalGate, actor, corrID string) error {
-	if err := gates.ValidateGateCommand(fg.Command); err != nil {
+	if err := gates.ValidateMandatoryGateCommand(fg.Command); err != nil {
 		return err
 	}
 	gateOutcome, err := gates.RunGate(ctx, gates.GateRequest{

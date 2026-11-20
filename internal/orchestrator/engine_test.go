@@ -181,6 +181,39 @@ func TestRecoverRunRefusesTerminal(t *testing.T) {
 	}
 }
 
+func TestRecoverRunPreservesNewerLease(t *testing.T) {
+	t.Parallel()
+	db, ctx := setupEngineRun(t, "running", "running")
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "att-1", RunID: "run-1", TaskID: "t1", N: 1, Status: "running", LeaseToken: 1}); err != nil {
+			return err
+		}
+		if err := db.UpdateTaskStatus(ctx, conn, "t1", "running", 1); err != nil {
+			return err
+		}
+		if err := db.AcquireLease(ctx, conn, "t1", "att-1", "old", 1, time.Hour); err != nil {
+			return err
+		}
+		if err := db.ReleaseLease(ctx, conn, "t1", 1); err != nil {
+			return err
+		}
+		return db.AcquireLease(ctx, conn, "t1", "att-new", "new", 2, time.Hour)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := orchestrator.RecoverRun(ctx, db, "run-1", "recovery", "owner", "corr"); err == nil {
+		t.Fatal("recovery must fail when a newer lease owns the task")
+	}
+	lease, err := db.GetLease(ctx, db, "t1")
+	if err != nil || lease.AttemptID != "att-new" || lease.ReleasedAt != "" {
+		t.Fatalf("newer lease was released: %+v %v", lease, err)
+	}
+	att, err := db.GetAttemptByID(ctx, db, "att-1")
+	if err != nil || att.Status != "running" {
+		t.Fatalf("failed recovery must roll back: %+v %v", att, err)
+	}
+}
+
 func TestBudgetEnforceAndRecord(t *testing.T) {
 	t.Parallel()
 	db, ctx := setupEngineRun(t, "ready", "pending")
@@ -188,7 +221,7 @@ func TestBudgetEnforceAndRecord(t *testing.T) {
 	if err := orchestrator.EnsureBudget(ctx, db, "run-1", lim); err != nil {
 		t.Fatal(err)
 	}
-	if err := orchestrator.CheckRunBudget(ctx, db, "run-1", lim); err != nil {
+	if err := orchestrator.CheckRunBudget(ctx, db, "run-1"); err != nil {
 		t.Fatalf("fresh run should be within budget: %v", err)
 	}
 	u, err := orchestrator.RunUsage(ctx, db, "run-1")
@@ -210,7 +243,7 @@ func TestBudgetEnforceAndRecord(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := orchestrator.CheckRunBudget(ctx, db, "run-1", lim); err == nil {
+	if err := orchestrator.CheckRunBudget(ctx, db, "run-1"); err == nil {
 		t.Fatal("expected exhausted attempt budget to fail")
 	}
 	audit := storage.AttemptAudit{InputTokens: 10, OutputTokens: 5, Cost: 0.002}

@@ -24,11 +24,15 @@ l'applicazione ma non la richiesta.
   la lease con il fencing token memorizzato (il token più nuovo di un
   engine vivo fallisce closed) e blocca task e run per decisione
   esplicita.
-- **Budget enforced e registrati.** `EnsureBudget` crea i cap una volta
-  allo start; `CheckRunBudget` deriva l'uso dalle righe persistite
-  (attempt avviati, replan usati, secondi wall) e rifiuta i limiti
-  esauriti; ogni attempt concluso accumula token e costo sul budget
-  nella stessa transazione dell'esito.
+- **Budget applicati e registrati.** `StartRun` salva i limiti una volta;
+  gli ingressi di attempt e replan leggono limiti e uso nella stessa
+  transazione che avvia il lavoro. Zero replan consentiti vieta il replan.
+  `CheckRunBudget` legge i limiti persistiti per un controllo esplicito;
+  ogni attempt concluso registra token e costo insieme all'esito.
+- **Gate obbligatori ai confini dei servizi.** L'esecuzione del task e
+  il completamento della run accettano solo un comando `scripts/check`,
+  come richiesto dalla config validata. Un verdetto REPLAN del
+  supervisore blocca task e run atomicamente prima di `RequestReplan`.
 - **Gli skip richiedono una decisione fresca.** `RequestSkipApproval`
   lega un task con rischio e TTL; approvazioni scadute non possono
   essere decise (`DecideApproval` le rifiuta) né applicate tardi

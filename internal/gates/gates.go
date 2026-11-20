@@ -76,6 +76,18 @@ func ValidateGateCommand(cmd []string) error {
 	return nil
 }
 
+// ValidateMandatoryGateCommand requires the project check as the executable,
+// matching the validated configuration contract.
+func ValidateMandatoryGateCommand(cmd []string) error {
+	if err := ValidateGateCommand(cmd); err != nil {
+		return err
+	}
+	if cmd[0] != "./scripts/check" && cmd[0] != "scripts/check" {
+		return fmt.Errorf("gates: mandatory gate must execute scripts/check")
+	}
+	return nil
+}
+
 // CheckVerificationAllowlist enforces the v1 command policy: the argv
 // must start with an allowlisted prefix. Write-capable formatters are
 // rejected even when their base command is allowlisted: verification runs

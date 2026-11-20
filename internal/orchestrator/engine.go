@@ -26,8 +26,8 @@ const (
 const DefaultSkipApprovalTTL = 24 * time.Hour
 
 // StartRun moves a ready run to running and ensures its budget row
-// exists. Caps come from validated config; a zero cap means unset
-// (unlimited). The run and the budget commit atomically so execution
+// exists. Caps come from validated config; zero replans means none.
+// The run and the budget commit atomically so execution
 // never starts untracked.
 func StartRun(ctx context.Context, db *storage.DB, runID string, lim Limits, engineOwner, actor, corrID string) error {
 	if engineOwner == "" {
@@ -207,7 +207,10 @@ func RecoverRun(ctx context.Context, db *storage.DB, runID, engineOwner, actor, 
 			// advanced the lease, the mismatch fails closed instead of
 			// releasing a newer attempt's claim.
 			if lease, lerr := db.GetLease(ctx, conn, t.ID); lerr == nil && lease.ReleasedAt == "" {
-				if rerr := db.ReleaseLease(ctx, conn, t.ID, lease.Token); rerr != nil {
+				if lease.AttemptID != att.ID || lease.Token != att.LeaseToken {
+					return fmt.Errorf("orchestrator: recovery lease conflict on task %s: %w", t.ID, storage.ErrLeaseMismatch)
+				}
+				if rerr := db.ReleaseLease(ctx, conn, t.ID, att.LeaseToken); rerr != nil {
 					return fmt.Errorf("orchestrator: recovery lease conflict on task %s: %w", t.ID, rerr)
 				}
 			} else if lerr != nil && lerr != storage.ErrNotFound {
@@ -244,7 +247,7 @@ func RecoverRun(ctx context.Context, db *storage.DB, runID, engineOwner, actor, 
 }
 
 // ensureBudget creates the run budget row when missing. Caps come from
-// validated config; zero means unset (unlimited). Existing rows are
+// validated config; zero replans means none. Existing rows are
 // never rewritten: caps are decided at start, not mid-run.
 func ensureBudget(ctx context.Context, db *storage.DB, conn storage.Conn, runID string, lim Limits) error {
 	if _, err := db.GetBudget(ctx, conn, runID); err == nil {
@@ -305,14 +308,69 @@ func RunUsage(ctx context.Context, db *storage.DB, runID string) (Usage, error) 
 	return u, nil
 }
 
-// CheckRunBudget refuses work that already exhausted a configured limit.
-// Engines call it before starting attempts and replans.
-func CheckRunBudget(ctx context.Context, db *storage.DB, runID string, lim Limits) error {
-	u, err := RunUsage(ctx, db, runID)
+type budgetOperation int
+
+const (
+	budgetAttempt budgetOperation = iota
+	budgetReplan
+)
+
+// checkPersistedBudget runs in the same transaction as the operation it
+// guards, so two callers cannot both pass a stale count.
+func checkPersistedBudget(ctx context.Context, db *storage.DB, conn storage.Conn, runID string, operation budgetOperation) error {
+	b, err := db.GetBudget(ctx, conn, runID)
+	if err == storage.ErrNotFound {
+		return nil // Runs created before StartRun have no configured caps.
+	}
 	if err != nil {
 		return err
 	}
-	return CheckUsage(lim, u)
+	run, err := db.GetRun(ctx, conn, runID)
+	if err != nil {
+		return err
+	}
+	if b.MaxWallSeconds > 0 {
+		created, err := time.Parse(time.RFC3339Nano, run.CreatedAt)
+		if err != nil {
+			return fmt.Errorf("orchestrator: run %s has an unreadable creation time: %w", runID, err)
+		}
+		if db.Now().Sub(created) >= time.Duration(b.MaxWallSeconds)*time.Second {
+			return fmt.Errorf("orchestrator: wall-time budget exhausted")
+		}
+	}
+	switch operation {
+	case budgetAttempt:
+		if b.MaxAttempts > 0 {
+			n, err := db.CountRunAttempts(ctx, conn, runID)
+			if err != nil {
+				return err
+			}
+			if int64(n) >= b.MaxAttempts {
+				return fmt.Errorf("orchestrator: attempt budget exhausted (%d/%d)", n, b.MaxAttempts)
+			}
+		}
+	case budgetReplan:
+		if b.MaxReplans >= 0 {
+			n, err := db.CountPlanVersions(ctx, conn, runID)
+			if err != nil {
+				return err
+			}
+			if int64(n-1) >= b.MaxReplans {
+				return fmt.Errorf("orchestrator: replan budget exhausted (%d/%d)", n-1, b.MaxReplans)
+			}
+		}
+	}
+	return nil
+}
+
+// CheckRunBudget checks persisted caps and current usage before more work.
+func CheckRunBudget(ctx context.Context, db *storage.DB, runID string) error {
+	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := checkPersistedBudget(ctx, db, conn, runID, budgetAttempt); err != nil {
+			return err
+		}
+		return checkPersistedBudget(ctx, db, conn, runID, budgetReplan)
+	})
 }
 
 // RecordUsage accumulates one attempt's provider usage on the run

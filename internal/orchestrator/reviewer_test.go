@@ -261,6 +261,10 @@ func TestRunTaskReviewsReplanAction(t *testing.T) {
 	if err != nil || task.Status != "blocked" {
 		t.Fatalf("task must wait blocked for the replan decision: %+v %v", task, err)
 	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "blocked" {
+		t.Fatalf("replan requires a blocked run: %+v %v", run, err)
+	}
 }
 
 func TestRunTaskReviewsRequiresVerifying(t *testing.T) {

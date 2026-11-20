@@ -123,7 +123,7 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	if req.Executable == "" || req.Agent == "" {
 		return out, fmt.Errorf("orchestrator: opencode executable and agent are required")
 	}
-	if err := gates.ValidateGateCommand(req.GateCommand); err != nil {
+	if err := gates.ValidateMandatoryGateCommand(req.GateCommand); err != nil {
 		return out, err
 	}
 	if req.MaxAttempts < 1 {
@@ -159,6 +159,9 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		}
 		if RunStatus(run.Status) != RunRunning {
 			return fmt.Errorf("orchestrator: run %s is %s, attempts require a running run", req.RunID, run.Status)
+		}
+		if err := checkPersistedBudget(ctx, db, conn, req.RunID, budgetAttempt); err != nil {
+			return err
 		}
 		stored, err := db.GetTask(ctx, conn, req.TaskID)
 		if err != nil {

@@ -393,9 +393,40 @@ func blockTaskWithReason(ctx context.Context, db *storage.DB, req ReviewRequest,
 		raw.WriteString("false")
 	}
 	raw.WriteString("}")
-	task, err := db.GetTask(bctx, db, req.TaskID)
-	if err != nil {
-		return err
+	if !replan {
+		task, err := db.GetTask(bctx, db, req.TaskID)
+		if err != nil {
+			return err
+		}
+		return ApplyTaskTransition(bctx, db, req.TaskID, TaskBlocked, task.AttemptCount, ActorOrchestrator, EventTaskBlocked, raw.String(), req.CorrelationID)
 	}
-	return ApplyTaskTransition(bctx, db, req.TaskID, TaskBlocked, task.AttemptCount, ActorOrchestrator, EventTaskBlocked, raw.String(), req.CorrelationID)
+	return db.Transact(bctx, func(ctx context.Context, conn storage.Conn) error {
+		run, err := db.GetRun(ctx, conn, req.RunID)
+		if err != nil {
+			return err
+		}
+		if err := TransitionRun(RunStatus(run.Status), RunBlocked); err != nil {
+			return err
+		}
+		current, err := db.GetTask(ctx, conn, req.TaskID)
+		if err != nil {
+			return err
+		}
+		if current.RunID != req.RunID {
+			return fmt.Errorf("orchestrator: task %s does not belong to run %s", req.TaskID, req.RunID)
+		}
+		if err := TransitionTask(TaskStatus(current.Status), TaskBlocked); err != nil {
+			return err
+		}
+		if err := db.UpdateTaskStatus(ctx, conn, req.TaskID, string(TaskBlocked), current.AttemptCount); err != nil {
+			return err
+		}
+		if err := db.AppendEvent(ctx, conn, req.RunID, req.TaskID, EventTaskBlocked, ActorOrchestrator, raw.String(), req.CorrelationID); err != nil {
+			return err
+		}
+		if err := db.UpdateRun(ctx, conn, req.RunID, string(RunBlocked), run.PlanVersionID, run.EngineOwner); err != nil {
+			return err
+		}
+		return db.AppendEvent(ctx, conn, req.RunID, "", EventRunBlocked, ActorOrchestrator, raw.String(), req.CorrelationID)
+	})
 }

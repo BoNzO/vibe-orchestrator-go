@@ -41,8 +41,8 @@ func CanApproveTask(in ApprovalInput) error {
 	return nil
 }
 
-// Limits bounds one run. Zero means unset; Check treats unset token/cost
-// budgets as unknown (allowed, never invented).
+// Limits bounds one run. CheckUsage treats zero as unset; persisted
+// MaxReplans follows config semantics, where zero forbids replanning.
 type Limits struct {
 	MaxAttempts    int
 	MaxReplans     int

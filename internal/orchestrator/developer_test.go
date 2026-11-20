@@ -48,6 +48,13 @@ func initTaskRepo(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("base\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	check := "#!/bin/sh\ncase \"$1\" in\n fail) exit 1;;\n touch) touch postgate.txt;;\n rewrite) printf 'rewritten\\n' > y.txt;;\nesac\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "check"), []byte(check), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	run("add", "-A")
 	run("commit", "-qm", "baseline")
 	return dir
@@ -109,7 +116,7 @@ func devReq(runDir, workDir, bin string) orchestrator.TaskAttemptRequest {
 			"FAKECLI_MODE=write",
 			"FAKECLI_TASK=t1",
 		},
-		GateCommand:   []string{"go", "version"},
+		GateCommand:   []string{"./scripts/check"},
 		MaxAttempts:   3,
 		CorrelationID: "corr-1",
 	}
@@ -168,6 +175,48 @@ func TestExecuteTaskAttemptRequiresReady(t *testing.T) {
 	}
 }
 
+func TestExecuteTaskAttemptRejectsBypassedMandatoryGate(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	workDir := initTaskRepo(t)
+	setupDevRun(t, db, devTask(), "ready")
+	req := devReq(t.TempDir(), workDir, "fake")
+	req.GateCommand = []string{"go", "version"}
+	if _, err := orchestrator.ExecuteTaskAttempt(context.Background(), db, &stubRunner{outcome: okOutcome(`{}`)}, req); err == nil {
+		t.Fatal("expected mandatory gate rejection")
+	}
+	if n, err := db.CountRunAttempts(context.Background(), db, "run-1"); err != nil || n != 0 {
+		t.Fatalf("rejected gate started an attempt: %d %v", n, err)
+	}
+}
+
+func TestExecuteTaskAttemptHonorsPersistedRunBudget(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupDevRun(t, db, devTask(), "rework")
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateBudget(ctx, conn, storage.Budget{RunID: "run-1", MaxAttempts: 1}); err != nil {
+			return err
+		}
+		if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "att-1", RunID: "run-1", TaskID: "t1", N: 1, Status: "failed"}); err != nil {
+			return err
+		}
+		return db.UpdateTaskStatus(ctx, conn, "t1", "rework", 1)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := devReq(t.TempDir(), workDir, "fake")
+	req.MaxAttempts = 3
+	if _, err := orchestrator.ExecuteTaskAttempt(ctx, db, &stubRunner{outcome: okOutcome(`{}`)}, req); err == nil || !strings.Contains(err.Error(), "attempt budget exhausted") {
+		t.Fatalf("expected persisted run cap, got %v", err)
+	}
+	if n, err := db.CountRunAttempts(ctx, db, "run-1"); err != nil || n != 1 {
+		t.Fatalf("budget rejection started another attempt: %d %v", n, err)
+	}
+}
+
 func TestExecuteTaskAttemptReworkPaths(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -199,7 +248,7 @@ func TestExecuteTaskAttemptReworkPaths(t *testing.T) {
 		"failing gate": {
 			text: `{"schema_version":1,"task_id":"t1","summary":"x","changed_files":["y.txt"],"tests_claimed":[],"open_issues":[],"session_id":"s"}`,
 			env:  []string{"FAKECLI_MODE=write", "FAKECLI_TASK=t1"},
-			gate: []string{"go", "list", "./does-not-exist-xyz"},
+			gate: []string{"./scripts/check", "fail"},
 		},
 	}
 	for name, c := range cases {
@@ -305,7 +354,7 @@ func TestExecuteTaskAttemptHonorsRetryBudget(t *testing.T) {
 	})
 	failReq := func() orchestrator.TaskAttemptRequest {
 		r := devReq(t.TempDir(), workDir, "stub")
-		r.GateCommand = []string{"go", "list", "./does-not-exist-xyz"}
+		r.GateCommand = []string{"./scripts/check", "fail"}
 		return r
 	}
 	res, err := orchestrator.ExecuteTaskAttempt(ctx, db, runner, failReq())
@@ -407,7 +456,7 @@ func TestExecuteTaskAttemptPostGateRevalidation(t *testing.T) {
 	setupDevRun(t, db, devTask(), "ready")
 	runner := opencode.FuncRunner(opencode.Run)
 	req := devReq(t.TempDir(), workDir, buildFakeCLI(t))
-	req.GateCommand = []string{"touch", "postgate.txt"}
+	req.GateCommand = []string{"./scripts/check", "touch"}
 	res, err := orchestrator.ExecuteTaskAttempt(ctx, db, runner, req)
 	if err != nil {
 		t.Fatal(err)
@@ -430,7 +479,7 @@ func TestExecuteTaskAttemptRejectsGateRewriteOfExpectedFile(t *testing.T) {
 	workDir := initTaskRepo(t)
 	setupDevRun(t, db, devTask(), "ready")
 	req := devReq(t.TempDir(), workDir, buildFakeCLI(t))
-	req.GateCommand = []string{"sh", "-c", "printf 'rewritten\\n' > y.txt"}
+	req.GateCommand = []string{"./scripts/check", "rewrite"}
 	res, err := orchestrator.ExecuteTaskAttempt(context.Background(), db, opencode.FuncRunner(opencode.Run), req)
 	if err != nil || res.TaskStatus != orchestrator.TaskRework {
 		t.Fatalf("gate rewrite of claimed path must fail: %+v %v", res, err)

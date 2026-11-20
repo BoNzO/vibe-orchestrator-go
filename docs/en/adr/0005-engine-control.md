@@ -23,11 +23,15 @@ wiring; skip approvals had an applier but no request path.
   releases the lease with the stored fencing token (a live engine's
   newer token fails closed instead), and blocks the task and a running
   run for an explicit decision.
-- **Budgets are enforced and recorded.** `EnsureBudget` creates caps
-  once at start; `CheckRunBudget` derives usage from persisted rows
-  (started attempts, replans used, wall seconds) and refuses exhausted
-  limits; every finished attempt accumulates tokens and cost on the run
-  budget in the same transaction as its outcome.
+- **Budgets are enforced and recorded.** `StartRun` stores caps once;
+  attempt and replan entry points read those caps and usage in the same
+  transaction that starts work. Zero allowed replans forbids a replan.
+  `CheckRunBudget` reads persisted caps for an explicit preflight check;
+  every finished attempt records tokens and cost with its outcome.
+- **Mandatory gates are checked at service boundaries.** Task execution
+  and run completion accept only a `scripts/check` command, as required
+  by the validated configuration. A supervisor REPLAN verdict blocks
+  the task and run atomically before `RequestReplan` can proceed.
 - **Scope skips need a requested, fresh decision.**
   `RequestSkipApproval` binds one task with risk and TTL; approvals
   past expiry can never be decided (`DecideApproval` refuses them) nor

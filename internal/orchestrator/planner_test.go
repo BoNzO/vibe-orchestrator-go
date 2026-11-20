@@ -695,6 +695,51 @@ func TestRequestReplan(t *testing.T) {
 			t.Fatal("expected replan budget rejection")
 		}
 	})
+	t.Run("persisted replan cap cannot be raised by caller", func(t *testing.T) {
+		t.Parallel()
+		db := plannerDB(t)
+		runDir := t.TempDir()
+		if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, plannerReq(runDir)); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			if err := db.CreateBudget(ctx, conn, storage.Budget{RunID: "run-1", MaxReplans: 1}); err != nil {
+				return err
+			}
+			if err := db.CreatePlanVersion(ctx, conn, "pv-2", "run-1", 2, samplePlanForTransition()); err != nil {
+				return err
+			}
+			return db.UpdateRun(ctx, conn, "run-1", "blocked", "pv-2", "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		req := replanReq(runDir)
+		req.MaxReplans = 10
+		if _, err := orchestrator.RequestReplan(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req); err == nil || !strings.Contains(err.Error(), "replan budget exhausted") {
+			t.Fatalf("expected persisted replan cap, got %v", err)
+		}
+	})
+	t.Run("zero persisted replans forbids replan", func(t *testing.T) {
+		t.Parallel()
+		db := plannerDB(t)
+		runDir := t.TempDir()
+		if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, plannerReq(runDir)); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			if err := db.CreateBudget(ctx, conn, storage.Budget{RunID: "run-1", MaxReplans: 0}); err != nil {
+				return err
+			}
+			return db.UpdateRun(ctx, conn, "run-1", "blocked", "", "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		req := replanReq(runDir)
+		req.MaxReplans = 10
+		if _, err := orchestrator.RequestReplan(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req); err == nil || !strings.Contains(err.Error(), "replan budget exhausted") {
+			t.Fatalf("zero replan cap was bypassed: %v", err)
+		}
+	})
 	t.Run("changed PRD rejected", func(t *testing.T) {
 		t.Parallel()
 		db := plannerDB(t)
