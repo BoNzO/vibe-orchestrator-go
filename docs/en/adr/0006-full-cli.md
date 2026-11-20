@@ -12,8 +12,8 @@ end-to-end coverage using the fake OpenCode CLI.
 ## Decision
 
 - **One binary, explicit subcommands, stable exits.** `vibe` dispatches
-  init/doctor/plan/run/status/tasks/logs/pause/resume/approve/reject/
-  skip/report. Exit 0 success, 1 error, 2 human decision pending
+  init/doctor/plan/run/status/tasks/logs/pause/resume/recover/retry/
+  approve/reject/skip/report. Exit 0 success, 1 error, 2 human decision pending
   (plan approval, replan review, paused or awaiting run). Scripts can
   branch on the code instead of parsing prose.
 - **Init never overwrites; schemas ship embedded.** `init` refuses an
@@ -22,15 +22,24 @@ end-to-end coverage using the fake OpenCode CLI.
   from the embedded contracts and are materialized under `.vibe/`,
   so prompts always point at the validated version.
 - **The loop lives in the orchestrator, the CLI only wires config.**
-  `Loop` composes StartRun, budget gates, attempts, reviews, rework,
+  `Loop` composes StartRun, the wall-time gate, attempts, reviews, rework,
   replan and completion; the CLI maps config to `LoopConfig` and the
-  result to an exit code. Reports render from persisted rows only.
+  result to an exit code. Attempt and replan limits apply at the entry
+  points for those operations, so exhausting replans does not stop the
+  current plan. Ready tasks remain schedulable after interruption.
+  Reports render from persisted rows only.
+- **Recovery and scope decisions are explicit.** `recover` reconciles
+  uncertain attempts only after the previous engine has stopped;
+  `retry` records the operator's choice for an unknown attempt before
+  `resume`. An approved skip changes the task in the same transaction
+  as its decision. Run IDs and artifact directories cannot escape
+  `.vibe/runs` through path segments or symlinks.
 - **E2E hermetic via prompt dispatch.** The fake CLI answers plan,
   task and review prompts from the prompt filename, so one binary
   plays every role of a full run with test-controlled documents.
 
 ## Consequences
 
-- E9 loop: init → doctor → plan → approve → run → report, all covered
-  by hermetic tests including reject, skip, pause/resume and replan.
+- E9 loop: init → doctor → plan → approve → run → report, covered
+  by hermetic tests including reject, skip, pause/resume, recovery and replan.
 - `serve` stays E10: the CLI prints no dashboard and opens no ports.

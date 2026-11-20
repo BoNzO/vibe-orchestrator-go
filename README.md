@@ -12,6 +12,8 @@ The X/Y/R orchestration platform with CLI + local web dashboard and controlled a
 
 The execution services check persisted attempt, replan, and wall limits before starting work. Task and final gates require `scripts/check`; recovery preserves newer leases, and a supervisor REPLAN verdict blocks the run before replanning.
 
+The CLI keeps run artifacts under `.vibe/runs`, applies approved skips to tasks, and can resume interrupted work with `vibe recover --run ID`, `vibe retry --run ID --task ID`, then `vibe resume --run ID`. The operator must ensure the previous engine has stopped before recovery. Exhausting the replan allowance still permits work on the approved plan.
+
 ## Quickstart
 
 ```bash

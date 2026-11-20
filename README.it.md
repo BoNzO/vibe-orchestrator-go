@@ -12,6 +12,8 @@ La piattaforma di orchestrazione X/Y/R con CLI + dashboard web e autonomia contr
 
 I servizi di esecuzione controllano i limiti persistiti di attempt, replan e durata prima di avviare lavoro. I gate di task e run richiedono `scripts/check`; il recovery preserva i lease più recenti e un verdetto REPLAN blocca la run prima di ripianificare.
 
+La CLI mantiene gli artefatti in `.vibe/runs`, applica gli skip approvati ai task e consente di riprendere il lavoro interrotto con `vibe recover --run ID`, `vibe retry --run ID --task ID`, poi `vibe resume --run ID`. Prima del recovery l'operatore deve verificare che il precedente engine sia fermo. L'esaurimento dei replan consentiti non impedisce di lavorare sul piano approvato.
+
 ## Avvio rapido
 
 ```bash

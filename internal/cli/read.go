@@ -201,6 +201,59 @@ func (c *command) cmdResume(args []string) int {
 	return ExitOK
 }
 
+// cmdRecover is explicit because the caller must know the previous engine
+// has stopped before its running attempts are marked uncertain.
+func (c *command) cmdRecover(args []string) int {
+	var o globalOpts
+	var runID string
+	if _, ok := c.parseFlags("recover", "", args, func(fs *flag.FlagSet) {
+		c.globals(fs, &o)
+		fs.StringVar(&runID, "run", "", "run id (required)")
+	}); !ok {
+		return ExitError
+	}
+	if runID == "" {
+		return c.fail("recover requires --run")
+	}
+	db, _, err := c.setup(o.config)
+	if err != nil {
+		return c.fail("%v", logging.Redact(err.Error()))
+	}
+	defer func() { _ = db.Close() }()
+	if err := orchestrator.RecoverRun(context.Background(), db, runID, "", "owner", newCorrID()); err != nil {
+		return c.fail("%v", logging.Redact(err.Error()))
+	}
+	fmt.Fprintf(c.out, "run %s recovered; inspect blocked tasks before retry or resume\n", runID)
+	return ExitOK
+}
+
+// cmdRetry records an explicit decision to retry a recovered attempt.
+func (c *command) cmdRetry(args []string) int {
+	var o globalOpts
+	var runID, taskID string
+	if _, ok := c.parseFlags("retry", "", args, func(fs *flag.FlagSet) {
+		c.globals(fs, &o)
+		fs.StringVar(&runID, "run", "", "run id (required)")
+		fs.StringVar(&taskID, "task", "", "task id (required)")
+	}); !ok {
+		return ExitError
+	}
+	if runID == "" || taskID == "" {
+		return c.fail("retry requires --run and --task")
+	}
+	db, st, err := c.setup(o.config)
+	if err != nil {
+		return c.fail("%v", logging.Redact(err.Error()))
+	}
+	defer func() { _ = db.Close() }()
+	if err := orchestrator.RetryRecoveredTask(context.Background(), db, runID, taskID,
+		st.config.Execution.MaxAttemptsPerTask, "owner", newCorrID()); err != nil {
+		return c.fail("%v", logging.Redact(err.Error()))
+	}
+	fmt.Fprintf(c.out, "task %s ready; resume run %s before running it\n", taskID, runID)
+	return ExitOK
+}
+
 // cmdDecide records a human decision on a plan or skip approval.
 // approve=true approves, false rejects.
 func (c *command) cmdDecide(args []string, approve bool) int {
@@ -238,11 +291,7 @@ func (c *command) cmdDecide(args []string, approve bool) int {
 			return c.fail("%v", logging.Redact(err.Error()))
 		}
 	case orchestrator.ApprovalKindSkip:
-		decision := storage.ApprovalApproved
-		if !approve {
-			decision = storage.ApprovalRejected
-		}
-		if err := db.DecideApproval(ctx, db, approvalID, decision, actor, reason); err != nil {
+		if err := orchestrator.DecideSkipApproval(ctx, db, approvalID, actor, approve, reason, corr); err != nil {
 			return c.fail("%v", logging.Redact(err.Error()))
 		}
 	default:

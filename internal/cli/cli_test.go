@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/cli"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
@@ -224,6 +225,30 @@ func planApproveRun(t *testing.T, dir string) {
 	}
 }
 
+func planApproved(t *testing.T) string {
+	t.Helper()
+	code, out, errOut := runCLI(t, "plan", "--prd", "prd.md", "--run", "r1", "--json")
+	if code != cli.ExitNeedsHuman {
+		t.Fatalf("plan: exit %d\n%s\n%s", code, out, errOut)
+	}
+	var planned map[string]any
+	if err := json.Unmarshal([]byte(out), &planned); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := runCLI(t, "approve", "--approval", planned["approval"].(string)); code != cli.ExitOK {
+		t.Fatalf("approve: exit %d\n%s", code, errOut)
+	}
+	code, out, errOut = runCLI(t, "tasks", "--run", "r1", "--json")
+	if code != cli.ExitOK {
+		t.Fatalf("tasks: exit %d\n%s", code, errOut)
+	}
+	var tasks []map[string]any
+	if err := json.Unmarshal([]byte(out), &tasks); err != nil || len(tasks) != 1 {
+		t.Fatalf("tasks: %v\n%s", err, out)
+	}
+	return tasks[0]["id"].(string)
+}
+
 func TestE2EFullRun(t *testing.T) {
 	fake := buildFakeCLI(t)
 	dir := initWs(t, fake)
@@ -333,8 +358,108 @@ func TestSkipFlow(t *testing.T) {
 	if code, _, _ := runCLI(t, "approve", "--approval", skipped["approval"].(string)); code != cli.ExitOK {
 		t.Fatal("approve skip must succeed")
 	}
+	if code, out, _ := runCLI(t, "tasks", "--run", "r1", "--json"); code != cli.ExitOK || !strings.Contains(out, `"status": "skipped"`) {
+		t.Fatalf("approved skip did not change the task: exit %d\n%s", code, out)
+	}
 	if code, out, _ := runCLI(t, "run", "--run", "r1"); code != cli.ExitOK {
 		t.Fatalf("run with skipped task must complete: exit %d\n%s", code, out)
+	}
+	if _, err := os.Stat("e2e.txt"); !os.IsNotExist(err) {
+		t.Fatalf("skipped task was executed: %v", err)
+	}
+}
+
+func TestPlanRejectsEscapingRunID(t *testing.T) {
+	fake := buildFakeCLI(t)
+	initWs(t, fake)
+	setE2E(t, "APPROVE")
+	if code, _, _ := runCLI(t, "plan", "--prd", "prd.md", "--run", "../../escape"); code == cli.ExitOK || code == cli.ExitNeedsHuman {
+		t.Fatal("escaping run id must be rejected")
+	}
+	if _, err := os.Stat(filepath.Join("escape", "prd.md")); !os.IsNotExist(err) {
+		t.Fatalf("run artifact escaped its directory: %v", err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(".vibe", "runs", "redirect")); err == nil {
+		if code, _, _ := runCLI(t, "plan", "--prd", "prd.md", "--run", "redirect"); code == cli.ExitOK || code == cli.ExitNeedsHuman {
+			t.Fatal("symlinked run directory must be rejected")
+		}
+		if _, err := os.Stat(filepath.Join(outside, "prd.md")); !os.IsNotExist(err) {
+			t.Fatalf("run artifact followed symlink: %v", err)
+		}
+	}
+}
+
+func TestRunWithZeroReplans(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	setE2E(t, "APPROVE")
+	raw, err := os.ReadFile("vibe.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("vibe.yaml", []byte(strings.Replace(string(raw), "max_replans: 3", "max_replans: 0", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	planApproveRun(t, dir)
+}
+
+func TestRunResumesReadyTask(t *testing.T) {
+	fake := buildFakeCLI(t)
+	initWs(t, fake)
+	setE2E(t, "APPROVE")
+	taskID := planApproved(t)
+	openRun(t, func(db *storage.DB, ctx context.Context) {
+		if err := orchestrator.StartRun(ctx, db, "r1", orchestrator.Limits{MaxReplans: 3, MaxWallSeconds: 3600}, "engine", "owner", "corr"); err != nil {
+			t.Fatal(err)
+		}
+		if err := orchestrator.ApplyTaskTransition(ctx, db, taskID, orchestrator.TaskReady, 0, "engine", orchestrator.EventTaskReady, `{}`, "corr"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code, out, errOut := runCLI(t, "run", "--run", "r1"); code != cli.ExitOK {
+		t.Fatalf("ready task was stranded: exit %d\n%s\n%s", code, out, errOut)
+	}
+}
+
+func TestRecoverRetryAndResume(t *testing.T) {
+	fake := buildFakeCLI(t)
+	initWs(t, fake)
+	setE2E(t, "APPROVE")
+	taskID := planApproved(t)
+	openRun(t, func(db *storage.DB, ctx context.Context) {
+		if err := orchestrator.StartRun(ctx, db, "r1", orchestrator.Limits{MaxReplans: 3, MaxWallSeconds: 3600}, "engine", "owner", "corr"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "att-crash", RunID: "r1", TaskID: taskID, N: 1, Status: "running", LeaseToken: 1}); err != nil {
+				return err
+			}
+			if err := db.UpdateTaskStatus(ctx, conn, taskID, "running", 1); err != nil {
+				return err
+			}
+			return db.AcquireLease(ctx, conn, taskID, "att-crash", "engine", 1, time.Hour)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code, out, errOut := runCLI(t, "recover", "--run", "r1"); code != cli.ExitOK {
+		t.Fatalf("recover: exit %d\n%s\n%s", code, out, errOut)
+	}
+	openRun(t, func(db *storage.DB, ctx context.Context) {
+		att, err := db.GetAttemptByID(ctx, db, "att-crash")
+		if err != nil || att.Status != "unknown" {
+			t.Fatalf("crashed attempt was not reconciled: %+v %v", att, err)
+		}
+	})
+	if code, out, errOut := runCLI(t, "retry", "--run", "r1", "--task", taskID); code != cli.ExitOK {
+		t.Fatalf("retry: exit %d\n%s\n%s", code, out, errOut)
+	}
+	if code, out, errOut := runCLI(t, "resume", "--run", "r1"); code != cli.ExitOK {
+		t.Fatalf("resume: exit %d\n%s\n%s", code, out, errOut)
+	}
+	if code, out, errOut := runCLI(t, "run", "--run", "r1"); code != cli.ExitOK {
+		t.Fatalf("recovered run did not complete: exit %d\n%s\n%s", code, out, errOut)
 	}
 }
 
@@ -381,7 +506,13 @@ func TestReplanFlow(t *testing.T) {
 	fake := buildFakeCLI(t)
 	dir := initWs(t, fake)
 	setE2E(t, "REPLAN")
-	_ = dir
+	raw, err := os.ReadFile(filepath.Join(dir, "vibe.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "vibe.yaml"), []byte(strings.Replace(string(raw), "max_replans: 3", "max_replans: 1", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	code, out, _ := runCLI(t, "plan", "--prd", "prd.md", "--run", "r1", "--json")
 	if code != cli.ExitNeedsHuman {
 		t.Fatalf("plan: exit %d", code)

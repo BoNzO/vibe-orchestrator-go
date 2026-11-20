@@ -120,7 +120,7 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
-		if err := CheckRunBudget(ctx, db, cfg.RunID); err != nil {
+		if err := CheckRunWallBudget(ctx, db, cfg.RunID); err != nil {
 			blockRunReason(ctx, db, cfg.RunID, "budget exhausted: "+logging.Redact(err.Error()), cfg.CorrelationID)
 			out.Reason = "budget exhausted"
 			out.RunStatus = string(RunBlocked)

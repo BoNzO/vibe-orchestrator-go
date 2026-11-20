@@ -218,7 +218,10 @@ func (c *command) cmdPlan(args []string) int {
 	if corr == "" {
 		corr = newCorrID()
 	}
-	runDir := runDirFor(ws, runID)
+	runDir, err := runDirFor(ws, runID)
+	if err != nil {
+		return c.fail("%v", err)
+	}
 	res, err := orchestrator.PlanRun(ctx, db, opencode.FuncRunner(opencode.Run), orchestrator.PlanRequest{
 		RunID: runID, PRDMarkdown: string(raw), RunDir: runDir,
 		WorkspaceRoot: ws, Agent: cfg.Agents.Architect.Name,
@@ -286,12 +289,16 @@ func (c *command) cmdRunLoop(args []string) int {
 	if corr == "" {
 		corr = newCorrID()
 	}
+	runDir, err := runDirFor(ws, runID)
+	if err != nil {
+		return c.fail("%v", err)
+	}
 	revAgent, revModel := "", ""
 	if cfg.Agents.Reviewer.Enabled != nil && *cfg.Agents.Reviewer.Enabled {
 		revAgent, revModel = cfg.Agents.Reviewer.Name, cfg.Agents.Reviewer.Model
 	}
 	res, err := orchestrator.Loop(ctx, db, opencode.FuncRunner(opencode.Run), orchestrator.LoopConfig{
-		RunID: runID, RunDir: runDirFor(ws, runID), WorkspaceRoot: ws, WorkDir: ws,
+		RunID: runID, RunDir: runDir, WorkspaceRoot: ws, WorkDir: ws,
 		Executable: cfg.OpenCode.Executable, CLIVersion: version,
 		ArchitectAgent: cfg.Agents.Architect.Name, ArchitectModel: cfg.Agents.Architect.Model,
 		DeveloperAgent: cfg.Agents.Developer.Name, DeveloperModel: cfg.Agents.Developer.Model,

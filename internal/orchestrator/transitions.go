@@ -310,44 +310,73 @@ type skipTaskPayload struct {
 // decision and the transition commit atomically.
 func ApplySkipTask(ctx context.Context, db *storage.DB, taskID, approvalID, approver, reason, corrID string) error {
 	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		task, err := db.GetTask(ctx, conn, taskID)
-		if err != nil {
-			return err
-		}
-		switch TaskStatus(task.Status) {
-		case TaskPending, TaskReady, TaskBlocked:
-		default:
-			return fmt.Errorf("orchestrator: task %s is %s, only pending/ready/blocked work can be skipped", taskID, task.Status)
-		}
+		return applySkipTask(ctx, db, conn, taskID, approvalID, approver, reason, corrID)
+	})
+}
+
+// DecideSkipApproval commits the human decision and the scope change
+// together. A rejected decision leaves the task untouched.
+func DecideSkipApproval(ctx context.Context, db *storage.DB, approvalID, actor string, approve bool, reason, corrID string) error {
+	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		appr, err := db.GetApproval(ctx, conn, approvalID)
 		if err != nil {
 			return err
 		}
-		if appr.RunID != task.RunID || appr.Kind != ApprovalKindSkip || appr.Status != storage.ApprovalApproved {
-			return fmt.Errorf("orchestrator: approval %s is not an approved skip for task %s", approvalID, taskID)
+		if appr.Kind != ApprovalKindSkip || appr.TaskID == "" {
+			return fmt.Errorf("orchestrator: approval %s is not a task skip", approvalID)
 		}
-		// A scope decision goes stale: applying it after its expiry
-		// would drop in-scope work on an outdated human judgment.
-		if appr.ExpiresAt != "" {
-			expires, err := time.Parse(time.RFC3339Nano, appr.ExpiresAt)
-			if err != nil {
-				return fmt.Errorf("orchestrator: skip approval %s has an unreadable expiry: %w", approvalID, err)
-			}
-			if !db.Now().Before(expires) {
-				return fmt.Errorf("orchestrator: skip approval %s expired", approvalID)
-			}
+		decision := storage.ApprovalRejected
+		if approve {
+			decision = storage.ApprovalApproved
 		}
-		var payload skipTaskPayload
-		if err := json.Unmarshal([]byte(appr.Payload), &payload); err != nil {
-			return fmt.Errorf("orchestrator: skip approval %s has an unreadable payload: %w", approvalID, err)
-		}
-		if payload.TaskID == "" || payload.TaskID != taskID {
-			return fmt.Errorf("orchestrator: skip approval %s does not name task %s", approvalID, taskID)
-		}
-		if err := db.UpdateTaskStatus(ctx, conn, taskID, string(TaskSkipped), task.AttemptCount); err != nil {
+		if err := db.DecideApproval(ctx, conn, approvalID, decision, actor, reason); err != nil {
 			return err
 		}
-		return db.AppendEvent(ctx, conn, task.RunID, taskID, "task.skipped", approver,
-			`{"approval_id":"`+approvalID+`","reason":"`+jsonEscape(reason)+`"}`, corrID)
+		if !approve {
+			return nil
+		}
+		return applySkipTask(ctx, db, conn, appr.TaskID, approvalID, actor, reason, corrID)
 	})
+}
+
+func applySkipTask(ctx context.Context, db *storage.DB, conn storage.Conn, taskID, approvalID, approver, reason, corrID string) error {
+	task, err := db.GetTask(ctx, conn, taskID)
+	if err != nil {
+		return err
+	}
+	switch TaskStatus(task.Status) {
+	case TaskPending, TaskReady, TaskBlocked:
+	default:
+		return fmt.Errorf("orchestrator: task %s is %s, only pending/ready/blocked work can be skipped", taskID, task.Status)
+	}
+	appr, err := db.GetApproval(ctx, conn, approvalID)
+	if err != nil {
+		return err
+	}
+	if appr.RunID != task.RunID || appr.Kind != ApprovalKindSkip || appr.Status != storage.ApprovalApproved {
+		return fmt.Errorf("orchestrator: approval %s is not an approved skip for task %s", approvalID, taskID)
+	}
+	// A scope decision goes stale: applying it after its expiry
+	// would drop in-scope work on an outdated human judgment.
+	if appr.ExpiresAt != "" {
+		expires, err := time.Parse(time.RFC3339Nano, appr.ExpiresAt)
+		if err != nil {
+			return fmt.Errorf("orchestrator: skip approval %s has an unreadable expiry: %w", approvalID, err)
+		}
+		if !db.Now().Before(expires) {
+			return fmt.Errorf("orchestrator: skip approval %s expired", approvalID)
+		}
+	}
+	var payload skipTaskPayload
+	if err := json.Unmarshal([]byte(appr.Payload), &payload); err != nil {
+		return fmt.Errorf("orchestrator: skip approval %s has an unreadable payload: %w", approvalID, err)
+	}
+	if payload.TaskID == "" || payload.TaskID != taskID {
+		return fmt.Errorf("orchestrator: skip approval %s does not name task %s", approvalID, taskID)
+	}
+	if err := db.UpdateTaskStatus(ctx, conn, taskID, string(TaskSkipped), task.AttemptCount); err != nil {
+		return err
+	}
+	return db.AppendEvent(ctx, conn, task.RunID, taskID, "task.skipped", approver,
+		`{"approval_id":"`+approvalID+`","reason":"`+jsonEscape(reason)+`"}`, corrID)
 }

@@ -12,8 +12,8 @@ stdlib e copertura end-to-end ermetica via fake OpenCode CLI.
 ## Decisione
 
 - **Un binario, sottocomandi espliciti, exit stabili.** `vibe` gestisce
-  init/doctor/plan/run/status/tasks/logs/pause/resume/approve/reject/
-  skip/report. Exit 0 successo, 1 errore, 2 decisione umana in attesa
+  init/doctor/plan/run/status/tasks/logs/pause/resume/recover/retry/
+  approve/reject/skip/report. Exit 0 successo, 1 errore, 2 decisione umana in attesa
   (approvazione piano, review replan, run in pausa o attesa). Gli script
   possono branchare sul codice invece di parsare testo.
 - **Init non sovrascrive mai; schemi embedded.** `init` rifiuta un
@@ -22,16 +22,24 @@ stdlib e copertura end-to-end ermetica via fake OpenCode CLI.
   agenti vengono dai contratti embedded e sono materializzati sotto
   `.vibe/`, così i prompt puntano sempre alla versione validata.
 - **Il loop vive nell'orchestrator, la CLI collega solo la config.**
-  `Loop` compone StartRun, gate di budget, attempt, review, rework,
+  `Loop` compone StartRun, il limite di durata, attempt, review, rework,
   replan e completamento; la CLI mappa la config su `LoopConfig` e il
-  risultato su un exit code. I report derivano solo dalle righe
-  persistite.
+  risultato su un exit code. I limiti di attempt e replan si applicano
+  agli ingressi delle rispettive operazioni: esaurire i replan non ferma
+  il piano corrente. I task ready restano schedulabili dopo
+  un'interruzione. I report derivano solo dalle righe persistite.
+- **Recovery e decisioni di scope esplicite.** `recover` riconcilia
+  gli attempt incerti solo dopo l'arresto del precedente engine;
+  `retry` registra la scelta dell'operatore per un attempt unknown prima
+  di `resume`. Uno skip approvato modifica il task nella stessa
+  transazione della decisione. ID e directory della run non possono
+  uscire da `.vibe/runs` tramite segmenti del percorso o symlink.
 - **E2E ermetico via dispatch sul prompt.** Il fake CLI risponde ai
   prompt di plan, task e review dal nome file, così un binario recita
   ogni ruolo di una run completa con documenti controllati dai test.
 
 ## Conseguenze
 
-- Loop E9: init → doctor → plan → approve → run → report, tutto
-  coperto da test ermetici inclusi reject, skip, pause/resume e replan.
+- Loop E9: init → doctor → plan → approve → run → report, coperto
+  da test ermetici inclusi reject, skip, pause/resume, recovery e replan.
 - `serve` resta E10: la CLI non stampa dashboard né apre porte.

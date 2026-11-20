@@ -246,6 +246,59 @@ func RecoverRun(ctx context.Context, db *storage.DB, runID, engineOwner, actor, 
 	return err
 }
 
+// RetryRecoveredTask lets a human explicitly retry an uncertain attempt.
+// The run stays blocked until the operator resumes it.
+func RetryRecoveredTask(ctx context.Context, db *storage.DB, runID, taskID string, maxAttempts int, actor, corrID string) error {
+	if maxAttempts < 1 {
+		return fmt.Errorf("orchestrator: max attempts must be >= 1")
+	}
+	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		run, err := db.GetRun(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		switch RunStatus(run.Status) {
+		case RunBlocked, RunPaused, RunAwaitingHuman:
+		default:
+			return fmt.Errorf("orchestrator: retry requires a blocked or parked run")
+		}
+		task, err := db.GetTask(ctx, conn, taskID)
+		if err != nil {
+			return err
+		}
+		if task.RunID != runID || task.PlanVersionID != run.PlanVersionID || TaskStatus(task.Status) != TaskBlocked {
+			return fmt.Errorf("orchestrator: task %s is not blocked in the active plan of run %s", taskID, runID)
+		}
+		n, err := db.CountAttempts(ctx, conn, taskID)
+		if err != nil {
+			return err
+		}
+		if n == 0 || n >= maxAttempts {
+			return fmt.Errorf("orchestrator: no retry available for task %s (%d/%d)", taskID, n, maxAttempts)
+		}
+		att, err := db.GetAttempt(ctx, conn, taskID, n)
+		if err != nil {
+			return err
+		}
+		if att.Status != "unknown" {
+			return fmt.Errorf("orchestrator: task %s has no uncertain attempt to retry", taskID)
+		}
+		if lease, err := db.GetLease(ctx, conn, taskID); err == nil && lease.ReleasedAt == "" {
+			return fmt.Errorf("orchestrator: task %s still has an active lease", taskID)
+		} else if err != nil && err != storage.ErrNotFound {
+			return err
+		}
+		if err := TransitionTask(TaskBlocked, TaskReady); err != nil {
+			return err
+		}
+		if err := db.UpdateTaskStatus(ctx, conn, taskID, string(TaskReady), n); err != nil {
+			return err
+		}
+		return db.AppendEvent(ctx, conn, runID, taskID, EventTaskReady, actor,
+			`{"reason":"explicit retry after recovery"}`, corrID)
+	})
+}
+
 // ensureBudget creates the run budget row when missing. Caps come from
 // validated config; zero replans means none. Existing rows are
 // never rewritten: caps are decided at start, not mid-run.
@@ -292,6 +345,7 @@ type budgetOperation int
 const (
 	budgetAttempt budgetOperation = iota
 	budgetReplan
+	budgetWall
 )
 
 // checkPersistedBudget runs in the same transaction as the operation it
@@ -349,6 +403,14 @@ func CheckRunBudget(ctx context.Context, db *storage.DB, runID string) error {
 			return err
 		}
 		return checkPersistedBudget(ctx, db, conn, runID, budgetReplan)
+	})
+}
+
+// CheckRunWallBudget enforces elapsed time without treating an exhausted
+// retry or replan allowance as a reason to stop unrelated work.
+func CheckRunWallBudget(ctx context.Context, db *storage.DB, runID string) error {
+	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return checkPersistedBudget(ctx, db, conn, runID, budgetWall)
 	})
 }
 

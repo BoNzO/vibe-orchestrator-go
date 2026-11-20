@@ -181,6 +181,24 @@ func TestRecoverRunRefusesTerminal(t *testing.T) {
 	}
 }
 
+func TestRetryRecoveredTaskFromPausedRun(t *testing.T) {
+	t.Parallel()
+	db, ctx := setupEngineRun(t, "paused", "blocked")
+	if err := db.CreateAttempt(ctx, db, storage.Attempt{
+		ID: "att-1", RunID: "run-1", TaskID: "t1", N: 1,
+		Status: "unknown", LeaseToken: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := orchestrator.RetryRecoveredTask(ctx, db, "run-1", "t1", 3, "owner", "corr"); err != nil {
+		t.Fatal(err)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "ready" {
+		t.Fatalf("paused recovered task was not made ready: %+v %v", task, err)
+	}
+}
+
 func TestRecoverRunPreservesNewerLease(t *testing.T) {
 	t.Parallel()
 	db, ctx := setupEngineRun(t, "running", "running")

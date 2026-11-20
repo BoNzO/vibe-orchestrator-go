@@ -14,13 +14,13 @@ type TaskNode struct {
 	Status TaskStatus
 }
 
-// Eligible returns tasks that may start an attempt now: pending or rework
+// Eligible returns tasks that may start an attempt now: pending, ready or rework
 // tasks whose dependencies are all approved, in deterministic order
 // (plan position, then id). Serial execution picks Eligible[0].
 func Eligible(tasks []TaskNode, deps map[string][]string, approved map[string]bool) []TaskNode {
 	var out []TaskNode
 	for _, t := range tasks {
-		if t.Status != TaskPending && t.Status != TaskRework {
+		if t.Status != TaskPending && t.Status != TaskReady && t.Status != TaskRework {
 			continue
 		}
 		ok := true
