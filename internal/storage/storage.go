@@ -91,6 +91,14 @@ func (db *DB) Close() error {
 	return db.sql.Close()
 }
 
+// Path returns the absolute filesystem path of the state database.
+// Engines pass it to worktree snapshots so volatile SQLite sidecars
+// (WAL/SHM, rewritten by every connection including readers) never
+// invalidate attempt diffs.
+func (db *DB) Path() string {
+	return db.path
+}
+
 // ExecContext runs a statement outside a transaction.
 func (db *DB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	return db.sql.ExecContext(ctx, query, args...)

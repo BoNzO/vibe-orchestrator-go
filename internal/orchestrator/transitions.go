@@ -264,39 +264,6 @@ func ApplyRunCompletion(ctx context.Context, db *storage.DB, runID string, fg Fi
 	})
 }
 
-// ReadyForRetry moves a rework task back to ready for the next attempt,
-// enforcing the attempt budget. It is the only engine path that restarts
-// a task: attempts never jump straight to running.
-func ReadyForRetry(ctx context.Context, db *storage.DB, taskID string, maxAttempts int, actor, corrID string) error {
-	if maxAttempts < 1 {
-		return fmt.Errorf("orchestrator: max attempts must be >= 1")
-	}
-	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		task, err := db.GetTask(ctx, conn, taskID)
-		if err != nil {
-			return err
-		}
-		if TaskStatus(task.Status) != TaskRework {
-			return fmt.Errorf("orchestrator: task %s is %s, retry requires rework", taskID, task.Status)
-		}
-		n, err := db.CountAttempts(ctx, conn, taskID)
-		if err != nil {
-			return err
-		}
-		if n >= maxAttempts {
-			return fmt.Errorf("orchestrator: attempt budget exhausted (%d/%d)", n, maxAttempts)
-		}
-		if err := TransitionTask(TaskRework, TaskReady); err != nil {
-			return err
-		}
-		if err := db.UpdateTaskStatus(ctx, conn, taskID, string(TaskReady), n); err != nil {
-			return err
-		}
-		return db.AppendEvent(ctx, conn, task.RunID, taskID, EventTaskReady, actor,
-			`{"attempt_budget_left":`+itoa(maxAttempts-n)+`}`, corrID)
-	})
-}
-
 // ApprovalKindSkip gates the human decision to drop in-scope work.
 const ApprovalKindSkip = "skip_task"
 

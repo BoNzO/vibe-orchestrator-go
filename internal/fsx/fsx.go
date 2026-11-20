@@ -50,12 +50,17 @@ func Contain(root, p string) (string, error) {
 }
 
 // RunDir resolves a single run's artifact directory without allowing
-// path segments or symlinks to redirect writes outside .vibe/runs.
+// path segments or symlinks to redirect writes outside .vibe/runs. The
+// directory tree is created owner-only: plan and serve must work on a
+// workspace that only has vibe.yaml, without requiring init first.
 func RunDir(workspace, runID string) (string, error) {
 	if runID == "" || runID == "." || runID == ".." || strings.ContainsAny(runID, `/\\`) {
 		return "", fmt.Errorf("invalid run id %q: expected one path component", runID)
 	}
 	root := filepath.Join(workspace, ".vibe", "runs")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", err
+	}
 	realWorkspace, err := filepath.EvalSymlinks(workspace)
 	if err != nil {
 		return "", err

@@ -528,3 +528,58 @@ func TestExecuteTaskAttemptRejectsGateRewriteOfExpectedFile(t *testing.T) {
 		t.Fatalf("gate rewrite of claimed path must fail: %+v %v", res, err)
 	}
 }
+
+func TestExecuteTaskAttemptToleratesConcurrentStateAccess(t *testing.T) {
+	t.Parallel()
+	workDir := initTaskRepo(t)
+	if err := os.WriteFile(filepath.Join(workDir, ".gitignore"), []byte(".vibe/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The database lives inside the worktree, as in production. A second
+	// handle mimics dashboard polling and operator writes racing the
+	// attempt: WAL/SHM churn must not read as agent tampering.
+	dbPath := filepath.Join(workDir, ".vibe", "state.db")
+	db, err := storage.Open(dbPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	setupDevRun(t, db, devTask(), "ready")
+	runDir := filepath.Join(workDir, ".vibe", "runs", "run-1")
+	if err := os.MkdirAll(runDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner := opencode.FuncRunner(func(ctx context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
+		other, err := storage.Open(dbPath, nil)
+		if err != nil {
+			return opencode.Outcome{}, err
+		}
+		defer func() { _ = other.Close() }()
+		for i := 0; i < 5; i++ {
+			if _, err := other.ListEvents(ctx, other, "run-1", 100); err != nil {
+				return opencode.Outcome{}, err
+			}
+			if err := other.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+				return other.AppendEvent(ctx, conn, "run-1", "", "dashboard.poll", "test", `{}`, "corr")
+			}); err != nil {
+				return opencode.Outcome{}, err
+			}
+		}
+		if err := os.WriteFile(filepath.Join(workDir, "y.txt"), []byte("hello\n"), 0o644); err != nil {
+			return opencode.Outcome{}, err
+		}
+		return okOutcome(`{"schema_version":1,"task_id":"t1","summary":"wrote y","changed_files":["y.txt"],"tests_claimed":[],"open_issues":[],"session_id":"s"}`), nil
+	})
+	req := devReq(runDir, workDir, "fake")
+	res, err := orchestrator.ExecuteTaskAttempt(context.Background(), db, runner, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TaskStatus != orchestrator.TaskVerifying || !res.GatePassed {
+		events, _ := db.ListEvents(context.Background(), db, "run-1", 100)
+		t.Fatalf("concurrent state access must not fail the attempt: %+v; events: %+v", res, events)
+	}
+}

@@ -61,7 +61,7 @@ func TestMigrateAndRunLifecycle(t *testing.T) {
 			return err
 		}
 		plan := samplePlan()
-		if err := db.InsertRequirements(ctx, conn, "run-1", plan.Requirements); err != nil {
+		if err := db.UpsertRequirements(ctx, conn, "run-1", plan.Requirements); err != nil {
 			return err
 		}
 		if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {

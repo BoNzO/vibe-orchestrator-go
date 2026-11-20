@@ -34,7 +34,7 @@ else
 fi
 
 step "docs contract"
-if go test -count=1 -run 'TestRequiredFilesExist|TestDocsBilingualAndPaired|TestPRDSpecificationPresent|TestOpencodeConfigParses' ./tests/ >"$LOGDIR/docs.log" 2>&1; then ok "docs"; else ko "docs"; tail -30 "$LOGDIR/docs.log"; fi
+if go test -count=1 ./tests/ >"$LOGDIR/docs.log" 2>&1; then ok "docs"; else ko "docs"; tail -30 "$LOGDIR/docs.log"; fi
 
 if command -v node >/dev/null 2>&1; then
   step "dashboard UI"

@@ -119,18 +119,6 @@ func (db *DB) UpdateRun(ctx context.Context, conn Conn, id, status, planVersionI
 	return nil
 }
 
-// InsertRequirements stores the canonical requirement set of a run.
-func (db *DB) InsertRequirements(ctx context.Context, conn Conn, runID string, reqs []contracts.Requirement) error {
-	for _, r := range reqs {
-		if _, err := conn.ExecContext(ctx,
-			`INSERT INTO requirements(run_id, id, text, acceptance) VALUES(?, ?, ?, ?)`,
-			runID, r.ID, r.Text, r.AcceptanceCriteria); err != nil {
-			return fmt.Errorf("storage: insert requirement %s: %w", r.ID, err)
-		}
-	}
-	return nil
-}
-
 // UpsertRequirements stores the canonical requirement set, updating rows
 // that a previous plan version already recorded. Replans re-assert the
 // same snapshot wording without violating the primary key.

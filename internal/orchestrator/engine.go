@@ -59,8 +59,10 @@ func PauseRun(ctx context.Context, db *storage.DB, runID, actor, reason, corrID 
 		EventRunPaused, `{"reason":"`+jsonEscape(reason)+`"}`, corrID)
 }
 
-// ResumeRun returns a paused or human-waiting run to running. Blocked
-// runs resume through the same edge after an explicit recovery decision.
+// ResumeRun returns a paused or human-waiting run to running. A blocked
+// run cannot resume directly: tasks may be stranded mid-attempt with
+// live leases, so recovery (vibe recover) must reconcile them first.
+// Pausing is for clean stops; blocking is for incidents.
 func ResumeRun(ctx context.Context, db *storage.DB, runID, actor, corrID string) error {
 	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		run, err := db.GetRun(ctx, conn, runID)
@@ -68,8 +70,11 @@ func ResumeRun(ctx context.Context, db *storage.DB, runID, actor, corrID string)
 			return err
 		}
 		from := RunStatus(run.Status)
-		if from != RunPaused && from != RunAwaitingHuman && from != RunBlocked {
-			return fmt.Errorf("orchestrator: run %s is %s, resume requires paused, awaiting_human or blocked", runID, run.Status)
+		if from == RunBlocked {
+			return fmt.Errorf("orchestrator: run %s is blocked, recover it first (vibe recover)", runID)
+		}
+		if from != RunPaused && from != RunAwaitingHuman {
+			return fmt.Errorf("orchestrator: run %s is %s, resume requires paused or awaiting_human", runID, run.Status)
 		}
 		if err := TransitionRun(from, RunRunning); err != nil {
 			return err
@@ -247,7 +252,11 @@ func RecoverRun(ctx context.Context, db *storage.DB, runID, engineOwner, actor, 
 }
 
 // RetryRecoveredTask lets a human explicitly retry an uncertain attempt.
-// The run stays blocked until the operator resumes it.
+// The task returns to ready only when its last attempt is unknown, the
+// budget allows it and no live lease claims it. If the run itself is
+// blocked, the same explicit decision returns it to running: the lease
+// check above already proved no live worker owns the work, so there is
+// nothing left to recover. A paused run stays paused.
 func RetryRecoveredTask(ctx context.Context, db *storage.DB, runID, taskID string, maxAttempts int, actor, corrID string) error {
 	if maxAttempts < 1 {
 		return fmt.Errorf("orchestrator: max attempts must be >= 1")
@@ -294,8 +303,21 @@ func RetryRecoveredTask(ctx context.Context, db *storage.DB, runID, taskID strin
 		if err := db.UpdateTaskStatus(ctx, conn, taskID, string(TaskReady), n); err != nil {
 			return err
 		}
-		return db.AppendEvent(ctx, conn, runID, taskID, EventTaskReady, actor,
-			`{"reason":"explicit retry after recovery"}`, corrID)
+		if err := db.AppendEvent(ctx, conn, runID, taskID, EventTaskReady, actor,
+			`{"reason":"explicit retry after recovery"}`, corrID); err != nil {
+			return err
+		}
+		if RunStatus(run.Status) == RunBlocked {
+			if err := TransitionRun(RunBlocked, RunRunning); err != nil {
+				return err
+			}
+			if err := db.UpdateRun(ctx, conn, runID, string(RunRunning), run.PlanVersionID, run.EngineOwner); err != nil {
+				return err
+			}
+			return db.AppendEvent(ctx, conn, runID, "", EventRunResumed, actor,
+				`{"from":"blocked","by":"retry"}`, corrID)
+		}
+		return nil
 	})
 }
 

@@ -169,6 +169,16 @@ func TestEligibleDeterministic(t *testing.T) {
 	if got := orchestrator.Eligible(rework, nil, approved); len(got) != 1 {
 		t.Fatalf("expected rework eligible, got %v", got)
 	}
+	// A skipped dependency unblocks its dependents: skipping in-scope
+	// work lets the run proceed instead of deadlocking it.
+	dep := []orchestrator.TaskNode{
+		{ID: "t1", Seq: 0, Status: orchestrator.TaskSkipped},
+		{ID: "t2", Seq: 1, Status: orchestrator.TaskPending},
+	}
+	sat := map[string]bool{"t1": true}
+	if got := orchestrator.Eligible(dep, map[string][]string{"t2": {"t1"}}, sat); len(got) != 1 || got[0].ID != "t2" {
+		t.Fatalf("expected t2 eligible after t1 skip, got %v", got)
+	}
 }
 
 func TestCanApproveTask(t *testing.T) {

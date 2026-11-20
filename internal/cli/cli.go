@@ -69,6 +69,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return c.cmdLogs(rest)
 	case "pause":
 		return c.cmdPause(rest)
+	case "hold":
+		return c.cmdHold(rest)
 	case "resume":
 		return c.cmdResume(rest)
 	case "recover":
@@ -113,7 +115,8 @@ Commands:
   tasks   --run ID     list tasks of the active plan
   logs    --run ID     show the audit event trail
   pause   --run ID     park a running run
-  resume  --run ID     return a parked run to running
+  hold    --run ID     park a running run awaiting a human decision
+  resume  --run ID     return a paused or awaiting run to running
   recover --run ID     reconcile a run after its engine has stopped
   retry   --run ID --task ID   retry an uncertain recovered task
   approve --approval ID   decide a pending plan approval

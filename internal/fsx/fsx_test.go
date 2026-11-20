@@ -66,3 +66,39 @@ func TestWriteFileAtomic(t *testing.T) {
 		t.Fatalf("unexpected perm: %v", fi.Mode().Perm())
 	}
 }
+
+func TestRunDirCreatesLayout(t *testing.T) {
+	t.Parallel()
+	ws := t.TempDir()
+	got, err := fsx.RunDir(ws, "run-1")
+	if err != nil {
+		t.Fatalf("RunDir must create the layout: %v", err)
+	}
+	// The runs root is created; the run leaf itself is created on
+	// first write, and Contain resolves it either way (EvalSymlinks
+	// may normalize ws itself, e.g. /var on macOS).
+	realWS, err := filepath.EvalSymlinks(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(filepath.Join(realWS, ".vibe", "runs")); err != nil || !fi.IsDir() {
+		t.Fatalf("runs root missing: %v", err)
+	}
+	if got != filepath.Join(realWS, ".vibe", "runs", "run-1") {
+		t.Fatalf("unexpected run dir: %q", got)
+	}
+	again, err := fsx.RunDir(ws, "run-1")
+	if err != nil || again != got {
+		t.Fatalf("RunDir must be idempotent: %v %q", err, again)
+	}
+}
+
+func TestRunDirRejectsTraversal(t *testing.T) {
+	t.Parallel()
+	ws := t.TempDir()
+	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "../x"} {
+		if _, err := fsx.RunDir(ws, bad); err == nil {
+			t.Fatalf("run id %q must be rejected", bad)
+		}
+	}
+}

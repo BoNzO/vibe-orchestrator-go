@@ -178,11 +178,11 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 	if err != nil {
 		return false, err
 	}
-	approved := map[string]bool{}
+	satisfied := map[string]bool{}
 	for id, st := range statuses {
-		approved[id] = st == TaskApproved
+		satisfied[id] = st == TaskApproved || st == TaskSkipped
 	}
-	eligible := Eligible(nodes, deps, approved)
+	eligible := Eligible(nodes, deps, satisfied)
 	if len(eligible) == 0 {
 		return finishOrBlock(ctx, db, cfg, out)
 	}

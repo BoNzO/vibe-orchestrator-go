@@ -49,7 +49,7 @@ make dist   # cross-compila linux/darwin/windows × amd64/arm64, scrive SHA256SU
 Verifica locale:
 
 ```sh
-cd dist && sha256sum -c SHA256SUMS.txt
+cd dist && (sha256sum -c SHA256SUMS.txt 2>/dev/null || shasum -a 256 -c SHA256SUMS.txt)
 ./vibe-<os>-<arch> version   # deve stampare v<CORE_VERSION>
 ```
 

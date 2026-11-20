@@ -29,7 +29,7 @@ dist:
 	      -o dist/vibe-$(VERSION)-$$os-$$arch$$ext ./cmd/vibe || exit 1; \
 	  done; \
 	done
-	cd dist && sha256sum vibe-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+	cd dist && (command -v sha256sum >/dev/null && sha256sum vibe-* > SHA256SUMS.txt || shasum -a 256 vibe-* > SHA256SUMS.txt) && cat SHA256SUMS.txt
 
 run:
 	go run ./cmd/vibe

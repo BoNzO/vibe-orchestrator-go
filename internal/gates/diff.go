@@ -89,11 +89,36 @@ type WorktreeChanges struct {
 // even when approved work from earlier tasks is still uncommitted.
 type WorktreeSnapshot map[string]string
 
+// StateDBExclusions returns the worktree-relative paths of the SQLite
+// sidecar files for the state database at dbPath: the write-ahead log
+// and shared-memory index. Every connection rewrites them — including
+// read-only dashboard polling — so hashing them invalidates attempt
+// diffs on unrelated activity. The main database file stays hashed:
+// direct agent tampering with state must still fail the attempt.
+// A dbPath outside the worktree yields no exclusions.
+func StateDBExclusions(workDir, dbPath string) []string {
+	if dbPath == "" {
+		return nil
+	}
+	abs, err := filepath.Abs(dbPath)
+	if err != nil {
+		return nil
+	}
+	rel, err := filepath.Rel(workDir, abs)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return nil
+	}
+	rel = filepath.ToSlash(rel)
+	return []string{rel + "-wal", rel + "-shm", rel + "-journal"}
+}
+
 // SnapshotChanges records dirty and ignored files with their content.
 // Callers snapshot immediately before invoking an agent so service-owned
-// writes to .vibe are already in the baseline. Symlinks outside the
-// workspace are rejected.
-func SnapshotChanges(workDir string) (WorktreeSnapshot, error) {
+// writes to .vibe are already in the baseline. Paths listed in exclude
+// (worktree-relative, slash-separated, e.g. StateDBExclusions) are not
+// fingerprinted: volatile engine internals must not invalidate diffs.
+// Symlinks outside the workspace are rejected.
+func SnapshotChanges(workDir string, exclude ...string) (WorktreeSnapshot, error) {
 	changes, err := CollectChanges(workDir)
 	if err != nil {
 		return nil, err
@@ -103,8 +128,15 @@ func SnapshotChanges(workDir string) (WorktreeSnapshot, error) {
 		return nil, err
 	}
 	paths := append(changes.All(), ignored...)
+	skip := map[string]bool{}
+	for _, p := range exclude {
+		skip[filepath.ToSlash(filepath.Clean(p))] = true
+	}
 	snapshot := make(WorktreeSnapshot, len(paths))
 	for _, p := range paths {
+		if skip[p] {
+			continue
+		}
 		if _, err := fsx.Contain(workDir, p); err != nil {
 			return nil, err
 		}
@@ -209,8 +241,9 @@ func CollectChanges(workDir string) (WorktreeChanges, error) {
 	var changes WorktreeChanges
 	// --untracked-files=all lists untracked files individually instead of
 	// collapsing whole directories into "dir/".
-	// Unset GIT_DIR: an inherited override would silently redirect the
-	// inspection to another repository.
+	// Unset GIT_* overrides: an inherited GIT_DIR, GIT_WORK_TREE,
+	// GIT_INDEX_FILE or GIT_OBJECT_DIRECTORY would silently redirect
+	// the inspection to another repository.
 	cmd := exec.Command("git", "-C", workDir, "status", "--porcelain=v1", "--untracked-files=all")
 	cmd.Env = gitEnv()
 	out, err := cmd.Output()
@@ -247,7 +280,10 @@ func CollectChanges(workDir string) (WorktreeChanges, error) {
 func gitEnv() []string {
 	var filtered []string
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "GIT_DIR=") {
+		if strings.HasPrefix(kv, "GIT_DIR=") ||
+			strings.HasPrefix(kv, "GIT_WORK_TREE=") ||
+			strings.HasPrefix(kv, "GIT_INDEX_FILE=") ||
+			strings.HasPrefix(kv, "GIT_OBJECT_DIRECTORY=") {
 			continue
 		}
 		filtered = append(filtered, kv)

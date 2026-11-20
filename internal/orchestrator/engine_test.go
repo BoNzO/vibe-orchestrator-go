@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -358,5 +359,41 @@ func TestSkipApprovalStaleApply(t *testing.T) {
 	}
 	if err := orchestrator.ApplySkipTask(ctx, db, "t1", apprID, "owner", "stale", "corr"); err == nil {
 		t.Fatal("expected stale skip approval to fail")
+	}
+}
+
+func TestResumeBlockedNeedsRecover(t *testing.T) {
+	t.Parallel()
+	db, ctx := setupEngineRun(t, "blocked", "pending")
+	if err := orchestrator.ResumeRun(ctx, db, "run-1", "owner", "corr"); err == nil {
+		t.Fatal("expected resume from blocked to fail: recover first")
+	} else if got := err.Error(); !strings.Contains(got, "recover") {
+		t.Fatalf("expected a recover hint, got: %v", err)
+	}
+	run, _ := db.GetRun(ctx, db, "run-1")
+	if run.Status != "blocked" {
+		t.Fatalf("run must stay blocked: %s", run.Status)
+	}
+}
+
+func TestRetryRecoveredTaskResumesBlockedRun(t *testing.T) {
+	t.Parallel()
+	db, ctx := setupEngineRun(t, "blocked", "blocked")
+	if err := db.CreateAttempt(ctx, db, storage.Attempt{
+		ID: "att-1", RunID: "run-1", TaskID: "t1", N: 1,
+		Status: "unknown", LeaseToken: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := orchestrator.RetryRecoveredTask(ctx, db, "run-1", "t1", 3, "owner", "corr"); err != nil {
+		t.Fatal(err)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "ready" {
+		t.Fatalf("task: %+v %v", task, err)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "running" {
+		t.Fatalf("explicit retry must return a blocked run to running: %+v %v", run, err)
 	}
 }

@@ -471,9 +471,8 @@ func TestRecoverRetryAndResume(t *testing.T) {
 	if code, out, errOut := runCLI(t, "retry", "--run", "r1", "--task", taskID); code != cli.ExitOK {
 		t.Fatalf("retry: exit %d\n%s\n%s", code, out, errOut)
 	}
-	if code, out, errOut := runCLI(t, "resume", "--run", "r1"); code != cli.ExitOK {
-		t.Fatalf("resume: exit %d\n%s\n%s", code, out, errOut)
-	}
+	// Retry is the explicit recovery decision: the run is already
+	// running again, so it proceeds straight to completion.
 	if code, out, errOut := runCLI(t, "run", "--run", "r1"); code != cli.ExitOK {
 		t.Fatalf("recovered run did not complete: exit %d\n%s\n%s", code, out, errOut)
 	}
@@ -600,5 +599,81 @@ func TestVersion(t *testing.T) {
 	var v map[string]string
 	if err := json.Unmarshal([]byte(out), &v); err != nil || v["version"] == "" {
 		t.Fatalf("version json: %v %q", err, out)
+	}
+}
+
+func TestHoldResume(t *testing.T) {
+	requireShGate(t)
+	fake := buildFakeCLI(t)
+	initWs(t, fake)
+	setE2E(t, "APPROVE")
+	code, out, _ := runCLI(t, "plan", "--prd", "prd.md", "--run", "r1", "--json")
+	if code != cli.ExitNeedsHuman {
+		t.Fatalf("plan: exit %d", code)
+	}
+	var planned map[string]any
+	_ = json.Unmarshal([]byte(out), &planned)
+	if code, _, _ := runCLI(t, "approve", "--approval", planned["approval"].(string)); code != cli.ExitOK {
+		t.Fatal("approve must succeed")
+	}
+	// Holding a ready run is refused: nothing is executing.
+	if code, _, _ := runCLI(t, "hold", "--run", "r1"); code == cli.ExitOK {
+		t.Fatal("hold on a ready run must fail")
+	}
+	openRun(t, func(db *storage.DB, ctx context.Context) {
+		if err := orchestrator.StartRun(ctx, db, "r1",
+			orchestrator.Limits{MaxAttempts: 10, MaxReplans: 3, MaxWallSeconds: 3600},
+			"eng", "owner", "corr"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code, out, _ := runCLI(t, "hold", "--run", "r1", "--reason", "need judgment"); code != cli.ExitNeedsHuman {
+		t.Fatalf("hold: exit %d\n%s", code, out)
+	}
+	code, out, _ = runCLI(t, "status", "--run", "r1")
+	if code != cli.ExitOK || !strings.Contains(out, "awaiting_human") {
+		t.Fatalf("status should show awaiting_human: exit %d\n%s", code, out)
+	}
+	if code, _, _ := runCLI(t, "resume", "--run", "r1"); code != cli.ExitOK {
+		t.Fatal("resume must succeed")
+	}
+	if code, out, _ := runCLI(t, "run", "--run", "r1"); code != cli.ExitOK {
+		t.Fatalf("run after resume must complete: exit %d\n%s", code, out)
+	}
+}
+
+func TestResumeBlockedNeedsRecover(t *testing.T) {
+	fake := buildFakeCLI(t)
+	initWs(t, fake)
+	setE2E(t, "APPROVE")
+	code, out, _ := runCLI(t, "plan", "--prd", "prd.md", "--run", "r1", "--json")
+	if code != cli.ExitNeedsHuman {
+		t.Fatalf("plan: exit %d", code)
+	}
+	var planned map[string]any
+	_ = json.Unmarshal([]byte(out), &planned)
+	if code, _, _ := runCLI(t, "approve", "--approval", planned["approval"].(string)); code != cli.ExitOK {
+		t.Fatal("approve must succeed")
+	}
+	openRun(t, func(db *storage.DB, ctx context.Context) {
+		if err := orchestrator.StartRun(ctx, db, "r1",
+			orchestrator.Limits{MaxAttempts: 10, MaxReplans: 3, MaxWallSeconds: 3600},
+			"eng", "owner", "corr"); err != nil {
+			t.Fatal(err)
+		}
+		// Blocked is an incident state, not a pause: only recovery
+		// may leave it.
+		run, err := db.GetRun(ctx, db, "r1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			return db.UpdateRun(ctx, conn, "r1", "blocked", run.PlanVersionID, "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code, _, _ := runCLI(t, "resume", "--run", "r1"); code == cli.ExitOK {
+		t.Fatal("resume on a blocked run must fail: recover first")
 	}
 }

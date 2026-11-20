@@ -15,9 +15,11 @@ type TaskNode struct {
 }
 
 // Eligible returns tasks that may start an attempt now: pending, ready or rework
-// tasks whose dependencies are all approved, in deterministic order
-// (plan position, then id). Serial execution picks Eligible[0].
-func Eligible(tasks []TaskNode, deps map[string][]string, approved map[string]bool) []TaskNode {
+// tasks whose dependencies are all satisfied (approved or explicitly
+// skipped), in deterministic order (plan position, then id). A skipped
+// dependency unblocks its dependents: skipping in-scope work must let
+// the run proceed, never deadlock it. Serial execution picks Eligible[0].
+func Eligible(tasks []TaskNode, deps map[string][]string, satisfied map[string]bool) []TaskNode {
 	var out []TaskNode
 	for _, t := range tasks {
 		if t.Status != TaskPending && t.Status != TaskReady && t.Status != TaskRework {
@@ -25,7 +27,7 @@ func Eligible(tasks []TaskNode, deps map[string][]string, approved map[string]bo
 		}
 		ok := true
 		for _, dep := range deps[t.ID] {
-			if !approved[dep] {
+			if !satisfied[dep] {
 				ok = false
 				break
 			}

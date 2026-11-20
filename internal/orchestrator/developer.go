@@ -340,7 +340,13 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	if err != nil {
 		return fail("prompt write failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})
 	}
-	baseline, err := gates.SnapshotChanges(workDir)
+	// The state DB lives inside the worktree: its WAL/SHM sidecars are
+	// rewritten by every connection, including read-only dashboard
+	// polling. Fingerprinting them would fail the attempt on unrelated
+	// activity, so they stay out of every snapshot. The main DB file
+	// stays hashed: direct agent tampering is still caught.
+	excludeDB := gates.StateDBExclusions(workDir, db.Path())
+	baseline, err := gates.SnapshotChanges(workDir, excludeDB...)
 	if err != nil {
 		return fail("snapshot worktree failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})
 	}
@@ -369,7 +375,7 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	if result.TaskID != req.TaskID {
 		return fail(fmt.Sprintf("result targets task %q, want %q", result.TaskID, req.TaskID), nil, audit)
 	}
-	agentSnapshot, err := gates.SnapshotChanges(workDir)
+	agentSnapshot, err := gates.SnapshotChanges(workDir, excludeDB...)
 	if err != nil {
 		return fail("diff collection failed: "+logging.Redact(err.Error()), nil, audit)
 	}
@@ -425,7 +431,7 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	// worktree, and anything they changed after the first check (e.g. a
 	// formatter with write access) must fail the attempt instead of
 	// flowing into verifying with an unaudited diff.
-	after, err := gates.SnapshotChanges(workDir)
+	after, err := gates.SnapshotChanges(workDir, excludeDB...)
 	if err != nil {
 		return fail("post-gate diff collection failed: "+logging.Redact(err.Error()), results, audit)
 	}

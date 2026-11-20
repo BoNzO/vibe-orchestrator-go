@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
-	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
@@ -400,28 +399,6 @@ func TestRunTaskReviewsBlockedVerdict(t *testing.T) {
 	task, err := db.GetTask(ctx, db, "t1")
 	if err != nil || task.Status != "blocked" {
 		t.Fatalf("task: %+v %v", task, err)
-	}
-}
-
-func TestReadyForRetryBudget(t *testing.T) {
-	t.Parallel()
-	db := plannerDB(t)
-	ctx := context.Background()
-	setupDevRun(t, db, devTask(), "rework")
-	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		id, err := ids.New("att")
-		if err != nil {
-			return err
-		}
-		return db.CreateAttempt(ctx, conn, storage.Attempt{
-			ID: id, RunID: "run-1", TaskID: "t1", N: 1,
-			Status: "failed", LeaseToken: 1,
-		})
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := orchestrator.ReadyForRetry(ctx, db, "t1", 1, "engine", "corr"); err == nil {
-		t.Fatal("expected budget rejection: 1 attempt used of 1 allowed")
 	}
 }
 

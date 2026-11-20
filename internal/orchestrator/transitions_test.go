@@ -416,40 +416,6 @@ func samplePlanForTransition() contracts.Plan {
 	}
 }
 
-func TestReadyForRetry(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	db := plannerDB(t)
-	plan := samplePlanForTransition()
-	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		if err := db.CreateRun(ctx, conn, "run-1", "running", "h", "p"); err != nil {
-			return err
-		}
-		if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
-			return err
-		}
-		if err := db.CreateTasks(ctx, conn, "run-1", "pv-1", "rework", plan.Tasks[:1]); err != nil {
-			return err
-		}
-		return db.CreateAttempt(ctx, conn, storage.Attempt{
-			ID: "att-1", RunID: "run-1", TaskID: "t1", N: 1,
-			Status: "failed", LeaseToken: 1,
-		})
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := orchestrator.ReadyForRetry(ctx, db, "t1", 3, "engine", "corr"); err != nil {
-		t.Fatalf("retry rejected: %v", err)
-	}
-	task, err := db.GetTask(ctx, db, "t1")
-	if err != nil || task.Status != "ready" {
-		t.Fatalf("task: %+v %v", task, err)
-	}
-	if err := orchestrator.ReadyForRetry(ctx, db, "t1", 3, "engine", "corr"); err == nil {
-		t.Fatal("expected rejection: task is no longer rework")
-	}
-}
-
 func TestRequestReplanTransitionGuarded(t *testing.T) {
 	t.Parallel()
 	if err := orchestrator.RequestReplanTransition(orchestrator.RunBlocked); err != nil {

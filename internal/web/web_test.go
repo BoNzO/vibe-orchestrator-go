@@ -400,3 +400,23 @@ func TestMethodMismatch(t *testing.T) {
 		t.Fatalf("method mismatch: %d", code)
 	}
 }
+
+func TestHoldAPI(t *testing.T) {
+	t.Parallel()
+	db := seedDB(t)
+	if err := db.Transact(context.Background(), func(ctx context.Context, conn storage.Conn) error {
+		return db.UpdateRun(ctx, conn, "r1", "running", "pv-1", "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	base := startServer(t, db, testToken)
+	if code, _ := do(t, "POST", base+"/api/v1/runs/r1/hold", testToken, "", map[string]any{"reason": "ui"}); code != 200 {
+		t.Fatalf("hold: %d", code)
+	}
+	if code, data := do(t, "GET", base+"/api/v1/runs/r1", "", "", nil); code != 200 || !strings.Contains(string(data), `"status":"awaiting_human"`) {
+		t.Fatalf("awaiting_human: %d %s", code, data)
+	}
+	if code, _ := do(t, "POST", base+"/api/v1/runs/r1/hold", "", "", nil); code != http.StatusUnauthorized {
+		t.Fatalf("hold without token: %d", code)
+	}
+}

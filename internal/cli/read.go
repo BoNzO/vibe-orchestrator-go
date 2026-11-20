@@ -150,6 +150,34 @@ func (c *command) cmdLogs(args []string) int {
 	return ExitOK
 }
 
+// cmdHold parks a running run awaiting a human decision. Unlike pause,
+// which records an operator stop, hold records that the engine needs a
+// judgment call; resume releases either state.
+func (c *command) cmdHold(args []string) int {
+	var o globalOpts
+	var runID, reason string
+	if _, ok := c.parseFlags("hold", "", args, func(fs *flag.FlagSet) {
+		c.globals(fs, &o)
+		fs.StringVar(&runID, "run", "", "run id (required)")
+		fs.StringVar(&reason, "reason", "operator hold", "reason")
+	}); !ok {
+		return ExitError
+	}
+	if runID == "" {
+		return c.fail("hold requires --run")
+	}
+	db, _, err := c.setup(o.config)
+	if err != nil {
+		return c.fail("%v", logging.Redact(err.Error()))
+	}
+	defer func() { _ = db.Close() }()
+	if err := orchestrator.RequestHuman(context.Background(), db, runID, "owner", reason, newCorrID()); err != nil {
+		return c.fail("%v", logging.Redact(err.Error()))
+	}
+	fmt.Fprintf(c.out, "run %s awaiting human\n", runID)
+	return ExitNeedsHuman
+}
+
 // cmdPause parks a running run.
 func (c *command) cmdPause(args []string) int {
 	var o globalOpts
@@ -250,7 +278,7 @@ func (c *command) cmdRetry(args []string) int {
 		st.config.Execution.MaxAttemptsPerTask, "owner", newCorrID()); err != nil {
 		return c.fail("%v", logging.Redact(err.Error()))
 	}
-	fmt.Fprintf(c.out, "task %s ready; resume run %s before running it\n", taskID, runID)
+	fmt.Fprintf(c.out, "task %s ready; run %s resumed by the retry, run it to continue\n", taskID, runID)
 	return ExitOK
 }
 

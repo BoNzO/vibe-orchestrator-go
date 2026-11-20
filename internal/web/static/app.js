@@ -98,6 +98,7 @@ async function loadRun(id, version) {
   state.lastEvent = 0;
   $("events").textContent = "";
   $("btn-pause").disabled = false;
+  $("btn-hold").disabled = false;
   $("btn-resume").disabled = false;
   startStream(id);
 }
@@ -134,6 +135,15 @@ $("btn-resume").addEventListener("click", async () => {
     await api("/api/v1/runs/" + encodeURIComponent(runID) + "/resume", authed({}));
     await route();
   } catch (e) { alert("resume failed: " + e.message); }
+});
+$("btn-hold").addEventListener("click", async () => {
+  const runID = activeRunID();
+  if (!runID) return;
+  try {
+    await api("/api/v1/runs/" + encodeURIComponent(runID) + "/hold",
+      authed({ reason: $("reason").value || "dashboard hold" }));
+    await route();
+  } catch (e) { alert("hold failed: " + e.message); }
 });
 
 function addEvent(e) {
@@ -185,6 +195,7 @@ function clearRun() {
     $(id).textContent = "";
   }
   $("btn-pause").disabled = true;
+  $("btn-hold").disabled = true;
   $("btn-resume").disabled = true;
 }
 

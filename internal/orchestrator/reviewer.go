@@ -225,7 +225,10 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		if err != nil {
 			return contracts.Review{}, err
 		}
-		reviewBaseline, err := gates.SnapshotChanges(workDir)
+		// Same exclusion as the executor: dashboard reads rewrite the
+		// WAL/SHM sidecars, which must never look like reviewer edits.
+		excludeDB := gates.StateDBExclusions(workDir, db.Path())
+		reviewBaseline, err := gates.SnapshotChanges(workDir, excludeDB...)
 		if err != nil {
 			return contracts.Review{}, fmt.Errorf("review snapshot failed: %w", err)
 		}
@@ -241,7 +244,7 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		if outcome.Result.TerminalReason != "stop" {
 			return contracts.Review{}, fmt.Errorf("review run has no terminal step")
 		}
-		current, err := gates.SnapshotChanges(workDir)
+		current, err := gates.SnapshotChanges(workDir, excludeDB...)
 		if err != nil {
 			return contracts.Review{}, err
 		}

@@ -28,6 +28,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/runs/{id}/events/stream", s.handleStream)
 	m.HandleFunc("GET /api/v1/runs/{id}/report", s.handleReport)
 	m.HandleFunc("POST /api/v1/runs/{id}/pause", s.mutate(s.handlePause))
+	m.HandleFunc("POST /api/v1/runs/{id}/hold", s.mutate(s.handleHold))
 	m.HandleFunc("POST /api/v1/runs/{id}/resume", s.mutate(s.handleResume))
 	m.HandleFunc("POST /api/v1/runs/{id}/skip", s.mutate(s.handleSkip))
 	m.HandleFunc("POST /api/v1/approvals/{id}/decision", s.mutate(s.handleDecision))
@@ -344,6 +345,19 @@ func (s *Server) handlePause(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"run": id, "status": "paused"})
+}
+
+func (s *Server) handleHold(w http.ResponseWriter, r *http.Request) {
+	var req actorReason
+	if r.ContentLength != 0 && !decodeBody(w, r, &req) {
+		return
+	}
+	id := r.PathValue("id")
+	if err := orchestrator.RequestHuman(r.Context(), s.db, id, req.who(), req.Reason, s.corrID()); err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"run": id, "status": "awaiting_human"})
 }
 
 func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {

@@ -407,3 +407,95 @@ func TestCollectChangesIgnoresGitDirEnv(t *testing.T) {
 		t.Fatalf("clean repo: %+v", changes)
 	}
 }
+
+func TestCollectChangesIgnoresGitWorkTreeEnv(t *testing.T) {
+	// No t.Parallel: Setenv forbids it.
+	dir := initGitRepo(t)
+	other := initGitRepo(t)
+	if err := os.WriteFile(filepath.Join(other, "foreign.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_WORK_TREE", other)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(other, ".git", "index"))
+	t.Setenv("GIT_OBJECT_DIRECTORY", filepath.Join(other, ".git", "objects"))
+	changes, err := gates.CollectChanges(dir)
+	if err != nil {
+		t.Fatalf("GIT_* overrides must not redirect inspection: %v", err)
+	}
+	for _, p := range changes.All() {
+		if p == "foreign.txt" {
+			t.Fatalf("inspected the wrong worktree: %+v", changes.All())
+		}
+	}
+}
+
+func TestStateDBExclusions(t *testing.T) {
+	t.Parallel()
+	dir := initGitRepo(t)
+	dbPath := filepath.Join(dir, ".vibe", "state.db")
+	got := gates.StateDBExclusions(dir, dbPath)
+	want := []string{
+		".vibe/state.db-wal",
+		".vibe/state.db-shm",
+		".vibe/state.db-journal",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("exclusions: %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("exclusions: %+v, want %+v", got, want)
+		}
+	}
+	if out := gates.StateDBExclusions(dir, ""); len(out) != 0 {
+		t.Fatalf("empty db path must yield no exclusions: %+v", out)
+	}
+	if out := gates.StateDBExclusions(dir, filepath.Join(t.TempDir(), "other.db")); len(out) != 0 {
+		t.Fatalf("outside db must yield no exclusions: %+v", out)
+	}
+}
+
+func TestSnapshotIgnoresStateDBSidecars(t *testing.T) {
+	t.Parallel()
+	dir := initGitRepo(t)
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".vibe/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dbDir := filepath.Join(dir, ".vibe")
+	if err := os.MkdirAll(dbDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(dbDir, "state.db")
+	if err := os.WriteFile(dbPath, []byte("sqlite\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	excl := gates.StateDBExclusions(dir, dbPath)
+	before, err := gates.SnapshotChanges(dir, excl...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Concurrent readers and writers only touch the sidecars; the main
+	// file changes only on agent tampering or checkpoints.
+	for _, p := range []string{"state.db-wal", "state.db-shm"} {
+		if err := os.WriteFile(filepath.Join(dbDir, p), []byte("frame\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := gates.SnapshotChanges(dir, excl...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := gates.ChangesSince(before, after).All(); len(diff) != 0 {
+		t.Fatalf("sidecar churn must be invisible: %+v", diff)
+	}
+	if err := os.WriteFile(dbPath, []byte("tampered\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	after, err = gates.SnapshotChanges(dir, excl...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := gates.ChangesSince(before, after).All(); len(diff) != 1 || diff[0] != ".vibe/state.db" {
+		t.Fatalf("main db tampering must be detected: %+v", diff)
+	}
+}
