@@ -28,10 +28,12 @@ controllo e possono cambiare tra versioni della CLI.
   (split su spazi, niente metacaratteri shell), output limitato con code
   di evidenza redatte. La verifica non fidata dal piano non può eseguire
   fuori allowlist.
-- **Validazione diff contro il worktree reale** (`git status`): snapshot
-  dei contenuti separano ogni tentativo dalle modifiche già presenti
-  all’avvio. Ogni nuova modifica deve essere dichiarata, con path dentro
-  il workspace e fuori `.git`/`.vibe`.
+- **Validazione diff contro il worktree reale:** i path di `git status` e
+  i file ignorati da Git vengono fotografati subito prima di ogni chiamata
+  all'agente. Questo separa le modifiche dell'agente dal lavoro precedente
+  e dai prompt scritti dal servizio. Ogni nuova modifica deve essere
+  dichiarata e prevista; le modifiche sotto `.git` o `.vibe` sono vietate,
+  incluso lo stato del servizio ignorato da Git.
 - **Fake CLI ermetica** compilata dal toolchain del repo: modalità ok,
   tool, invalid, hang, grandchild-hang, big, nonzero, crash, error,
   write. Nessun test chiama un provider reale.
@@ -41,4 +43,5 @@ controllo e possono cambiare tra versioni della CLI.
 - I permessi agente OpenCode sono difesa in profondità, mai una sandbox
   OS; l’enforcement è in diff validation, gate e state machine Go.
 - I nuovi comandi di verifica estendono `DefaultVerificationAllowlist`
-  deliberatamente, mai da output LLM.
+  deliberatamente, mai da output LLM. I comandi che scrivono file, come
+  `go fmt`, sono esclusi dalla allowlist di verifica.

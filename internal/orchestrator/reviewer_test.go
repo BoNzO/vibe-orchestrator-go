@@ -240,6 +240,47 @@ func TestRunTaskReviewsRejectsReviewerWorktreeChanges(t *testing.T) {
 	}
 }
 
+func TestRunTaskReviewsAuditsIgnoredFiles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		write      string
+		wantAction orchestrator.ReviewAction
+	}{
+		{name: "service prompt is baseline", wantAction: orchestrator.ReviewActionApprove},
+		{name: "ignored user file", write: ".env", wantAction: orchestrator.ReviewActionBlocked},
+		{name: "ignored service state", write: ".vibe/state.db", wantAction: orchestrator.ReviewActionBlocked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := plannerDB(t)
+			workDir := initTaskRepo(t)
+			if err := os.WriteFile(filepath.Join(workDir, ".gitignore"), []byte(".env\n.vibe/\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			runDir := filepath.Join(workDir, ".vibe", "runs", "run-1")
+			if err := os.MkdirAll(runDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			setupReviewRun(t, db, workDir, "verifying")
+			stub := &queueStub{outcomes: []opencode.Outcome{
+				reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}),
+				reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}),
+			}}
+			stub.onRun = func(call int) {
+				if call == 1 && tc.write != "" {
+					if err := os.WriteFile(filepath.Join(workDir, filepath.FromSlash(tc.write)), []byte("reviewer write\n"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			res, err := orchestrator.RunTaskReviews(context.Background(), db, stub, reviewReq(runDir, workDir))
+			if err != nil || res.Action != tc.wantAction {
+				t.Fatalf("unexpected action after reviewer wrote %q: %+v %v", tc.write, res, err)
+			}
+		})
+	}
+}
+
 func TestRunTaskReviewsReplanAction(t *testing.T) {
 	t.Parallel()
 	db := plannerDB(t)

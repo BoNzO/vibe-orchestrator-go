@@ -195,10 +195,6 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 	if err != nil {
 		return out, blockTask(ctx, db, req, "review diff collection failed: "+logging.Redact(err.Error()))
 	}
-	reviewBaseline, err := gates.SnapshotChanges(workDir)
-	if err != nil {
-		return out, blockTask(ctx, db, req, "review snapshot failed: "+logging.Redact(err.Error()))
-	}
 	gatesRows, err := db.ListGateResults(ctx, db, req.AttemptID)
 	if err != nil {
 		return out, blockTask(ctx, db, req, "review gate lookup failed: "+logging.Redact(err.Error()))
@@ -228,6 +224,10 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 			fmt.Sprintf("prompts/review-%s-%d.md", req.TaskID, attemptN), []byte(prompt))
 		if err != nil {
 			return contracts.Review{}, err
+		}
+		reviewBaseline, err := gates.SnapshotChanges(workDir)
+		if err != nil {
+			return contracts.Review{}, fmt.Errorf("review snapshot failed: %w", err)
 		}
 		outcome, err := runner.Run(ctx, opencode.RunConfig{
 			Executable: req.Executable, Agent: agent, Model: model, WorkDir: workDir,

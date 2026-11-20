@@ -89,21 +89,30 @@ type WorktreeChanges struct {
 // even when approved work from earlier tasks is still uncommitted.
 type WorktreeSnapshot map[string]string
 
-// SnapshotChanges records the current dirty paths and their content. It
-// rejects symlinks that lead outside the workspace before reading them.
+// SnapshotChanges records dirty and ignored files with their content.
+// Callers snapshot immediately before invoking an agent so service-owned
+// writes to .vibe are already in the baseline. Symlinks outside the
+// workspace are rejected.
 func SnapshotChanges(workDir string) (WorktreeSnapshot, error) {
 	changes, err := CollectChanges(workDir)
 	if err != nil {
 		return nil, err
 	}
-	snapshot := make(WorktreeSnapshot, len(changes.All()))
-	for _, p := range changes.All() {
+	ignored, err := ignoredFiles(workDir)
+	if err != nil {
+		return nil, err
+	}
+	paths := append(changes.All(), ignored...)
+	snapshot := make(WorktreeSnapshot, len(paths))
+	for _, p := range paths {
 		if _, err := fsx.Contain(workDir, p); err != nil {
 			return nil, err
 		}
 		full := filepath.Join(workDir, filepath.FromSlash(p))
-		if err := contracts.ValidateWorkspacePath(p); err != nil {
-			return nil, err
+		if p != ".vibe" && !strings.HasPrefix(p, ".vibe/") {
+			if err := contracts.ValidateWorkspacePath(p); err != nil {
+				return nil, err
+			}
 		}
 		info, err := os.Lstat(full)
 		if os.IsNotExist(err) {
@@ -135,6 +144,27 @@ func SnapshotChanges(workDir string) (WorktreeSnapshot, error) {
 		snapshot[p] = hex.EncodeToString(h.Sum(nil))
 	}
 	return snapshot, nil
+}
+
+// ignoredFiles includes user files hidden by .gitignore in the attempt
+// fingerprint. Git emits NUL-delimited names so unusual filenames are
+// preserved. Service state is included so agent edits to it are rejected.
+func ignoredFiles(workDir string) ([]string, error) {
+	cmd := exec.Command("git", "-C", workDir, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
+	cmd.Env = gitEnv()
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("gates: list ignored files in %q: %w", workDir, err)
+	}
+	var paths []string
+	for _, raw := range strings.Split(string(out), "\x00") {
+		if raw == "" {
+			continue
+		}
+		p := filepath.ToSlash(raw)
+		paths = append(paths, p)
+	}
+	return paths, nil
 }
 
 // ChangesSince returns paths whose worktree content differs from the
@@ -181,16 +211,8 @@ func CollectChanges(workDir string) (WorktreeChanges, error) {
 	// collapsing whole directories into "dir/".
 	// Unset GIT_DIR: an inherited override would silently redirect the
 	// inspection to another repository.
-	env := os.Environ()
-	var filtered []string
-	for _, kv := range env {
-		if strings.HasPrefix(kv, "GIT_DIR=") {
-			continue
-		}
-		filtered = append(filtered, kv)
-	}
 	cmd := exec.Command("git", "-C", workDir, "status", "--porcelain=v1", "--untracked-files=all")
-	cmd.Env = filtered
+	cmd.Env = gitEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		return changes, fmt.Errorf("gates: git status in %q: %w", workDir, err)
@@ -220,6 +242,17 @@ func CollectChanges(workDir string) (WorktreeChanges, error) {
 	sort.Strings(changes.Untracked)
 	sort.Strings(changes.Deleted)
 	return changes, nil
+}
+
+func gitEnv() []string {
+	var filtered []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "GIT_DIR=") {
+			continue
+		}
+		filtered = append(filtered, kv)
+	}
+	return filtered
 }
 
 // unquotePath decodes the C-style quoting git uses for unusual paths.

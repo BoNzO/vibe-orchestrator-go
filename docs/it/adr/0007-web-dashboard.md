@@ -36,6 +36,10 @@ CDN o framework JavaScript.
   dell'orchestrator usati dalla CLI: approvazioni piano, decisioni
   skip, pause e resume. La creazione di run applica il controllo CLI
   su percorsi e symlink prima della pianificazione.
+- **Le azioni della run seguono la route corrente.** La navigazione azzera
+  lo stato precedente e disabilita i controlli finché la run selezionata
+  non viene caricata. Le risposte HTTP ed eventi tardivi della route
+  precedente vengono ignorati.
 
 ## Conseguenze
 

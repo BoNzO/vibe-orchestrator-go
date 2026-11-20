@@ -22,7 +22,9 @@ test:
 	go test ./...
 
 lint:
-	gofmt -l cmd internal tests $(test -d web && echo web) && go vet ./...
+	@files="$$(gofmt -l cmd internal tests $$(test -d web && echo web))" || exit; \
+	  if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
+	go vet ./...
 
 format:
 	gofmt -w cmd internal tests $(test -d web && echo web)

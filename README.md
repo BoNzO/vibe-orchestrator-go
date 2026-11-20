@@ -16,6 +16,8 @@ The CLI keeps run artifacts under `.vibe/runs`, applies approved skips to tasks,
 
 The web API applies the same run-directory guard as the CLI. Its event endpoint and SSE stream use an event ID cursor, so the dashboard can follow long-running runs; `serve` accepts IPv4 and IPv6 loopback addresses. Generated agent schemas are refreshed when they differ from the embedded version used for validation.
 
+Developer and reviewer runs snapshot Git-ignored files, including `.vibe/`, immediately before each agent call. Agent changes to ignored user files or service state fail validation. The dashboard clears run controls during navigation and ignores responses from older routes.
+
 ## Quickstart
 
 ```bash
@@ -52,7 +54,7 @@ Rename the module: change `module` in `go.mod` and the import paths.
 | `make doctor`    | check toolchain, hook, env, placeholders      |
 | `make check`     | format, build, vet, tests; lint/scans if installed |
 | `make test`      | go test ./...                                  |
-| `make lint`      | gofmt + go vet                       |
+| `make lint`      | fail on unformatted Go files; run go vet |
 | `make format`    | gofmt -w                      |
 | `make typecheck` | go vet                                           |
 | `make logs`      | tail local logs (if any)                      |

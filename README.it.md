@@ -16,6 +16,8 @@ La CLI mantiene gli artefatti in `.vibe/runs`, applica gli skip approvati ai tas
 
 L'API web applica lo stesso controllo delle directory delle run usato dalla CLI. L'endpoint eventi e lo stream SSE usano un cursore basato sull'ID evento, così la dashboard segue anche le run lunghe; `serve` accetta indirizzi loopback IPv4 e IPv6. Gli schemi agente generati vengono aggiornati quando differiscono dalla versione embedded usata per la validazione.
 
+Le esecuzioni di developer e reviewer fotografano i file ignorati da Git, inclusa `.vibe/`, subito prima di ogni chiamata all'agente. Le modifiche dell'agente a file utente ignorati o allo stato del servizio vengono rifiutate. Durante la navigazione la dashboard disabilita i controlli della run e ignora le risposte delle route precedenti.
+
 ## Avvio rapido
 
 ```bash
@@ -53,7 +55,7 @@ Rinomina il modulo: cambia `module` in `go.mod` e gli import.
 | `make doctor`    | verifica toolchain, hook, env, placeholder     |
 | `make check`     | format, build, vet, test; lint/scan se installati |
 | `make test`      | go test ./...                                 |
-| `make lint`      | gofmt + go vet                        |
+| `make lint`      | fallisce per file Go non formattati; esegue go vet |
 | `make format`    | gofmt -w                       |
 | `make typecheck` | go vet                                            |
 | `make logs`      | coda dei log locali (se presenti)              |

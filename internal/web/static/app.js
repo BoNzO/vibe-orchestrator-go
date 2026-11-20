@@ -2,7 +2,7 @@
 // Same-origin dashboard: no CDN, no external requests. Mutations send
 // the bearer token from session storage; reads need no auth.
 const $ = (id) => document.getElementById(id);
-const state = { run: null, lastEvent: 0, source: null, pollTimer: null };
+const state = { run: null, routeVersion: 0, lastEvent: 0, source: null, pollTimer: null };
 
 function token() { return sessionStorage.getItem("vibe-token") || ""; }
 $("save-token").addEventListener("click", () => {
@@ -47,8 +47,9 @@ async function loadRuns() {
 
 function esc(s) { return String(s); }
 
-async function loadRun(id) {
+async function loadRun(id, version) {
   const rep = await api("/api/v1/runs/" + encodeURIComponent(id));
+  if (version !== state.routeVersion) return;
   state.run = rep;
   $("run-title").textContent = "Run " + rep.run_id;
   $("run-meta").textContent = rep.status + " · plan v" + rep.plan_version + " · PRD " + rep.prd_hash + " · events " + rep.events;
@@ -78,7 +79,7 @@ async function loadRun(id) {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = d;
-      b.addEventListener("click", () => decide(a.id, d));
+      b.addEventListener("click", () => decide(a.id, d, rep.run_id));
       div.appendChild(b);
       div.appendChild(document.createTextNode(" "));
     }
@@ -96,10 +97,20 @@ async function loadRun(id) {
   $("settings").textContent = "Loopback-only dashboard. Mutations require the API token and a same-origin request. No data leaves this host.";
   state.lastEvent = 0;
   $("events").textContent = "";
+  $("btn-pause").disabled = false;
+  $("btn-resume").disabled = false;
   startStream(id);
 }
 
-async function decide(id, decision) {
+function activeRunID() {
+  const m = location.hash.match(/^#\/runs\/(.+)$/);
+  if (!m || !state.run) return "";
+  try { return decodeURIComponent(m[1]) === state.run.run_id ? state.run.run_id : ""; }
+  catch (e) { return ""; }
+}
+
+async function decide(id, decision, runID) {
+  if (activeRunID() !== runID) return;
   try {
     await api("/api/v1/approvals/" + encodeURIComponent(id) + "/decision",
       authed({ decision: decision, reason: $("reason").value || ("dashboard " + decision), actor: "web" }));
@@ -108,15 +119,19 @@ async function decide(id, decision) {
 }
 
 $("btn-pause").addEventListener("click", async () => {
+  const runID = activeRunID();
+  if (!runID) return;
   try {
-    await api("/api/v1/runs/" + encodeURIComponent(state.run.run_id) + "/pause",
+    await api("/api/v1/runs/" + encodeURIComponent(runID) + "/pause",
       authed({ reason: $("reason").value || "dashboard pause" }));
     await route();
   } catch (e) { alert("pause failed: " + e.message); }
 });
 $("btn-resume").addEventListener("click", async () => {
+  const runID = activeRunID();
+  if (!runID) return;
   try {
-    await api("/api/v1/runs/" + encodeURIComponent(state.run.run_id) + "/resume", authed({}));
+    await api("/api/v1/runs/" + encodeURIComponent(runID) + "/resume", authed({}));
     await route();
   } catch (e) { alert("resume failed: " + e.message); }
 });
@@ -131,17 +146,26 @@ function addEvent(e) {
 function startStream(id) {
   stopStream();
   if (!("EventSource" in window)) { startPoll(id); return; }
+  const version = state.routeVersion;
   const src = new EventSource("/api/v1/runs/" + encodeURIComponent(id) + "/events/stream?after=" + state.lastEvent);
   state.source = src;
-  src.onmessage = (m) => { try { addEvent(JSON.parse(m.data)); } catch (e) { /* keep tailing */ } };
-  src.onerror = () => { stopStream(); startPoll(id); };
+  src.onmessage = (m) => {
+    if (version !== state.routeVersion) return;
+    try { addEvent(JSON.parse(m.data)); } catch (e) { /* keep tailing */ }
+  };
+  src.onerror = () => {
+    if (version !== state.routeVersion || state.source !== src) return;
+    stopStream(); startPoll(id);
+  };
 }
 
 function startPoll(id) {
   stopStream();
+  const version = state.routeVersion;
   const tick = async () => {
     try {
       const evs = await api("/api/v1/runs/" + encodeURIComponent(id) + "/events?after=" + state.lastEvent + "&limit=100");
+      if (version !== state.routeVersion) return;
       for (const e of evs) addEvent(e);
     } catch (e) { /* retry next tick */ }
   };
@@ -154,16 +178,28 @@ function stopStream() {
   if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
 }
 
+function clearRun() {
+  state.run = null;
+  state.lastEvent = 0;
+  for (const id of ["run-title", "run-meta", "tasks", "reqs", "approvals", "budget", "events", "settings"]) {
+    $(id).textContent = "";
+  }
+  $("btn-pause").disabled = true;
+  $("btn-resume").disabled = true;
+}
+
 $("back").addEventListener("click", (e) => { e.preventDefault(); location.hash = "#/"; });
 
 async function route() {
+  const version = ++state.routeVersion;
   stopStream();
+  clearRun();
   const m = location.hash.match(/^#\/runs\/(.+)$/);
   if (m) {
     $("overview").hidden = true;
     $("detail").hidden = false;
-    try { await loadRun(decodeURIComponent(m[1])); }
-    catch (e) { $("run-title").textContent = "Run not found"; }
+    try { await loadRun(decodeURIComponent(m[1]), version); }
+    catch (e) { if (version === state.routeVersion) $("run-title").textContent = "Run not found"; }
   } else {
     $("detail").hidden = true;
     $("overview").hidden = false;

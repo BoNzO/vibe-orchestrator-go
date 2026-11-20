@@ -36,6 +36,13 @@ fi
 step "docs contract"
 if go test -count=1 -run 'TestRequiredFilesExist|TestDocsBilingualAndPaired|TestPRDSpecificationPresent|TestOpencodeConfigParses' ./tests/ >"$LOGDIR/docs.log" 2>&1; then ok "docs"; else ko "docs"; tail -30 "$LOGDIR/docs.log"; fi
 
+if command -v node >/dev/null 2>&1; then
+  step "dashboard UI"
+  if node --test tests/web_ui.test.cjs >"$LOGDIR/web-ui.log" 2>&1; then ok "dashboard UI"; else ko "dashboard UI"; tail -30 "$LOGDIR/web-ui.log"; fi
+else
+  echo "skip: node not installed (CI runs dashboard UI tests)"
+fi
+
 step "go test -race"
 if [ "$FAST" -eq 1 ]; then FLAGS=""; else FLAGS="-race -count=1"; fi
 # shellcheck disable=SC2086

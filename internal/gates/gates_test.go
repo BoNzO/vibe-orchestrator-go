@@ -215,6 +215,52 @@ func TestCollectChanges(t *testing.T) {
 	}
 }
 
+func TestSnapshotChangesDetectsIgnoredFiles(t *testing.T) {
+	t.Parallel()
+	dir := initGitRepo(t)
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".env\n.vibe/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("before\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".vibe"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	baseline, err := gates.SnapshotChanges(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("after\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	after, err := gates.SnapshotChanges(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := gates.ChangesSince(baseline, after)
+	if len(changes.All()) != 1 || changes.All()[0] != ".env" {
+		t.Fatalf("ignored user file must be audited: %+v", changes)
+	}
+	if err := gates.ValidateDiff(dir, changes, nil, []string{"base.txt"}); err == nil {
+		t.Fatal("undeclared edit to ignored .env must be rejected")
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".vibe", "state.db"), []byte("changed state"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	withState, err := gates.SnapshotChanges(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateChanges := gates.ChangesSince(after, withState)
+	if len(stateChanges.All()) != 1 || stateChanges.All()[0] != ".vibe/state.db" {
+		t.Fatalf("agent edits to service state must be audited: %+v", stateChanges)
+	}
+	if err := gates.ValidateDiff(dir, stateChanges, nil, nil); err == nil {
+		t.Fatal("edit to service state must be rejected")
+	}
+}
+
 func TestValidateDiff(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -249,6 +295,9 @@ func TestValidateDiff(t *testing.T) {
 
 func TestCheckVerificationAllowlistRejectsWrites(t *testing.T) {
 	t.Parallel()
+	if err := gates.CheckVerificationAllowlist([]string{"go", "fmt", "./..."}); err == nil {
+		t.Fatal("go fmt runs gofmt -w and must be rejected")
+	}
 	if err := gates.CheckVerificationAllowlist([]string{"gofmt", "-w", "."}); err == nil {
 		t.Fatal("gofmt -w must be rejected: verification runs after diff validation")
 	}

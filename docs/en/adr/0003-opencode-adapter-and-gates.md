@@ -28,10 +28,11 @@ drift between CLI versions.
   (whitespace-split, no shell metacharacters), bounded output with
   redacted evidence tails. Untrusted verification from plan output can
   never execute outside the allowlist.
-- **Diff validation against the real worktree** (`git status`): content
-  snapshots isolate each attempt from changes already present at its
-  start. Every new change must be claimed, with paths contained in the
-  workspace and outside `.git`/`.vibe`.
+- **Diff validation against the real worktree:** `git status` paths and
+  Git-ignored files are fingerprinted immediately before each agent call.
+  This isolates agent edits from earlier work and service-owned prompt
+  writes. Every new change must be claimed and expected; edits under
+  `.git` or `.vibe` are forbidden, including ignored service state.
 - **Hermetic fake CLI** compiled from the repo toolchain covers ok,
   tool, invalid, hang, grandchild-hang, big, nonzero, crash, error and
   write modes. No test calls a real provider.
@@ -41,4 +42,5 @@ drift between CLI versions.
 - OpenCode agent permissions are defense in depth, never an OS sandbox;
   Go-side diff validation, gates and state machines are the enforcement.
 - New verification commands extend `DefaultVerificationAllowlist`
-  deliberately, never by LLM output.
+  deliberately, never by LLM output. Commands that write files, such as
+  `go fmt`, are excluded from the verification allowlist.

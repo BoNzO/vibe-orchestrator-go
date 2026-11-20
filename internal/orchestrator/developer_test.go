@@ -162,6 +162,49 @@ func TestExecuteTaskAttemptHappy(t *testing.T) {
 	}
 }
 
+func TestExecuteTaskAttemptAuditsIgnoredFiles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		path       string
+		claim      string
+		wantStatus orchestrator.TaskStatus
+	}{
+		{name: "service prompt is baseline", path: "y.txt", claim: `"y.txt"`, wantStatus: orchestrator.TaskVerifying},
+		{name: "ignored user file", path: ".env", wantStatus: orchestrator.TaskRework},
+		{name: "ignored service state", path: ".vibe/state.db", wantStatus: orchestrator.TaskRework},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := plannerDB(t)
+			workDir := initTaskRepo(t)
+			if err := os.WriteFile(filepath.Join(workDir, ".gitignore"), []byte(".env\n.vibe/\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			runDir := filepath.Join(workDir, ".vibe", "runs", "run-1")
+			if err := os.MkdirAll(runDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			setupDevRun(t, db, devTask(), "ready")
+			runner := opencode.FuncRunner(func(context.Context, opencode.RunConfig) (opencode.Outcome, error) {
+				path := filepath.Join(workDir, filepath.FromSlash(tc.path))
+				if err := os.WriteFile(path, []byte("agent write\n"), 0o600); err != nil {
+					return opencode.Outcome{}, err
+				}
+				return okOutcome(`{"schema_version":1,"task_id":"t1","summary":"done","changed_files":[` + tc.claim + `],"tests_claimed":[],"open_issues":[],"session_id":"s"}`), nil
+			})
+			req := devReq(runDir, workDir, "fake")
+			res, err := orchestrator.ExecuteTaskAttempt(context.Background(), db, runner, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.TaskStatus != tc.wantStatus {
+				events, _ := db.ListEvents(context.Background(), db, "run-1", 100)
+				t.Fatalf("unexpected status after agent wrote %s: %+v; events: %+v", tc.path, res, events)
+			}
+		})
+	}
+}
+
 func TestExecuteTaskAttemptRequiresReady(t *testing.T) {
 	t.Parallel()
 	db := plannerDB(t)

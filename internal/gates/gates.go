@@ -30,7 +30,6 @@ const ExcerptCap = 4 * 1024
 // trusted; verification comes from LLM output and is not.
 var DefaultVerificationAllowlist = [][]string{
 	{"go", "build"},
-	{"go", "fmt"},
 	{"go", "list"},
 	{"go", "test"},
 	{"go", "vet"},

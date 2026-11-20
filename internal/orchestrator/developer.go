@@ -143,10 +143,6 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	}
 	log := loggerOrDiscard(req.Log).WithCorrelation(req.CorrelationID)
 	log.Info("attempt start", map[string]any{"run": req.RunID, "task": req.TaskID})
-	baseline, err := gates.SnapshotChanges(workDir)
-	if err != nil {
-		return out, fmt.Errorf("orchestrator: snapshot worktree: %w", err)
-	}
 
 	// Start the attempt: state, intent, lease and event in one transaction.
 	var attemptID string
@@ -343,6 +339,10 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		[]byte(BuildTaskPrompt(task, schemaRef)))
 	if err != nil {
 		return fail("prompt write failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})
+	}
+	baseline, err := gates.SnapshotChanges(workDir)
+	if err != nil {
+		return fail("snapshot worktree failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})
 	}
 	outcome, err := runner.Run(ctx, opencode.RunConfig{
 		Executable:     req.Executable,

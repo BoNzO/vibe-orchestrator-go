@@ -35,6 +35,9 @@ a JavaScript framework.
   approvals) and drives the same guarded orchestrator paths as the
   CLI: plan approvals, skip decisions, pause and resume. Run creation
   applies the CLI's path and symlink guard before starting planning.
+- **Run actions follow the current route.** Navigation clears stale run
+  state and disables controls until the selected run loads. Late HTTP
+  and event responses from an earlier route are ignored.
 
 ## Consequences
 
