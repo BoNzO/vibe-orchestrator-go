@@ -1,4 +1,5 @@
-# SPECIFICATION EXAMPLE ONLY — current CLI does not load this file.
+# Copy to vibe.yaml and edit. The CLI validates this file strictly.
+# Model IDs are placeholders: replace them with installed model IDs.
 version: 1
 opencode:
   executable: opencode
@@ -15,17 +16,18 @@ agents:
     read_only: true
   developer:
     name: developer
-    model: provider/model-y
+    model: provider/model-y # replace with an installed model ID
     read_only: false
   reviewer:
     enabled: true
     name: code-reviewer
-    model: provider/model-r
+    model: provider/model-r # replace with an installed model ID
     read_only: true
 execution:
   max_parallel_tasks: 1
   max_attempts_per_task: 3
   max_replans: 3
+  max_wall_time: 4h
   require_plan_approval: true
   auto_commit: false
   auto_push: false

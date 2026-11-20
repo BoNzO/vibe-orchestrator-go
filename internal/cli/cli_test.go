@@ -1,0 +1,441 @@
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/cli"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+)
+
+// openRun opens the workspace database for direct service-level setup.
+func openRun(t *testing.T, fn func(db *storage.DB, ctx context.Context)) {
+	t.Helper()
+	db, err := storage.Open(filepath.Join(".vibe", "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fn(db, context.Background())
+}
+
+func runCLI(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := cli.Run(args, &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+func buildFakeCLI(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "fakecli")
+	cmd := exec.Command("go", "build", "-o", bin, "./internal/opencode/testdata/fakecli")
+	// Build from the module root regardless of the test working dir.
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build fakecli: %v\n%s", err, out)
+	}
+	return bin
+}
+
+const e2ePlan = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"e2e file","acceptance_criteria":"e2e.txt exists"}],"tasks":[{"id":"t1","title":"E2E","description":"d","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["e2e.txt exists"],"expected_files":["e2e.txt"],"verification":["go version"]}],"risks":[],"open_questions":[]}`
+
+const e2ePRD = "# PRD E2E\n\n| FR-01 | must | implement e2e file | e2e.txt exists |\n"
+
+func writeConfig(t *testing.T, dir, fake string) {
+	t.Helper()
+	cfg := `version: 1
+opencode:
+  executable: ` + fake + `
+  timeout: 2m
+  max_output_bytes: 1048576
+  env_allowlist: ["PATH", "HOME", "TMPDIR", "LANG", "FAKECLI_*"]
+agents:
+  architect: {name: architect, model: m/x, read_only: true}
+  developer: {name: developer, model: m/y, read_only: false}
+  reviewer: {enabled: true, name: code-reviewer, model: m/r, read_only: true}
+execution:
+  max_parallel_tasks: 1
+  max_attempts_per_task: 3
+  max_replans: 3
+  max_wall_time: 1h
+  require_plan_approval: true
+  auto_commit: false
+  auto_push: false
+  auto_deploy: false
+  require_quality_gate: true
+  quality_gate_command: ["./scripts/check"]
+web:
+  bind: 127.0.0.1
+  port: 8787
+  require_auth_for_mutations: true
+storage:
+  path: .vibe/state.db
+`
+	if err := os.WriteFile(filepath.Join(dir, "vibe.yaml"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mkws creates a hermetic workspace: git repo with a committed baseline
+// and a stub quality gate. Tests then run the real `init` (which owns
+// vibe.yaml, .vibe/ and the ignore rules) and overwrite the config with
+// the fake-driven one.
+func mkws(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	scripts := filepath.Join(dir, "scripts")
+	if err := os.MkdirAll(scripts, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(scripts, "check"), []byte("#!/bin/sh\nexec go version\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "prd.md"), []byte(e2ePRD), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
+	git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "baseline")
+	return dir
+}
+
+// initWs runs the real init in a fresh workspace and points the config
+// at the fake CLI.
+func initWs(t *testing.T, fake string) string {
+	t.Helper()
+	dir := mkws(t)
+	chdir(t, dir)
+	if code, _, errOut := runCLI(t, "init"); code != cli.ExitOK {
+		t.Fatalf("init: exit %d\n%s", code, errOut)
+	}
+	writeConfig(t, dir, fake)
+	return dir
+}
+
+func chdir(t *testing.T, dir string) {
+	t.Helper()
+	prev, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(prev) })
+}
+
+func setE2E(t *testing.T, verdict string) {
+	t.Helper()
+	t.Setenv("FAKECLI_E2E", "1")
+	t.Setenv("FAKECLI_PLAN", e2ePlan)
+	t.Setenv("FAKECLI_REVIEW_VERDICT", verdict)
+	t.Setenv("FAKECLI_REVIEW_EVIDENCE", `{"FR-01":"e2e.txt implements FR-01"}`)
+	t.Setenv("FAKECLI_WRITE", "e2e.txt")
+}
+
+func TestInitNonDestructive(t *testing.T) {
+	buildFakeCLI(t)
+	mkws(t)
+	ws := t.TempDir()
+	chdir(t, ws)
+	if code, _, _ := runCLI(t, "init"); code != cli.ExitOK {
+		t.Fatalf("init: exit %d", code)
+	}
+	for _, f := range []string{"vibe.yaml", ".vibe/schemas/plan.schema.json", ".vibe/.gitignore"} {
+		if _, err := os.Stat(filepath.Join(ws, f)); err != nil {
+			t.Fatalf("missing %s: %v", f, err)
+		}
+	}
+	if code, _, _ := runCLI(t, "init"); code == cli.ExitOK {
+		t.Fatal("second init must fail: init never overwrites")
+	}
+}
+
+func TestDoctor(t *testing.T) {
+	fake := buildFakeCLI(t)
+	initWs(t, fake)
+	if code, out, _ := runCLI(t, "doctor"); code != cli.ExitOK {
+		t.Fatalf("doctor: exit %d\n%s", code, out)
+	}
+	code, out, _ := runCLI(t, "doctor", "--json")
+	if code != cli.ExitOK {
+		t.Fatalf("doctor --json: exit %d", code)
+	}
+	var checks []map[string]any
+	if err := json.Unmarshal([]byte(out), &checks); err != nil || len(checks) == 0 {
+		t.Fatalf("doctor json: %v\n%s", err, out)
+	}
+	ws := t.TempDir()
+	chdir(t, ws)
+	if code, _, _ := runCLI(t, "doctor"); code == cli.ExitOK {
+		t.Fatal("doctor without config must fail")
+	}
+}
+
+// planApproveRun drives one full hermetic run: plan, approve, run,
+// then status/tasks/logs/report evidence.
+func planApproveRun(t *testing.T, dir string) {
+	t.Helper()
+	chdir(t, dir)
+	code, out, errOut := runCLI(t, "plan", "--prd", "prd.md", "--run", "r1", "--json")
+	if code != cli.ExitNeedsHuman {
+		t.Fatalf("plan: exit %d\n%s\n%s", code, out, errOut)
+	}
+	var planned map[string]any
+	if err := json.Unmarshal([]byte(out), &planned); err != nil {
+		t.Fatalf("plan json: %v\n%s", err, out)
+	}
+	appr, _ := planned["approval"].(string)
+	if appr == "" {
+		t.Fatalf("plan must return an approval id: %s", out)
+	}
+	if code, _, errOut := runCLI(t, "approve", "--approval", appr); code != cli.ExitOK {
+		t.Fatalf("approve: exit %d\n%s", code, errOut)
+	}
+	code, out, errOut = runCLI(t, "run", "--run", "r1")
+	if code != cli.ExitOK {
+		t.Fatalf("run: exit %d\n%s\n%s", code, out, errOut)
+	}
+	if !strings.Contains(out, "completed") {
+		t.Fatalf("run must complete:\n%s", out)
+	}
+}
+
+func TestE2EFullRun(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	setE2E(t, "APPROVE")
+	planApproveRun(t, dir)
+
+	code, out, _ := runCLI(t, "status", "--run", "r1", "--json")
+	if code != cli.ExitOK {
+		t.Fatalf("status: exit %d", code)
+	}
+	var rep map[string]any
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("status json: %v", err)
+	}
+	if rep["status"] != "completed" {
+		t.Fatalf("status: %v", rep["status"])
+	}
+	tasks, _ := rep["tasks"].([]any)
+	if len(tasks) != 1 {
+		t.Fatalf("tasks: %v", rep["tasks"])
+	}
+	task := tasks[0].(map[string]any)
+	if task["status"] != "approved" {
+		t.Fatalf("task: %v", task)
+	}
+	if ev, _ := task["requirement_evidence"].([]any); len(ev) == 0 {
+		t.Fatalf("task must carry requirement evidence: %v", task)
+	}
+	if code, out, _ := runCLI(t, "tasks", "--run", "r1"); code != cli.ExitOK || !strings.Contains(out, "approved") {
+		t.Fatalf("tasks: exit %d\n%s", code, out)
+	}
+	if code, out, _ := runCLI(t, "logs", "--run", "r1"); code != cli.ExitOK || !strings.Contains(out, "run.completed") {
+		t.Fatalf("logs: exit %d\n%s", code, out)
+	}
+	code, out, _ = runCLI(t, "report", "--run", "r1", "--format", "json")
+	if code != cli.ExitOK {
+		t.Fatalf("report: exit %d", code)
+	}
+	var report map[string]any
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("report json: %v", err)
+	}
+	reqs, _ := report["requirements"].([]any)
+	if len(reqs) != 1 {
+		t.Fatalf("requirements: %v", report["requirements"])
+	}
+	if len(reqs[0].(map[string]any)["covered_by"].([]any)) == 0 {
+		t.Fatalf("FR-01 must be covered: %v", reqs[0])
+	}
+	if code, _, _ := runCLI(t, "report", "--run", "r1", "--out", "rep.md"); code != cli.ExitOK {
+		t.Fatalf("report file: exit %d", code)
+	}
+	raw, err := os.ReadFile("rep.md")
+	if err != nil || !strings.Contains(string(raw), "FR-01") {
+		t.Fatalf("report file: %v", err)
+	}
+}
+
+func TestRejectCancelsRun(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	setE2E(t, "APPROVE")
+	_ = dir
+	code, out, _ := runCLI(t, "plan", "--prd", "prd.md", "--run", "r1", "--json")
+	if code != cli.ExitNeedsHuman {
+		t.Fatalf("plan: exit %d\n%s", code, out)
+	}
+	var planned map[string]any
+	_ = json.Unmarshal([]byte(out), &planned)
+	appr, _ := planned["approval"].(string)
+	if code, _, _ := runCLI(t, "reject", "--approval", appr, "--reason", "nope"); code != cli.ExitOK {
+		t.Fatal("reject must succeed")
+	}
+	if code, _, _ := runCLI(t, "run", "--run", "r1"); code == cli.ExitOK {
+		t.Fatal("run on a cancelled run must fail")
+	}
+}
+
+func TestSkipFlow(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	setE2E(t, "APPROVE")
+	_ = dir
+	code, out, _ := runCLI(t, "plan", "--prd", "prd.md", "--run", "r1", "--json")
+	if code != cli.ExitNeedsHuman {
+		t.Fatalf("plan: exit %d", code)
+	}
+	var planned map[string]any
+	_ = json.Unmarshal([]byte(out), &planned)
+	if code, _, _ := runCLI(t, "approve", "--approval", planned["approval"].(string)); code != cli.ExitOK {
+		t.Fatal("approve plan must succeed")
+	}
+	code, out, _ = runCLI(t, "tasks", "--run", "r1", "--json")
+	if code != cli.ExitOK {
+		t.Fatalf("tasks: exit %d", code)
+	}
+	var tasks []map[string]any
+	if err := json.Unmarshal([]byte(out), &tasks); err != nil || len(tasks) != 1 {
+		t.Fatalf("tasks: %v %v", err, out)
+	}
+	code, out, _ = runCLI(t, "skip", "--run", "r1", "--task", tasks[0]["id"].(string), "--reason", "deferred", "--json")
+	if code != cli.ExitNeedsHuman {
+		t.Fatalf("skip: exit %d\n%s", code, out)
+	}
+	var skipped map[string]any
+	_ = json.Unmarshal([]byte(out), &skipped)
+	if code, _, _ := runCLI(t, "approve", "--approval", skipped["approval"].(string)); code != cli.ExitOK {
+		t.Fatal("approve skip must succeed")
+	}
+	if code, out, _ := runCLI(t, "run", "--run", "r1"); code != cli.ExitOK {
+		t.Fatalf("run with skipped task must complete: exit %d\n%s", code, out)
+	}
+}
+
+func TestPauseResume(t *testing.T) {
+	fake := buildFakeCLI(t)
+	initWs(t, fake)
+	setE2E(t, "APPROVE")
+	code, out, _ := runCLI(t, "plan", "--prd", "prd.md", "--run", "r1", "--json")
+	if code != cli.ExitNeedsHuman {
+		t.Fatalf("plan: exit %d", code)
+	}
+	var planned map[string]any
+	_ = json.Unmarshal([]byte(out), &planned)
+	if code, _, _ := runCLI(t, "approve", "--approval", planned["approval"].(string)); code != cli.ExitOK {
+		t.Fatal("approve must succeed")
+	}
+	// Pausing a ready run is refused: nothing is executing.
+	if code, _, _ := runCLI(t, "pause", "--run", "r1"); code == cli.ExitOK {
+		t.Fatal("pause on a ready run must fail")
+	}
+	// Simulate an in-flight run, then drive pause/resume via CLI.
+	openRun(t, func(db *storage.DB, ctx context.Context) {
+		if err := orchestrator.StartRun(ctx, db, "r1",
+			orchestrator.Limits{MaxAttempts: 10, MaxReplans: 3, MaxWallSeconds: 3600},
+			"eng", "owner", "corr"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code, _, _ := runCLI(t, "pause", "--run", "r1"); code != cli.ExitOK {
+		t.Fatal("pause must succeed")
+	}
+	if code, _, _ := runCLI(t, "run", "--run", "r1"); code != cli.ExitNeedsHuman {
+		t.Fatalf("run on a paused run must signal human: exit %d", code)
+	}
+	if code, _, _ := runCLI(t, "resume", "--run", "r1"); code != cli.ExitOK {
+		t.Fatal("resume must succeed")
+	}
+	if code, out, _ := runCLI(t, "run", "--run", "r1"); code != cli.ExitOK {
+		t.Fatalf("run after resume must complete: exit %d\n%s", code, out)
+	}
+}
+
+func TestReplanFlow(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	setE2E(t, "REPLAN")
+	_ = dir
+	code, out, _ := runCLI(t, "plan", "--prd", "prd.md", "--run", "r1", "--json")
+	if code != cli.ExitNeedsHuman {
+		t.Fatalf("plan: exit %d", code)
+	}
+	var planned map[string]any
+	_ = json.Unmarshal([]byte(out), &planned)
+	if code, _, _ := runCLI(t, "approve", "--approval", planned["approval"].(string)); code != cli.ExitOK {
+		t.Fatal("approve must succeed")
+	}
+	code, out, _ = runCLI(t, "run", "--run", "r1")
+	if code != cli.ExitNeedsHuman {
+		t.Fatalf("run ending in replan approval must signal human: exit %d\n%s", code, out)
+	}
+	code, out, _ = runCLI(t, "report", "--run", "r1", "--format", "json")
+	if code != cli.ExitOK {
+		t.Fatalf("report: exit %d", code)
+	}
+	var rep map[string]any
+	_ = json.Unmarshal([]byte(out), &rep)
+	pending, _ := rep["pending_approvals"].([]any)
+	if len(pending) != 1 {
+		t.Fatalf("replan must leave one pending approval: %s", out)
+	}
+	setE2E(t, "APPROVE")
+	if code, _, _ := runCLI(t, "approve", "--approval", pending[0].(map[string]any)["id"].(string)); code != cli.ExitOK {
+		t.Fatal("approve replan must succeed")
+	}
+	if code, out, _ := runCLI(t, "run", "--run", "r1"); code != cli.ExitOK {
+		t.Fatalf("run after replan approval must complete: exit %d\n%s", code, out)
+	}
+}
+
+func TestHelpAndUnknown(t *testing.T) {
+	if code, out, _ := runCLI(t, "help"); code != cli.ExitOK || !strings.Contains(out, "Usage") {
+		t.Fatalf("help: exit %d\n%s", code, out)
+	}
+	if code, _, _ := runCLI(t, "nope"); code == cli.ExitOK {
+		t.Fatal("unknown command must fail")
+	}
+	if code, _, _ := runCLI(t, "report", "--run", "missing"); code == cli.ExitOK {
+		t.Fatal("report on missing run must fail")
+	}
+}
+
+func TestExampleConfigMatchesCanonical(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := os.ReadFile(filepath.Join(root, "config", "orchestrator.example.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(canonical) != string(cli.ExampleConfig()) {
+		t.Fatal("internal/cli/example.yaml drifted from config/orchestrator.example.yaml")
+	}
+}

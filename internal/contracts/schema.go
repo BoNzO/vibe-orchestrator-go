@@ -51,6 +51,23 @@ func schemas() (map[string]*jsonschema.Schema, error) {
 	return compiled, compileErr
 }
 
+// SchemaText returns the embedded JSON schema document for one agent
+// contract ("plan", "developer" or "review"). CLIs materialize these
+// next to the workspace so agents can read the file the prompts point
+// at; the bytes always match the schemas validation enforces.
+func SchemaText(name string) ([]byte, error) {
+	switch name {
+	case "plan", "developer", "review":
+	default:
+		return nil, fmt.Errorf("contracts: unknown schema %q", name)
+	}
+	data, err := schemaFS.ReadFile("schema/" + name + ".schema.json")
+	if err != nil {
+		return nil, fmt.Errorf("contracts: read %s schema: %w", name, err)
+	}
+	return data, nil
+}
+
 // checkSchema validates raw JSON against the named embedded schema.
 // Numbers decode as float64; the schemas use integer/minimum accordingly.
 func checkSchema(name string, data []byte) error {

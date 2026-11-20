@@ -1,12 +1,11 @@
 package main
 
 import (
-	"fmt"
+	"os"
 
-	"github.com/BoNzO/vibe-boilerplate-go/internal/health"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/cli"
 )
 
 func main() {
-	h := health.Check(0)
-	fmt.Printf("ok=%v runtime=%s ts=%d\n", h.OK, h.Runtime, h.TS)
+	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 }

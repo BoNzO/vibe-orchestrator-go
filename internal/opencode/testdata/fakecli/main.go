@@ -32,6 +32,14 @@ func main() {
 	emit := func(format string, args ...any) {
 		fmt.Printf(format+"\n", args...)
 	}
+	// E2E mode dispatches on the prompt filename so one binary can play
+	// every role of a full run: plan.md answers the plan, task-*.md
+	// implements one task (writing FAKECLI_WRITE), review-*.md answers
+	// the review. Texts come from FAKECLI_PLAN / FAKECLI_REVIEW so tests
+	// control the documents without touching the code.
+	if os.Getenv("FAKECLI_E2E") == "1" && e2eRun(emit, session, ts) {
+		return
+	}
 	stepStart := fmt.Sprintf(`{"type":"step_start","timestamp":%d,"sessionID":%q,"part":{"id":"prt_1","sessionID":%q,"messageID":"msg_1","type":"step-start"}}`, ts, session, session)
 	finish := func(reason string) string {
 		return fmt.Sprintf(`{"type":"step_finish","timestamp":%d,"sessionID":%q,"part":{"id":"prt_9","sessionID":%q,"messageID":"msg_2","type":"step-finish","reason":%q,"cost":0.002,"tokens":{"input":10,"output":5,"reasoning":0,"cache":{"read":0,"write":0}}}}`, ts, session, session, reason)
@@ -118,5 +126,123 @@ func main() {
 		emit("%s", stepStart)
 		emit("%s", textEv)
 		emit("%s", finish("stop"))
+	}
+}
+
+// e2ePrompt extracts the prompt filename from the CLI message argv. The
+// orchestrator passes "Read and follow the instructions in <path> ...",
+// so the path is the argv token ending in .md.
+func e2ePrompt() string {
+	for _, a := range os.Args {
+		for _, tok := range strings.Fields(a) {
+			tok = strings.TrimRight(tok, ".,;:")
+			if strings.HasSuffix(tok, ".md") {
+				if i := strings.LastIndex(tok, "/"); i >= 0 {
+					return tok[i+1:]
+				}
+				return tok
+			}
+		}
+	}
+	return ""
+}
+
+// e2eTaskID parses task-<id>-<n>.md and review-<id>-<n>.md filenames.
+// Namespaced ids never contain dots, so the last dash-separated number
+// is the attempt counter.
+func e2eTaskID(base, prefix string) (id, n string, ok bool) {
+	rest, ok := strings.CutPrefix(base, prefix)
+	if !ok || !strings.HasSuffix(rest, ".md") {
+		return "", "", false
+	}
+	rest = strings.TrimSuffix(rest, ".md")
+	i := strings.LastIndex(rest, "-")
+	if i < 0 {
+		return "", "", false
+	}
+	for _, c := range rest[i+1:] {
+		if c < '0' || c > '9' {
+			return "", "", false
+		}
+	}
+	return rest[:i], rest[i+1:], true
+}
+
+// e2eRun answers one agent call of a hermetic end-to-end run. It
+// reports whether it handled the invocation.
+func e2eRun(emit func(string, ...any), session string, ts int64) bool {
+	base := e2ePrompt()
+	if base == "" {
+		return false
+	}
+	stepStart := func() string {
+		return `{"type":"step_start","timestamp":` + strconv.FormatInt(ts, 10) +
+			`,"sessionID":` + strconv.Quote(session) + `,"part":{"id":"prt_1","sessionID":` +
+			strconv.Quote(session) + `,"messageID":"msg_1","type":"step-start"}}`
+	}
+	finish := `{"type":"step_finish","timestamp":` + strconv.FormatInt(ts, 10) +
+		`,"sessionID":` + strconv.Quote(session) + `,"part":{"id":"prt_9","sessionID":` +
+		strconv.Quote(session) + `,"messageID":"msg_2","type":"step-finish","reason":"stop",` +
+		`"cost":0.002,"tokens":{"input":10,"output":5,"reasoning":0,"cache":{"read":0,"write":0}}}}`
+	textEv := func(text string) string {
+		return `{"type":"text","timestamp":` + strconv.FormatInt(ts, 10) +
+			`,"sessionID":` + strconv.Quote(session) + `,"part":{"id":"prt_3","sessionID":` +
+			strconv.Quote(session) + `,"messageID":"msg_2","type":"text","text":` +
+			strconv.Quote(text) + `}}`
+	}
+	switch {
+	case base == "plan.md":
+		emit("%s", stepStart())
+		emit("%s", textEv(os.Getenv("FAKECLI_PLAN")))
+		emit("%s", finish)
+		return true
+	case strings.HasPrefix(base, "review-"):
+		task, _, ok := e2eTaskID(base, "review-")
+		if !ok {
+			return false
+		}
+		// The verdict and the requirement evidence come from the
+		// environment, but the task id comes from the prompt filename:
+		// static text could never match namespaced runtime task ids.
+		verdict := os.Getenv("FAKECLI_REVIEW_VERDICT")
+		if verdict == "" {
+			verdict = "APPROVE"
+		}
+		evidence := os.Getenv("FAKECLI_REVIEW_EVIDENCE")
+		if evidence == "" {
+			evidence = "{}"
+		}
+		doc := `{"schema_version":1,"task_id":` + strconv.Quote(task) +
+			`,"verdict":` + strconv.Quote(verdict) + `,"findings":[],` +
+			`"requirement_evidence":` + evidence +
+			`,"rationale":"e2e ` + verdict + `"}`
+		emit("%s", stepStart())
+		emit("%s", textEv(doc))
+		emit("%s", finish)
+		return true
+	case strings.HasPrefix(base, "task-"):
+		task, n, ok := e2eTaskID(base, "task-")
+		if !ok {
+			return false
+		}
+		file := os.Getenv("FAKECLI_WRITE")
+		if file == "" {
+			file = "e2e.txt"
+		}
+		// Content varies per attempt so a retry produces a worktree
+		// diff instead of an empty change set.
+		if err := os.WriteFile(file, []byte("e2e attempt "+n+"\n"), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "fake: write:", err)
+			os.Exit(1)
+		}
+		doc := `{"schema_version":1,"task_id":` + strconv.Quote(task) +
+			`,"summary":"e2e wrote file","changed_files":[` + strconv.Quote(file) +
+			`],"tests_claimed":[],"open_issues":[],"session_id":` + strconv.Quote(session) + `}`
+		emit("%s", stepStart())
+		emit("%s", textEv(doc))
+		emit("%s", finish)
+		return true
+	default:
+		return false
 	}
 }

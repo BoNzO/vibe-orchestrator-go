@@ -277,30 +277,9 @@ func EnsureBudget(ctx context.Context, db *storage.DB, runID string, lim Limits)
 func RunUsage(ctx context.Context, db *storage.DB, runID string) (Usage, error) {
 	var u Usage
 	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		n, err := db.CountRunAttempts(ctx, conn, runID)
-		if err != nil {
-			return err
-		}
-		u.Attempts = n
-		versions, err := db.CountPlanVersions(ctx, conn, runID)
-		if err != nil {
-			return err
-		}
-		if versions > 0 {
-			u.Replans = versions - 1
-		}
-		run, err := db.GetRun(ctx, conn, runID)
-		if err != nil {
-			return err
-		}
-		created, err := time.Parse(time.RFC3339Nano, run.CreatedAt)
-		if err != nil {
-			return fmt.Errorf("orchestrator: run %s has an unreadable creation time: %w", runID, err)
-		}
-		if wall := db.Now().Sub(created); wall > 0 {
-			u.WallSecs = int64(wall / time.Second)
-		}
-		return nil
+		var err error
+		u, err = usageInTx(ctx, db, conn, runID)
+		return err
 	})
 	if err != nil {
 		return u, err

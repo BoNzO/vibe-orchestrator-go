@@ -1,0 +1,334 @@
+package cli
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/gates"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+)
+
+type globalOpts struct {
+	config string
+	json   bool
+}
+
+func (c *command) globals(fs *flag.FlagSet, o *globalOpts) {
+	fs.StringVar(&o.config, "config", "vibe.yaml", "config file")
+	fs.BoolVar(&o.json, "json", false, "machine-readable output")
+}
+
+func absWorkspace() (string, error) {
+	ws, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(ws)
+}
+
+func loadConfig(configPath string) (ws string, cfg contracts.Config, absCfg string, err error) {
+	ws, err = absWorkspace()
+	if err != nil {
+		return "", cfg, "", err
+	}
+	if configPath == "" {
+		configPath = "vibe.yaml"
+	}
+	if !filepath.IsAbs(configPath) {
+		configPath = filepath.Join(ws, configPath)
+	}
+	cfg, err = contracts.LoadConfig(configPath)
+	if err != nil {
+		return "", cfg, "", err
+	}
+	return ws, cfg, configPath, nil
+}
+
+// cmdInit creates vibe.yaml and the .vibe layout. It never overwrites:
+// re-running init on an initialized workspace is an error, never a
+// silent reset, so checked-in configuration cannot vanish.
+func (c *command) cmdInit(args []string) int {
+	var o globalOpts
+	if _, ok := c.parseFlags("init", "", args, func(fs *flag.FlagSet) { c.globals(fs, &o) }); !ok {
+		return ExitError
+	}
+	ws, err := absWorkspace()
+	if err != nil {
+		return c.fail("workspace: %v", err)
+	}
+	target := o.config
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(ws, target)
+	}
+	if _, err := os.Stat(target); err == nil {
+		return c.fail("config %s exists: init never overwrites", target)
+	}
+	vibeDir := filepath.Join(ws, ".vibe")
+	if _, err := os.Stat(vibeDir); err == nil {
+		return c.fail(".vibe exists: workspace already initialized")
+	}
+	if err := os.WriteFile(target, exampleConfig, 0o600); err != nil {
+		return c.fail("write config: %v", err)
+	}
+	for _, dir := range []string{vibeDir, filepath.Join(vibeDir, "runs")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return c.fail("create dir: %v", err)
+		}
+	}
+	// Run artifacts must never leak into the worktree diff the gates
+	// validate: ignore everything under .vibe with a file init owns.
+	if err := os.WriteFile(filepath.Join(vibeDir, ".gitignore"), []byte("*\n"), 0o600); err != nil {
+		return c.fail("write ignore: %v", err)
+	}
+	if _, err := ensureSchemas(ws); err != nil {
+		return c.fail("write schemas: %v", err)
+	}
+	fmt.Fprintf(c.out, "initialized: %s\n", target)
+	return ExitOK
+}
+
+// doctorCheck is one environment check with a stable name.
+type doctorCheck struct {
+	Name string `json:"name"`
+	OK   bool   `json:"ok"`
+	Info string `json:"info,omitempty"`
+}
+
+// cmdDoctor validates the config, probes OpenCode, and checks the repo
+// and the state database. Every check reports explicitly; nothing is
+// silently skipped.
+func (c *command) cmdDoctor(args []string) int {
+	var o globalOpts
+	if _, ok := c.parseFlags("doctor", "", args, func(fs *flag.FlagSet) { c.globals(fs, &o) }); !ok {
+		return ExitError
+	}
+	ctx := context.Background()
+	checks := []doctorCheck{}
+	fail := false
+	ws, cfg, cfgPath, cfgErr := loadConfig(o.config)
+	if cfgErr != nil {
+		checks = append(checks, doctorCheck{Name: "config", Info: cfgErr.Error()})
+	} else {
+		checks = append(checks, doctorCheck{Name: "config", OK: true, Info: cfgPath})
+	}
+	if cfgErr == nil {
+		if version, err := probeVersion(ctx, cfg.OpenCode.Executable); err != nil {
+			checks = append(checks, doctorCheck{Name: "opencode", Info: err.Error()})
+		} else {
+			checks = append(checks, doctorCheck{Name: "opencode", OK: true, Info: "version " + version})
+		}
+	}
+	if _, err := gates.CollectChanges(ws); err != nil {
+		checks = append(checks, doctorCheck{Name: "repo", Info: "not a git workspace: " + logging.Redact(err.Error())})
+	} else {
+		checks = append(checks, doctorCheck{Name: "repo", OK: true, Info: "git worktree readable"})
+	}
+	if cfgErr == nil {
+		dbPath := cfg.Storage.Path
+		if !filepath.IsAbs(dbPath) {
+			dbPath = filepath.Join(ws, dbPath)
+		}
+		db, err := storage.Open(dbPath, clock.System{})
+		if err != nil {
+			checks = append(checks, doctorCheck{Name: "state", Info: err.Error()})
+		} else {
+			merr := db.Migrate(ctx)
+			_ = db.Close()
+			if merr != nil {
+				checks = append(checks, doctorCheck{Name: "state", Info: merr.Error()})
+			} else {
+				checks = append(checks, doctorCheck{Name: "state", OK: true, Info: dbPath})
+			}
+		}
+	}
+	for _, ch := range checks {
+		if !ch.OK {
+			fail = true
+		}
+	}
+	if o.json {
+		if code := c.emitJSON(checks); code != ExitOK {
+			return code
+		}
+	} else {
+		for _, ch := range checks {
+			mark := "ok"
+			if !ch.OK {
+				mark = "FAIL"
+			}
+			if ch.Info != "" {
+				fmt.Fprintf(c.out, "%s %s: %s\n", mark, ch.Name, ch.Info)
+			} else {
+				fmt.Fprintf(c.out, "%s %s\n", mark, ch.Name)
+			}
+		}
+	}
+	if fail {
+		return ExitError
+	}
+	return ExitOK
+}
+
+// cmdPlan snapshots the PRD and generates the plan via X. When the plan
+// needs a human decision the approval id is printed and the exit code
+// signals it (2), so scripts can branch without parsing text.
+func (c *command) cmdPlan(args []string) int {
+	var o globalOpts
+	var prdPath, runID, corr string
+	fs, ok := c.parseFlags("plan", "", args, func(fs *flag.FlagSet) {
+		c.globals(fs, &o)
+		fs.StringVar(&prdPath, "prd", "", "PRD markdown file (required)")
+		fs.StringVar(&runID, "run", "", "run id (required)")
+		fs.StringVar(&corr, "corr", "", "correlation id (default generated)")
+	})
+	if !ok {
+		return ExitError
+	}
+	_ = fs
+	if prdPath == "" || runID == "" {
+		return c.fail("plan requires --prd and --run")
+	}
+	ctx := context.Background()
+	ws, cfg, _, err := loadConfig(o.config)
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	raw, err := os.ReadFile(prdPath)
+	if err != nil {
+		return c.fail("read PRD: %v", err)
+	}
+	version, err := probeVersion(ctx, cfg.OpenCode.Executable)
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	db, st, err := c.setup(o.config)
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if corr == "" {
+		corr = newCorrID()
+	}
+	runDir := runDirFor(ws, runID)
+	res, err := orchestrator.PlanRun(ctx, db, opencode.FuncRunner(opencode.Run), orchestrator.PlanRequest{
+		RunID: runID, PRDMarkdown: string(raw), RunDir: runDir,
+		WorkspaceRoot: ws, Agent: cfg.Agents.Architect.Name,
+		Model: cfg.Agents.Architect.Model, Executable: cfg.OpenCode.Executable,
+		CLIVersion: version, SchemaRef: st.schemas["plan"],
+		Timeout:        time.Duration(cfg.OpenCode.Timeout),
+		MaxOutputBytes: cfg.OpenCode.MaxOutputBytes, Env: st.env,
+		RequireApproval: cfg.Execution.RequirePlanApproval, CorrelationID: corr,
+	})
+	if err != nil {
+		return c.fail("%v", logging.Redact(err.Error()))
+	}
+	if o.json {
+		if code := c.emitJSON(map[string]any{
+			"run": runID, "plan_version": res.Version,
+			"plan_version_id": res.PlanVersionID, "approval": res.ApprovalID,
+			"tasks": res.Order,
+		}); code != ExitOK {
+			return code
+		}
+	} else {
+		fmt.Fprintf(c.out, "plan v%d ready: %d tasks\n", res.Version, len(res.Order))
+	}
+	if res.ApprovalID != "" {
+		if !o.json {
+			fmt.Fprintf(c.out, "approval pending: %s\n", res.ApprovalID)
+		}
+		return ExitNeedsHuman
+	}
+	return ExitOK
+}
+
+// cmdRunLoop drives the serial engine loop to a resting state.
+func (c *command) cmdRunLoop(args []string) int {
+	var o globalOpts
+	var runID, corr string
+	var maxIter int
+	fs, ok := c.parseFlags("run", "", args, func(fs *flag.FlagSet) {
+		c.globals(fs, &o)
+		fs.StringVar(&runID, "run", "", "run id (required)")
+		fs.StringVar(&corr, "corr", "", "correlation id (default generated)")
+		fs.IntVar(&maxIter, "max-iterations", orchestrator.DefaultLoopIterations, "loop backstop")
+	})
+	if !ok {
+		return ExitError
+	}
+	_ = fs
+	if runID == "" {
+		return c.fail("run requires --run")
+	}
+	ctx := context.Background()
+	ws, cfg, _, err := loadConfig(o.config)
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	version, err := probeVersion(ctx, cfg.OpenCode.Executable)
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	db, st, err := c.setup(o.config)
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if corr == "" {
+		corr = newCorrID()
+	}
+	revAgent, revModel := "", ""
+	if cfg.Agents.Reviewer.Enabled != nil && *cfg.Agents.Reviewer.Enabled {
+		revAgent, revModel = cfg.Agents.Reviewer.Name, cfg.Agents.Reviewer.Model
+	}
+	res, err := orchestrator.Loop(ctx, db, opencode.FuncRunner(opencode.Run), orchestrator.LoopConfig{
+		RunID: runID, RunDir: runDirFor(ws, runID), WorkspaceRoot: ws, WorkDir: ws,
+		Executable: cfg.OpenCode.Executable, CLIVersion: version,
+		ArchitectAgent: cfg.Agents.Architect.Name, ArchitectModel: cfg.Agents.Architect.Model,
+		DeveloperAgent: cfg.Agents.Developer.Name, DeveloperModel: cfg.Agents.Developer.Model,
+		ReviewerAgent: revAgent, ReviewerModel: revModel,
+		ReviewerEnabled: revAgent != "",
+		Env:             st.env, GateCommand: cfg.Execution.QualityGateCommand,
+		SchemaPlan: st.schemas["plan"], SchemaDeveloper: st.schemas["developer"], SchemaReview: st.schemas["review"],
+		TimeoutAttempt: time.Duration(cfg.OpenCode.Timeout),
+		TimeoutGate:    orchestrator.DefaultGateTimeout,
+		TimeoutReview:  time.Duration(cfg.OpenCode.Timeout),
+		TimeoutPlan:    orchestrator.DefaultPlannerTimeout,
+		MaxOutputBytes: cfg.OpenCode.MaxOutputBytes,
+		MaxAttempts:    cfg.Execution.MaxAttemptsPerTask,
+		MaxReplans:     cfg.Execution.MaxReplans,
+		MaxWallSeconds: int64(time.Duration(cfg.Execution.MaxWallTime) / time.Second),
+		MaxIterations:  maxIter, CorrelationID: corr,
+	})
+	if err != nil {
+		return c.fail("%v", logging.Redact(err.Error()))
+	}
+	if o.json {
+		if code := c.emitJSON(map[string]any{
+			"run": res.RunStatus, "completed": res.Completed,
+			"approval_pending": res.ApprovalPending, "iterations": res.Iterations,
+			"reason": res.Reason,
+		}); code != ExitOK {
+			return code
+		}
+	} else {
+		fmt.Fprintf(c.out, "run %s after %d iterations: %s\n", res.RunStatus, res.Iterations, res.Reason)
+	}
+	switch {
+	case res.Completed:
+		return ExitOK
+	case res.ApprovalPending || res.RunStatus == "paused" || res.RunStatus == "awaiting_human":
+		return ExitNeedsHuman
+	default:
+		return ExitError
+	}
+}
