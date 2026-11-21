@@ -248,10 +248,28 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 		return false, err
 	}
 	skipPending := map[string]bool{}
+	var expiredSkips []string
 	for _, a := range pending {
-		if a.Kind == ApprovalKindSkip && a.Status == storage.ApprovalPending && a.TaskID != "" {
-			skipPending[a.TaskID] = true
+		if a.Kind != ApprovalKindSkip || a.Status != storage.ApprovalPending || a.TaskID == "" {
+			continue
 		}
+		// An expired decision can never be taken (DecideApproval and
+		// applySkipTask both refuse it), so treating it as pending parks
+		// the run forever. Expire it and stop for an explicit human
+		// decision instead; a fresh request is one command away.
+		if skipApprovalExpired(db, a) {
+			expiredSkips = append(expiredSkips, a.ID)
+			continue
+		}
+		skipPending[a.TaskID] = true
+	}
+	if len(expiredSkips) > 0 {
+		for _, id := range expiredSkips {
+			if err := db.ExpireApproval(ctx, db, id, ActorOrchestrator, "expired before a decision"); err != nil {
+				return false, err
+			}
+		}
+		return stopBlocked(ctx, db, cfg, "skip approval expired", out)
 	}
 	if len(skipPending) > 0 {
 		runnable := eligible[:0]
@@ -427,4 +445,18 @@ func blockRunReason(ctx context.Context, db *storage.DB, runID, reason, corrID s
 		log := loggerOrDiscard(nil).WithCorrelation(corrID)
 		log.Error("loop block failed", map[string]any{"run": runID, "block_error": err.Error()})
 	}
+}
+
+// skipApprovalExpired reports whether a pending skip decision can no
+// longer be taken. An unreadable expiry is corrupt state: treat it as
+// expired so the run stops loudly instead of parking forever.
+func skipApprovalExpired(db *storage.DB, a storage.Approval) bool {
+	if a.ExpiresAt == "" {
+		return false
+	}
+	expires, err := time.Parse(time.RFC3339Nano, a.ExpiresAt)
+	if err != nil {
+		return true
+	}
+	return !db.Now().Before(expires)
 }

@@ -244,7 +244,7 @@ func TestLoopDefersTaskWithPendingSkip(t *testing.T) {
 		return db.CreateApproval(ctx, conn, storage.Approval{
 			ID: "ap-skip", RunID: "run-1", TaskID: "t1", Kind: orchestrator.ApprovalKindSkip,
 			Payload: `{"task_id":"t1"}`, Risk: "low",
-			ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
+			ExpiresAt: db.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
 		})
 	}); err != nil {
 		t.Fatal(err)
@@ -324,5 +324,39 @@ func TestLoopBlocksReplanWithoutPRDSnapshot(t *testing.T) {
 	}
 	if out.RunStatus != string(orchestrator.RunBlocked) || out.Reason != "replan without PRD snapshot" {
 		t.Fatalf("missing PRD must block with a reason: %+v", out)
+	}
+}
+
+// I2/I8: an expired skip decision is undecidable (both DecideApproval and
+// applySkipTask refuse it). It must not park the run forever: the loop
+// expires it and blocks with an explicit reason.
+func TestLoopBlocksOnExpiredSkip(t *testing.T) {
+	t.Parallel()
+	db, ctx := setupEngineRun(t, "running", "ready")
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return db.CreateApproval(ctx, conn, storage.Approval{
+			ID: "ap-old", RunID: "run-1", TaskID: "t1", Kind: orchestrator.ApprovalKindSkip,
+			Payload: `{"task_id":"t1"}`, Risk: "low",
+			ExpiresAt: db.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := orchestrator.Loop(ctx, db, &queueStub{}, loopCfg("run-1", t.TempDir(), t.TempDir()))
+	if err != nil {
+		t.Fatalf("loop: %v", err)
+	}
+	if out.RunStatus != string(orchestrator.RunBlocked) || out.Reason != "skip approval expired" {
+		t.Fatalf("expired skip must block the run: %+v", out)
+	}
+	appr, err := db.GetApproval(ctx, db, "ap-old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if appr.Status != storage.ApprovalExpired {
+		t.Fatalf("approval status = %q, want expired", appr.Status)
+	}
+	if n, err := db.CountRunAttempts(ctx, db, "run-1"); err != nil || n != 0 {
+		t.Fatalf("no attempt may start: %d %v", n, err)
 	}
 }
