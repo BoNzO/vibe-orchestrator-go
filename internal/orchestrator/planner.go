@@ -312,11 +312,17 @@ func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner
 			return err
 		}
 		if n := len(runtimeTasks); p.maxAttempts > 0 && n > 0 {
-			// Raise (never lower) the run-level attempt cap so a replan
-			// with more tasks than the initial plan can still execute
-			// every task within its per-task budget. The budget stays
-			// decided at start for shrinking plans.
-			if err := db.BumpAttemptCap(ctx, conn, p.runID, int64(p.maxAttempts*n)); err != nil {
+			// The cap is a budget for work not yet done, so it grows
+			// additively: every plan version grants each of its tasks
+			// the full per-task allowance on top of the attempts
+			// already spent. A same-shape replan after the cap was
+			// consumed still executes, and the cap never shrinks.
+			// ADR-0016.
+			used, err := db.CountRunAttempts(ctx, conn, p.runID)
+			if err != nil {
+				return err
+			}
+			if err := db.BumpAttemptCap(ctx, conn, p.runID, int64(used+p.maxAttempts*n)); err != nil {
 				return err
 			}
 		}

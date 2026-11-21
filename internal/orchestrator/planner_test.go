@@ -882,3 +882,58 @@ func replanReq(runDir string) orchestrator.ReplanRequest {
 		CorrelationID: "corr-replan",
 	}
 }
+
+// The attempt cap is a budget for work not yet done. A replan that keeps
+// the same shape used to raise nothing, so a run that had already spent
+// its cap could never execute the replanned tasks.
+func TestReplanRaisesAttemptCapOnTopOfSpentAttempts(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := plannerDB(t)
+	runDir := t.TempDir()
+	req := plannerReq(runDir)
+	req.MaxAttempts = 3
+	if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, req); err != nil {
+		t.Fatal(err)
+	}
+	// The StartRun budget for the initial two-task plan.
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateBudget(ctx, conn, storage.Budget{RunID: "run-1", MaxAttempts: 6, MaxReplans: 3, MaxWallSeconds: 3600}); err != nil {
+			return err
+		}
+		return db.UpdateRun(ctx, conn, "run-1", "blocked", "", "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := db.ListTasks(ctx, db, "run-1")
+	if err != nil || len(tasks) != 2 {
+		t.Fatalf("list tasks: %v (%d tasks)", err, len(tasks))
+	}
+	// Four attempts already spent, two per task.
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		for i := 0; i < 4; i++ {
+			if _, err := conn.ExecContext(ctx,
+				`INSERT INTO attempts(id, run_id, task_id, n, status, lease_token, started_at) VALUES (?,?,?,?,?,?,?)`,
+				fmt.Sprintf("att-%d", i), "run-1", tasks[i%2].ID, i/2+1, "failed", 1,
+				"2026-01-01T00:00:00Z"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rreq := replanReq(runDir)
+	rreq.MaxAttempts = 3
+	rreq.MaxReplans = 3
+	if _, err := orchestrator.RequestReplan(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, rreq); err != nil {
+		t.Fatal(err)
+	}
+	b, err := db.GetBudget(ctx, db, "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.MaxAttempts != 10 {
+		t.Fatalf("replan must grant its allowance on top of spent attempts (4+6=10): %+v", b)
+	}
+}
