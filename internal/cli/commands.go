@@ -79,7 +79,7 @@ func (c *command) cmdInit(args []string) int {
 	if _, err := os.Stat(vibeDir); err == nil {
 		return c.fail(".vibe exists: workspace already initialized")
 	}
-	if err := os.WriteFile(target, exampleConfig, 0o600); err != nil {
+	if err := os.WriteFile(target, ExampleConfig(), 0o600); err != nil {
 		return c.fail("write config: %v", err)
 	}
 	for _, dir := range []string{vibeDir, filepath.Join(vibeDir, "runs")} {
