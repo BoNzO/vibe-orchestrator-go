@@ -360,3 +360,24 @@ func TestLoopBlocksOnExpiredSkip(t *testing.T) {
 		t.Fatalf("no attempt may start: %d %v", n, err)
 	}
 }
+
+// A run with no schedulable work and an unverifiable state must block
+// loudly instead of completing or erroring: finishOrBlock is the last
+// guard before completion, and its refusal branch is the one that has
+// to hold when a task dead-ended outside the scheduler.
+func TestLoopBlocksWhenNothingVerifiable(t *testing.T) {
+	t.Parallel()
+	workDir := initTaskRepo(t)
+	db, ctx := setupEngineRun(t, "running", "blocked")
+	out, err := orchestrator.Loop(ctx, db, &queueStub{}, loopCfg("run-1", t.TempDir(), workDir))
+	if err != nil {
+		t.Fatalf("loop: %v", err)
+	}
+	if out.RunStatus != string(orchestrator.RunBlocked) || out.Reason != "no eligible tasks" {
+		t.Fatalf("unverifiable run must block: %+v", out)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "blocked" {
+		t.Fatalf("run: %+v %v", run, err)
+	}
+}
