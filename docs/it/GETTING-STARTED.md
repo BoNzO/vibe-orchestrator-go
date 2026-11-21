@@ -228,9 +228,10 @@ richiede l'header bearer più una richiesta same-origin.
   piano, così modelli sbagliati o CLI assente emergono qui e non a
   metà run.
 - La pagina di dettaglio richiede gli skip di scope: scegli un task
-  pending, ready o blocked, imposta risk (default `scope`) e reason, e
-  decidi l'approvazione risultante in Approvals. L'engine parcheggia
-  invece di schedulare scope indeciso.
+  pending, ready o blocked, imposta risk (default `scope`) e una reason
+  opzionale, e decidi l'approvazione risultante in Approvals. Gli skip
+  chiesti qui usano sempre il TTL di default di 24 h; TTL custom solo
+  da CLI. L'engine parcheggia invece di schedulare scope indeciso.
 - La dashboard segue le run via server-sent events (con fallback a
   polling). Osserva e decide; **non** avvia le run — l'esecuzione è
   `vibe run` da CLI.

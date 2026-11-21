@@ -222,9 +222,10 @@ header plus a same-origin request.
   probe, repo, state database): check it before the first plan, as
   bad models or a missing CLI surface here instead of mid-run.
 - The run detail page requests scope skips: pick a pending, ready or
-  blocked task, set risk (default `scope`) and reason, and decide the
-  resulting approval in Approvals. The engine parks instead of
-  scheduling undecided scope.
+  blocked task, set risk (default `scope`) and an optional reason, and
+  decide the resulting approval in Approvals. Skips requested here
+  always use the default 24 h TTL; custom TTLs need the CLI. The
+  engine parks instead of scheduling undecided scope.
 - The dashboard follows runs over server-sent events (with polling
   fallback). It observes and decides; it does **not** start runs —
   execution is `vibe run` from the CLI.
