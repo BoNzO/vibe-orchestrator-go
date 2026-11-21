@@ -86,6 +86,15 @@ async function loadRun(id, version) {
     ap.appendChild(div);
   }
   if (!rep.pending_approvals.length) ap.textContent = "No pending approvals.";
+  const st = $("skip-task");
+  st.textContent = "";
+  for (const t of rep.tasks) {
+    if (t.status !== "pending" && t.status !== "ready" && t.status !== "blocked") continue;
+    const opt = document.createElement("option");
+    opt.value = t.id;
+    opt.textContent = t.id + " [" + t.status + "]";
+    st.appendChild(opt);
+  }
   const b = rep.budget;
   $("budget").textContent = b
     ? "attempts " + b.used_attempts + "/" + b.max_attempts +
@@ -146,6 +155,19 @@ $("btn-hold").addEventListener("click", async () => {
   } catch (e) { alert("hold failed: " + e.message); }
 });
 
+$("btn-skip").addEventListener("click", async () => {
+  const runID = activeRunID();
+  if (!runID) return;
+  const taskID = $("skip-task").value;
+  if (!taskID) { alert("request skip failed: pick a task"); return; }
+  try {
+    const res = await api("/api/v1/runs/" + encodeURIComponent(runID) + "/skip",
+      authed({ task_id: taskID, risk: $("skip-risk").value || "scope", reason: $("skip-reason").value || "", actor: "web" }));
+    await route();
+    $("skip-status").textContent = "skip requested: " + res.approval + " — decide it in Approvals above";
+  } catch (e) { alert("request skip failed: " + e.message); }
+});
+
 function addEvent(e) {
   const li = document.createElement("li");
   li.textContent = "#" + e.id + " " + e.type + " " + (e.task_id || "") + " " + e.payload_json;
@@ -191,7 +213,7 @@ function stopStream() {
 function clearRun() {
   state.run = null;
   state.lastEvent = 0;
-  for (const id of ["run-title", "run-meta", "tasks", "reqs", "approvals", "budget", "events", "settings"]) {
+  for (const id of ["run-title", "run-meta", "tasks", "reqs", "approvals", "budget", "events", "settings", "skip-status"]) {
     $(id).textContent = "";
   }
   $("btn-pause").disabled = true;

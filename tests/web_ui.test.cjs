@@ -124,3 +124,38 @@ test("create run refuses an empty PRD without any request", async () => {
   await assert.rejects(ui.elements.get("btn-create-run").listeners.click(), /PRD markdown is required/);
   assert.equal(requests.filter((r) => r.url === "/api/v1/runs").length, 1);
 });
+
+test("skip request posts the selected skippable task", async () => {
+  const requests = [];
+  const rep = {
+    run_id: "r1", status: "running", plan_version: 1, prd_hash: "hash", events: 1,
+    tasks: [
+      { id: "t1", title: "One", status: "ready", attempts: 0 },
+      { id: "t2", title: "Two", status: "approved", attempts: 1, last_verdict: "APPROVE", gate_green: true },
+      { id: "t3", title: "Three", status: "running", attempts: 1 },
+    ],
+    requirements: [], pending_approvals: [], budget: null,
+  };
+  const ui = dashboard("#/runs/r1", async (url, options) => {
+    requests.push({ url, options });
+    if (url === "/api/v1/runs/r1") return { ok: true, json: async () => rep };
+    if (url === "/api/v1/runs/r1/skip") {
+      const body = JSON.parse(options.body);
+      assert.equal(body.task_id, "t1");
+      assert.equal(body.risk, "low value");
+      assert.equal(body.reason, "dropped");
+      assert.equal(body.actor, "web");
+      return { ok: true, json: async () => ({ approval: "ap-7" }) };
+    }
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  const sel = ui.elements.get("skip-task");
+  assert.equal(sel.children.length, 1);
+  assert.equal(sel.children[0].value, "t1");
+  vm.runInContext(`$("skip-task").value = "t1"; $("skip-risk").value = "low value"; $("skip-reason").value = "dropped";`, ui.context);
+  await ui.elements.get("btn-skip").listeners.click();
+  const posts = requests.filter((r) => r.options?.method === "POST" && r.url.endsWith("/skip"));
+  assert.equal(posts.length, 1);
+  assert.match(ui.elements.get("skip-status").textContent, /ap-7/);
+});

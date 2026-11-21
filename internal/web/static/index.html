@@ -47,6 +47,17 @@
     <ul id="reqs"></ul>
     <h3>Approvals</h3>
     <div id="approvals"></div>
+    <h3>Request skip</h3>
+    <div class="row">
+      <label for="skip-task">Task</label>
+      <select id="skip-task"></select>
+      <label for="skip-risk">Risk</label>
+      <input id="skip-risk" type="text" value="scope">
+      <label for="skip-reason">Reason</label>
+      <input id="skip-reason" type="text" placeholder="why the scope is dropped">
+      <button id="btn-skip" type="button">Request skip</button>
+    </div>
+    <p id="skip-status" aria-live="polite"></p>
     <h3>Controls</h3>
     <div class="row">
       <button id="btn-pause" type="button">Pause</button>

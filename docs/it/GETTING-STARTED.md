@@ -223,6 +223,10 @@ richiede l'header bearer più una richiesta same-origin.
   un file `.md`, che riempie solo la casella) con un id di run
   opzionale — vuoto significa generato dal server. Creare una run la
   pianifica soltanto.
+- La pagina di dettaglio richiede gli skip di scope: scegli un task
+  pending, ready o blocked, imposta risk (default `scope`) e reason, e
+  decidi l'approvazione risultante in Approvals. L'engine parcheggia
+  invece di schedulare scope indeciso.
 - La dashboard segue le run via server-sent events (con fallback a
   polling). Osserva e decide; **non** avvia le run — l'esecuzione è
   `vibe run` da CLI.

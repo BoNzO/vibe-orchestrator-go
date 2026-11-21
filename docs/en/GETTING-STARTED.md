@@ -218,6 +218,10 @@ header plus a same-origin request.
 - The overview page creates runs: paste PRD markdown (or load a `.md`
   file, which only fills the box) with an optional run id — empty
   means the server generates one. Creating a run only plans it.
+- The run detail page requests scope skips: pick a pending, ready or
+  blocked task, set risk (default `scope`) and reason, and decide the
+  resulting approval in Approvals. The engine parks instead of
+  scheduling undecided scope.
 - The dashboard follows runs over server-sent events (with polling
   fallback). It observes and decides; it does **not** start runs —
   execution is `vibe run` from the CLI.
