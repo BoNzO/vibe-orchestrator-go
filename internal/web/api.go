@@ -10,6 +10,7 @@ import (
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/fsx"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/gates"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
@@ -20,6 +21,7 @@ import (
 func (s *Server) routes() {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", s.handleHealth)
+	m.HandleFunc("GET /api/v1/doctor", s.handleDoctor)
 	m.HandleFunc("GET /api/v1/runs", s.handleRuns)
 	m.HandleFunc("POST /api/v1/runs", s.mutate(s.handleCreateRun))
 	m.HandleFunc("GET /api/v1/runs/{id}", s.handleRun)
@@ -48,6 +50,47 @@ func (s *Server) corrID() string {
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// doctorCheck is one pre-flight probe for the dashboard. Names mirror
+// the CLI doctor checks: same names, same meaning.
+type doctorCheck struct {
+	Name string `json:"name"`
+	OK   bool   `json:"ok"`
+	Info string `json:"info"`
+}
+
+// handleDoctor is the read-only pre-flight panel: config validity,
+// OpenCode reachability, repo readability and state-database liveness.
+// It runs no agents and changes nothing, so like all reads it needs no
+// auth on loopback.
+func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	checks := []doctorCheck{
+		// The server only starts on a validated config (the CLI owns
+		// loading), so reaching this handler proves that check.
+		{Name: "config", OK: true, Info: "validated at startup"},
+	}
+	if version, err := opencode.ProbeVersion(ctx, s.cfg.OpenCode.Executable); err != nil {
+		checks = append(checks, doctorCheck{Name: "opencode", Info: "probe: " + logging.Redact(err.Error())})
+	} else if err := opencode.CheckSupported(version); err != nil {
+		checks = append(checks, doctorCheck{Name: "opencode", Info: err.Error()})
+	} else {
+		checks = append(checks, doctorCheck{Name: "opencode", OK: true, Info: "version " + version})
+	}
+	if _, err := gates.CollectChanges(s.workspace); err != nil {
+		checks = append(checks, doctorCheck{Name: "repo", Info: "not a git workspace: " + logging.Redact(err.Error())})
+	} else {
+		checks = append(checks, doctorCheck{Name: "repo", OK: true, Info: "git worktree readable"})
+	}
+	if err := s.db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return conn.QueryRowContext(ctx, "SELECT 1").Scan(new(int))
+	}); err != nil {
+		checks = append(checks, doctorCheck{Name: "state", Info: "database unreachable: " + logging.Redact(err.Error())})
+	} else {
+		checks = append(checks, doctorCheck{Name: "state", OK: true, Info: s.db.Path()})
+	}
+	writeJSON(w, http.StatusOK, checks)
 }
 
 type runSummary struct {

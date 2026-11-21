@@ -159,3 +159,22 @@ test("skip request posts the selected skippable task", async () => {
   assert.equal(posts.length, 1);
   assert.match(ui.elements.get("skip-status").textContent, /ap-7/);
 });
+
+test("pre-flight panel renders the doctor checks", async () => {
+  const requests = [];
+  const ui = dashboard("#/", async (url) => {
+    requests.push({ url });
+    if (url === "/api/v1/doctor") {
+      return { ok: true, json: async () => ([
+        { name: "config", ok: true, info: "validated at startup" },
+        { name: "opencode", ok: false, info: "probe: missing" },
+      ]) };
+    }
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  await ui.elements.get("btn-doctor").listeners.click();
+  assert.equal(requests.filter((r) => r.url === "/api/v1/doctor").length, 1);
+  const items = ui.elements.get("doctor").children.map((li) => li.textContent);
+  assert.deepEqual(items, ["ok config — validated at startup", "FAIL opencode — probe: missing"]);
+});

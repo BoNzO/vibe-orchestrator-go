@@ -218,6 +218,9 @@ header plus a same-origin request.
 - The overview page creates runs: paste PRD markdown (or load a `.md`
   file, which only fills the box) with an optional run id — empty
   means the server generates one. Creating a run only plans it.
+- The pre-flight panel mirrors `vibe doctor` (config, OpenCode
+  probe, repo, state database): check it before the first plan, as
+  bad models or a missing CLI surface here instead of mid-run.
 - The run detail page requests scope skips: pick a pending, ready or
   blocked task, set risk (default `scope`) and reason, and decide the
   resulting approval in Approvals. The engine parks instead of

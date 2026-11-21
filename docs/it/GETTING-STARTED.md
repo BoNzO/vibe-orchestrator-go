@@ -223,6 +223,10 @@ richiede l'header bearer più una richiesta same-origin.
   un file `.md`, che riempie solo la casella) con un id di run
   opzionale — vuoto significa generato dal server. Creare una run la
   pianifica soltanto.
+- Il pannello pre-volo rispecchia `vibe doctor` (config, sonda
+  OpenCode, repo, database di stato): controllalo prima del primo
+  piano, così modelli sbagliati o CLI assente emergono qui e non a
+  metà run.
 - La pagina di dettaglio richiede gli skip di scope: scegli un task
   pending, ready o blocked, imposta risk (default `scope`) e reason, e
   decidi l'approvazione risultante in Approvals. L'engine parcheggia

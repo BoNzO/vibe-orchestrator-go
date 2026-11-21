@@ -9,7 +9,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -456,5 +458,75 @@ func TestCreateRunRejectsEmptyPRDAndBrokenCLI(t *testing.T) {
 	if code, data := do(t, "POST", brokenBase+"/api/v1/runs", testToken, "",
 		map[string]string{"run_id": "r3", "prd_markdown": "FR-01: test"}); code != http.StatusBadGateway {
 		t.Errorf("broken CLI: expected 502, got %d: %s", code, data)
+	}
+}
+
+func TestDoctorEndpoint(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("hermetic shell stub not available on Windows")
+	}
+	checksOf := func(base string) map[string]map[string]any {
+		t.Helper()
+		code, data := do(t, "GET", base+"/api/v1/doctor", "", "", nil)
+		if code != http.StatusOK {
+			t.Fatalf("doctor: expected 200, got %d: %s", code, data)
+		}
+		var checks []map[string]any
+		if err := json.Unmarshal(data, &checks); err != nil {
+			t.Fatalf("doctor: %v %s", err, data)
+		}
+		byName := map[string]map[string]any{}
+		for _, c := range checks {
+			byName[c["name"].(string)] = c
+		}
+		return byName
+	}
+
+	// The stock test config points at a missing CLI: the probe check
+	// must report the failure instead of the endpoint failing.
+	broken := checksOf(startServer(t, seedDB(t), testToken))
+	for _, name := range []string{"config", "opencode", "repo", "state"} {
+		if _, ok := broken[name]; !ok {
+			t.Fatalf("doctor: missing %q check: %v", name, broken)
+		}
+	}
+	if broken["opencode"]["ok"] == true {
+		t.Fatalf("doctor: missing CLI must not probe ok: %v", broken["opencode"])
+	}
+
+	// A stub CLI printing a supported version turns the probe green.
+	workspace := t.TempDir()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	if out, err := exec.Command("git", "init", "-q", workspace).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	stub := filepath.Join(workspace, "opencode-stub")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\necho 1.18.34\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig()
+	cfg.OpenCode.Executable = stub
+	srv, err := web.NewServer(seedDB(t), cfg, workspace, testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() { _ = srv.Serve(ctx, ln) }()
+	working := checksOf("http://" + ln.Addr().String())
+	if working["opencode"]["ok"] != true {
+		t.Fatalf("doctor: stub CLI 1.18.34 must probe ok: %v", working["opencode"])
+	}
+	for _, name := range []string{"config", "repo", "state"} {
+		if working[name]["ok"] != true {
+			t.Fatalf("doctor: %s must be ok: %v", name, working[name])
+		}
 	}
 }

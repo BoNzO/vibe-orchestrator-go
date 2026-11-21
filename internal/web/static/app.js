@@ -223,6 +223,19 @@ function clearRun() {
 
 $("back").addEventListener("click", (e) => { e.preventDefault(); location.hash = "#/"; });
 
+$("btn-doctor").addEventListener("click", async () => {
+  try {
+    const checks = await api("/api/v1/doctor");
+    const ul = $("doctor");
+    ul.textContent = "";
+    for (const c of checks) {
+      const li = document.createElement("li");
+      li.textContent = (c.ok ? "ok" : "FAIL") + " " + c.name + (c.info ? " — " + c.info : "");
+      ul.appendChild(li);
+    }
+  } catch (e) { alert("pre-flight check failed: " + e.message); }
+});
+
 // The file input only fills the textarea: the submit path below stays
 // the single way a run is created, so it is the only path tests pin.
 $("new-prd-file").addEventListener("change", () => {
