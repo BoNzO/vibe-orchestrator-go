@@ -62,9 +62,8 @@ type ReviewRequest struct {
 
 // ReviewOutcome is the evaluated outcome of reviewing one attempt.
 type ReviewOutcome struct {
-	Action    ReviewAction
-	AttemptID string
-	Reason    string
+	Action ReviewAction
+	Reason string
 }
 
 // BuildReviewPrompt renders the deterministic reviewer instructions. The
@@ -299,7 +298,6 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		return failReview(ctx, db, req, "supervisor run failed: "+logging.Redact(err.Error()))
 	}
 
-	out.AttemptID = req.AttemptID
 	switch xReview.Verdict {
 	case contracts.VerdictApprove:
 		if err := ApplyTaskApproval(ctx, db, req.TaskID, req.AttemptID, attemptN, req.SupervisorAgent, ActorOrchestrator, req.CorrelationID); err != nil {
@@ -344,7 +342,6 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 // is not a reworkable implementation problem.
 func failReview(ctx context.Context, db *storage.DB, req ReviewRequest, reason string) (ReviewOutcome, error) {
 	var out ReviewOutcome
-	out.AttemptID = req.AttemptID
 	out.Action = ReviewActionBlocked
 	out.Reason = reason
 	return out, blockTask(ctx, db, req, reason)
@@ -354,7 +351,6 @@ func failReview(ctx context.Context, db *storage.DB, req ReviewRequest, reason s
 // remains, and blocks it with an explicit reason once exhausted.
 func reworkOrBlock(ctx context.Context, db *storage.DB, req ReviewRequest, attemptN int, reason string) (ReviewOutcome, error) {
 	var out ReviewOutcome
-	out.AttemptID = req.AttemptID
 	out.Reason = reason
 	if attemptN >= req.MaxAttempts {
 		out.Action = ReviewActionBlocked
