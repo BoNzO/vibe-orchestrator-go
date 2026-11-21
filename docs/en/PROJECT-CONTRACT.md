@@ -10,10 +10,10 @@ to still contain placeholders.
 | # | Decision | Value in this project | Enforced by |
 |---|---|---|---|
 | S1 | Mandatory gate command, with no skippable step | `make check` (format, build, vet, golangci-lint, staticcheck, deadcode, docs contract, UI tests, `-race`, coverage ratchet, gitleaks, govulncheck) | `scripts/check`, CI runs the same script |
-| S2 | Pinned toolchain (same locally and in CI) | Go 1.27, golangci-lint v2.15.0, staticcheck 2026.2.2 | `go.mod`, `Makefile` (`tools`), `.github/workflows/ci.yml` |
-| S3 | Invariants, each with a category and at least one existing test | 10 invariants, all eight categories covered | `docs/en/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
-| S4 | Coverage floor and ratchet policy | floor 78%, no production function at 0%, floor never decreases | `.quality/coverage-floor`, `scripts/check`, CI |
-| S5 | Accepted risks register | 8 documented tradeoffs, closed by definition | `docs/en/ACCEPTED-RISKS.md`, `TestQualityContract` |
+| S2 | Pinned toolchain (same locally and in CI) | Go 1.27 in CI (module requires 1.23), golangci-lint v2.15.0, staticcheck 2026.2.2 | `go.mod`, `Makefile` (`tools`), `.github/workflows/ci.yml` |
+| S3 | Invariants, each with a category and at least one existing test | 11 invariants, all eight categories covered | `docs/en/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
+| S4 | Coverage floor and ratchet policy | floor 79%, no production function at 0%, floor never decreases | `.quality/coverage-floor`, `scripts/check`, CI |
+| S5 | Accepted risks register | 9 documented tradeoffs, closed by definition | `docs/en/ACCEPTED-RISKS.md`, `TestQualityContract` |
 | S6 | Manual smoke procedure for what tests cannot cover | real-agent single-run procedure with triage | `docs/en/SMOKE.md` |
 | S7 | Review protocol (what counts as an actionable finding) | names a violated invariant and the test that should catch it, or reproduces a behaviour | `docs/en/PROJECT-CONTRACT.md` |
 | S8 | Freeze and exit criteria | feature freeze while invariants stay green; DoD requires a regression test | `docs/en/DOD.md`, `docs/en/ACCEPTED-RISKS.md` |

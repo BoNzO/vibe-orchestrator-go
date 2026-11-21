@@ -284,16 +284,15 @@ type invariantRowData struct {
 }
 
 type repoIndex struct {
-	funcs     map[string]bool
-	basenames map[string]bool
-	paths     map[string]bool
+	funcs map[string]bool
+	paths map[string]bool
 }
 
 // indexRepo collects every Test function and file path once, so an
 // invariant cannot name a test or a source file that does not exist.
 func indexRepo(t *testing.T, root string) repoIndex {
 	t.Helper()
-	idx := repoIndex{funcs: map[string]bool{}, basenames: map[string]bool{}, paths: map[string]bool{}}
+	idx := repoIndex{funcs: map[string]bool{}, paths: map[string]bool{}}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -311,7 +310,6 @@ func indexRepo(t *testing.T, root string) repoIndex {
 			return nil
 		}
 		idx.paths[rel] = true
-		idx.basenames[d.Name()] = true
 		if !strings.HasSuffix(p, "_test.go") {
 			return nil
 		}
@@ -344,11 +342,14 @@ func (i repoIndex) testExists(name string) bool {
 	return i.funcs[name]
 }
 
-// pathExists accepts a repository-relative path or a bare basename, so a
-// table can say gates/diff.go or internal/gates/diff.go.
+// pathExists resolves a repository-relative path, or the package-relative
+// form the tables use (`orchestrator/planner.go` for
+// `internal/orchestrator/planner.go`). It never falls back to a basename:
+// a basename match would accept the right filename in the wrong package,
+// which is exactly the reference rot the contract is meant to catch.
 func (i repoIndex) pathExists(tok string) bool {
 	tok = filepath.ToSlash(tok)
-	return i.paths[tok] || i.basenames[filepath.Base(tok)]
+	return i.paths[tok] || i.paths["internal/"+tok]
 }
 
 // parseInvariants reads the table and reports rows that look like an
@@ -572,5 +573,122 @@ func TestLiveWorkflowPinsCLI(t *testing.T) {
 	pinned := regexp.MustCompile(`(?m)^\s*run:\s+npm install -g opencode-ai@\d+\.\d+\.\d+\s*$`)
 	if !pinned.Match(b) {
 		t.Fatalf("live workflow must install a pinned opencode-ai version (opencode-ai@X.Y.Z)")
+	}
+}
+
+// contractValue returns the "Value in this project" cell of a decision row.
+func contractValue(t *testing.T, path, id string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if !strings.HasPrefix(line, "| "+id+" |") {
+			continue
+		}
+		cells := strings.Split(line, "|")
+		if len(cells) < 4 {
+			t.Fatalf("%s: malformed %s row: %s", path, id, line)
+		}
+		return strings.TrimSpace(cells[3])
+	}
+	t.Fatalf("%s: no %s row", path, id)
+	return ""
+}
+
+// countTableRows counts body rows of the first markdown table (header and
+// separator excluded).
+func countTableRows(t *testing.T, path string) int {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	n := 0
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "|") {
+			continue
+		}
+		if strings.HasPrefix(line, "|---") || strings.HasPrefix(line, "| ---") {
+			continue
+		}
+		// Skip the header: the first cell after the leading pipe is a
+		// label, not data. Rows are counted only once a separator was seen.
+		n++
+	}
+	// The table starts with one header row.
+	if n > 0 {
+		n--
+	}
+	return n
+}
+
+// The numbers in PROJECT-CONTRACT.md are part of the contract. A table
+// that says ten invariants and a floor of 78 while the repo has eleven
+// and 79 is folklore, not enforcement.
+func TestProjectContractNumbers(t *testing.T) {
+	root := repoRoot(t)
+	floorRaw, err := os.ReadFile(filepath.Join(root, ".quality", "coverage-floor"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	floor := strings.TrimSpace(string(floorRaw))
+	makefile, err := os.ReadFile(filepath.Join(root, "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goVersion := regexp.MustCompile(`Go (\d+\.\d+)`)
+	golangci := regexp.MustCompile(`golangci-lint (v\d+\.\d+\.\d+)`)
+	staticcheck := regexp.MustCompile(`staticcheck (\d+\.\d+\.\d+)`)
+	invCount := regexp.MustCompile(`(\d+) (?:invariants|invarianti)`)
+	floorPct := regexp.MustCompile(`(?:floor|soglia) (\d+)%`)
+	riskCount := regexp.MustCompile(`(\d+) (?:documented tradeoffs|tradeoff documentati)`)
+
+	for _, lang := range []string{"en", "it"} {
+		doc := filepath.Join(root, "docs", lang, "PROJECT-CONTRACT.md")
+		s2, s3 := contractValue(t, doc, "S2"), contractValue(t, doc, "S3")
+		s4, s5 := contractValue(t, doc, "S4"), contractValue(t, doc, "S5")
+
+		if m := goVersion.FindStringSubmatch(s2); m == nil {
+			t.Errorf("%s S2: no Go version in %q", lang, s2)
+		} else if !strings.Contains(string(ci), `go-version: "`+m[1]+`"`) {
+			t.Errorf("%s S2: CI does not build with Go %s", lang, m[1])
+		}
+		if m := golangci.FindStringSubmatch(s2); m == nil {
+			t.Errorf("%s S2: no golangci-lint version in %q", lang, s2)
+		} else if !strings.Contains(string(makefile), "GOLANGCI_VERSION := "+m[1]) {
+			t.Errorf("%s S2: Makefile does not pin golangci-lint %s", lang, m[1])
+		}
+		if m := staticcheck.FindStringSubmatch(s2); m == nil {
+			t.Errorf("%s S2: no staticcheck version in %q", lang, s2)
+		} else if !strings.Contains(string(makefile), "STATICCHECK_VERSION := "+m[1]) {
+			t.Errorf("%s S2: Makefile does not pin staticcheck %s", lang, m[1])
+		}
+
+		rows, _ := parseInvariants(t, filepath.Join(root, "docs", lang, "INVARIANTS.md"))
+		if m := invCount.FindStringSubmatch(s3); m == nil {
+			t.Errorf("%s S3: no invariant count in %q", lang, s3)
+		} else if m[1] != strconv.Itoa(len(rows)) {
+			t.Errorf("%s S3: says %s invariants, the table has %d", lang, m[1], len(rows))
+		}
+
+		if m := floorPct.FindStringSubmatch(s4); m == nil {
+			t.Errorf("%s S4: no floor in %q", lang, s4)
+		} else if m[1] != floor {
+			t.Errorf("%s S4: says floor %s%%, .quality/coverage-floor is %s", lang, m[1], floor)
+		}
+
+		risks := countTableRows(t, filepath.Join(root, "docs", lang, "ACCEPTED-RISKS.md"))
+		if m := riskCount.FindStringSubmatch(s5); m == nil {
+			t.Errorf("%s S5: no risk count in %q", lang, s5)
+		} else if m[1] != strconv.Itoa(risks) {
+			t.Errorf("%s S5: says %s tradeoffs, the register has %d", lang, m[1], risks)
+		}
 	}
 }
