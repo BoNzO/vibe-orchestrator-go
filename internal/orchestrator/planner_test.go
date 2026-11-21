@@ -338,6 +338,25 @@ func TestPlanRunRequiresRequirementIDs(t *testing.T) {
 	}
 }
 
+func TestPlanRunRejectsMixedIDScheme(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	req := plannerReq(t.TempDir())
+	req.PRDMarkdown = "| FR-01 | text | accept |\n| REQ-02 | text | accept |\n"
+	stub := &stubRunner{outcome: okOutcome(plannerPlan)}
+	_, err := orchestrator.PlanRun(ctx, db, stub, req)
+	if err == nil || !strings.Contains(err.Error(), "REQ-02") {
+		t.Fatalf("expected fail-closed rejection naming the stray ID, got %v", err)
+	}
+	if stub.calls != 0 {
+		t.Fatalf("stray IDs must be rejected before any agent call, got %d", stub.calls)
+	}
+	if _, rerr := db.GetRun(ctx, db, "run-1"); rerr != storage.ErrNotFound {
+		t.Fatalf("run must not exist, got %v", rerr)
+	}
+}
+
 func TestPlanRunRequiresCreated(t *testing.T) {
 	t.Parallel()
 	db := plannerDB(t)

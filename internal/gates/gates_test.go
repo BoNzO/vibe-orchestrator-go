@@ -518,10 +518,10 @@ func TestSnapshotIgnoresStateDBSidecars(t *testing.T) {
 func TestSnapshotSkipsDependencyDirs(t *testing.T) {
 	t.Parallel()
 	dir := initGitRepo(t)
-	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".env\nnode_modules/\ntarget/\n.venv/\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".env\nnode_modules/\n.venv/\ndist/\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{".env", "node_modules/pkg/index.js", "src/node_modules/x.js", "target/debug/app", ".venv/lib/mod.py"} {
+	for _, p := range []string{".env", "node_modules/pkg/index.js", "src/node_modules/x.js", ".venv/lib/mod.py", "dist/vibe"} {
 		full := filepath.Join(dir, filepath.FromSlash(p))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			t.Fatal(err)
@@ -537,10 +537,16 @@ func TestSnapshotSkipsDependencyDirs(t *testing.T) {
 	if _, ok := snap[".env"]; !ok {
 		t.Fatal("ignored user files must stay fingerprinted")
 	}
-	for _, p := range []string{"node_modules/pkg/index.js", "src/node_modules/x.js", "target/debug/app", ".venv/lib/mod.py"} {
+	for _, p := range []string{"node_modules/pkg/index.js", "src/node_modules/x.js", ".venv/lib/mod.py"} {
 		if _, ok := snap[p]; ok {
 			t.Fatalf("dependency file must not be fingerprinted: %s", p)
 		}
+	}
+	// Build outputs stay fingerprinted: they can be legitimate agent
+	// deliverables, and gate writes there must fail loudly instead of
+	// being silently ignored.
+	if _, ok := snap["dist/vibe"]; !ok {
+		t.Fatal("build output must stay fingerprinted: dist/vibe")
 	}
 }
 

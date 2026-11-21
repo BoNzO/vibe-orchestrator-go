@@ -16,7 +16,7 @@ The CLI keeps run artifacts under `.vibe/runs`, applies approved skips to tasks,
 
 The web API applies the same run-directory guard as the CLI. Its event endpoint and SSE stream use an event ID cursor, so the dashboard can follow long-running runs; `serve` accepts IPv4 and IPv6 loopback addresses. Agent schemas are generated into a temp dir outside the worktree, so refreshing them can never invalidate a worktree diff mid-run.
 
-Developer and reviewer runs snapshot Git-ignored files, including `.vibe/`, immediately before each agent call (dependency and build-cache directories are excluded: they are never agent work). Agent changes to ignored user files or service state fail validation, and tasks that declare expected files must leave at least one worktree change. The dashboard clears run controls during navigation and ignores responses from older routes.
+Developer and reviewer runs snapshot Git-ignored files, including `.vibe/`, immediately before each agent call (dependency directories such as `node_modules` are excluded: they are never agent work). Agent changes to ignored user files or service state fail validation, and tasks that declare expected files must leave at least one worktree change. The dashboard clears run controls during navigation and ignores responses from older routes.
 
 ## Quickstart
 

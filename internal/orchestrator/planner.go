@@ -121,6 +121,9 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 	if len(reqIDs) == 0 {
 		return out, fmt.Errorf("orchestrator: PRD has no requirement IDs (expected FR-## style markers)")
 	}
+	if strays := contracts.FindStrayRequirementIDs(req.PRDMarkdown); len(strays) > 0 {
+		return out, fmt.Errorf("orchestrator: PRD mixes ID schemes (FR-01 with %s): use FR-## or NFR-## for every requirement row", strings.Join(strays, ", "))
+	}
 	log := loggerOrDiscard(req.Log).WithCorrelation(req.CorrelationID)
 	log.Info("plan start", map[string]any{"run": req.RunID, "requirements": len(reqIDs)})
 	if req.Executable == "" || req.Agent == "" {

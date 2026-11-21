@@ -135,7 +135,13 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "opencode probe: " + logging.Redact(err.Error())})
 		return
 	}
-	res, err := orchestrator.PlanRun(ctx, s.db, opencode.FuncRunner(opencode.Run), orchestrator.PlanRequest{
+	// Planning is detached from the request: a browser refresh or
+	// disconnect must not cancel a multi-minute architect run and
+	// strand the run in planning. The pipeline's own timeouts still
+	// bound the work; a server shutdown during planning leaves a
+	// recoverable planning run instead of a blocked one.
+	planCtx := context.WithoutCancel(ctx)
+	res, err := orchestrator.PlanRun(planCtx, s.db, opencode.FuncRunner(opencode.Run), orchestrator.PlanRequest{
 		RunID: runID, PRDMarkdown: req.PRDMarkdown, RunDir: runDir,
 		WorkspaceRoot: s.workspace, Agent: s.cfg.Agents.Architect.Name,
 		Model: s.cfg.Agents.Architect.Model, Executable: s.cfg.OpenCode.Executable,

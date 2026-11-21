@@ -403,3 +403,32 @@ func TestDefaultStatePathDistinctPerWorkspace(t *testing.T) {
 		t.Fatalf("same workspace must map stably: %s vs %s (%v)", again, a, err)
 	}
 }
+
+func TestFindStrayRequirementIDs(t *testing.T) {
+	t.Parallel()
+	mixed := "| ID | Priority | Requirement | Acceptance |\n|---|---|---|---|\n" +
+		"| FR-01 | P0 | Guided setup | init green |\n" +
+		"| REQ-02 | P1 | Snapshots | hash stored |\n"
+	if got := contracts.FindStrayRequirementIDs(mixed); len(got) != 1 || got[0] != "REQ-02" {
+		t.Fatalf("expected [REQ-02], got %v", got)
+	}
+	variants := "| FR-01 | x |\n| fr-02 | y |\n| FR-1 | z |\n"
+	if got := contracts.FindStrayRequirementIDs(variants); len(got) != 2 || got[0] != "FR-1" || got[1] != "fr-02" {
+		t.Fatalf("expected [FR-1 fr-02], got %v", got)
+	}
+	// A pure steps table with no canonical ID is not a requirements
+	// table: its rows must not be flagged.
+	steps := "| Step | Action |\n|---|---|\n| step-1 | do x |\n| step-2 | do y |\n"
+	if got := contracts.FindStrayRequirementIDs(steps); len(got) != 0 {
+		t.Fatalf("steps table must not be flagged: %v", got)
+	}
+	clean := "| FR-01 | x |\n| NFR-02 | y |\n"
+	if got := contracts.FindStrayRequirementIDs(clean); len(got) != 0 {
+		t.Fatalf("clean table must not be flagged: %v", got)
+	}
+	// Technical tokens in prose are not table rows and must not trigger.
+	prose := "Uses SHA-256 and ISO-8601.\n| FR-01 | x |\n"
+	if got := contracts.FindStrayRequirementIDs(prose); len(got) != 0 {
+		t.Fatalf("prose tokens must not be flagged: %v", got)
+	}
+}

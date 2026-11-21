@@ -13,6 +13,17 @@ import (
 // also match technical tokens such as SHA-256 or ISO-8601.
 var prdRequirementPattern = regexp.MustCompile(`\b((?:FR|NFR)-[0-9]{2,})\b`)
 
+// strayRequirementPattern matches table first cells shaped like a
+// requirement ID but outside the canonical scheme (REQ-02, fr-01,
+// FR-1): technical tokens such as SHA-256 or ISO-8601 are excluded the
+// same way the canonical allowlist excludes them, since only short
+// alphabetic prefixes qualify.
+var strayRequirementPattern = regexp.MustCompile(`(?i)^[a-z]{1,6}-\d+$`)
+
+func isCanonicalRequirementID(cell string) bool {
+	return prdRequirementPattern.MatchString(cell) && cell == prdRequirementPattern.FindString(cell)
+}
+
 // ExtractRequirementIDs returns the sorted unique requirement IDs found in
 // a PRD snapshot. IDs are the canonical requirement set: plans must cover
 // exactly these, no more and no less.
@@ -46,7 +57,7 @@ func ExtractRequirements(markdown string) []Requirement {
 			continue
 		}
 		id := strings.TrimSpace(cells[0])
-		if !prdRequirementPattern.MatchString(id) || id != prdRequirementPattern.FindString(id) {
+		if !isCanonicalRequirementID(id) {
 			continue
 		}
 		if _, ok := byID[id]; !ok {
@@ -69,6 +80,64 @@ func ExtractRequirements(markdown string) []Requirement {
 	for _, id := range order {
 		out = append(out, byID[id])
 	}
+	return out
+}
+
+// FindStrayRequirementIDs returns sorted unique table first cells shaped
+// like a requirement ID but outside the canonical FR-##/NFR-## scheme
+// (REQ-02, fr-01, FR-1), limited to tables that already declare at least
+// one canonical ID. A requirements table mixing schemes is almost
+// certainly malformed, and silently dropping the row would descope the
+// requirement without a trace — while a pure "steps" table with step-##
+// rows is left alone. Non-empty means the PRD must be fixed, never
+// guessed: callers reject the run before planning.
+func FindStrayRequirementIDs(markdown string) []string {
+	var tables [][]string
+	var current []string
+	flush := func() {
+		if len(current) > 0 {
+			tables = append(tables, append([]string(nil), current...))
+			current = nil
+		}
+	}
+	for _, raw := range strings.Split(markdown, "\n") {
+		line := strings.TrimSpace(raw)
+		if !strings.HasPrefix(line, "|") {
+			flush()
+			continue
+		}
+		cells := splitTableRow(line)
+		first := ""
+		if len(cells) > 0 {
+			first = strings.TrimSpace(cells[0])
+		}
+		current = append(current, first)
+	}
+	flush()
+	var out []string
+	seen := map[string]bool{}
+	for _, t := range tables {
+		hasCanonical := false
+		for _, id := range t {
+			if isCanonicalRequirementID(id) {
+				hasCanonical = true
+				break
+			}
+		}
+		if !hasCanonical {
+			continue
+		}
+		for _, id := range t {
+			if id == "" || isCanonicalRequirementID(id) || seen[id] {
+				continue
+			}
+			if strayRequirementPattern.MatchString(id) {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 

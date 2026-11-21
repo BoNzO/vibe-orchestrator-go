@@ -16,7 +16,7 @@ La CLI mantiene gli artefatti in `.vibe/runs`, applica gli skip approvati ai tas
 
 L'API web applica lo stesso controllo delle directory delle run usato dalla CLI. L'endpoint eventi e lo stream SSE usano un cursore basato sull'ID evento, così la dashboard segue anche le run lunghe; `serve` accetta indirizzi loopback IPv4 e IPv6. Gli schemi agente sono generati in una directory temporanea fuori dal worktree, così il loro aggiornamento non invalida mai un diff durante una run.
 
-Le esecuzioni di developer e reviewer fotografano i file ignorati da Git, inclusa `.vibe/`, subito prima di ogni chiamata all'agente (le directory di dipendenze e cache di build sono escluse: non sono mai lavoro dell'agente). Le modifiche dell'agente a file utente ignorati o allo stato del servizio vengono rifiutate, e i task che dichiarano expected files devono lasciare almeno una modifica al worktree. Durante la navigazione la dashboard disabilita i controlli della run e ignora le risposte delle route precedenti.
+Le esecuzioni di developer e reviewer fotografano i file ignorati da Git, inclusa `.vibe/`, subito prima di ogni chiamata all'agente (le directory di dipendenze come `node_modules` sono escluse: non sono mai lavoro dell'agente). Le modifiche dell'agente a file utente ignorati o allo stato del servizio vengono rifiutate, e i task che dichiarano expected files devono lasciare almeno una modifica al worktree. Durante la navigazione la dashboard disabilita i controlli della run e ignora le risposte delle route precedenti.
 
 ## Avvio rapido
 

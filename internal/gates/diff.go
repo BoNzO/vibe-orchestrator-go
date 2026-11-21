@@ -178,22 +178,18 @@ func SnapshotChanges(workDir string, exclude ...string) (WorktreeSnapshot, error
 	return snapshot, nil
 }
 
-// skippedIgnoredDirs are dependency and build-cache directory names
-// whose content is never agent work. Hashing tens of thousands of
-// vendored files on every snapshot costs real time, and gate tools
-// legitimately rewrite caches (coverage reports, .vite, bundler
-// caches): fingerprinting those writes would fail the attempt for
-// unrelated activity. Matching is by exact path segment, so user
-// files merely named similarly (docs/node_modules_guide.md) are
-// still fingerprinted. Plans must not list these directories as
-// expected files.
+// skippedIgnoredDirs are package-manager dependency directories whose
+// content is never agent work. Hashing tens of thousands of vendored
+// files on every snapshot costs real time, and package tools rewrite
+// caches during gates. Matching is by exact path segment. Build
+// outputs (dist, build, out, coverage, ...) are deliberately NOT
+// skipped: they can be legitimate agent deliverables, and gate writes
+// there fail loudly instead of being silently ignored.
 var skippedIgnoredDirs = map[string]bool{
 	"node_modules": true, ".npm": true, ".yarn": true, ".pnpm-store": true,
 	".venv": true, "venv": true, ".tox": true, ".nox": true,
 	"__pycache__": true, ".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true,
-	"vendor": true, "target": true, "dist": true, "build": true, "out": true,
-	".next": true, ".nuxt": true, ".parcel-cache": true, ".cache": true,
-	".nyc_output": true, "coverage": true, ".gradle": true, ".bundle": true,
+	"vendor": true, ".bundle": true, ".gradle": true,
 }
 
 func skippedIgnoredPath(p string) bool {
