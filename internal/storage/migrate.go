@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -121,6 +122,9 @@ func (db *DB) migratedVersion(ctx context.Context) (int, error) {
 	return *v, nil
 }
 
+// backupSeq orders backups written by this process within one second.
+var backupSeq atomic.Uint64
+
 // maybeBackup writes a consistent pre-upgrade copy next to the database.
 // Copying the main file would miss uncheckpointed WAL content, so the
 // backup goes through VACUUM INTO, which always produces a complete file.
@@ -132,7 +136,10 @@ func (db *DB) maybeBackup() error {
 	if _, err := os.Stat(db.path); err != nil {
 		return nil
 	}
-	backup := fmt.Sprintf("%s.bak.%d.%d", db.path, db.clock.Now().Unix(), os.Getpid())
+	// The sequence keeps retries of the same second apart: VACUUM INTO
+	// refuses to overwrite, so a repeated name would turn a transient
+	// busy error into a permanent one.
+	backup := fmt.Sprintf("%s.bak.%d.%d.%d", db.path, db.clock.Now().Unix(), os.Getpid(), backupSeq.Add(1))
 	quoted := "'" + strings.ReplaceAll(backup, "'", "''") + "'"
 	if _, err := db.sql.Exec(`VACUUM INTO ` + quoted); err != nil {
 		return fmt.Errorf("storage: backup: %w", err)
