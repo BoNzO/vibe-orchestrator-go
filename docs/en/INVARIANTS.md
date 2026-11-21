@@ -20,6 +20,7 @@ renegotiated explicitly (ADR) before the code changes.
 | I9 | budget | Budgets only grow and never block completion bookkeeping: the run-level attempt cap is raised by replans, never lowered, and completion is never gated by it. | `storage/budget.go` (`BumpAttemptCap`), `orchestrator/engine.go` (`CheckRunBudget`) | `TestBumpAttemptCap`, `TestRequestReplanRaisesAttemptCap`, `TestBudgetEnforceAndRecord`, `TestLoopEnforcesAttemptBudget`, `TestApplyTaskTransitionRejectsCountRegression` |
 | I10 | isolation | Nothing is written outside the workspace, and no path escapes or touches reserved directories. | `fsx/fsx.go` (`Contain`, `RunDir`), `contracts/paths.go` | `TestContainAllowsInside`, `TestContainRejectsTraversal`, `TestRunDir*`, `TestValidateWorkspacePath`, `TestValidateWorkspacePathWindows`, `TestPlanRejectsEscapingRunID` |
 | I11 | isolation | Every absolute path handed to the agent (prompts, schemas, PRD snapshots) must exist and be readable; prompts never point at files the agent cannot open. | `orchestrator` prompt builders, `contracts.MaterializeSchemas` | `TestPromptAbsolutePathsResolve` |
+| I12 | recovery | Recovery runs under the run lock: it refuses a live engine, holds the lock for the whole operation, and releases it when done. | `orchestrator/engine.go` (`RecoverRun`), `orchestrator/runlock.go` | `TestRecoverRunAcquiresAndReleasesLock`, `TestAcquireRunLockExclusiveAcrossProcesses`, `TestRecoverRunMarksUnknown` |
 
 ## Coverage ratchet
 

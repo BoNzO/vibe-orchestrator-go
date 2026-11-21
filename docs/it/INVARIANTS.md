@@ -21,6 +21,7 @@ codice.
 | I9 | budget | I budget crescono soltanto e non bloccano mai la chiusura: il cap attempt run-level è alzato dai replan, mai abbassato, e il completamento non è mai gated da esso. | `storage/budget.go` (`BumpAttemptCap`), `orchestrator/engine.go` (`CheckRunBudget`) | `TestBumpAttemptCap`, `TestRequestReplanRaisesAttemptCap`, `TestBudgetEnforceAndRecord`, `TestLoopEnforcesAttemptBudget`, `TestApplyTaskTransitionRejectsCountRegression` |
 | I10 | isolation | Nulla viene scritto fuori dal workspace e nessun path fugge o tocca directory riservate. | `fsx/fsx.go` (`Contain`, `RunDir`), `contracts/paths.go` | `TestContainAllowsInside`, `TestContainRejectsTraversal`, `TestRunDir*`, `TestValidateWorkspacePath`, `TestValidateWorkspacePathWindows`, `TestPlanRejectsEscapingRunID` |
 | I11 | isolation | Ogni path assoluto passato all’agente (prompt, schemi, snapshot PRD) deve esistere ed essere leggibile; i prompt non puntano mai a file che l’agente non può aprire. | costruttori di prompt di `orchestrator`, `contracts.MaterializeSchemas` | `TestPromptAbsolutePathsResolve` |
+| I12 | recovery | Il recover gira sotto il lock di run: rifiuta un engine vivo, tiene il lock per l’intera operazione e lo rilascia alla fine. | `orchestrator/engine.go` (`RecoverRun`), `orchestrator/runlock.go` | `TestRecoverRunAcquiresAndReleasesLock`, `TestAcquireRunLockExclusiveAcrossProcesses`, `TestRecoverRunMarksUnknown` |
 
 ## Ratchet della copertura
 

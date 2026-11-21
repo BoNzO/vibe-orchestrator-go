@@ -1,12 +1,16 @@
 package orchestrator
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
 // TestAcquireRunLockReentrantSameProcess verifies the lock is
@@ -100,5 +104,37 @@ func TestAcquireRunLockExclusiveAcrossProcesses(t *testing.T) {
 	}
 	if !runLockBusy(dir) {
 		t.Fatal("recover must see the live engine's lock as held")
+	}
+}
+
+// TestRecoverRunAcquiresAndReleasesLock pins I12: recovery runs under
+// the run lock instead of merely probing it. The lock file left behind
+// proves the lock was held; a free probe proves it was released.
+func TestRecoverRunAcquiresAndReleasesLock(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"),
+		clock.Fixed{T: time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return db.CreateRun(ctx, conn, "run-1", "paused", "h", "p")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runDir := t.TempDir()
+	if err := RecoverRun(ctx, db, "run-1", runDir, "eng-2", "owner", "corr"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(runDir, lockFileName)); err != nil {
+		t.Fatalf("recovery must hold the run lock while it runs: %v", err)
+	}
+	if runLockBusy(runDir) {
+		t.Fatal("recovery must release the run lock when done")
 	}
 }
