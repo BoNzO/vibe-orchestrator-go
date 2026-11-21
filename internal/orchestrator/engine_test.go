@@ -297,9 +297,16 @@ func TestDecideApprovalRefusesExpired(t *testing.T) {
 func TestSkipApprovalFlow(t *testing.T) {
 	t.Parallel()
 	db, ctx := setupEngineRun(t, "running", "ready")
-	apprID, err := orchestrator.RequestSkipApproval(ctx, db, "run-1", "t1", "low value", 0, "owner", "corr")
+	apprID, err := orchestrator.RequestSkipApproval(ctx, db, "run-1", "t1", "low value", "out of scope", 0, "owner", "corr")
 	if err != nil || apprID == "" {
 		t.Fatalf("request: %v %q", err, apprID)
+	}
+	appr, err := db.GetApproval(ctx, db, apprID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(appr.Payload, `"reason":"out of scope"`) {
+		t.Fatalf("the requester's reason must be persisted, got payload %s", appr.Payload)
 	}
 	if err := db.DecideApproval(ctx, db, apprID, storage.ApprovalApproved, "owner", "ok"); err != nil {
 		t.Fatal(err)
@@ -316,7 +323,7 @@ func TestSkipApprovalFlow(t *testing.T) {
 func TestSkipApprovalWrongTask(t *testing.T) {
 	t.Parallel()
 	db, ctx := setupEngineRun(t, "running", "ready")
-	if _, err := orchestrator.RequestSkipApproval(ctx, db, "run-1", "nope", "x", 0, "owner", "corr"); err == nil {
+	if _, err := orchestrator.RequestSkipApproval(ctx, db, "run-1", "nope", "x", "", 0, "owner", "corr"); err == nil {
 		t.Fatal("expected skip request for unknown task to fail")
 	}
 }
@@ -338,7 +345,7 @@ func TestSkipApprovalStaleApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Approve fast, apply after the TTL: the stale decision must fail.
-	apprID, err := orchestrator.RequestSkipApproval(ctx, db, "run-1", "t1", "low", time.Minute, "owner", "corr")
+	apprID, err := orchestrator.RequestSkipApproval(ctx, db, "run-1", "t1", "low", "", time.Minute, "owner", "corr")
 	if err != nil {
 		t.Fatal(err)
 	}

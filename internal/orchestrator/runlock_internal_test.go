@@ -25,16 +25,32 @@ func TestAcquireRunLockReentrantSameProcess(t *testing.T) {
 		t.Fatalf("same-process re-acquire must succeed: %v", err)
 	}
 	unlock1()
-	if err := checkRunUnlocked(dir, "r1"); !errors.Is(err, errEngineLocked) {
-		t.Fatalf("one remaining hold must still block: %v", err)
+	if !runLockBusy(dir) {
+		t.Fatal("one remaining hold must still lock the file")
 	}
 	unlock2()
-	if err := checkRunUnlocked(dir, "r1"); err != nil {
-		t.Fatalf("released lock must pass: %v", err)
+	if runLockBusy(dir) {
+		t.Fatal("released lock must be free")
 	}
-	if err := checkRunUnlocked(t.TempDir(), "r1"); err != nil {
-		t.Fatalf("missing lock file means no engine ran: %v", err)
+	if runLockBusy(t.TempDir()) {
+		t.Fatal("missing lock file means no engine ran")
 	}
+}
+
+// runLockBusy probes the OS lock the way recovery does: open, try to
+// take it, release on success. A separate open is a separate file
+// description, so it conflicts with a lock this process still holds.
+func runLockBusy(dir string) bool {
+	f, err := os.OpenFile(filepath.Join(dir, lockFileName), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	if err := tryLockFile(f); err != nil {
+		return lockErrBusy(err)
+	}
+	_ = unlockFile(f)
+	return false
 }
 
 // TestAcquireRunLockExclusiveAcrossProcesses spawns a helper holding the
@@ -82,7 +98,7 @@ func TestAcquireRunLockExclusiveAcrossProcesses(t *testing.T) {
 	if _, err := acquireRunLock(dir, "r1"); !errors.Is(err, errEngineLocked) {
 		t.Fatalf("second engine must be refused: %v", err)
 	}
-	if err := checkRunUnlocked(dir, "r1"); !errors.Is(err, errEngineLocked) {
-		t.Fatalf("recover must refuse a live engine: %v", err)
+	if !runLockBusy(dir) {
+		t.Fatal("recover must see the live engine's lock as held")
 	}
 }

@@ -400,7 +400,7 @@ func (s *Server) handleSkip(w http.ResponseWriter, r *http.Request) {
 	if actor == "" {
 		actor = "web"
 	}
-	appr, err := orchestrator.RequestSkipApproval(r.Context(), s.db, id, req.TaskID, req.Risk, 0, actor, s.corrID())
+	appr, err := orchestrator.RequestSkipApproval(r.Context(), s.db, id, req.TaskID, req.Risk, req.Reason, 0, actor, s.corrID())
 	if err != nil {
 		writeError(w, http.StatusConflict, err)
 		return

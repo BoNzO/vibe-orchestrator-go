@@ -113,36 +113,3 @@ func tryLockFile(f *os.File) error {
 	}
 	return err
 }
-
-// checkRunUnlocked refuses recovery while another engine holds the run
-// lock: recovery assumes the previous engine is dead, and the fencing
-// token cannot prove it (leases are never renewed mid-attempt, so a
-// live engine still presents the matching token). A missing lock file
-// means no engine ever ran here.
-func checkRunUnlocked(runDir, runID string) error {
-	key := lockKey(runDir)
-	runLockMu.Lock()
-	_, held := runLockHolders[key]
-	runLockMu.Unlock()
-	if held {
-		return fmt.Errorf("orchestrator: run %s appears live (lock held); stop that engine before recovering: %w", runID, errEngineLocked)
-	}
-	f, err := os.OpenFile(filepath.Join(runDir, lockFileName), os.O_RDONLY, 0)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return fmt.Errorf("orchestrator: run lock open: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	if err := tryLockFile(f); err != nil {
-		if lockErrBusy(err) {
-			return fmt.Errorf("orchestrator: run %s appears live (lock held); stop that engine before recovering: %w", runID, errEngineLocked)
-		}
-		return fmt.Errorf("orchestrator: run lock: %w", err)
-	}
-	// Probe only: release immediately. A live engine that starts right
-	// after still fails closed when it tries to acquire.
-	_ = unlockFile(f)
-	return nil
-}

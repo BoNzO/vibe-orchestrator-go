@@ -378,7 +378,7 @@ func (c *command) cmdSkip(args []string) int {
 		return c.fail("%v", logging.Redact(err.Error()))
 	}
 	defer func() { _ = db.Close() }()
-	id, err := orchestrator.RequestSkipApproval(context.Background(), db, runID, taskID, risk, dur, "owner", newCorrID())
+	id, err := orchestrator.RequestSkipApproval(context.Background(), db, runID, taskID, risk, reason, dur, "owner", newCorrID())
 	if err != nil {
 		return c.fail("%v", logging.Redact(err.Error()))
 	}

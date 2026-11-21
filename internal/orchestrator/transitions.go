@@ -270,6 +270,7 @@ const ApprovalKindSkip = "skip_task"
 // skipTaskPayload binds a skip approval to one task.
 type skipTaskPayload struct {
 	TaskID string `json:"task_id"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // ApplySkipTask is the only engine path to TaskSkipped: skipping in-scope

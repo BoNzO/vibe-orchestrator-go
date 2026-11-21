@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -190,11 +191,15 @@ func ApplyRunVerifying(ctx context.Context, db *storage.DB, runID, actor, corrID
 // the fencing token cannot prove liveness (leases are never renewed
 // mid-attempt).
 func RecoverRun(ctx context.Context, db *storage.DB, runID, runDir, engineOwner, actor, corrID string) error {
-	if err := checkRunUnlocked(runDir, runID); err != nil {
+	// Hold the run lock for the whole recovery: a probe-then-act check
+	// let a live engine start between the probe and the first write.
+	unlock, err := acquireRunLock(runDir, runID)
+	if err != nil {
 		return err
 	}
+	defer unlock()
 	var recovered, unknown int
-	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+	err = db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		run, err := db.GetRun(ctx, conn, runID)
 		if err != nil {
 			return err
@@ -543,7 +548,7 @@ func recordAttemptUsage(ctx context.Context, db *storage.DB, conn storage.Conn, 
 // task. The approval binds the exact task id, carries a risk note and an
 // expiry; ApplySkipTask enforces all three. Requesting is allowed from
 // pending, ready or blocked: the same states ApplySkipTask accepts.
-func RequestSkipApproval(ctx context.Context, db *storage.DB, runID, taskID, risk string, ttl time.Duration, requester, corrID string) (string, error) {
+func RequestSkipApproval(ctx context.Context, db *storage.DB, runID, taskID, risk, reason string, ttl time.Duration, requester, corrID string) (string, error) {
 	var approvalID string
 	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		run, err := db.GetRun(ctx, conn, runID)
@@ -573,15 +578,25 @@ func RequestSkipApproval(ctx context.Context, db *storage.DB, runID, taskID, ris
 			return err
 		}
 		expires := db.Now().Add(ttl).UTC().Format(time.RFC3339Nano)
+		// The requester's reason is evidence for the human decision:
+		// persisting it keeps the CLI flag from being silently dropped.
+		payload, err := json.Marshal(skipTaskPayload{TaskID: taskID, Reason: reason})
+		if err != nil {
+			return err
+		}
 		if err := db.CreateApproval(ctx, conn, storage.Approval{
 			ID: id, RunID: runID, TaskID: taskID, Kind: ApprovalKindSkip,
-			Payload: `{"task_id":"` + taskID + `"}`, Risk: risk, ExpiresAt: expires,
+			Payload: string(payload), Risk: risk, ExpiresAt: expires,
 		}); err != nil {
 			return err
 		}
 		approvalID = id
+		eventPayload, err := json.Marshal(map[string]string{"approval_id": id, "reason": reason})
+		if err != nil {
+			return err
+		}
 		return db.AppendEvent(ctx, conn, runID, taskID, "task.skip_requested", requester,
-			`{"approval_id":"`+id+`"}`, corrID)
+			string(eventPayload), corrID)
 	})
 	if err != nil {
 		return "", err
