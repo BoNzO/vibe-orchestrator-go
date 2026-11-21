@@ -8,7 +8,11 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
+      # Full history: the coverage-floor ratchet compares against the base
+      # revision, and a shallow clone makes that comparison impossible.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           # Keep in sync with the local toolchain: a newer local Go with
@@ -26,26 +30,9 @@ jobs:
       # The floor is a ratchet: it may rise, never fall. Lowering it needs
       # an ADR (docs/en/ACCEPTED-RISKS.md), so the diff must show it.
       - name: coverage floor never decreases
-        shell: bash
-        run: |
-          set -euo pipefail
-          base=""
-          if [ -n "${{ github.base_ref }}" ]; then
-            base="origin/${{ github.base_ref }}"
-          elif git rev-parse HEAD~1 >/dev/null 2>&1; then
-            base="HEAD~1"
-          fi
-          if [ -n "$base" ] && git cat-file -e "$base:.quality/coverage-floor" 2>/dev/null; then
-            old=$(git show "$base:.quality/coverage-floor" | tr -d '[:space:]')
-            new=$(tr -d '[:space:]' < .quality/coverage-floor)
-            echo "coverage floor: $old -> $new"
-            if [ "$new" -lt "$old" ]; then
-              echo "::error::coverage floor decreased ($old -> $new); write an ADR before lowering it"
-              exit 1
-            fi
-          else
-            echo "no baseline floor to compare (first run)"
-          fi
+        env:
+          BASE_REF: ${{ github.base_ref && format('origin/{0}', github.base_ref) || '' }}
+        run: ./scripts/coverage-ratchet
 
   windows:
     runs-on: windows-latest

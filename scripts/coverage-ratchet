@@ -1,0 +1,52 @@
+#!/bin/sh
+# Fail when .quality/coverage-floor drops below the base revision. The
+# floor is a ratchet: it may rise, never fall. Lowering it needs an ADR.
+#
+# Usage: scripts/coverage-ratchet [base-ref]
+#   base-ref   commit to compare against (default: $BASE_REF, then HEAD~1)
+#
+# Exits 0 when the floor is unchanged, raised, or there is no baseline
+# (first commit / shallow clone). Exits 1 when the floor decreases or the
+# comparison itself cannot be trusted.
+set -eu
+cd "$(dirname "$0")/.."
+
+FLOOR_FILE=".quality/coverage-floor"
+base="${1:-${BASE_REF:-}}"
+
+if [ -z "$base" ]; then
+	if git rev-parse HEAD~1 >/dev/null 2>&1; then
+		base="HEAD~1"
+	fi
+fi
+
+if [ -z "$base" ]; then
+	echo "no base revision: first commit, nothing to compare"
+	exit 0
+fi
+
+if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; then
+	echo "::error::base revision '$base' is not available; fetch the full history (actions/checkout fetch-depth: 0)"
+	exit 1
+fi
+
+if ! git cat-file -e "$base:$FLOOR_FILE" 2>/dev/null; then
+	echo "no baseline floor in $base (first run)"
+	exit 0
+fi
+
+old=$(git show "$base:$FLOOR_FILE" | tr -d '[:space:]')
+new=$(tr -d '[:space:]' < "$FLOOR_FILE")
+
+case "$old$new" in
+	''|*[!0-9]*)
+		echo "::error::coverage floor is not an integer: base='$old' head='$new'"
+		exit 1
+		;;
+esac
+
+echo "coverage floor: $old -> $new"
+if [ "$new" -lt "$old" ]; then
+	echo "::error::coverage floor decreased ($old -> $new); write an ADR before lowering it"
+	exit 1
+fi
