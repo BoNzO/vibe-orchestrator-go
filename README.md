@@ -54,6 +54,7 @@ Rename the module: change `module` in `go.mod` and the import paths.
 | `make doctor`    | check toolchain, hook, env, placeholders      |
 | `make tools`     | install the pinned linters the gate requires |
 | `make check`     | the full mandatory gate (see below)            |
+| `make check-live`| real CLI vs mock provider (release gate, ADR-0015) |
 | `make test`      | go test ./...                                  |
 | `make lint`      | fail on unformatted Go files; run go vet |
 | `make format`    | gofmt -w                      |

@@ -55,6 +55,7 @@ Rinomina il modulo: cambia `module` in `go.mod` e gli import.
 | `make doctor`    | verifica toolchain, hook, env, placeholder     |
 | `make tools`     | installa i linter pinnati richiesti dal gate   |
 | `make check`     | il gate obbligatorio completo (vedi sotto)     |
+| `make check-live`| CLI reale vs mock provider (gate di release, ADR-0015) |
 | `make test`      | go test ./...                                 |
 | `make lint`      | fallisce per file Go non formattati; esegue go vet |
 | `make format`    | gofmt -w                       |

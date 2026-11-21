@@ -1,4 +1,4 @@
-.PHONY: setup doctor check check-fast tools build run test lint format typecheck vet logs bench clean hooks tidy dist
+.PHONY: setup doctor check check-fast check-live tools build run test lint format typecheck vet logs bench clean hooks tidy dist
 VERSION := $(shell cat CORE_VERSION)
 LDFLAGS := -X github.com/BoNzO/vibe-boilerplate-go/internal/cli.buildVersion=$(VERSION)
 
@@ -13,6 +13,12 @@ check:
 
 check-fast:
 	./scripts/check --fast
+
+# check-live drives the real OpenCode CLI through a mock provider
+# (ADR-0015). Not part of `check`: needs the binary and network for the
+# provider package. Blocking at release, never on a pull request.
+check-live:
+	VIBE_LIVE=1 go test -count=1 -timeout 10m ./tests/live/
 
 # tools installs the exact linters the gate requires. Pinned so the gate
 # is reproducible; bump together with .github/workflows/ci.yml.

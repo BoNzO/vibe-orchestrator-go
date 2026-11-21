@@ -14,6 +14,7 @@ broken invariant.
 | A legacy `.vibe/state.db` keeps being used (with a warning) instead of being migrated automatically. | Automatic migration of user state is riskier than a loud warning. | A v2 release can offer an explicit `vibe migrate`. |
 | Git-ignored build outputs (`dist`, `build`, `out`, `coverage`) are fingerprinted, so a gate that writes there fails the attempt. | Build outputs can be deliverables; dependency caches (`node_modules`, `target`, `vendor`) are the only ones excluded. | A common gate writes large ignored outputs. |
 | One-shot `retry --force` grants exactly one extra attempt and can exhaust the run-level cap for other tasks. | Explicit human override with audit; the alternative (silently raising caps) hides budget drift. | Operators need bulk overrides. |
+| The wire contract with the real OpenCode CLI is pinned by `make check-live` (needs the binary and network for the provider package), not by `make check`, so it is a release gate, not a per-commit gate. | Hermetic per-commit runs must not depend on a downloaded binary or npm; the mock-provider harness (ADR-0015) still drives the real CLI end to end with a scripted brain. | The CLI becomes installable hermetically (vendored binary) or breaks in production between releases. |
 | The Windows CI job runs build/vet/test but not the linter set. | Linters run in the Linux job with the same pinned versions; Windows-specific code is covered by vet/compile/tests. | A Windows-only lint failure reaches main. |
 
 ## Freeze

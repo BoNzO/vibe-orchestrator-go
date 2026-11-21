@@ -85,4 +85,6 @@ né API key.
 
 Questo tier è deterministico (cervello scriptato, HOME + workdir
 ermetici) e va in CI come job non bloccante più gate bloccante alla
-release.
+release. È implementato una volta sola, in `tests/live`, e si esegue con
+`make check-live` (serve il binario `opencode`; `VIBE_LIVE=1` è già
+impostato).

@@ -84,3 +84,5 @@ API key required.
 
 This tier is deterministic (scripted brain, hermetic HOME + workdir)
 and belongs in CI as a non-blocking job plus a blocking release gate.
+It is implemented once, in `tests/live`, and run with `make check-live`
+(needs the `opencode` binary; `VIBE_LIVE=1` is set for you).

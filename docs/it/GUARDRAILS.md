@@ -15,8 +15,8 @@ desiderio: aggiungi il controllo nello stesso commit della regola.
 | G8 niente errori silenziosi | contract test + review (niente errori ignorati) | `tests/`, `scripts/check`                  |
 | G9 scritture esplicite      | `permission` degli agent, design dei comandi    | `.opencode/agents/`, `.opencode/commands/` |
 | G10 output agenti validato  | contract: un solo parser, check tipizzati       | `internal/contracts/`, `tests/`            |
-| G11 test ermetici           | temp dir, orologio finto, niente rete nei test  | `tests/`                                   |
-| G12 niente binari esterni   | solo helper di test compilati dal repo, review  | `tests/`, CI                               |
+| G11 test ermetici (gate)    | temp dir, orologio finto, niente rete nel gate  | `tests/`                                   |
+| G12 niente binari esterni nel gate | solo helper di test compilati dal repo, review | `tests/`, CI                          |
 
 Anche le aggiunte specifiche del linguaggio stanno in questa tabella:
 una riga con ID regola, controllo che la impone e punto di implementazione.
@@ -28,3 +28,4 @@ una riga con ID regola, controllo che la impone e punto di implementazione.
 | QG3 ratchet di copertura | soglia da `.quality/coverage-floor`; nessuna funzione di produzione a 0% | `scripts/check`, CI |
 | QG4 rischi accettati scritti | il contract test rifiuta placeholder e registri vuoti | `tests/contract_test.go`, `docs/it/ACCEPTED-RISKS.md` |
 | QG5 contratto di qualità completo | `make doctor` esce 2 finché il contratto ha placeholder | `scripts/doctor`, `docs/it/PROJECT-CONTRACT.md` |
+| QG6 contratto live è gate di release | `make check-live` guida la CLI reale via mock provider; mai nel gate per-commit | `tests/live/`, `.github/workflows/live.yml`, ADR-0015 |
