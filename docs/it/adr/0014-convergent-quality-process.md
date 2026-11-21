@@ -35,6 +35,11 @@ decidono se una run si blocca — non erano eseguiti (`stopBlocked` 0%,
   verdetti bloccati, replan, recovery di stati running obsoleti,
   idempotenza del recovery, redaction via path riflessivo, classificatore
   SQLite busy e rami di validazione di `serve`.
+- **Un ratchet di copertura gira dentro il gate**: la run strumentata
+  `-race` fallisce anche quando la copertura totale scende sotto il 78%
+  o quando una funzione di produzione è a 0%. Il codice nuovo deve
+  arrivare con un test che lo esegue — esattamente la modalità di
+  fallimento che ha prodotto gli ultimi round.
 - **I rischi accettati sono scritti** (`docs/en|it/ACCEPTED-RISKS.md`).
   Un tradeoff in quella lista è chiuso; tutto il resto è candidato bug.
 - **La v1 è congelata**: nessuna feature nuova finché la suite degli

@@ -35,6 +35,10 @@ decide whether a run gets stuck — were unexecuted (`stopBlocked` 0%,
   unhappy ones: blocked verdicts, replan, recovery of stale running
   states, recovery idempotency, redaction through the reflection path,
   the SQLite busy classifier and the `serve` validation branches.
+- **A coverage ratchet runs inside the gate**: the instrumented
+  `-race` run also fails when total coverage drops below 78% or when any
+  production function is at 0%. New code must ship with a test that
+  executes it — the precise failure mode that produced the last rounds.
 - **Accepted risks are written down** (`docs/en|it/ACCEPTED-RISKS.md`).
   A tradeoff on that list is closed; anything else is a bug candidate.
 - **v1 is frozen**: no new features until the invariant suite stays green

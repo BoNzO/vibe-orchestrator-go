@@ -21,6 +21,16 @@ codice.
 | I9 | I budget crescono soltanto e non bloccano mai la chiusura: il cap attempt run-level è alzato dai replan, mai abbassato, e il completamento non è mai gated da esso. | `storage/budget.go` (`BumpAttemptCap`), `orchestrator/engine.go` (`CheckRunBudget`) | `TestBumpAttemptCap`, `TestRequestReplanRaisesAttemptCap`, `TestBudgetEnforceAndRecord`, `TestLoopEnforcesAttemptBudget` |
 | I10 | Nulla viene scritto fuori dal workspace e nessun path fugge o tocca directory riservate. | `fsx/fsx.go` (`Contain`, `RunDir`), `contracts/paths.go` | `TestContainAllowsInside`, `TestContainRejectsTraversal`, `TestRunDir*`, `TestValidateWorkspacePath`, `TestValidateWorkspacePathWindows`, `TestPlanRejectsEscapingRunID` |
 
+## Ratchet della copertura
+
+`make check` impone anche, sulla stessa run strumentata `-race`:
+
+- copertura totale delle istruzioni **>= 78%** (soglia minima; alzala
+  quando il numero migliora, non abbassarla mai per far passare una
+  modifica);
+- **nessuna funzione di produzione a 0%** — una funzione mai eseguita è
+  un invariante che nessuno verifica.
+
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante

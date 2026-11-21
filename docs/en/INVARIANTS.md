@@ -20,6 +20,15 @@ renegotiated explicitly (ADR) before the code changes.
 | I9 | Budgets only grow and never block completion bookkeeping: the run-level attempt cap is raised by replans, never lowered, and completion is never gated by it. | `storage/budget.go` (`BumpAttemptCap`), `orchestrator/engine.go` (`CheckRunBudget`) | `TestBumpAttemptCap`, `TestRequestReplanRaisesAttemptCap`, `TestBudgetEnforceAndRecord`, `TestLoopEnforcesAttemptBudget` |
 | I10 | Nothing is written outside the workspace, and no path escapes or touches reserved directories. | `fsx/fsx.go` (`Contain`, `RunDir`), `contracts/paths.go` | `TestContainAllowsInside`, `TestContainRejectsTraversal`, `TestRunDir*`, `TestValidateWorkspacePath`, `TestValidateWorkspacePathWindows`, `TestPlanRejectsEscapingRunID` |
 
+## Coverage ratchet
+
+`make check` also enforces, on the same instrumented `-race` run:
+
+- total statement coverage **>= 78%** (floor; raise it when the number
+  improves, never lower it to make a change pass);
+- **no production function at 0%** — an unexecuted function is an
+  invariant nobody is checking.
+
 ## How to use this list
 
 - A review finding is **actionable** only if it names the invariant it

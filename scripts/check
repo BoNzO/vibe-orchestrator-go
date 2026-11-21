@@ -74,9 +74,38 @@ else
 fi
 
 step "go test -race"
-if [ "$FAST" -eq 1 ]; then FLAGS=""; else FLAGS="-race -count=1"; fi
+COVER="$LOGDIR/cover.out"
+if [ "$FAST" -eq 1 ]; then FLAGS="-count=1"; else FLAGS="-race -count=1"; fi
+# One instrumented run: cross-package coverage without a second suite.
 # shellcheck disable=SC2086
-if go test $FLAGS ./... >"$LOGDIR/test.log" 2>&1; then ok "tests"; tail -4 "$LOGDIR/test.log"; else ko "tests"; tail -30 "$LOGDIR/test.log"; fi
+if go test $FLAGS -coverpkg=./... -coverprofile="$COVER" ./... >"$LOGDIR/test.log" 2>&1; then
+  ok "tests"; tail -4 "$LOGDIR/test.log"
+else
+  ko "tests"; tail -30 "$LOGDIR/test.log"
+fi
+
+# Coverage ratchet: new production code must ship with tests, and no
+# production function may be unexecuted (untested unhappy paths are
+# where defects survive). Raise the floor as coverage improves; never
+# lower it to make a change pass.
+COVERAGE_FLOOR=78
+step "coverage"
+if [ -s "$COVER" ]; then
+  total=$(go tool cover -func="$COVER" | awk '/^total:/ {gsub("%","",$3); print $3}')
+  if awk -v t="$total" -v f="$COVERAGE_FLOOR" 'BEGIN{exit !(t+0 >= f+0)}'; then
+    ok "coverage ${total}% (floor ${COVERAGE_FLOOR}%)"
+  else
+    ko "coverage ${total}% is below the ${COVERAGE_FLOOR}% floor"
+  fi
+  untested=$(go tool cover -func="$COVER" | awk '$3=="0.0%" && $1 ~ /\/internal\// && $1 !~ /_test/')
+  if [ -n "$untested" ]; then
+    ko "untested production functions"; printf '%s\n' "$untested"
+  else
+    ok "no unexecuted production functions"
+  fi
+else
+  ko "coverage profile missing"
+fi
 
 step "gitleaks"
 if ! command -v gitleaks >/dev/null 2>&1; then
