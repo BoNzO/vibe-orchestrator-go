@@ -396,6 +396,27 @@ func parseInvariants(t *testing.T, path string) ([]invariantRowData, []string) {
 	return rows, malformed
 }
 
+// isPathRef distinguishes file paths from Go symbols and prose: a
+// token is a path if it is a known top-level file, a slash path, or a
+// bare filename with an extension. Dotted Go references like
+// pkg.Func or orchestrator check in the prose above match goIdentRef
+// and are never required to exist on disk.
+var goIdentRef = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)?$`)
+
+func isPathRef(tok string) bool {
+	switch tok {
+	case "Makefile", "go.mod", "go.sum", ".golangci.yml":
+		return true
+	}
+	if strings.Contains(tok, "/") {
+		return true
+	}
+	if !strings.Contains(tok, ".") {
+		return false
+	}
+	return !goIdentRef.MatchString(tok)
+}
+
 func validateInvariants(t *testing.T, label string, rows []invariantRowData, malformed []string, idx repoIndex) {
 	t.Helper()
 	for _, line := range malformed {
@@ -428,8 +449,8 @@ func validateInvariants(t *testing.T, label string, rows []invariantRowData, mal
 			t.Errorf("%s: %s names no enforcing code", label, r.ID)
 		}
 		for _, tok := range r.Enforced {
-			if !strings.ContainsAny(tok, "/.") {
-				continue // symbol names are not paths
+			if !isPathRef(tok) {
+				continue // symbol names and prose are not paths
 			}
 			if strings.HasPrefix(tok, "Test") || strings.Contains(tok, " ") {
 				continue

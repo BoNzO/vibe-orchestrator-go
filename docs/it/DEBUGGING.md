@@ -19,7 +19,7 @@
 
 ## Strumenti
 
-- `make doctor` — toolchain, hook, env, placeholder.
+- `make doctor` — toolchain, hook, env, placeholder e versione della CLI OpenCode (più vecchia di `1.18.0` viene rifiutata: protocollo sconosciuto).
 - `make logs` — log locali, segreti redatti.
 - `scripts/support-bundle [dir]` — versioni, stato git, log recenti,
   redatti, pronti da incollare.

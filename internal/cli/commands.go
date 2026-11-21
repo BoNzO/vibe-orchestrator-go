@@ -125,6 +125,8 @@ func (c *command) cmdDoctor(args []string) int {
 	if cfgErr == nil {
 		if version, err := probeVersion(ctx, cfg.OpenCode.Executable); err != nil {
 			checks = append(checks, doctorCheck{Name: "opencode", Info: err.Error()})
+		} else if err := opencode.CheckSupported(version); err != nil {
+			checks = append(checks, doctorCheck{Name: "opencode", Info: err.Error()})
 		} else {
 			checks = append(checks, doctorCheck{Name: "opencode", OK: true, Info: "version " + version})
 		}

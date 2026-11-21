@@ -296,3 +296,17 @@ func TestWritePromptFile(t *testing.T) {
 		t.Fatal("expected traversal rejection")
 	}
 }
+
+func TestCheckSupportedVersion(t *testing.T) {
+	t.Parallel()
+	for _, v := range []string{"1.18.0", "1.18.34", "1.19.0", "2.0.0", "9.9.9", "1.18.0.1"} {
+		if err := opencode.CheckSupported(v); err != nil {
+			t.Errorf("version %s must be supported: %v", v, err)
+		}
+	}
+	for _, v := range []string{"", "1.17.9", "0.9.0", "abc", "1.18", "1.18.0-beta"} {
+		if err := opencode.CheckSupported(v); err == nil {
+			t.Errorf("version %q must be rejected", v)
+		}
+	}
+}

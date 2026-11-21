@@ -54,3 +54,35 @@ o adapter OpenCode.
 Registra l'esito (data, versione CLI, modello, risultato) accanto alle
 note di release. È l'unico controllo che non è automatizzabile in modo
 ermetico.
+
+## Tier live automatizzato (mock provider, nessun modello richiesto)
+
+Dimostrato contro opencode v1.18.34 (vedi ADR-0015): un mock locale
+compatibile con OpenAI guida la CLI **reale** end to end, senza modello
+né API key.
+
+1. Avvia un mock server su `127.0.0.1:<port>` che implementi `POST
+   /v1/chat/completions` in **streaming SSE** (`Content-Type:
+   text/event-stream`, chunk `data: {...}\n\n`, terminatore `data:
+   [DONE]`). Le risposte non streaming mandano l'agente in loop con
+   `step_finish` reason `"unknown"`.
+2. Punta opencode al mock con HOME e project dir isolati:
+   `opencode.json` → `"provider": {"<nome>": {"npm":
+   "@ai-sdk/openai-compatible", "options": {"baseURL":
+   "http://127.0.0.1:<port>/v1"}, "models": {...}}}`, auth via
+   `<NOME>_API_KEY` (qualsiasi valore fittizio è accettato).
+3. Esegui `opencode run --model <nome>/<modello> "<prompt>" --format
+   json` (aggiungi `--auto` dove una tool call chiederebbe conferma).
+4. Asserisci sullo stream: un evento `text`, uno `step_finish` finale
+   con `reason: "stop"`, un `sessionID` catturato, e gli effetti
+   collaterali ordinati dal cervello scriptato (es. un file marker
+   creato nel workdir dall'agente stesso).
+5. Per gli script con tool call, rispondi al primo turno con un delta
+   `tool_calls` (`choices[0].delta.tool_calls`) più un chunk finale con
+   `finish_reason: "tool_calls"`; al turno successivo (che porta
+   messaggi `role: "tool"`) rispondi col testo finale e
+   `finish_reason: "stop"`.
+
+Questo tier è deterministico (cervello scriptato, HOME + workdir
+ermetici) e va in CI come job non bloccante più gate bloccante alla
+release.

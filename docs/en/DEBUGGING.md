@@ -17,7 +17,7 @@
 
 ## Tooling
 
-- `make doctor` — toolchain, hooks, env, placeholders.
+- `make doctor` — toolchain, hooks, env, placeholders, and the OpenCode CLI version (older than `1.18.0` is rejected: unknown protocol).
 - `make logs` — local logs, secrets redacted.
 - `scripts/support-bundle [dir]` — versions, git state, recent logs,
   redacted, ready to paste.

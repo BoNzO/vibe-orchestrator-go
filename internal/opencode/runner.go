@@ -53,6 +53,23 @@ type Outcome struct {
 	StderrTail string
 }
 
+// buildArgs renders the exact CLI contract: fixed flags first, then the
+// prompt message last. Any drift here breaks every agent call, so the
+// shape is pinned by TestBuildArgsContract.
+func buildArgs(cfg RunConfig) []string {
+	args := []string{"run", "--format", "json", "--agent", cfg.Agent}
+	if cfg.Model != "" {
+		args = append(args, "--model", cfg.Model)
+	}
+	if cfg.WorkDir != "" {
+		args = append(args, "--dir", cfg.WorkDir)
+	}
+	if cfg.SessionID != "" {
+		args = append(args, "--session", cfg.SessionID)
+	}
+	return append(args, cfg.Message)
+}
+
 // Run spawns the CLI with argv (never a shell), streams stdout through
 // the tolerant parser, and kills the whole process group on timeout or
 // cancellation. A nonzero exit, an output-cap breach or a stream without
@@ -69,17 +86,7 @@ func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
 	deadlineCtx, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
 
-	args := []string{"run", "--format", "json", "--agent", cfg.Agent}
-	if cfg.Model != "" {
-		args = append(args, "--model", cfg.Model)
-	}
-	if cfg.WorkDir != "" {
-		args = append(args, "--dir", cfg.WorkDir)
-	}
-	if cfg.SessionID != "" {
-		args = append(args, "--session", cfg.SessionID)
-	}
-	args = append(args, cfg.Message)
+	args := buildArgs(cfg)
 
 	cmd := exec.CommandContext(deadlineCtx, cfg.Executable, args...)
 	setGroupAttr(cmd)

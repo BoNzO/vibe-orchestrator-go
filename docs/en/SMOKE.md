@@ -53,3 +53,34 @@ configs or the OpenCode adapter.
 
 Record the outcome (date, CLI version, model, result) next to the
 release notes. This is the only check that cannot be automated hermetically.
+
+## Automated live tier (mock provider, no model needed)
+
+Proven against opencode v1.18.34 (see ADR-0015): a local
+OpenAI-compatible mock drives the **real** CLI end to end, no model or
+API key required.
+
+1. Start a mock server on `127.0.0.1:<port>` implementing `POST
+   /v1/chat/completions` as **streaming SSE** (`Content-Type:
+   text/event-stream`, `data: {...}\n\n` chunks, terminal `data:
+   [DONE]`). Non-streaming replies make the agent loop with
+   `step_finish` reason `"unknown"`.
+2. Point opencode at it with an isolated HOME and project dir:
+   `opencode.json` → `"provider": {"<name>": {"npm":
+   "@ai-sdk/openai-compatible", "options": {"baseURL":
+   "http://127.0.0.1:<port>/v1"}, "models": {...}}}`, auth via
+   `<NAME>_API_KEY` (any dummy value is accepted).
+3. Run `opencode run --model <name>/<model> "<prompt>" --format json`
+   (add `--auto` where a tool call would ask for confirmation).
+4. Assert on the event stream: a `text` event, a final `step_finish`
+   with `reason: "stop"`, a captured `sessionID`, and any
+   tool-call side effects the scripted brain ordered (e.g. a marker
+   file created in the workdir by the agent itself).
+5. For tool-call scripts, answer the first turn with a `tool_calls`
+   delta (`choices[0].delta.tool_calls`) plus a final chunk with
+   `finish_reason: "tool_calls"`; on the follow-up turn (which carries
+   `role: "tool"` messages) answer with the final text and
+   `finish_reason: "stop"`.
+
+This tier is deterministic (scripted brain, hermetic HOME + workdir)
+and belongs in CI as a non-blocking job plus a blocking release gate.
