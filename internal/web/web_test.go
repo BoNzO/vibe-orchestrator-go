@@ -391,6 +391,10 @@ func TestReportEndpoint(t *testing.T) {
 	if err := json.Unmarshal(data, &rep); err != nil || rep["run_id"] != "r1" {
 		t.Fatalf("report: %v %s", err, data)
 	}
+	// Unknown runs fail closed with 404, never an empty 200.
+	if code, _ := do(t, "GET", base+"/api/v1/runs/nope/report", "", "", nil); code != http.StatusNotFound {
+		t.Fatalf("unknown run report: expected 404, got %d", code)
+	}
 }
 
 func TestMethodMismatch(t *testing.T) {
