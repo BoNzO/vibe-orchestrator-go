@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"gopkg.in/yaml.v3"
 )
 
@@ -570,9 +571,16 @@ func TestLiveWorkflowPinsCLI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
-	pinned := regexp.MustCompile(`(?m)^\s*run:\s+npm install -g opencode-ai@\d+\.\d+\.\d+\s*$`)
-	if !pinned.Match(b) {
+	pinned := regexp.MustCompile(`(?m)^\s*run:\s+npm install -g opencode-ai@(\d+\.\d+\.\d+)\s*$`)
+	m := pinned.FindSubmatch(b)
+	if m == nil {
 		t.Fatalf("live workflow must install a pinned opencode-ai version (opencode-ai@X.Y.Z)")
+	}
+	// The live tier proves the contract for a CLI the binary accepts:
+	// bumping MinSupportedVersion without the workflow (or vice versa)
+	// leaves the release gate testing a CLI production would reject.
+	if err := opencode.CheckSupported(string(m[1])); err != nil {
+		t.Fatalf("live workflow pins opencode-ai@%s, which the binary rejects: %v", m[1], err)
 	}
 }
 
