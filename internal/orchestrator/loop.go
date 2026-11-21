@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -325,6 +326,17 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 		MaxAttempts: cfg.MaxAttempts, CorrelationID: cfg.CorrelationID, Log: log,
 	})
 	if err != nil {
+		if errors.Is(err, ErrSkipPending) {
+			// Lost the race with a human skip decision: park for it
+			// exactly as if the scheduler had seen it in time.
+			if rerr := RequestHuman(ctx, db, cfg.RunID, ActorOrchestrator, "skip decision pending", cfg.CorrelationID); rerr != nil {
+				return false, rerr
+			}
+			out.RunStatus = string(RunAwaitingHuman)
+			out.ApprovalPending = true
+			out.Reason = "skip decision pending"
+			return true, nil
+		}
 		return false, err
 	}
 	switch attempt.TaskStatus {

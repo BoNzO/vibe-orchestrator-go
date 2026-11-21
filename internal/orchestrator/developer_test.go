@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -668,5 +669,32 @@ func TestAttemptWithoutGrantBlocksPastBudget(t *testing.T) {
 	}
 	if n, err := db.CountAttempts(ctx, db, "t1"); err != nil || n != 3 {
 		t.Fatalf("blocked start must not create an attempt: %d %v", n, err)
+	}
+}
+
+// A skip requested after the scheduler's pending-skip check but before
+// the attempt starts must still stop the attempt: the engine schedules
+// in one process while the human decides in another, so the loop's
+// check-then-act is a race. The human decision wins; no work runs.
+func TestExecuteTaskAttemptRefusesPendingSkip(t *testing.T) {
+	t.Parallel()
+	requireSh(t)
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupDevRun(t, db, devTask(), "ready")
+	if _, err := orchestrator.RequestSkipApproval(ctx, db, "run-1", "t1", "low", "dropped", 0, "owner", "corr"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := orchestrator.ExecuteTaskAttempt(ctx, db, opencode.FuncRunner(opencode.Run), devReq(t.TempDir(), workDir, buildFakeCLI(t)))
+	if !errors.Is(err, orchestrator.ErrSkipPending) {
+		t.Fatalf("expected ErrSkipPending, got %v", err)
+	}
+	if n, err := db.CountAttempts(ctx, db, "t1"); err != nil || n != 0 {
+		t.Fatalf("no attempt must start under a pending skip: %d %v", n, err)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "ready" {
+		t.Fatalf("task must stay ready: %+v %v", task, err)
 	}
 }

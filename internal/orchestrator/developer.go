@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -170,6 +171,18 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		}
 		if TaskStatus(stored.Status) != TaskReady && TaskStatus(stored.Status) != TaskRework {
 			return fmt.Errorf("orchestrator: task %s is %s, an attempt requires ready or rework", req.TaskID, stored.Status)
+		}
+		// A skip requested after the scheduler's pending-skip check must
+		// still stop the attempt: the engine schedules in one process
+		// while the human decides in another, so the loop's check-then-act
+		// is a race. The transaction rolls back, the human decision wins,
+		// and the loop parks for it on the next step.
+		skip, err := pendingSkipApproval(ctx, db, conn, req.RunID, req.TaskID)
+		if err != nil {
+			return err
+		}
+		if skip {
+			return ErrSkipPending
 		}
 		cur := TaskStatus(stored.Status)
 		if cur == TaskRework {
@@ -471,4 +484,24 @@ func truncateRunes(s string, n int) string {
 		return s
 	}
 	return string(runes[:n]) + "…"
+}
+
+// ErrSkipPending refuses an attempt under an undecided skip: the loop
+// parks the run for the human instead of executing dropped scope.
+var ErrSkipPending = errors.New("orchestrator: skip decision pending for task")
+
+// pendingSkipApproval reports an undecided skip for one task. Expired
+// ones count too: refusing the attempt lets the loop expire them loudly
+// instead of running scope the human already questioned.
+func pendingSkipApproval(ctx context.Context, db *storage.DB, conn storage.Conn, runID, taskID string) (bool, error) {
+	approvals, err := db.ListApprovals(ctx, conn, runID)
+	if err != nil {
+		return false, err
+	}
+	for _, a := range approvals {
+		if a.Kind == ApprovalKindSkip && a.Status == storage.ApprovalPending && a.TaskID == taskID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
