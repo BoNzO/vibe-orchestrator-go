@@ -90,3 +90,37 @@ test("an older run response cannot replace a newer route", async () => {
   await ui.elements.get("btn-pause").listeners.click();
   assert.equal(requests.filter((r) => r.options?.method === "POST")[0].url, "/api/v1/runs/new/pause");
 });
+
+test("create run posts the PRD and navigates to the new run", async () => {
+  const requests = [];
+  const ui = dashboard("#/", async (url, options) => {
+    requests.push({ url, options });
+    if (url === "/api/v1/runs" && options?.method === "POST") {
+      const body = JSON.parse(options.body);
+      assert.equal(body.run_id, "");
+      assert.match(body.prd_markdown, /FR-01/);
+      return { ok: true, json: async () => ({ run: "r9", plan_version: 1, plan_version_id: "pv-1", approval: "ap-9", tasks: ["t1"] }) };
+    }
+    if (url === "/api/v1/runs/r9") return { ok: true, json: async () => report("r9") };
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  vm.runInContext(`$("new-prd").value = "| FR-01 | P0 | test | done |"`, ui.context);
+  await ui.elements.get("btn-create-run").listeners.click();
+  assert.equal(ui.context.location.hash, "#/runs/r9");
+  assert.equal(ui.elements.get("run-title").textContent, "Run r9");
+  const posts = requests.filter((r) => r.options?.method === "POST");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, "/api/v1/runs");
+});
+
+test("create run refuses an empty PRD without any request", async () => {
+  const requests = [];
+  const ui = dashboard("#/", async (url) => {
+    requests.push({ url });
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  await assert.rejects(ui.elements.get("btn-create-run").listeners.click(), /PRD markdown is required/);
+  assert.equal(requests.filter((r) => r.url === "/api/v1/runs").length, 1);
+});

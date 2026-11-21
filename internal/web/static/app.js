@@ -201,6 +201,29 @@ function clearRun() {
 
 $("back").addEventListener("click", (e) => { e.preventDefault(); location.hash = "#/"; });
 
+// The file input only fills the textarea: the submit path below stays
+// the single way a run is created, so it is the only path tests pin.
+$("new-prd-file").addEventListener("change", () => {
+  const input = $("new-prd-file");
+  if (!window.FileReader || !input.files || !input.files[0]) return;
+  const rd = new FileReader();
+  rd.onload = () => { $("new-prd").value = String(rd.result || ""); };
+  rd.readAsText(input.files[0]);
+});
+
+$("btn-create-run").addEventListener("click", async () => {
+  const prd = $("new-prd").value.trim();
+  if (!prd) { alert("create run failed: PRD markdown is required"); return; }
+  try {
+    const res = await api("/api/v1/runs",
+      authed({ run_id: $("new-run-id").value.trim(), prd_markdown: prd }));
+    $("new-prd").value = "";
+    $("new-run-id").value = "";
+    location.hash = "#/runs/" + encodeURIComponent(res.run);
+    await route();
+  } catch (e) { alert("create run failed: " + e.message); }
+});
+
 async function route() {
   const version = ++state.routeVersion;
   stopStream();

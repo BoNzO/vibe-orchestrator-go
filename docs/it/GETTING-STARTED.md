@@ -219,6 +219,10 @@ richiede l'header bearer più una richiesta same-origin.
 - Apri l'URL stampato e incolla il token (resta in `sessionStorage`).
   Le letture sono libere; ogni mutazione invia l'header bearer e deve
   arrivare dalla stessa origin. Niente CDN, niente richieste esterne.
+- La pagina iniziale crea le run: incolla il markdown del PRD (o carica
+  un file `.md`, che riempie solo la casella) con un id di run
+  opzionale — vuoto significa generato dal server. Creare una run la
+  pianifica soltanto.
 - La dashboard segue le run via server-sent events (con fallback a
   polling). Osserva e decide; **non** avvia le run — l'esecuzione è
   `vibe run` da CLI.

@@ -215,6 +215,9 @@ header plus a same-origin request.
 - Open the printed URL and paste the token (kept in `sessionStorage`).
   Reads are free; every mutation sends the bearer header and must
   come from the same origin. No CDN, no external requests.
+- The overview page creates runs: paste PRD markdown (or load a `.md`
+  file, which only fills the box) with an optional run id — empty
+  means the server generates one. Creating a run only plans it.
 - The dashboard follows runs over server-sent events (with polling
   fallback). It observes and decides; it does **not** start runs —
   execution is `vibe run` from the CLI.

@@ -23,6 +23,16 @@
       <thead><tr><th scope="col">Run</th><th scope="col">Status</th><th scope="col">Plan</th><th scope="col">Updated</th></tr></thead>
       <tbody id="runs"></tbody>
     </table>
+    <h3>New run</h3>
+    <div class="row">
+      <label for="new-run-id">Run ID</label>
+      <input id="new-run-id" type="text" placeholder="auto">
+      <label for="new-prd">PRD markdown</label>
+      <textarea id="new-prd" rows="6" placeholder="| FR-01 | P0 | requirement | acceptance |"></textarea>
+      <label for="new-prd-file">…or load from file</label>
+      <input id="new-prd-file" type="file">
+      <button id="btn-create-run" type="button">Create run</button>
+    </div>
   </section>
   <section id="detail" aria-label="Run detail" hidden>
     <p><a href="#" id="back">← all runs</a></p>
