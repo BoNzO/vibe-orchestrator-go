@@ -10,6 +10,9 @@ say_warn() { printf 'WARN: %s\n' "$1"; }
 say_bad() { printf 'MISSING: %s\n' "$1"; warn=2; }
 
 have go && say_ok "go $(go version 2>/dev/null)" || say_bad "go (https://go.dev/dl/)"
+# The gate runs the dashboard UI tests with node: a missing node is a
+# red gate, not a warning.
+have node && say_ok "node $(node --version 2>/dev/null)" || say_bad "node v22+ (https://nodejs.org/)"
 have git && say_ok "git" || say_bad "git"
 have make && say_ok "make" || say_bad "make"
 if have opencode; then
