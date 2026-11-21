@@ -168,6 +168,30 @@ func e2eTaskID(base, prefix string) (id, n string, ok bool) {
 	return rest[:i], rest[i+1:], true
 }
 
+// e2eReviewName parses review-<id>-<n>-<agent>.md. The attempt counter
+// is the first numeric segment; the reviewer slug may itself contain
+// dashes (code-reviewer), so it cannot be counted from the right.
+func e2eReviewName(base string) (id string, ok bool) {
+	rest, ok := strings.CutPrefix(base, "review-")
+	if !ok || !strings.HasSuffix(rest, ".md") {
+		return "", false
+	}
+	parts := strings.Split(strings.TrimSuffix(rest, ".md"), "-")
+	for i := 1; i < len(parts)-1; i++ {
+		numeric := parts[i] != ""
+		for _, c := range parts[i] {
+			if c < '0' || c > '9' {
+				numeric = false
+				break
+			}
+		}
+		if numeric {
+			return strings.Join(parts[:i], "-"), true
+		}
+	}
+	return "", false
+}
+
 // e2eRun answers one agent call of a hermetic end-to-end run. It
 // reports whether it handled the invocation.
 func e2eRun(emit func(string, ...any), session string, ts int64) bool {
@@ -197,7 +221,7 @@ func e2eRun(emit func(string, ...any), session string, ts int64) bool {
 		emit("%s", finish)
 		return true
 	case strings.HasPrefix(base, "review-"):
-		task, _, ok := e2eTaskID(base, "review-")
+		task, ok := e2eReviewName(base)
 		if !ok {
 			return false
 		}

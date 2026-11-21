@@ -207,7 +207,7 @@ func TestRunTaskReviewsPassesFindingsToSupervisor(t *testing.T) {
 	stub := &queueStub{outcomes: []opencode.Outcome{okOutcome(rDoc), okOutcome(xDoc)}}
 	stub.onRun = func(call int) {
 		if call == 2 {
-			content, err := os.ReadFile(filepath.Join(runDir, "prompts", "review-t1-1.md"))
+			content, err := os.ReadFile(filepath.Join(runDir, "prompts", "review-t1-1-architect.md"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -219,6 +219,12 @@ func TestRunTaskReviewsPassesFindingsToSupervisor(t *testing.T) {
 	}
 	if !strings.Contains(supervisorPrompt, "R-major-problem") {
 		t.Fatalf("supervisor did not receive R's finding: %s", supervisorPrompt)
+	}
+	// Both reviewers keep their own prompt: neither overwrites the other.
+	for _, name := range []string{"review-t1-1-reviewer.md", "review-t1-1-architect.md"} {
+		if _, err := os.Stat(filepath.Join(runDir, "prompts", name)); err != nil {
+			t.Fatalf("missing reviewer prompt %s: %v", name, err)
+		}
 	}
 }
 

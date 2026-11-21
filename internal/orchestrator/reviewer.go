@@ -212,16 +212,15 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 	if !gatePassed {
 		// The attempt reached verifying with red recorded gates: do not
 		// spend reviewer calls on it, send it back for rework.
-		var n int
-		if att, err := db.GetAttemptByID(ctx, db, req.AttemptID); err == nil {
-			n = att.N
-		}
-		return reworkOrBlock(ctx, db, req, n, "recorded gates are red")
+		return reworkOrBlock(ctx, db, req, attemptN, "recorded gates are red")
 	}
 
 	runReview := func(agent, model, reviewer string, prompt string) (contracts.Review, error) {
+		// Reviewer identity is part of the name: R and X judge the
+		// same attempt, and one overwriting the other would lose the
+		// evidence trail of what each was asked.
 		promptPath, _, err := opencode.WritePromptFile(runDir,
-			fmt.Sprintf("prompts/review-%s-%d.md", req.TaskID, attemptN), []byte(prompt))
+			fmt.Sprintf("prompts/review-%s-%d-%s.md", req.TaskID, attemptN, promptSlug(reviewer)), []byte(prompt))
 		if err != nil {
 			return contracts.Review{}, err
 		}
@@ -432,4 +431,21 @@ func blockTaskWithReason(ctx context.Context, db *storage.DB, req ReviewRequest,
 		}
 		return db.AppendEvent(ctx, conn, req.RunID, "", EventRunBlocked, ActorOrchestrator, raw.String(), req.CorrelationID)
 	})
+}
+
+// promptSlug keeps a prompt filename readable and path-safe.
+func promptSlug(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	if b.Len() == 0 {
+		return "reviewer"
+	}
+	return b.String()
 }
