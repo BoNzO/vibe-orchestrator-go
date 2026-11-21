@@ -162,6 +162,7 @@ func TestHooksExecutable(t *testing.T) {
 	for _, rel := range []string{
 		"scripts/check", "scripts/doctor", "scripts/logs",
 		"scripts/bench", "scripts/support-bundle",
+		"scripts/coverage-ratchet", "scripts/setup",
 		".githooks/pre-commit",
 	} {
 		fi, err := os.Stat(filepath.Join(root, rel))
