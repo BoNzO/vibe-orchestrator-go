@@ -193,15 +193,25 @@ to point at another `vibe.yaml`, like every command.
 ## 9. Dashboard (`vibe serve`)
 
 ```bash
-export VIBE_AUTH_TOKEN='pick-a-strong-token'
+export VIBE_AUTH_TOKEN="$(openssl rand -hex 32)"
 vibe serve [--port 8787] [--bind 127.0.0.1]
 # vibe dashboard on http://127.0.0.1:8787 (mutations require VIBE_AUTH_TOKEN bearer)
 ```
 
+You invent the token yourself: any strong random string works (e.g.
+the `openssl` line above). It comes from no service — it is a shared
+secret between you and the dashboard. It exists so that no other
+local process or website can press the dashboard's buttons for you:
+reads are free on loopback, but every mutation requires the bearer
+header plus a same-origin request.
+
 - Binds loopback only: any other bind is refused. A taken port fails
   loudly instead of serving elsewhere.
 - Without `VIBE_AUTH_TOKEN` the command refuses to start: mutations
-  require a bearer token, and the token never lives in YAML.
+  require a bearer token, and the token never lives in YAML (nor in
+  committed scripts). If you lose it, generate a new one and restart
+  `serve`: no state depends on it. Monitoring only needs no token —
+  status, reports and events read without one.
 - Open the printed URL and paste the token (kept in `sessionStorage`).
   Reads are free; every mutation sends the bearer header and must
   come from the same origin. No CDN, no external requests.
