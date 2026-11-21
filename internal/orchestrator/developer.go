@@ -22,7 +22,6 @@ const (
 	EventTaskReady     = "task.ready"
 	EventTaskRework    = "task.rework"
 	EventTaskBlocked   = "task.blocked"
-	EventTaskFailed    = "task.failed"
 )
 
 // Execution bounds for task attempts.
@@ -310,8 +309,6 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 				event = EventTaskRework
 			case TaskBlocked:
 				event = EventTaskBlocked
-			case TaskFailed:
-				event = EventTaskFailed
 			}
 			return db.AppendEvent(ctx, conn, req.RunID, req.TaskID, event, ActorOrchestrator,
 				`{"attempt_id":"`+attemptID+`","reason":"`+jsonEscape(reason)+`"}`, req.CorrelationID)

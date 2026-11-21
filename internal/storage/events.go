@@ -62,3 +62,15 @@ func (db *DB) ListEventsAfter(ctx context.Context, conn Conn, runID string, afte
 	}
 	return out, rows.Err()
 }
+
+// CountEvents returns how many audit records a run has. Reports and
+// dashboards need the number, not the history: loading a whole trail to
+// call len() is O(events) per poll on long runs.
+func (db *DB) CountEvents(ctx context.Context, conn Conn, runID string) (int, error) {
+	var n int
+	if err := conn.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM events WHERE run_id = ?`, runID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("storage: count events: %w", err)
+	}
+	return n, nil
+}

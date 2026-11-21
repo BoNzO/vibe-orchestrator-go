@@ -135,7 +135,7 @@ func (c *command) cmdDoctor(args []string) int {
 		checks = append(checks, doctorCheck{Name: "repo", OK: true, Info: "git worktree readable"})
 	}
 	if cfgErr == nil {
-		dbPath, derr := resolveDBPath(ws, cfg.Storage.Path)
+		dbPath, derr := resolveDBPath(ws, cfg.Storage.Path, c.err)
 		if derr != nil {
 			checks = append(checks, doctorCheck{Name: "state", Info: derr.Error()})
 		} else if db, err := storage.Open(dbPath, clock.System{}); err != nil {

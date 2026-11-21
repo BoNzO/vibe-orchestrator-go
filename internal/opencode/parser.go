@@ -97,27 +97,12 @@ func ingestLine(line []byte, res *Result) {
 			return
 		}
 		res.Texts = append(res.Texts, p.Text)
-	case EventReasoning:
-		var p ReasoningPart
-		if err := json.Unmarshal(ev.Part, &p); err != nil {
-			res.MalformedLines++
-			return
-		}
-		res.Reasonings = append(res.Reasonings, p.Text)
-	case EventToolUse:
-		use, ok := parseToolPart(ev.Part)
-		if !ok {
-			res.MalformedLines++
-			return
-		}
-		res.Tools = append(res.Tools, use)
 	case EventStepFinish:
 		var p StepFinishPart
 		if err := json.Unmarshal(ev.Part, &p); err != nil {
 			res.MalformedLines++
 			return
 		}
-		res.Steps++
 		res.TerminalReason = p.Reason
 		res.Tokens.Input += p.Tokens.Input
 		res.Tokens.Output += p.Tokens.Output
@@ -160,26 +145,4 @@ func truncateBytes(b []byte, n int) string {
 		return s
 	}
 	return s[:n] + "…"
-}
-
-func parseToolPart(raw json.RawMessage) (ToolUse, bool) {
-	var p ToolPart
-	if err := json.Unmarshal(raw, &p); err != nil {
-		return ToolUse{}, false
-	}
-	use := ToolUse{
-		CallID: p.CallID,
-		Tool:   p.Tool,
-		Status: p.State.Status,
-		Input:  p.State.Input,
-		Output: p.State.Output,
-		Title:  p.State.Title,
-	}
-	if v, ok := p.State.Metadata["exit"]; ok {
-		if f, ok := v.(float64); ok {
-			code := int(f)
-			use.ExitCode = &code
-		}
-	}
-	return use, true
 }

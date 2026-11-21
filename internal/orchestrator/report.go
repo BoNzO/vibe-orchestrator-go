@@ -191,11 +191,11 @@ func BuildReport(ctx context.Context, db *storage.DB, runID string) (Report, err
 		} else if err != storage.ErrNotFound {
 			return err
 		}
-		events, err := db.ListEvents(ctx, conn, runID, 1<<30)
+		n, err := db.CountEvents(ctx, conn, runID)
 		if err != nil {
 			return err
 		}
-		rep.Events = len(events)
+		rep.Events = n
 		return nil
 	})
 	if err != nil {

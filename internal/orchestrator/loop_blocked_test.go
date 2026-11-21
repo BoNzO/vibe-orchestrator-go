@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -230,5 +231,98 @@ func TestRecoverRunIdempotent(t *testing.T) {
 	}
 	if n, err := db.CountAttempts(ctx, db, "t1"); err != nil || n != 1 {
 		t.Fatalf("recovery must not add attempts: %d %v", n, err)
+	}
+}
+
+// I2 (authz): a task with a pending skip decision must not be scheduled —
+// running it would silently invalidate the human decision. With nothing
+// else runnable the run parks for the decision instead of blocking.
+func TestLoopDefersTaskWithPendingSkip(t *testing.T) {
+	t.Parallel()
+	db, ctx := setupEngineRun(t, "running", "ready")
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return db.CreateApproval(ctx, conn, storage.Approval{
+			ID: "ap-skip", RunID: "run-1", TaskID: "t1", Kind: orchestrator.ApprovalKindSkip,
+			Payload: `{"task_id":"t1"}`, Risk: "low",
+			ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := orchestrator.Loop(ctx, db, &queueStub{}, loopCfg("run-1", t.TempDir(), t.TempDir()))
+	if err != nil {
+		t.Fatalf("loop: %v", err)
+	}
+	if out.RunStatus != string(orchestrator.RunAwaitingHuman) || !out.ApprovalPending {
+		t.Fatalf("pending skip must park the run for the decision: %+v", out)
+	}
+	if n, err := db.CountRunAttempts(ctx, db, "run-1"); err != nil || n != 0 {
+		t.Fatalf("no attempt may start while the skip is pending: %d %v", n, err)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "ready" {
+		t.Fatalf("task must stay ready: %+v %v", task, err)
+	}
+}
+
+// I9/I5: the attempt count is append-only — a transition that would move
+// it backwards is refused instead of silently rewriting history.
+func TestApplyTaskTransitionRejectsCountRegression(t *testing.T) {
+	t.Parallel()
+	db, ctx := setupEngineRun(t, "running", "ready")
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return db.UpdateTaskStatus(ctx, conn, "t1", "ready", 2)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err := orchestrator.ApplyTaskTransition(ctx, db, "t1", orchestrator.TaskBlocked, 1,
+		"engine", orchestrator.EventTaskBlocked, `{}`, "corr")
+	if err == nil || !strings.Contains(err.Error(), "cannot regress") {
+		t.Fatalf("count regression must be refused, got %v", err)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "ready" || task.AttemptCount != 2 {
+		t.Fatalf("refused transition must not change state: %+v %v", task, err)
+	}
+}
+
+// I6: a failing final gate blocks the run instead of completing it.
+func TestLoopBlocksWhenFinalGateFails(t *testing.T) {
+	t.Parallel()
+	requireSh(t)
+	workDir := initTaskRepo(t)
+	db, ctx := setupEngineRun(t, "verifying", "approved")
+	cfg := loopCfg("run-1", t.TempDir(), workDir)
+	cfg.GateCommand = []string{"./scripts/check", "fail"}
+	out, err := orchestrator.Loop(ctx, db, &queueStub{}, cfg)
+	if err != nil {
+		t.Fatalf("loop: %v", err)
+	}
+	if out.Completed || out.RunStatus != string(orchestrator.RunBlocked) {
+		t.Fatalf("red final gate must block: %+v", out)
+	}
+	run, err := db.GetRun(ctx, db, "run-1")
+	if err != nil || run.Status != "blocked" {
+		t.Fatalf("run: %+v %v", run, err)
+	}
+}
+
+// I5: a REPLAN verdict with no PRD snapshot blocks loudly instead of
+// panicking or looping.
+func TestLoopBlocksReplanWithoutPRDSnapshot(t *testing.T) {
+	t.Parallel()
+	workDir := initTaskRepo(t)
+	db := plannerDB(t)
+	seedVerifying(t, db, plannerPRD)
+	// RunDir intentionally has no prd.md.
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		reviewOutcomeFor(t, contracts.VerdictReplan, "t1", nil),
+	}}
+	out, err := orchestrator.Loop(context.Background(), db, stub, loopCfg("run-1", t.TempDir(), workDir))
+	if err != nil {
+		t.Fatalf("loop: %v", err)
+	}
+	if out.RunStatus != string(orchestrator.RunBlocked) || out.Reason != "replan without PRD snapshot" {
+		t.Fatalf("missing PRD must block with a reason: %+v", out)
 	}
 }

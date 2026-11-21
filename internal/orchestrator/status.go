@@ -22,13 +22,12 @@ const (
 	RunPaused               RunStatus = "paused"
 	RunAwaitingHuman        RunStatus = "awaiting_human"
 	RunBlocked              RunStatus = "blocked"
-	RunFailed               RunStatus = "failed"
 	RunCancelled            RunStatus = "cancelled"
 	RunCompleted            RunStatus = "completed"
 )
 
 // runTransitions lists every legal move. Terminal states
-// (completed, failed, cancelled) have no outgoing edge: a terminal run
+// (completed, cancelled) have no outgoing edge: a terminal run
 // never resumes, only a new run or an explicit versioned operation does.
 // "completed" is deliberately absent: it is only reachable through
 // CompleteRunTransition, which enforces the final gate. "blocked" is
@@ -37,15 +36,15 @@ const (
 // is reachable from planning so crash recovery can reset an
 // interrupted initial plan back to a plannable state.
 var runTransitions = map[RunStatus][]RunStatus{
-	RunCreated:              {RunPlanning, RunFailed, RunCancelled},
-	RunPlanning:             {RunCreated, RunAwaitingPlanApproval, RunReady, RunBlocked, RunFailed, RunCancelled},
+	RunCreated:              {RunPlanning, RunCancelled},
+	RunPlanning:             {RunCreated, RunAwaitingPlanApproval, RunReady, RunBlocked, RunCancelled},
 	RunAwaitingPlanApproval: {RunReady, RunCancelled, RunBlocked},
 	RunReady:                {RunRunning, RunCancelled},
-	RunRunning:              {RunVerifying, RunPaused, RunAwaitingHuman, RunBlocked, RunFailed, RunCancelled},
-	RunVerifying:            {RunBlocked, RunFailed, RunCancelled},
+	RunRunning:              {RunVerifying, RunPaused, RunAwaitingHuman, RunBlocked, RunCancelled},
+	RunVerifying:            {RunBlocked, RunCancelled},
 	RunPaused:               {RunRunning, RunCancelled},
-	RunAwaitingHuman:        {RunRunning, RunFailed, RunCancelled},
-	RunBlocked:              {RunRunning, RunFailed, RunCancelled},
+	RunAwaitingHuman:        {RunRunning, RunCancelled},
+	RunBlocked:              {RunRunning, RunCancelled},
 }
 
 // TransitionError is a rejected state move with the legal alternatives.
@@ -90,7 +89,6 @@ const (
 	TaskApproved  TaskStatus = "approved"
 	TaskRework    TaskStatus = "rework"
 	TaskBlocked   TaskStatus = "blocked"
-	TaskFailed    TaskStatus = "failed"
 	TaskSkipped   TaskStatus = "skipped"
 )
 
@@ -101,12 +99,12 @@ const (
 // failed and skipped are terminal: rework of approved work needs a new
 // plan version, never a silent reopen.
 var taskTransitions = map[TaskStatus][]TaskStatus{
-	TaskPending:   {TaskReady, TaskFailed},
-	TaskReady:     {TaskRunning, TaskBlocked, TaskFailed},
-	TaskRunning:   {TaskVerifying, TaskRework, TaskBlocked, TaskFailed},
-	TaskVerifying: {TaskRework, TaskBlocked, TaskFailed},
-	TaskRework:    {TaskReady, TaskBlocked, TaskFailed},
-	TaskBlocked:   {TaskReady, TaskFailed},
+	TaskPending:   {TaskReady},
+	TaskReady:     {TaskRunning, TaskBlocked},
+	TaskRunning:   {TaskVerifying, TaskRework, TaskBlocked},
+	TaskVerifying: {TaskRework, TaskBlocked},
+	TaskRework:    {TaskReady, TaskBlocked},
+	TaskBlocked:   {TaskReady},
 }
 
 // TransitionTask validates one task move.
@@ -134,7 +132,7 @@ func RequestReplanTransition(from RunStatus) error {
 
 // IsTerminalRun reports terminal run states.
 func IsTerminalRun(s RunStatus) bool {
-	return s == RunCompleted || s == RunFailed || s == RunCancelled
+	return s == RunCompleted || s == RunCancelled
 }
 
 // ApproveTaskTransition is the only path to TaskApproved: the task must be

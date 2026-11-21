@@ -40,7 +40,6 @@ func TestRunTransitions(t *testing.T) {
 		{"ready", "ready"},
 		{"running", "ready"},
 		{"completed", "running"},
-		{"failed", "running"},
 		{"cancelled", "running"},
 		{"completed", "completed"},
 		{"awaiting_plan_approval", "planning"},
@@ -51,7 +50,7 @@ func TestRunTransitions(t *testing.T) {
 			t.Errorf("%s -> %s should be illegal", l[0], l[1])
 		}
 	}
-	if !orchestrator.IsTerminalRun("completed") || !orchestrator.IsTerminalRun("failed") {
+	if !orchestrator.IsTerminalRun("completed") {
 		t.Fatal("terminal runs not detected")
 	}
 	if orchestrator.IsTerminalRun("blocked") {
@@ -70,7 +69,6 @@ func TestTaskTransitions(t *testing.T) {
 		{"rework", "ready"},
 		{"verifying", "blocked"},
 		{"blocked", "ready"},
-		{"ready", "failed"},
 	}
 	for _, l := range legal {
 		if err := orchestrator.TransitionTask(l[0], l[1]); err != nil {
@@ -91,7 +89,6 @@ func TestTaskTransitions(t *testing.T) {
 		{"verifying", "ready"},
 		{"approved", "rework"},
 		{"approved", "ready"},
-		{"failed", "ready"},
 		{"skipped", "ready"},
 		{"running", "approved"},
 		{"rework", "approved"},

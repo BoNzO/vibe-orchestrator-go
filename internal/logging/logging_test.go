@@ -165,3 +165,29 @@ func TestRedactValueNestedTypedStrings(t *testing.T) {
 		}
 	}
 }
+
+// The reflection path must tolerate nil values and nil/zero elements
+// without panicking or leaking the container's strings.
+func TestRedactValueNilAndZero(t *testing.T) {
+	t.Parallel()
+	in := map[string]any{
+		"empty": nil,
+		"list":  []any{nil, "token=abc", 42},
+		"typed": map[string]string{"key": "secret=xyz", "n": ""},
+	}
+	out, ok := logging.RedactValue(in).(map[string]any)
+	if !ok {
+		t.Fatalf("container type changed: %T", logging.RedactValue(in))
+	}
+	if out["empty"] != nil {
+		t.Fatalf("nil must stay nil: %v", out["empty"])
+	}
+	list := out["list"].([]any)
+	if strings.Contains(list[1].(string), "abc") {
+		t.Fatalf("nested string leaked: %v", list[1])
+	}
+	typed := out["typed"].(map[string]string)
+	if strings.Contains(typed["key"], "xyz") {
+		t.Fatalf("typed map value leaked: %v", typed)
+	}
+}

@@ -25,14 +25,8 @@ func TestParseStreamSuccess(t *testing.T) {
 	if res.Text() != `{"schema_version": 1}` {
 		t.Fatalf("text: %q", res.Text())
 	}
-	if len(res.Tools) != 1 || res.Tools[0].Tool != "bash" || res.Tools[0].Status != "completed" {
-		t.Fatalf("tools: %+v", res.Tools)
-	}
-	if res.Tools[0].ExitCode == nil || *res.Tools[0].ExitCode != 0 {
-		t.Fatalf("exit code: %+v", res.Tools[0])
-	}
-	if res.Steps != 1 || res.TerminalReason != "stop" {
-		t.Fatalf("steps: %+v", res)
+	if res.TerminalReason != "stop" {
+		t.Fatalf("terminal reason: %+v", res)
 	}
 	if res.Tokens.Input != 671 || res.Tokens.CacheRead != 10 || res.Cost != 0.001 {
 		t.Fatalf("tokens: %+v cost=%v", res.Tokens, res.Cost)

@@ -499,7 +499,7 @@ func TestApplySkipTask(t *testing.T) {
 	})
 	t.Run("decision rolls back if task cannot be skipped", func(t *testing.T) {
 		t.Parallel()
-		db := setup(t, "failed")
+		db := setup(t, "approved")
 		if err := db.CreateApproval(ctx, db, storage.Approval{
 			ID: "ap-1", RunID: "run-1", TaskID: "t1", Kind: orchestrator.ApprovalKindSkip,
 			Payload: `{"task_id":"t1"}`, Risk: "scope",
@@ -531,7 +531,7 @@ func TestApplySkipTask(t *testing.T) {
 	})
 	t.Run("terminal task rejected", func(t *testing.T) {
 		t.Parallel()
-		db := setup(t, "failed")
+		db := setup(t, "approved")
 		approve(t, db, "ap-1")
 		if err := orchestrator.ApplySkipTask(ctx, db, "t1", "ap-1", "owner", "dropped", "corr"); err == nil {
 			t.Fatal("expected rejection on terminal task")

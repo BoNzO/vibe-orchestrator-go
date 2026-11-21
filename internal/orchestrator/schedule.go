@@ -57,7 +57,7 @@ func NodesFromPlan(tasks []contracts.PlanTask, statuses map[string]TaskStatus) (
 		}
 		switch status {
 		case TaskPending, TaskReady, TaskRunning, TaskVerifying,
-			TaskApproved, TaskRework, TaskBlocked, TaskFailed, TaskSkipped:
+			TaskApproved, TaskRework, TaskBlocked, TaskSkipped:
 		default:
 			return nil, fmt.Errorf("orchestrator: task %s has unknown status %q", t.ID, status)
 		}

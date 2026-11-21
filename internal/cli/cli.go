@@ -156,7 +156,7 @@ type settings struct {
 // paths resolve against the workspace (legacy layout). When the default
 // is selected but no database exists there yet, a legacy in-worktree
 // database is reused with a warning instead of silently forking state.
-func resolveDBPath(ws, configured string) (string, error) {
+func resolveDBPath(ws, configured string, warn io.Writer) (string, error) {
 	if configured != "" {
 		return filepath.Join(ws, configured), nil
 	}
@@ -169,7 +169,9 @@ func resolveDBPath(ws, configured string) (string, error) {
 	}
 	if legacy, lerr := fsx.Contain(ws, filepath.Join(".vibe", "state.db")); lerr == nil {
 		if _, serr := os.Stat(legacy); serr == nil {
-			fmt.Fprintf(os.Stderr, "vibe: warning: using legacy in-worktree state database at %s; move it to %s to keep engine state out of worktree diffs\n", legacy, def)
+			if warn != nil {
+				fmt.Fprintf(warn, "vibe: warning: using legacy in-worktree state database at %s; move it to %s to keep engine state out of worktree diffs\n", legacy, def)
+			}
 			return legacy, nil
 		}
 	}
@@ -195,7 +197,7 @@ func (c *command) setup(configPath string) (*storage.DB, *settings, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	dbPath, err := resolveDBPath(ws, cfg.Storage.Path)
+	dbPath, err := resolveDBPath(ws, cfg.Storage.Path, c.err)
 	if err != nil {
 		return nil, nil, err
 	}

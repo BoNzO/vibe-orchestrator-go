@@ -87,23 +87,6 @@ func TestRunSuccess(t *testing.T) {
 	}
 }
 
-func TestRunToolCapture(t *testing.T) {
-	t.Parallel()
-	bin := buildFake(t)
-	cfg := baseConfig(bin)
-	cfg.Env = append(cfg.Env, "FAKECLI_MODE=tool")
-	out, err := opencode.Run(context.Background(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(out.Result.Tools) != 1 || out.Result.Tools[0].Tool != "bash" {
-		t.Fatalf("tools: %+v", out.Result.Tools)
-	}
-	if out.Result.Tools[0].ExitCode == nil || *out.Result.Tools[0].ExitCode != 0 {
-		t.Fatalf("exit: %+v", out.Result.Tools[0])
-	}
-}
-
 func TestRunInvalidTolerated(t *testing.T) {
 	t.Parallel()
 	bin := buildFake(t)

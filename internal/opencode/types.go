@@ -11,8 +11,6 @@ import "encoding/json"
 const (
 	EventStepStart  = "step_start"
 	EventText       = "text"
-	EventReasoning  = "reasoning"
-	EventToolUse    = "tool_use"
 	EventStepFinish = "step_finish"
 	EventError      = "error"
 )
@@ -27,12 +25,6 @@ type RunEvent struct {
 
 // TextPart carries one model text chunk.
 type TextPart struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
-}
-
-// ReasoningPart carries one reasoning chunk.
-type ReasoningPart struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
 }
@@ -94,17 +86,6 @@ type ErrorEvent struct {
 	Message   string    `json:"message"`
 }
 
-// ToolUse is the normalized record of one tool invocation.
-type ToolUse struct {
-	CallID   string
-	Tool     string
-	Status   string
-	Input    map[string]any
-	Output   string
-	ExitCode *int
-	Title    string
-}
-
 // Totals accumulates token usage across steps.
 type Totals struct {
 	Input      int64
@@ -124,9 +105,6 @@ type SessionError struct {
 type Result struct {
 	SessionID      string
 	Texts          []string
-	Reasonings     []string
-	Tools          []ToolUse
-	Steps          int
 	TerminalReason string
 	Tokens         Totals
 	Cost           float64

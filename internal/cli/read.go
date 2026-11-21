@@ -383,7 +383,7 @@ func (c *command) cmdSkip(args []string) int {
 		return c.fail("%v", logging.Redact(err.Error()))
 	}
 	if !o.json {
-		fmt.Fprintf(c.out, "skip requested: %s (reason: %s)\n", id, reason)
+		fmt.Fprintf(c.out, "skip requested: %s (reason: %s); the run parks until you decide, then resume it\n", id, reason)
 		return ExitNeedsHuman
 	}
 	if code := c.emitJSON(map[string]any{"approval": id}); code != ExitOK {

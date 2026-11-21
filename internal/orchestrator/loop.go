@@ -239,6 +239,38 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 	if len(eligible) == 0 {
 		return finishOrBlock(ctx, db, cfg, out)
 	}
+	// A task waiting for a skip decision must not start: the engine would
+	// invalidate the human decision by running the work anyway. If that
+	// leaves nothing to schedule, park the run for the decision instead
+	// of blocking it or looping.
+	pending, err := db.ListApprovals(ctx, db, cfg.RunID)
+	if err != nil {
+		return false, err
+	}
+	skipPending := map[string]bool{}
+	for _, a := range pending {
+		if a.Kind == ApprovalKindSkip && a.Status == storage.ApprovalPending && a.TaskID != "" {
+			skipPending[a.TaskID] = true
+		}
+	}
+	if len(skipPending) > 0 {
+		runnable := eligible[:0]
+		for _, t := range eligible {
+			if !skipPending[t.ID] {
+				runnable = append(runnable, t)
+			}
+		}
+		if len(runnable) == 0 {
+			if err := RequestHuman(ctx, db, cfg.RunID, ActorOrchestrator, "skip decision pending", cfg.CorrelationID); err != nil {
+				return false, err
+			}
+			out.RunStatus = string(RunAwaitingHuman)
+			out.ApprovalPending = true
+			out.Reason = "skip decision pending"
+			return true, nil
+		}
+		eligible = runnable
+	}
 	// Budgets gate new work, not completion bookkeeping: a run whose
 	// tasks are all done must still be able to verify and complete,
 	// even at the budget limit.

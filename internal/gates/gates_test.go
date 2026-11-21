@@ -561,3 +561,57 @@ func TestValidateDiffRequiresRealChange(t *testing.T) {
 		t.Fatalf("tasks without expected files keep the old behavior: %v", err)
 	}
 }
+
+// A rename must keep both sides: the destination is a modification and
+// the source is a deletion, so neither escapes the diff allowlist and a
+// claim naming the old path is not rejected as missing.
+func TestCollectChangesReportsRenameBothSides(t *testing.T) {
+	t.Parallel()
+	dir := initGitRepo(t)
+	if err := os.WriteFile(filepath.Join(dir, "old.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "HOME="+dir)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("add", "-A")
+	run("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "old")
+	run("mv", "old.txt", "new.txt")
+
+	changes, err := gates.CollectChanges(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := changes.All()
+	if len(all) != 2 || all[0] != "new.txt" || all[1] != "old.txt" {
+		t.Fatalf("rename must report both sides, got %v", all)
+	}
+	// Claiming the old path is legitimate now: it is part of the diff.
+	if err := gates.ValidateDiff(dir, changes, []string{"new.txt", "old.txt"}, []string{"new.txt", "old.txt"}); err != nil {
+		t.Fatalf("rename with both sides claimed must validate: %v", err)
+	}
+}
+
+// A quoted-looking path (space, non-ASCII) is no longer C-quoted with -z
+// and must round-trip unchanged.
+func TestCollectChangesHandlesUnusualNames(t *testing.T) {
+	t.Parallel()
+	dir := initGitRepo(t)
+	name := "caffè notes.txt"
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := gates.CollectChanges(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes.Untracked) != 1 || changes.Untracked[0] != name {
+		t.Fatalf("unusual name mangled: %v", changes.Untracked)
+	}
+}

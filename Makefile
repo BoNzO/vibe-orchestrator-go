@@ -20,11 +20,12 @@ GOLANGCI_VERSION := v2.15.0
 STATICCHECK_VERSION := 2026.2.2
 GOVULNCHECK_VERSION := v1.1.4
 GITLEAKS_VERSION := v8.18.4
+DEADCODE_VERSION := v0.53.0
 
 tools:
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
 	go install honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION)
-	go install golang.org/x/tools/cmd/deadcode@latest
+	go install golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION)
 	go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 	go install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
 	@echo "tools installed in $$(go env GOPATH)/bin"

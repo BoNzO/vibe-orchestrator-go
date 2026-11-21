@@ -271,20 +271,38 @@ var invariantCategories = []string{
 }
 
 var (
-	invariantRow = regexp.MustCompile(`^\|\s*(I[0-9]+)\s*\|\s*([a-z]+)\s*\|`)
-	backticked   = regexp.MustCompile("`([A-Za-z0-9_*]+)`")
+	invariantID  = regexp.MustCompile(`^I[0-9]+$`)
+	backticked   = regexp.MustCompile("`([^`]+)`")
 	testFuncDecl = regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(`)
 )
 
-// goTestFuncs collects every Test function declared in the repository,
-// so an invariant cannot name a test that does not exist.
-func goTestFuncs(t *testing.T, root string) map[string]bool {
+type invariantRowData struct {
+	ID       string
+	Category string
+	Enforced []string
+	Tests    []string
+}
+
+type repoIndex struct {
+	funcs     map[string]bool
+	basenames map[string]bool
+	paths     map[string]bool
+}
+
+// indexRepo collects every Test function and file path once, so an
+// invariant cannot name a test or a source file that does not exist.
+func indexRepo(t *testing.T, root string) repoIndex {
 	t.Helper()
-	out := map[string]bool{}
+	idx := repoIndex{funcs: map[string]bool{}, basenames: map[string]bool{}, paths: map[string]bool{}}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+		rel, rerr := filepath.Rel(root, p)
+		if rerr != nil {
+			return rerr
+		}
+		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			switch d.Name() {
 			case ".git", "node_modules", ".vibe", "dist", ".bench":
@@ -292,6 +310,8 @@ func goTestFuncs(t *testing.T, root string) map[string]bool {
 			}
 			return nil
 		}
+		idx.paths[rel] = true
+		idx.basenames[d.Name()] = true
 		if !strings.HasSuffix(p, "_test.go") {
 			return nil
 		}
@@ -300,59 +320,146 @@ func goTestFuncs(t *testing.T, root string) map[string]bool {
 			return rerr
 		}
 		for _, m := range testFuncDecl.FindAllStringSubmatch(string(data), -1) {
-			out[m[1]] = true
+			idx.funcs[m[1]] = true
 		}
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("scan test functions: %v", err)
+		t.Fatalf("index repository: %v", err)
 	}
-	return out
+	return idx
 }
 
-type invariantRowData struct {
-	ID       string
-	Category string
-	Tests    []string
+// testExists accepts exact names and prefix wildcards (TestRunDir*).
+func (i repoIndex) testExists(name string) bool {
+	if strings.HasSuffix(name, "*") {
+		prefix := strings.TrimSuffix(name, "*")
+		for f := range i.funcs {
+			if strings.HasPrefix(f, prefix) {
+				return true
+			}
+		}
+		return false
+	}
+	return i.funcs[name]
 }
 
-func parseInvariants(t *testing.T, path string) []invariantRowData {
+// pathExists accepts a repository-relative path or a bare basename, so a
+// table can say gates/diff.go or internal/gates/diff.go.
+func (i repoIndex) pathExists(tok string) bool {
+	tok = filepath.ToSlash(tok)
+	return i.paths[tok] || i.basenames[filepath.Base(tok)]
+}
+
+// parseInvariants reads the table and reports rows that look like an
+// invariant but are malformed: silently skipping them would let an
+// invariant disappear from the contract without a failing test.
+func parseInvariants(t *testing.T, path string) ([]invariantRowData, []string) {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	var rows []invariantRowData
-	for _, line := range strings.Split(string(data), "\n") {
-		m := invariantRow.FindStringSubmatch(line)
-		if m == nil {
+	var malformed []string
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if !strings.HasPrefix(line, "|") {
 			continue
 		}
-		var tests []string
-		for _, tok := range backticked.FindAllStringSubmatch(line, -1) {
+		cells := strings.Split(line, "|")
+		if len(cells) < 2 {
+			continue
+		}
+		id := strings.TrimSpace(cells[1])
+		if !invariantID.MatchString(id) {
+			continue // header, separator, or unrelated table
+		}
+		if len(cells) != 7 {
+			malformed = append(malformed, line)
+			continue
+		}
+		row := invariantRowData{
+			ID:       id,
+			Category: strings.TrimSpace(cells[2]),
+		}
+		for _, tok := range backticked.FindAllStringSubmatch(cells[4], -1) {
+			row.Enforced = append(row.Enforced, tok[1])
+		}
+		for _, tok := range backticked.FindAllStringSubmatch(cells[5], -1) {
 			if strings.HasPrefix(tok[1], "Test") {
-				tests = append(tests, tok[1])
+				row.Tests = append(row.Tests, tok[1])
 			}
 		}
-		rows = append(rows, invariantRowData{ID: m[1], Category: m[2], Tests: tests})
+		rows = append(rows, row)
 	}
-	return rows
+	return rows, malformed
 }
 
-// TestQualityContract makes the four guardrails mechanical: invariants
-// exist per category and are pinned by real tests, accepted risks are
-// written, the project contract has no placeholders, and the coverage
-// floor is a number. Deleting or renaming a pinning test breaks the gate.
+func validateInvariants(t *testing.T, label string, rows []invariantRowData, malformed []string, idx repoIndex) {
+	t.Helper()
+	for _, line := range malformed {
+		t.Errorf("%s: malformed invariant row (want 5 columns: id | category | statement | enforced | pinned): %s", label, line)
+	}
+	if len(rows) == 0 {
+		t.Errorf("%s: no invariant rows", label)
+		return
+	}
+	required := map[string]bool{}
+	for _, c := range invariantCategories {
+		required[c] = true
+	}
+	seen := map[string]bool{}
+	for _, r := range rows {
+		if !required[r.Category] {
+			t.Errorf("%s: %s has unknown category %q (want one of %v)", label, r.ID, r.Category, invariantCategories)
+			continue
+		}
+		seen[r.Category] = true
+		if len(r.Tests) == 0 {
+			t.Errorf("%s: %s names no pinning test", label, r.ID)
+		}
+		for _, name := range r.Tests {
+			if !idx.testExists(name) {
+				t.Errorf("%s: %s pins %q, which does not exist", label, r.ID, name)
+			}
+		}
+		if len(r.Enforced) == 0 {
+			t.Errorf("%s: %s names no enforcing code", label, r.ID)
+		}
+		for _, tok := range r.Enforced {
+			if !strings.ContainsAny(tok, "/.") {
+				continue // symbol names are not paths
+			}
+			if strings.HasPrefix(tok, "Test") || strings.Contains(tok, " ") {
+				continue
+			}
+			if !idx.pathExists(tok) {
+				t.Errorf("%s: %s references missing enforcing path %q", label, r.ID, tok)
+			}
+		}
+	}
+	for _, c := range invariantCategories {
+		if !seen[c] {
+			t.Errorf("%s: no invariant covers the mandatory category %q", label, c)
+		}
+	}
+}
+
+// TestQualityContract makes the guardrails mechanical in both languages:
+// invariants exist per category and are pinned by real tests in each
+// file, the code they name exists, accepted risks are written, the
+// project contract has no placeholders, and the coverage floor is a
+// number. Deleting or renaming a pinning test breaks the gate.
 func TestQualityContract(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
+	idx := indexRepo(t, root)
 
-	en := parseInvariants(t, filepath.Join(root, "docs", "en", "INVARIANTS.md"))
-	itPath := filepath.Join(root, "docs", "it", "INVARIANTS.md")
-	it := parseInvariants(t, itPath)
-	if len(en) == 0 {
-		t.Fatal("docs/en/INVARIANTS.md has no invariant rows")
-	}
+	en, enBad := parseInvariants(t, filepath.Join(root, "docs", "en", "INVARIANTS.md"))
+	it, itBad := parseInvariants(t, filepath.Join(root, "docs", "it", "INVARIANTS.md"))
+	validateInvariants(t, "INVARIANTS.md (en)", en, enBad, idx)
+	validateInvariants(t, "INVARIANTS.md (it)", it, itBad, idx)
 
 	idsOf := func(rows []invariantRowData) []string {
 		ids := make([]string, 0, len(rows))
@@ -362,51 +469,11 @@ func TestQualityContract(t *testing.T) {
 		sort.Strings(ids)
 		return ids
 	}
-	enIDs, itIDs := idsOf(en), idsOf(it)
-	if strings.Join(enIDs, ",") != strings.Join(itIDs, ",") {
-		t.Errorf("INVARIANTS.md must share the same IDs: en=%v it=%v", enIDs, itIDs)
+	if got, want := strings.Join(idsOf(it), ","), strings.Join(idsOf(en), ","); got != want {
+		t.Errorf("INVARIANTS.md must share the same IDs: en=%s it=%s", want, got)
 	}
 
-	required := map[string]bool{}
-	for _, c := range invariantCategories {
-		required[c] = true
-	}
-	seenCat := map[string]bool{}
-	funcs := goTestFuncs(t, root)
-	exists := func(name string) bool {
-		if strings.HasSuffix(name, "*") {
-			prefix := strings.TrimSuffix(name, "*")
-			for f := range funcs {
-				if strings.HasPrefix(f, prefix) {
-					return true
-				}
-			}
-			return false
-		}
-		return funcs[name]
-	}
-	for _, r := range en {
-		if !required[r.Category] {
-			t.Errorf("%s: unknown category %q (want one of %v)", r.ID, r.Category, invariantCategories)
-			continue
-		}
-		seenCat[r.Category] = true
-		if len(r.Tests) == 0 {
-			t.Errorf("%s: no pinning test named", r.ID)
-		}
-		for _, name := range r.Tests {
-			if !exists(name) {
-				t.Errorf("%s: pinning test %q does not exist", r.ID, name)
-			}
-		}
-	}
-	for _, c := range invariantCategories {
-		if !seenCat[c] {
-			t.Errorf("no invariant covers the mandatory category %q", c)
-		}
-	}
-
-	// Accepted risks must be written, and the two contract docs must not
+	// Accepted risks must be written, and the contract docs must not
 	// still contain placeholders.
 	for _, rel := range []string{"docs/en/ACCEPTED-RISKS.md", "docs/it/ACCEPTED-RISKS.md"} {
 		data, err := os.ReadFile(filepath.Join(root, rel))

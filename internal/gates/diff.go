@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
@@ -267,7 +266,10 @@ func (c WorktreeChanges) All() []string {
 }
 
 // CollectChanges snapshots `git status` in workDir. The workspace must be
-// a git repository; anything else is an infrastructure error.
+// a git repository; anything else is an infrastructure error. Output is
+// NUL-delimited (-z): paths are never C-quoted, and a rename/copy is
+// reported as the destination followed by an extra record carrying the
+// source, so the removed side stays auditable.
 func CollectChanges(workDir string) (WorktreeChanges, error) {
 	var changes WorktreeChanges
 	// --untracked-files=all lists untracked files individually instead of
@@ -275,27 +277,34 @@ func CollectChanges(workDir string) (WorktreeChanges, error) {
 	// Unset GIT_* overrides: an inherited GIT_DIR, GIT_WORK_TREE,
 	// GIT_INDEX_FILE or GIT_OBJECT_DIRECTORY would silently redirect
 	// the inspection to another repository.
-	cmd := exec.Command("git", "-C", workDir, "status", "--porcelain=v1", "--untracked-files=all")
+	cmd := exec.Command("git", "-C", workDir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	cmd.Env = gitEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		return changes, fmt.Errorf("gates: git status in %q: %w", workDir, err)
 	}
-	for _, line := range strings.Split(string(out), "\n") {
-		if len(line) < 4 {
+	records := strings.Split(string(out), "\x00")
+	for i := 0; i < len(records); i++ {
+		rec := records[i]
+		if rec == "" {
 			continue
 		}
-		xy, rest := line[:2], strings.TrimSpace(line[3:])
-		if i := strings.Index(rest, " -> "); i >= 0 {
-			rest = rest[i+4:]
+		if len(rec) < 4 {
+			return changes, fmt.Errorf("gates: unreadable git status record %q", rec)
 		}
-		path, err := unquotePath(rest)
-		if err != nil {
-			return changes, err
-		}
+		xy := rec[:2]
+		path := filepath.ToSlash(rec[3:])
 		switch {
 		case xy == "??":
 			changes.Untracked = append(changes.Untracked, path)
+		case strings.ContainsAny(xy, "RC"):
+			// The next record is the rename/copy source: audit it as a
+			// deletion so the old path is visible to the diff check.
+			changes.Modified = append(changes.Modified, path)
+			if i+1 < len(records) && records[i+1] != "" {
+				i++
+				changes.Deleted = append(changes.Deleted, filepath.ToSlash(records[i]))
+			}
 		case strings.Contains(xy, "D"):
 			changes.Deleted = append(changes.Deleted, path)
 		default:
@@ -320,18 +329,6 @@ func gitEnv() []string {
 		filtered = append(filtered, kv)
 	}
 	return filtered
-}
-
-// unquotePath decodes the C-style quoting git uses for unusual paths.
-func unquotePath(p string) (string, error) {
-	if !strings.HasPrefix(p, `"`) {
-		return filepath.ToSlash(p), nil
-	}
-	unq, err := strconv.Unquote(p)
-	if err != nil {
-		return "", fmt.Errorf("gates: unparseable git path %q", p)
-	}
-	return filepath.ToSlash(unq), nil
 }
 
 // ValidateDiff enforces the claiming contract: every actual change must be
