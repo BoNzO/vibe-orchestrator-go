@@ -39,6 +39,29 @@ func (e *RunFailure) Error() string {
 	return fmt.Sprintf("opencode: incomplete run (terminal=%q, malformed=%d)", e.TerminalReason, e.MalformedLines)
 }
 
+// errLineTooLong reports one stream line that outgrew the output cap
+// before its newline arrived.
+var errLineTooLong = errors.New("opencode: line exceeds output cap")
+
+// readLineBounded reads one '\n'-terminated line and gives up as soon
+// as it outgrows limit bytes (limit < 0 means unbounded). ReadBytes
+// would buffer the whole line first, so a child could exhaust memory
+// before the cap was ever checked.
+func readLineBounded(r *bufio.Reader, limit int64) ([]byte, error) {
+	var buf []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		buf = append(buf, chunk...)
+		if limit >= 0 && int64(len(buf)) > limit {
+			return buf, errLineTooLong
+		}
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		return buf, err
+	}
+}
+
 // ParseStream consumes the JSONL event stream. Unknown event types are
 // ignored; malformed lines are counted and skipped; neither can produce
 // a result. Success requires a terminal step_finish with reason "stop".
@@ -46,10 +69,14 @@ func ParseStream(r io.Reader, maxBytes int64) (Result, error) {
 	var res Result
 	reader := bufio.NewReader(r)
 	for {
-		line, err := reader.ReadBytes('\n')
+		limit := int64(-1)
+		if maxBytes > 0 {
+			limit = maxBytes - res.BytesRead
+		}
+		line, err := readLineBounded(reader, limit)
 		if len(line) > 0 {
 			res.BytesRead += int64(len(line))
-			if maxBytes > 0 && res.BytesRead > maxBytes {
+			if errors.Is(err, errLineTooLong) || (maxBytes > 0 && res.BytesRead > maxBytes) {
 				// Drain the rest so the child never blocks on a full
 				// pipe while the parent waits for it to exit.
 				_, _ = io.Copy(io.Discard, reader)
