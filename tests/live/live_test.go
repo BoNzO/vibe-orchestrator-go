@@ -29,9 +29,12 @@ func TestRealCLIContract(t *testing.T) {
 	if os.Getenv("VIBE_LIVE") != "1" {
 		t.Skip("live tier disabled; run `make check-live` (needs the opencode binary)")
 	}
+	// VIBE_LIVE=1 means the caller asked for this tier: a missing or
+	// unsupported CLI is a failure, never a skip. A release gate that
+	// silently skips is a gate that proves nothing.
 	bin, err := exec.LookPath("opencode")
 	if err != nil {
-		t.Skipf("opencode not installed: %v", err)
+		t.Fatalf("VIBE_LIVE=1 but opencode is not installed: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
@@ -41,7 +44,7 @@ func TestRealCLIContract(t *testing.T) {
 		t.Fatalf("probe version: %v", err)
 	}
 	if err := opencode.CheckSupported(version); err != nil {
-		t.Skipf("CLI outside the supported matrix: %v", err)
+		t.Fatalf("VIBE_LIVE=1 but the CLI is outside the supported matrix: %v", err)
 	}
 	t.Logf("opencode %s at %s", version, bin)
 
@@ -74,8 +77,12 @@ func TestRealCLIContract(t *testing.T) {
 
 	// Permissions come from the agent config, exactly as in production:
 	// no --auto flag is involved.
+	// mode: subagent mirrors production: the CLI is invoked with an agent
+	// name that resolves to a subagent definition, and this tier is the
+	// only place that contract is exercised.
 	writeFile(t, filepath.Join(work, ".opencode", "agents", "developer.md"), `---
 description: Live-tier developer (permissive, test workdir only).
+mode: subagent
 permission:
     edit: allow
     bash:

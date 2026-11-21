@@ -26,8 +26,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      # Pinned on purpose: the tier proves the contract for the exact CLI
+      # the release was tested against. `@latest` would make the gate move
+      # under us. Bump together with opencode.MinSupportedVersion.
       - name: install opencode
-        run: npm install -g opencode-ai
+        run: npm install -g opencode-ai@1.18.34
       - name: print version
         run: opencode --version
       - name: check-live

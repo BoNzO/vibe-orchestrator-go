@@ -558,3 +558,19 @@ func findPlaceholder(t *testing.T, path string) string {
 	}
 	return ""
 }
+
+// The live tier is a release gate, so it must run the exact CLI the
+// release was tested against. A floating install turns the gate into a
+// moving target, and a skip-on-missing-binary turns it into a no-op.
+func TestLiveWorkflowPinsCLI(t *testing.T) {
+	root := repoRoot(t)
+	path := filepath.Join(root, ".github", "workflows", "live.yml")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	pinned := regexp.MustCompile(`(?m)^\s*run:\s+npm install -g opencode-ai@\d+\.\d+\.\d+\s*$`)
+	if !pinned.Match(b) {
+		t.Fatalf("live workflow must install a pinned opencode-ai version (opencode-ai@X.Y.Z)")
+	}
+}
