@@ -276,7 +276,7 @@ func TestApprovePlanRejectsMismatch(t *testing.T) {
 	_ = res
 }
 
-func TestPlanRunFailuresBlockRun(t *testing.T) {
+func TestPlanRunFailuresStayReplannable(t *testing.T) {
 	t.Parallel()
 	badPlan := strings.Replace(plannerPlan, `"FR-02"`, `"FR-99"`, 1)
 	cases := map[string]struct {
@@ -297,18 +297,32 @@ func TestPlanRunFailuresBlockRun(t *testing.T) {
 			t.Fatalf("%s: expected failure", name)
 			continue
 		}
+		// No plan version exists, so there is nothing to revise: the run
+		// must stay plannable instead of stranding in blocked.
 		run, rerr := db.GetRun(ctx, db, "run-1")
-		if rerr != nil || run.Status != "blocked" {
-			t.Fatalf("%s: run not blocked: %+v %v", name, run, rerr)
+		if rerr != nil || run.Status != "created" {
+			t.Fatalf("%s: run not replannable: %+v %v", name, run, rerr)
+		}
+		versions, verr := db.CountPlanVersions(ctx, db, "run-1")
+		if verr != nil || versions != 0 {
+			t.Fatalf("%s: plan versions = %d, want 0 (%v)", name, versions, verr)
 		}
 		tasks, terr := db.ListTasks(ctx, db, "run-1")
 		if terr != nil || len(tasks) != 0 {
 			t.Fatalf("%s: partial tasks persisted: %+v", name, tasks)
 		}
+		// The retry that used to be impossible.
+		if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(plannerPlan)}, plannerReq(t.TempDir())); err != nil {
+			t.Fatalf("%s: retry after failed initial plan: %v", name, err)
+		}
+		run, rerr = db.GetRun(ctx, db, "run-1")
+		if rerr != nil || run.Status != "awaiting_plan_approval" {
+			t.Fatalf("%s: retry did not plan: %+v %v", name, run, rerr)
+		}
 	}
 }
 
-func TestPlanRunCycleBlocked(t *testing.T) {
+func TestPlanRunCycleStaysReplannable(t *testing.T) {
 	t.Parallel()
 	cycle := `{"schema_version":1,"requirements":[{"id":"FR-01","text":"A","acceptance_criteria":"a"},{"id":"FR-02","text":"B","acceptance_criteria":"b"}],"tasks":[{"id":"t1","title":"A","description":"d","depends_on":["t2"],"requirement_ids":["FR-01"],"acceptance_criteria":["a"],"expected_files":["a"],"verification":["v"]},{"id":"t2","title":"B","description":"d","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["a"],"expected_files":["a"],"verification":["v"]}],"risks":[],"open_questions":[]}`
 	db := plannerDB(t)
@@ -318,8 +332,8 @@ func TestPlanRunCycleBlocked(t *testing.T) {
 		t.Fatalf("expected cycle rejection, got %v", err)
 	}
 	run, rerr := db.GetRun(ctx, db, "run-1")
-	if rerr != nil || run.Status != "blocked" {
-		t.Fatalf("run not blocked: %+v %v", run, rerr)
+	if rerr != nil || run.Status != "created" {
+		t.Fatalf("run not replannable: %+v %v", run, rerr)
 	}
 }
 
@@ -468,7 +482,7 @@ func (s *cancelStub) Run(ctx context.Context, _ opencode.RunConfig) (opencode.Ou
 	return opencode.Outcome{}, s.err
 }
 
-func TestPlanRunCancelledContextBlocks(t *testing.T) {
+func TestPlanRunCancelledContextStaysReplannable(t *testing.T) {
 	t.Parallel()
 	db := plannerDB(t)
 	runDir := t.TempDir()
@@ -479,8 +493,8 @@ func TestPlanRunCancelledContextBlocks(t *testing.T) {
 		t.Fatalf("expected agent error, got %v", err)
 	}
 	run, rerr := db.GetRun(context.Background(), db, "run-1")
-	if rerr != nil || run.Status != "blocked" {
-		t.Fatalf("run not blocked after cancel: %+v %v", run, rerr)
+	if rerr != nil || run.Status != "created" {
+		t.Fatalf("run not replannable after cancel: %+v %v", run, rerr)
 	}
 }
 

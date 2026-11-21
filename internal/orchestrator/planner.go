@@ -494,19 +494,45 @@ func ApprovePlan(ctx context.Context, db *storage.DB, clk clock.Clock, runID, ap
 	return expired
 }
 
-// blockRunWith moves a run to blocked with a redacted reason on a detached
-// context, so cancellation of the agent run cannot strand the run. It never
+// blockRunWith parks a run whose planning failed, on a detached context so
+// cancellation of the agent run cannot strand the run. A run with no plan
+// version yet goes back to created: there is nothing to revise, and
+// `vibe plan` must be able to retry a transient failure. Once a version
+// exists the run is blocked so `vibe replan` can revise it. It never
 // returns a partial result: callers return zero values on error.
 func blockRunWith(ctx context.Context, db *storage.DB, runID, corrID string, log *logging.Logger, reason string) error {
 	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	log = log.WithCorrelation(corrID)
-	err := ApplyRunTransition(bctx, db, runID, RunBlocked, "", "",
-		ActorOrchestrator, EventRunBlocked, `{"reason":"`+jsonEscape(reason)+`"}`, corrID)
+	next := RunBlocked
+	event := EventRunBlocked
+	payload := `{"reason":"` + jsonEscape(reason) + `"}`
+	err := db.Transact(bctx, func(ctx context.Context, conn storage.Conn) error {
+		run, err := db.GetRun(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		versions, err := db.CountPlanVersions(ctx, conn, runID)
+		if err != nil {
+			return err
+		}
+		if versions == 0 {
+			next = RunCreated
+			event = EventRunPlanningReset
+			payload = `{"reason":"initial plan failed: ` + jsonEscape(reason) + `"}`
+		}
+		if err := TransitionRun(RunStatus(run.Status), next); err != nil {
+			return err
+		}
+		if err := db.UpdateRun(ctx, conn, runID, string(next), run.PlanVersionID, run.EngineOwner); err != nil {
+			return err
+		}
+		return db.AppendEvent(ctx, conn, runID, "", event, ActorOrchestrator, payload, corrID)
+	})
 	if err != nil {
-		return fmt.Errorf("orchestrator: plan failed (%s) and blocking failed (%v)", reason, err)
+		return fmt.Errorf("orchestrator: plan failed (%s) and parking failed (%v)", reason, err)
 	}
-	log.Error("plan blocked", map[string]any{"run": runID, "reason": reason})
+	log.Error("plan failed", map[string]any{"run": runID, "reason": reason, "status": string(next)})
 	return fmt.Errorf("orchestrator: plan failed: %s", reason)
 }
 
