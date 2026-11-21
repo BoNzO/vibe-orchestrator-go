@@ -4,13 +4,24 @@
 set -u
 cd "$(dirname "$0")/.."
 
+# Redact like logging.Redact: bearer tokens first, then JSON-quoted,
+# quoted and bare key=value pairs. Order matters: the bare pattern
+# would otherwise match the label and leave the value in place.
+redact() {
+  sed -E \
+    -e 's/bearer[[:space:]]+[^,[:space:]}"]+/Bearer [REDACTED]/gi' \
+    -e 's/("(token|secret|password|api[_-]?key|bearer|authorization([_-]?code)?)")[[:space:]]*:[[:space:]]*"[^"]*"/\1:"[REDACTED]"/gi' \
+    -e 's/(token|secret|password|api[_-]?key|bearer|authorization([_-]?code)?)[[:space:]]*[:=][[:space:]]*"[^"]*"/\1="[REDACTED]"/gi' \
+    -e 's/(token|secret|password|api[_-]?key|bearer|authorization([_-]?code)?)[[:space:]:=]+[^,[:space:]}"]+/\1=[REDACTED]/gi'
+}
+
 FILES=".logs/app.log app.log logs/app.log"
 found=0
 for f in $FILES; do
   if [ -f "$f" ]; then
     found=1
     echo "--- $f (last 100 lines, redacted) ---"
-    tail -100 "$f" | sed -E 's/(token|secret|password|api[_-]?key)[=:][^ ]*/\1=[REDACTED]/gi'
+    tail -100 "$f" | redact
   fi
 done
 [ "$found" -eq 1 ] || echo "no local log files found (.logs/app.log, app.log, logs/app.log)"

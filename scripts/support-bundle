@@ -17,7 +17,18 @@ mkdir -p "$OUT"
   echo "## env (non-secret)"
   echo "PATH=$PATH"
 } > "$OUT/info.txt" 2>&1
+# Redact like logging.Redact: bearer tokens first, then JSON-quoted,
+# quoted and bare key=value pairs. Order matters: the bare pattern
+# would otherwise match the label and leave the value in place.
+redact() {
+  sed -E \
+    -e 's/bearer[[:space:]]+[^,[:space:]}"]+/Bearer [REDACTED]/gi' \
+    -e 's/("(token|secret|password|api[_-]?key|bearer|authorization([_-]?code)?)")[[:space:]]*:[[:space:]]*"[^"]*"/\1:"[REDACTED]"/gi' \
+    -e 's/(token|secret|password|api[_-]?key|bearer|authorization([_-]?code)?)[[:space:]]*[:=][[:space:]]*"[^"]*"/\1="[REDACTED]"/gi' \
+    -e 's/(token|secret|password|api[_-]?key|bearer|authorization([_-]?code)?)[[:space:]:=]+[^,[:space:]}"]+/\1=[REDACTED]/gi'
+}
+
 if [ -f .logs/app.log ]; then
-  sed -E 's/(token|secret|password|api[_-]?key)[=:][^ ]*/\1=[REDACTED]/gi' .logs/app.log | tail -200 > "$OUT/app.log.tail"
+  redact < .logs/app.log | tail -200 > "$OUT/app.log.tail"
 fi
 echo "bundle in $OUT"

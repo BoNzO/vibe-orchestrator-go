@@ -105,3 +105,68 @@ func TestCoverageRatchet(t *testing.T) {
 		t.Fatalf("garbage floor: code=%d out=%q", code, out)
 	}
 }
+
+// Log redaction is a stated guarantee ("Never prints secrets"): the
+// scripts must match the app logger, not just bare key=value pairs.
+// JSON log lines and bearer tokens are the shapes that used to leak.
+func TestLogRedaction(t *testing.T) {
+	repo := t.TempDir()
+	for _, name := range []string{"logs", "support-bundle"} {
+		body, err := os.ReadFile(filepath.Join("..", "scripts", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dst := filepath.Join(repo, "scripts", name)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, body, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Low-entropy values on purpose: the shapes are what the redactor
+	// must catch, and realistic-looking secrets would trip gitleaks.
+	fixture := strings.Join([]string{
+		`{"level":"error","token":"aaaa"}`,
+		`Authorization: Bearer bbbb`,
+		`api_key: cccc`,
+		`password=dddd`,
+		`level=info msg=all-ok`,
+		"",
+	}, "\n")
+	if err := os.MkdirAll(filepath.Join(repo, ".logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".logs", "app.log"), []byte(fixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(name string, args ...string) string {
+		cmd := exec.Command(filepath.Join(repo, "scripts", name), args...)
+		cmd.Dir = repo
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		return string(out)
+	}
+	logsOut := run("logs")
+	for _, leaked := range []string{"aaaa", "bbbb", "cccc", "dddd"} {
+		if strings.Contains(logsOut, leaked) {
+			t.Errorf("scripts/logs leaked %q:\n%s", leaked, logsOut)
+		}
+	}
+	if !strings.Contains(logsOut, "level=info msg=all-ok") {
+		t.Errorf("scripts/logs must keep benign lines:\n%s", logsOut)
+	}
+	bundle := filepath.Join(repo, "bundle")
+	run("support-bundle", bundle)
+	tail, err := os.ReadFile(filepath.Join(bundle, "app.log.tail"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leaked := range []string{"aaaa", "bbbb", "cccc", "dddd"} {
+		if strings.Contains(string(tail), leaked) {
+			t.Errorf("support-bundle leaked %q:\n%s", leaked, tail)
+		}
+	}
+}
