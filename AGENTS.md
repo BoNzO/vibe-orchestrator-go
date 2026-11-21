@@ -18,6 +18,16 @@
 - Stage files by name. Never `git add -A`, `git add .`, or broad wildcards.
 - Every commit that introduces runtime files or secret handling must update `.gitignore` in the same commit.
 
+## Quality contract (non-negotiable)
+
+- The gate is `make check`. It never skips a step: a missing tool is a red gate (`make tools` installs the pinned ones). CI runs the same script with the same toolchain, so local green and CI green mean the same thing.
+- Every bugfix starts with a failing test. One behavioural change per commit.
+- `docs/en/INVARIANTS.md` is the contract: each invariant names the code that enforces it and the test that pins it. New behaviour means a new invariant row **and** its test.
+- `.quality/coverage-floor` is a ratchet: coverage below the floor, or any production function at 0%, fails the gate. Never lower the floor to pass a change.
+- `docs/en/ACCEPTED-RISKS.md` lists closed tradeoffs. A finding on that list is closed; anything else must name the invariant it violates.
+- `docs/en/PROJECT-CONTRACT.md` holds the ten decisions to pin before writing code; `docs/en/SMOKE.md` covers the manual integration check.
+- Never weaken the contract to unblock yourself: if a rule is wrong, write an ADR and change rule and check together.
+
 ## Definition of Done
 
 A task is done when all of the following hold:
@@ -48,6 +58,7 @@ A task is done when all of the following hold:
 
 ## Reference
 
+- Quality contract: `docs/en/PROJECT-CONTRACT.md`, invariants: `docs/en/INVARIANTS.md`, accepted risks: `docs/en/ACCEPTED-RISKS.md`, smoke: `docs/en/SMOKE.md`
 - Rule catalog: `docs/en/RULES.md` (Italian: `docs/it/RULES.md`)
 - Guardrails and enforcement: `docs/en/GUARDRAILS.md`
 - Debugging runbook: `docs/en/DEBUGGING.md`

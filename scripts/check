@@ -88,8 +88,18 @@ fi
 # production function may be unexecuted (untested unhappy paths are
 # where defects survive). Raise the floor as coverage improves; never
 # lower it to make a change pass.
-COVERAGE_FLOOR=78
+COVERAGE_FLOOR_FILE=".quality/coverage-floor"
+COVERAGE_FLOOR=""
+if [ -f "$COVERAGE_FLOOR_FILE" ]; then
+  COVERAGE_FLOOR=$(tr -d '[:space:]' <"$COVERAGE_FLOOR_FILE")
+fi
 step "coverage"
+case "$COVERAGE_FLOOR" in
+  ''|*[!0-9]*)
+    ko "coverage floor missing or invalid in $COVERAGE_FLOOR_FILE"
+    COVERAGE_FLOOR=101
+    ;;
+esac
 if [ -s "$COVER" ]; then
   total=$(go tool cover -func="$COVER" | awk '/^total:/ {gsub("%","",$3); print $3}')
   if awk -v t="$total" -v f="$COVERAGE_FLOOR" 'BEGIN{exit !(t+0 >= f+0)}'; then

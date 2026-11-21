@@ -33,4 +33,32 @@ if [ -f .env ]; then
 else
   say_ok "no .env file"
 fi
+
+# Quality contract: a project is not started until these are concrete.
+# The check is the contract test itself, so doctor cannot drift from it.
+for f in docs/en/INVARIANTS.md docs/it/INVARIANTS.md \
+         docs/en/ACCEPTED-RISKS.md docs/it/ACCEPTED-RISKS.md \
+         docs/en/PROJECT-CONTRACT.md docs/it/PROJECT-CONTRACT.md \
+         docs/en/SMOKE.md docs/it/SMOKE.md .quality/coverage-floor; do
+  [ -f "$f" ] || say_bad "quality contract: missing $f"
+done
+if go test -count=1 -run TestQualityContract ./tests/ >/dev/null 2>&1; then
+  say_ok "quality contract complete (invariants pinned, risks written, floor set)"
+else
+  say_bad "quality contract incomplete: run go test -run TestQualityContract ./tests/ -v"
+fi
+
+# The gate is only truthful when its tools exist.
+GOBIN_DIR="$(go env GOBIN)"; [ -n "$GOBIN_DIR" ] || GOBIN_DIR="$(go env GOPATH)/bin"
+missing_tools=""
+for tool in golangci-lint staticcheck deadcode gitleaks govulncheck; do
+  if ! PATH="$PATH:$GOBIN_DIR" command -v "$tool" >/dev/null 2>&1; then
+    missing_tools="$missing_tools $tool"
+  fi
+done
+if [ -z "$missing_tools" ]; then
+  say_ok "gate tools installed"
+else
+  say_warn "gate tools missing:$missing_tools — run: make tools (the gate fails without them)"
+fi
 exit "$warn"

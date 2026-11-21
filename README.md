@@ -62,6 +62,11 @@ Rename the module: change `module` in `go.mod` and the import paths.
 | `make bench`     | baseline timing of the test suite             |
 | `make clean`     | remove caches and build output                  |
 
+Before writing code, fill [docs/en/PROJECT-CONTRACT.md](docs/en/PROJECT-CONTRACT.md)
+(ten decisions: gate, toolchain, invariants, coverage floor, accepted
+risks, smoke, review protocol, freeze, tools, ownership). `make doctor`
+blocks while it still contains placeholders.
+
 `make check` is mandatory, not advisory: format, build, vet,
 `golangci-lint`, `staticcheck`, `deadcode`, docs contract, dashboard UI,
 `go test -race`, `gitleaks` and `govulncheck`. A missing tool fails the

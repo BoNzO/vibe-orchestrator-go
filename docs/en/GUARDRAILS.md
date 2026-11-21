@@ -18,6 +18,12 @@ add the check in the same commit as the rule.
 | G11 hermetic tests         | temp dirs, fake clock, no network in tests      | `tests/`                                   |
 | G12 no external binaries   | repo-built test helpers only, review            | `tests/`, CI                               |
 
+| QG1 gate cannot be skipped | `scripts/check` fails when a tool is missing; CI runs the same script | `scripts/check`, `Makefile` (`tools`), `.github/workflows/ci.yml` |
+| QG2 invariants are pinned | `tests/contract_test.go` (`TestQualityContract`) verifies every named test exists and all categories are covered | `tests/`, `docs/en/INVARIANTS.md` |
+| QG3 coverage ratchet | floor from `.quality/coverage-floor`; no production function at 0% | `scripts/check`, CI |
+| QG4 accepted risks written | contract test rejects placeholders and empty registers | `tests/contract_test.go`, `docs/en/ACCEPTED-RISKS.md` |
+| QG5 quality contract complete | `make doctor` exits 2 while the contract has placeholders | `scripts/doctor`, `docs/en/PROJECT-CONTRACT.md` |
+
 Language-specific additions live in this table too: add a row with the
 rule ID, the check that enforces it, and the place that implements it.
 

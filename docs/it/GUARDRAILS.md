@@ -23,4 +23,8 @@ una riga con ID regola, controllo che la impone e punto di implementazione.
 
 | GO1 gofmt pulito | `gofmt -l` vuoto | `scripts/check` |
 | GO2 vet + analisi statica | `go vet`, `golangci-lint` | `scripts/check`, `.golangci.yml` |
-
+| QG1 il gate non si salta | `scripts/check` fallisce quando manca uno strumento; la CI esegue lo stesso script | `scripts/check`, `Makefile` (`tools`), `.github/workflows/ci.yml` |
+| QG2 invarianti fissati | `tests/contract_test.go` (`TestQualityContract`) verifica che ogni test nominato esista e che tutte le categorie siano coperte | `tests/`, `docs/it/INVARIANTS.md` |
+| QG3 ratchet di copertura | soglia da `.quality/coverage-floor`; nessuna funzione di produzione a 0% | `scripts/check`, CI |
+| QG4 rischi accettati scritti | il contract test rifiuta placeholder e registri vuoti | `tests/contract_test.go`, `docs/it/ACCEPTED-RISKS.md` |
+| QG5 contratto di qualità completo | `make doctor` esce 2 finché il contratto ha placeholder | `scripts/doctor`, `docs/it/PROJECT-CONTRACT.md` |

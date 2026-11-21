@@ -63,6 +63,11 @@ Rinomina il modulo: cambia `module` in `go.mod` e gli import.
 | `make bench`     | baseline dei tempi della suite                 |
 | `make clean`     | rimuove cache e build                           |
 
+Prima di scrivere codice, compila [docs/it/PROJECT-CONTRACT.md](docs/it/PROJECT-CONTRACT.md)
+(dieci decisioni: gate, toolchain, invarianti, soglia di copertura,
+rischi accettati, smoke, protocollo di review, freeze, strumenti,
+proprietà). `make doctor` blocca finché contiene placeholder.
+
 `make check` è obbligatorio, non consultivo: format, build, vet,
 `golangci-lint`, `staticcheck`, `deadcode`, contratto docs, dashboard UI,
 `go test -race`, `gitleaks` e `govulncheck`. Uno strumento mancante fa

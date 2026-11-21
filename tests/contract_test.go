@@ -3,8 +3,12 @@ package contract_test
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -33,6 +37,7 @@ var docPairs = []string{
 	"SECURITY.md", "DOD.md", "CORE.md", "PRD.md", "RELEASE.md",
 	// Quality-process contract: these are enforced, not advisory.
 	"INVARIANTS.md", "ACCEPTED-RISKS.md", "SMOKE.md",
+	"PROJECT-CONTRACT.md",
 }
 
 var skipDirs = map[string]bool{
@@ -256,4 +261,212 @@ func TestAgentReadOnlyPermissions(t *testing.T) {
 	if bash["*"] != "deny" {
 		t.Errorf("developer.md: bash \"*\" must be deny, got %v", bash["*"])
 	}
+}
+
+// invariantCategories is the mandatory set: a project without at least
+// one invariant per category has an unguarded surface.
+var invariantCategories = []string{
+	"gate", "authz", "isolation", "recovery",
+	"budget", "secrets", "coverage", "state",
+}
+
+var (
+	invariantRow = regexp.MustCompile(`^\|\s*(I[0-9]+)\s*\|\s*([a-z]+)\s*\|`)
+	backticked   = regexp.MustCompile("`([A-Za-z0-9_*]+)`")
+	testFuncDecl = regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(`)
+)
+
+// goTestFuncs collects every Test function declared in the repository,
+// so an invariant cannot name a test that does not exist.
+func goTestFuncs(t *testing.T, root string) map[string]bool {
+	t.Helper()
+	out := map[string]bool{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", "node_modules", ".vibe", "dist", ".bench":
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
+		data, rerr := os.ReadFile(p)
+		if rerr != nil {
+			return rerr
+		}
+		for _, m := range testFuncDecl.FindAllStringSubmatch(string(data), -1) {
+			out[m[1]] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("scan test functions: %v", err)
+	}
+	return out
+}
+
+type invariantRowData struct {
+	ID       string
+	Category string
+	Tests    []string
+}
+
+func parseInvariants(t *testing.T, path string) []invariantRowData {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	var rows []invariantRowData
+	for _, line := range strings.Split(string(data), "\n") {
+		m := invariantRow.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		var tests []string
+		for _, tok := range backticked.FindAllStringSubmatch(line, -1) {
+			if strings.HasPrefix(tok[1], "Test") {
+				tests = append(tests, tok[1])
+			}
+		}
+		rows = append(rows, invariantRowData{ID: m[1], Category: m[2], Tests: tests})
+	}
+	return rows
+}
+
+// TestQualityContract makes the four guardrails mechanical: invariants
+// exist per category and are pinned by real tests, accepted risks are
+// written, the project contract has no placeholders, and the coverage
+// floor is a number. Deleting or renaming a pinning test breaks the gate.
+func TestQualityContract(t *testing.T) {
+	t.Parallel()
+	root := repoRoot(t)
+
+	en := parseInvariants(t, filepath.Join(root, "docs", "en", "INVARIANTS.md"))
+	itPath := filepath.Join(root, "docs", "it", "INVARIANTS.md")
+	it := parseInvariants(t, itPath)
+	if len(en) == 0 {
+		t.Fatal("docs/en/INVARIANTS.md has no invariant rows")
+	}
+
+	idsOf := func(rows []invariantRowData) []string {
+		ids := make([]string, 0, len(rows))
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		sort.Strings(ids)
+		return ids
+	}
+	enIDs, itIDs := idsOf(en), idsOf(it)
+	if strings.Join(enIDs, ",") != strings.Join(itIDs, ",") {
+		t.Errorf("INVARIANTS.md must share the same IDs: en=%v it=%v", enIDs, itIDs)
+	}
+
+	required := map[string]bool{}
+	for _, c := range invariantCategories {
+		required[c] = true
+	}
+	seenCat := map[string]bool{}
+	funcs := goTestFuncs(t, root)
+	exists := func(name string) bool {
+		if strings.HasSuffix(name, "*") {
+			prefix := strings.TrimSuffix(name, "*")
+			for f := range funcs {
+				if strings.HasPrefix(f, prefix) {
+					return true
+				}
+			}
+			return false
+		}
+		return funcs[name]
+	}
+	for _, r := range en {
+		if !required[r.Category] {
+			t.Errorf("%s: unknown category %q (want one of %v)", r.ID, r.Category, invariantCategories)
+			continue
+		}
+		seenCat[r.Category] = true
+		if len(r.Tests) == 0 {
+			t.Errorf("%s: no pinning test named", r.ID)
+		}
+		for _, name := range r.Tests {
+			if !exists(name) {
+				t.Errorf("%s: pinning test %q does not exist", r.ID, name)
+			}
+		}
+	}
+	for _, c := range invariantCategories {
+		if !seenCat[c] {
+			t.Errorf("no invariant covers the mandatory category %q", c)
+		}
+	}
+
+	// Accepted risks must be written, and the two contract docs must not
+	// still contain placeholders.
+	for _, rel := range []string{"docs/en/ACCEPTED-RISKS.md", "docs/it/ACCEPTED-RISKS.md"} {
+		data, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		rows := 0
+		for _, line := range strings.Split(string(data), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "|") && !strings.HasPrefix(trimmed, "|---") &&
+				!strings.Contains(trimmed, "Risk |") && !strings.Contains(trimmed, "Rischio |") {
+				rows++
+			}
+		}
+		if rows == 0 {
+			t.Errorf("%s must list at least one accepted risk", rel)
+		}
+	}
+	for _, rel := range []string{
+		"docs/en/PROJECT-CONTRACT.md", "docs/it/PROJECT-CONTRACT.md",
+		"docs/en/ACCEPTED-RISKS.md", "docs/it/ACCEPTED-RISKS.md",
+	} {
+		if p := findPlaceholder(t, filepath.Join(root, rel)); p != "" {
+			t.Errorf("%s still contains a placeholder (%q): fill the contract before starting", rel, p)
+		}
+	}
+
+	floorRaw, err := os.ReadFile(filepath.Join(root, ".quality", "coverage-floor"))
+	if err != nil {
+		t.Fatalf("read .quality/coverage-floor: %v", err)
+	}
+	floor, err := strconv.Atoi(strings.TrimSpace(string(floorRaw)))
+	if err != nil || floor < 1 || floor > 100 {
+		t.Errorf(".quality/coverage-floor must be an integer 1..100, got %q", strings.TrimSpace(string(floorRaw)))
+	}
+}
+
+// findPlaceholder reports the first unfilled marker outside fenced code
+// blocks, so examples in documentation stay legal.
+func findPlaceholder(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	inFence := false
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		lower := strings.ToLower(line)
+		for _, marker := range []string{"tbd", "todo", "fixme", "<fill", "???"} {
+			if strings.Contains(lower, marker) {
+				return strings.TrimSpace(line)
+			}
+		}
+	}
+	return ""
 }

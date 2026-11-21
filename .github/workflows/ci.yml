@@ -23,6 +23,29 @@ jobs:
       - run: make tools
       - run: ./scripts/check
       - run: go mod tidy && git diff --exit-code -- go.mod go.sum
+      # The floor is a ratchet: it may rise, never fall. Lowering it needs
+      # an ADR (docs/en/ACCEPTED-RISKS.md), so the diff must show it.
+      - name: coverage floor never decreases
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=""
+          if [ -n "${{ github.base_ref }}" ]; then
+            base="origin/${{ github.base_ref }}"
+          elif git rev-parse HEAD~1 >/dev/null 2>&1; then
+            base="HEAD~1"
+          fi
+          if [ -n "$base" ] && git cat-file -e "$base:.quality/coverage-floor" 2>/dev/null; then
+            old=$(git show "$base:.quality/coverage-floor" | tr -d '[:space:]')
+            new=$(tr -d '[:space:]' < .quality/coverage-floor)
+            echo "coverage floor: $old -> $new"
+            if [ "$new" -lt "$old" ]; then
+              echo "::error::coverage floor decreased ($old -> $new); write an ADR before lowering it"
+              exit 1
+            fi
+          else
+            echo "no baseline floor to compare (first run)"
+          fi
 
   windows:
     runs-on: windows-latest

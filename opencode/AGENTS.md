@@ -13,3 +13,7 @@ Conventions:
   reason, least privilege, and no secrets in the file (use env vars or
   `~/.config/opencode/.secrets/` patterns, never values).
 - Model/provider choices stay out of the repo (personal, in global config).
+
+Quality rules live in `opencode/rules/quality.md` (loaded as an
+instruction): mandatory gate, red-before-fix, invariants pinned by tests,
+coverage ratchet, accepted risks. Read them before changing behaviour.

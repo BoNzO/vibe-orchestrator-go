@@ -17,6 +17,16 @@
 - Stage dei file per nome. Mai `git add -A`, `git add .` o wildcard ampie.
 - Ogni commit che introduce file runtime o gestione di segreti deve aggiornare `.gitignore` nello stesso commit.
 
+## Contratto di qualità (non negoziabile)
+
+- Il gate è `make check`. Non salta mai uno step: uno strumento mancante è un gate rosso (`make tools` installa quelli pinnati). La CI esegue lo stesso script con la stessa toolchain, quindi "verde in locale" e "verde in CI" sono la stessa cosa.
+- Ogni bugfix parte da un test che fallisce. Una modifica di comportamento per commit.
+- `docs/it/INVARIANTS.md` è il contratto: ogni invariante nomina il codice che lo impone e il test che lo fissa. Comportamento nuovo significa nuova riga di invariante **e** il suo test.
+- `.quality/coverage-floor` è un ratchet: copertura sotto la soglia, o una funzione di produzione a 0%, fa fallire il gate. Mai abbassare la soglia per far passare una modifica.
+- `docs/it/ACCEPTED-RISKS.md` elenca i tradeoff chiusi. Un finding su quella lista è chiuso; tutto il resto deve nominare l'invariante violato.
+- `docs/it/PROJECT-CONTRACT.md` contiene le dieci decisioni da fissare prima di scrivere codice; `docs/it/SMOKE.md` copre il controllo manuale di integrazione.
+- Mai indebolire il contratto per sbloccarsi: se una regola è sbagliata, scrivi un ADR e cambia insieme regola e controllo.
+
 ## Definition of Done
 
 Un task è fatto quando valgono tutte queste condizioni:
@@ -47,6 +57,7 @@ Un task è fatto quando valgono tutte queste condizioni:
 
 ## Riferimenti
 
+- Contratto di qualità: `docs/it/PROJECT-CONTRACT.md`, invarianti: `docs/it/INVARIANTS.md`, rischi accettati: `docs/it/ACCEPTED-RISKS.md`, smoke: `docs/it/SMOKE.md`
 - Catalogo regole: `docs/it/RULES.md` (inglese: `docs/en/RULES.md`)
 - Guardrail e enforcement: `docs/it/GUARDRAILS.md`
 - Runbook di debug: `docs/it/DEBUGGING.md`
