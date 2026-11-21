@@ -1,0 +1,287 @@
+# Getting started with vibe
+
+`vibe` is a local-first X/Y/R orchestration platform: an **architect (X)**
+turns a PRD into a plan, a **developer (Y)** implements it task by task
+behind quality gates, and a **reviewer (R) plus supervisor (X)** judge
+every attempt before anything is approved. One serial engine drives a
+run to completion; humans decide plans and scope drops, never the
+agents. This guide takes you from zero to a completed run and a live
+dashboard.
+
+Conventions used below: `go run ./cmd/vibe …` runs the CLI from the
+repo root. Build a binary with `go build -o vibe ./cmd/vibe` and use
+`./vibe …` instead. (`make build` only type-checks; `make run` with no
+arguments prints the help and exits 1.)
+
+## 1. Prerequisites
+
+- **Go toolchain** matching CI (`go version`; CI uses Go 1.27).
+- **OpenCode CLI installed and authenticated**: `opencode --version`
+  must work. `vibe doctor` probes it and refuses versions older than
+  the supported minimum.
+- **A git repository** to work in. Gates inspect `git status`, so the
+  workspace must be a git worktree with a green `./scripts/check`
+  (that script is the mandatory quality gate the engine runs).
+- **A model for each role** (`architect`, `developer`, `reviewer`
+  in `vibe.yaml`). Cheap models are fine for a first run.
+
+To hack on vibe itself you also need Node 22 (`make check` runs the
+dashboard UI tests with it); running the app does not need Node.
+
+## 2. First-time setup
+
+```bash
+git clone <this-repo> my-project
+cd my-project
+make setup     # downloads modules, installs git hooks
+make doctor    # checks toolchain, hooks, env and placeholders
+make tools     # installs the pinned linters the gate requires
+make check     # the full mandatory gate (must be green)
+```
+
+## 3. Initialize a workspace
+
+Inside the project you want the agents to work on:
+
+```bash
+vibe init
+```
+
+This writes `vibe.yaml` (from the embedded example; it never
+overwrites an existing file) and creates `.vibe/` plus
+`.vibe/runs/`. Then **edit `vibe.yaml`** — the three model IDs are
+placeholders and planning fails until you replace them:
+
+```yaml
+opencode:
+  executable: opencode        # CLI binary `vibe` shells out to
+  timeout: 45m                # per-agent-call ceiling
+  max_output_bytes: 10485760
+  env_allowlist: ["PATH", "HOME", "TMPDIR", "LANG", "OPENCODE_*"]
+  # Explicit allowlist only: the child environment is built ONLY from
+  # these. Never use "*": it would leak every secret. Add provider
+  # credentials (e.g. OPENCODE_API_KEY) only where the model needs them.
+agents:
+  architect:  {name: architect, model: <your-model>, read_only: true}
+  developer:  {name: developer, model: <your-model>, read_only: false}
+  reviewer:   {enabled: true, name: code-reviewer, model: <your-model>, read_only: true}
+execution:
+  max_parallel_tasks: 1      # v1 is serial; must stay 1
+  max_attempts_per_task: 3
+  max_replans: 3
+  max_wall_time: 4h           # budget starts at run creation
+  require_plan_approval: true # a human approves every plan
+  auto_commit: false          # auto commit/push/deploy are forbidden in v1
+  auto_push: false
+  auto_deploy: false
+  require_quality_gate: true  # cannot be disabled
+  quality_gate_command: ["./scripts/check"]  # the mandatory gate
+web:
+  bind: 127.0.0.1            # loopback only: 127.0.0.1, ::1, localhost
+  port: 8787
+  require_auth_for_mutations: true  # mandatory in v1
+# storage.path is optional and empty by default: the state database
+# then lives outside the worktree (see section 10).
+```
+
+Validation is strict and fail-closed: unknown keys, a second YAML
+document, `env_allowlist: ["*"]`, a writable architect, a readable
+reviewer, `max_parallel_tasks != 1`, or a non-loopback bind are all
+rejected with a field-level error. Check your work with:
+
+```bash
+vibe doctor            # config, opencode probe, git repo, state path
+vibe doctor --json     # machine-readable
+```
+
+`doctor` also verifies the OpenCode CLI speaks the protocol
+(`--format json`) and meets the supported version.
+
+## 4. Write a PRD
+
+The PRD is Markdown. Requirement tables are the normative form: the
+first cell of each row is the requirement ID, and plans must cover
+exactly these IDs — no more, no less.
+
+```markdown
+| FR-01 | P0 | Add a file greeting.txt containing one line "hello" | greeting.txt exists with one line |
+```
+
+ID rules (enforced before any agent runs):
+
+- IDs look like `FR-01` or `NFR-12` (two or more digits).
+- Do not mix schemes (`FR-` next to `NFR-` is refused).
+- Unknown or stray IDs (e.g. a table cell shaped like an ID that is
+  not a requirement) are refused; technical tokens such as `SHA-256`
+  are not mistaken for IDs.
+
+## 5. Plan (`vibe plan`)
+
+```bash
+vibe plan --prd prd.md --run r1
+```
+
+- `--run` is required and must be a single path component (no `/`).
+- The architect (X) produces a versioned plan; tasks get unique
+  runtime IDs and every task maps to at least one requirement.
+- Human-readable output: `plan v1 ready: N tasks`, plus
+  `approval pending: <id>` when approval is required (the default).
+- `--json` output: `run`, `plan_version`, `plan_version_id`,
+  `approval` (empty when approval is off), `tasks` (ordered IDs).
+- A rejected plan (schema, coverage or DAG violation) blocks the run
+  with the reason; nothing is scheduled. Exit code `1` on error,
+  `2` when a human decision is pending.
+
+## 6. Approve the plan
+
+```bash
+vibe approve --approval <id> [--reason "..."] [--actor owner]
+vibe reject  --approval <id> [--reason "..."] [--actor owner]
+```
+
+- Approve moves the run to `ready`; reject moves it to `blocked`,
+  from which it can be replanned (see section 9).
+- Plan approvals expire after 24 hours. Deciding an expired approval
+  expires it loudly and blocks the run instead of applying a stale
+  human judgment.
+
+## 7. Run (`vibe run`)
+
+```bash
+vibe run --run r1
+```
+
+The serial engine repeats: pick the next eligible task, attempt it
+under a lease, run the verification steps plus the mandatory gate,
+collect reviews (R, then supervising X), and apply the verdict —
+approve, rework within budget, replan, or block. Ctrl-C stops the
+loop between tasks: every attempt commits atomically. Flags:
+`--corr` (correlation id) and `--max-iterations` (loop backstop,
+default 1000).
+
+Exit codes:
+
+- `0` — run completed: every in-scope task approved or skipped and
+  the final gate green.
+- `2` — a human decision is pending (plan or skip approval, or a
+  parked run).
+- `1` — error or blocked run. The human-readable line ends with the
+  reason (e.g. `run blocked after 3 iterations: task … blocked`).
+
+Budgets gate new work, never completion bookkeeping: attempts are
+capped at `max_attempts_per_task × tasks` (raised additively by
+replans, never lowered), replans are capped by `max_replans`, and the
+wall clock runs from run creation. An exhausted budget blocks
+scheduling with an explicit message instead of starving silently.
+
+## 8. Follow progress
+
+```bash
+vibe status --run r1              # status, plan version, tasks done/total,
+                                  # pending approvals, events, budget line
+vibe tasks  --run r1              # one line per task: id [status]
+                                  # attempts=N verdict=… gates=green|red — title
+vibe logs   --run r1 [--limit N]  # audit event trail, newest last (default 100)
+vibe report --run r1 [--format md|json] [--out PATH]
+                                  # requirement traceability and evidence
+```
+
+All four accept `--json` (for `report`, `--json` implies JSON
+format). `status`/`tasks`/`logs`/`report` also accept `--config PATH`
+to point at another `vibe.yaml`, like every command.
+
+## 9. Dashboard (`vibe serve`)
+
+```bash
+export VIBE_AUTH_TOKEN='pick-a-strong-token'
+vibe serve [--port 8787] [--bind 127.0.0.1]
+# vibe dashboard on http://127.0.0.1:8787 (mutations require VIBE_AUTH_TOKEN bearer)
+```
+
+- Binds loopback only: any other bind is refused. A taken port fails
+  loudly instead of serving elsewhere.
+- Without `VIBE_AUTH_TOKEN` the command refuses to start: mutations
+  require a bearer token, and the token never lives in YAML.
+- Open the printed URL and paste the token (kept in `sessionStorage`).
+  Reads are free; every mutation sends the bearer header and must
+  come from the same origin. No CDN, no external requests.
+- The dashboard follows runs over server-sent events (with polling
+  fallback). It observes and decides; it does **not** start runs —
+  execution is `vibe run` from the CLI.
+
+## 10. Human in the loop
+
+Scope drops, parking, crashes and retries:
+
+```bash
+vibe skip --run r1 --task <id> [--risk "…"] [--reason "why the scope is dropped"] [--ttl 24h]
+vibe approve --approval <id>   # applies the skip
+vibe reject  --approval <id>   # leaves the task untouched
+vibe pause  --run r1           # operator stop (parked)
+vibe hold   --run r1           # park awaiting a human decision
+vibe resume --run r1           # back to running (refuses blocked runs with stranded work)
+vibe recover --run r1          # reconcile after the engine stopped:
+                               # running attempts become unknown, clean runs park,
+                               # interrupted planning resets; refuses while
+                               # another engine holds the run lock
+vibe retry --run r1 --task <id> [--force]
+                               # retry an uncertain recovered task;
+                               # --force overrides an exhausted per-task
+                               # budget for exactly one more attempt (audited)
+```
+
+Rules that matter:
+
+- A skip can be requested only for pending, ready or blocked tasks,
+  and it is decided only while pending and unexpired (default TTL
+  24 hours). Applying checks the exact task id, the approved status
+  and the expiry together.
+- While a skip is undecided, the engine parks instead of scheduling
+  the task; an attempt that loses the race refuses to start.
+- `retry` resumes a blocked run so the next `vibe run` continues it;
+  `resume` restarts parked runs.
+
+## 11. Where state lives
+
+- **State database** (default): outside the worktree at
+  `XDG_STATE_HOME/vibe/<workspace>-<hash>/state.db`, so engine state
+  can never invalidate a worktree diff. Set `storage.path` to
+  override; a relative path keeps the legacy in-worktree layout with
+  a warning.
+- **Run directory**: `.vibe/runs/<id>/` holds the PRD snapshot,
+  prompts and `.engine.lock`. One engine per run: a second `run`,
+  `plan`, `replan` or `recover` on the same run fails fast instead
+  of racing it. The lock releases when the process dies, so crash
+  recovery still proceeds.
+- **Events table** is append-only (UPDATE/DELETE rejected by
+  triggers): the audit trail is the source of truth.
+
+## 12. Troubleshooting
+
+| Symptom | Cause | What to do |
+|---|---|---|
+| `plan rejected: …` (schema/coverage/DAG) | PRD or plan violates the contract | Read the reason, fix the PRD (IDs, coverage, deps), plan again; the run stays plannable |
+| Gate red, `gates=red` on a task | Verification or `./scripts/check` failed | Inspect the excerpt in `logs`, fix, the task reworks within budget then blocks |
+| `attempt budget exhausted (n/m)` | Per-task allowance spent | `retry --force` for one audited attempt, or replan (adds tasks, raises the cap) |
+| `skip approval expired` | Decision took longer than the TTL | The run blocks loudly; request a fresh skip |
+| `plan approval expired` | Decision took longer than 24h | The run blocks; replan from `blocked` |
+| `is already running under another engine` | A live engine owns the run | Stop that engine first, then `recover`/`run` |
+| `refusing non-loopback bind` | `--bind` outside 127.0.0.1/::1/localhost | Bind loopback; the dashboard is local-only by design |
+| `mutating API requires auth` | `VIBE_AUTH_TOKEN` unset | Export it before `serve` |
+| `opencode … older than supported` | CLI too old | Upgrade OpenCode (>= 1.18.0); `doctor` reports the version |
+| `run left …` / `no eligible tasks` | A task dead-ended outside the scheduler | `recover`, then `retry`/`skip` the stranded task, then `resume` + `run` |
+| `task … is …, an attempt requires ready or rework` | Manual state poke or race | `recover` to reconcile, then proceed |
+
+## 13. Next steps
+
+- `docs/en/SMOKE.md` — the real-agent end-to-end check the hermetic
+  suite cannot cover; run it before a release and after touching
+  prompts, schemas, agent configs or the adapter.
+- `docs/en/DEBUGGING.md` — logs, bundles and the debug loop.
+- `docs/en/SECURITY.md` — threat model, secrets handling, auth.
+- `docs/en/INVARIANTS.md` — the twelve enforced invariants and the
+  tests that pin them.
+- `docs/en/PROJECT-CONTRACT.md` — the ten pinned decisions.
+- `docs/en/adr/` — architecture decision records.
+- `internal/cli/example.yaml` — the annotated config reference
+  `vibe init` copies.

@@ -4,7 +4,7 @@ Boilerplate Go per sviluppo assistito da AI con OpenCode.
 Default: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 test ermetici, docs bilingui (EN/IT).
 
-[English](README.md) · Ultimo aggiornamento: 2026-11-20
+[English](README.md) · Ultimo aggiornamento: 2026-11-21
 
 ## Vibe Development Platform — PRD (progettazione)
 
@@ -31,6 +31,9 @@ make test      # giro test veloce
 
 Rinomina il modulo: cambia `module` in `go.mod` e gli import.
 `make doctor` avvisa se il nome di default è ancora presente.
+
+Per avviare l'app (init → plan → approve → run → dashboard), segui
+[Primi passi](docs/it/GETTING-STARTED.md).
 
 ## Struttura
 
@@ -74,7 +77,7 @@ proprietà). `make doctor` blocca finché contiene placeholder.
 `go test -race`, `gitleaks` e `govulncheck`. Uno strumento mancante fa
 fallire il gate invece di essere saltato; `make tools` installa le
 versioni pinnate e la CI esegue lo stesso script. Il contratto di qualità
-vive in [docs/it/INVARIANTS.md](docs/it/INVARIANTS.md) (dieci invarianti,
+vive in [docs/it/INVARIANTS.md](docs/it/INVARIANTS.md) (dodici invarianti,
 ognuno fissato da test), [docs/it/ACCEPTED-RISKS.md](docs/it/ACCEPTED-RISKS.md)
 (tradeoff chiusi, non bug) e [docs/it/SMOKE.md](docs/it/SMOKE.md) (il
 controllo manuale con agente reale che la suite ermetica non può coprire).

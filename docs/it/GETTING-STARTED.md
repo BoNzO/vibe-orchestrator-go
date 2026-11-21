@@ -1,0 +1,293 @@
+# Primi passi con vibe
+
+`vibe` è una piattaforma di orchestrazione X/Y/R locale: un **architect
+(X)** trasforma un PRD in un piano, un **developer (Y)** lo implementa
+task per task dietro quality gate, e un **reviewer (R) più un supervisore
+(X)** giudicano ogni attempt prima di qualsiasi approvazione. Un unico
+engine seriale porta una run a completamento; i piani e i tagli di scope
+li decidono gli umani, mai gli agenti. Questa guida ti porta da zero a
+una run completata e a una dashboard live.
+
+Convenzioni: `go run ./cmd/vibe …` esegue la CLI dalla root del repo.
+Compila un binario con `go build -o vibe ./cmd/vibe` e usa `./vibe …`.
+(`make build` fa solo type-check; `make run` senza argomenti stampa
+l'help ed esce con 1.)
+
+## 1. Prerequisiti
+
+- **Toolchain Go** allineata alla CI (`go version`; la CI usa Go 1.27).
+- **CLI OpenCode installata e autenticata**: `opencode --version`
+  deve funzionare. `vibe doctor` la sonda e rifiuta versioni sotto il
+  minimo supportato.
+- **Un repository git** in cui lavorare. I gate leggono `git status`,
+  quindi il workspace deve essere un worktree git con
+  `./scripts/check` verde (quello script è il quality gate obbligatorio
+  che l'engine esegue).
+- **Un modello per ogni ruolo** (`architect`, `developer`, `reviewer`
+  in `vibe.yaml`). Per la prima run vanno bene modelli economici.
+
+Per sviluppare vibe servono anche Node 22 (`make check` esegue i test
+UI della dashboard); per usare l'app non serve Node.
+
+## 2. Setup iniziale
+
+```bash
+git clone <this-repo> my-project
+cd my-project
+make setup     # scarica i moduli, installa i git hooks
+make doctor    # controlla toolchain, hooks, env e placeholder
+make tools     # installa i linter pinnati richiesti dal gate
+make check     # il gate completo obbligatorio (deve essere verde)
+```
+
+## 3. Inizializza un workspace
+
+Dentro il progetto su cui devono lavorare gli agenti:
+
+```bash
+vibe init
+```
+
+Scrive `vibe.yaml` (dall'esempio embedded; non sovrascrive mai un file
+esistente) e crea `.vibe/` più `.vibe/runs/`. Poi **modifica
+`vibe.yaml`** — i tre ID modello sono placeholder e la pianificazione
+fallisce finché non li sostituisci:
+
+```yaml
+opencode:
+  executable: opencode        # binario CLI invocato da `vibe`
+  timeout: 45m                # tetto per singola chiamata agente
+  max_output_bytes: 10485760
+  env_allowlist: ["PATH", "HOME", "TMPDIR", "LANG", "OPENCODE_*"]
+  # Solo allowlist esplicita: l'ambiente del figlio è costruito SOLO da
+  # queste. Mai "*": perderebbe ogni secret. Aggiungi credenziali del
+  # provider (es. OPENCODE_API_KEY) solo dove servono al modello.
+agents:
+  architect:  {name: architect, model: <tuo-modello>, read_only: true}
+  developer:  {name: developer, model: <tuo-modello>, read_only: false}
+  reviewer:   {enabled: true, name: code-reviewer, model: <tuo-modello>, read_only: true}
+execution:
+  max_parallel_tasks: 1      # la v1 è seriale; deve restare 1
+  max_attempts_per_task: 3
+  max_replans: 3
+  max_wall_time: 4h           # il budget parte dalla creazione della run
+  require_plan_approval: true # ogni piano richiede approvazione umana
+  auto_commit: false          # auto commit/push/deploy vietati in v1
+  auto_push: false
+  auto_deploy: false
+  require_quality_gate: true  # non disattivabile
+  quality_gate_command: ["./scripts/check"]  # il gate obbligatorio
+web:
+  bind: 127.0.0.1            # solo loopback: 127.0.0.1, ::1, localhost
+  port: 8787
+  require_auth_for_mutations: true  # obbligatorio in v1
+# storage.path è opzionale e vuoto di default: il database di stato
+# sta fuori dal worktree (vedi sezione 10).
+```
+
+La validazione è rigida e fail-closed: chiavi ignote, secondo
+documento YAML, `env_allowlist: ["*"]`, architect scrivibile,
+reviewer leggibile, `max_parallel_tasks != 1` o bind non loopback
+sono tutti rifiutati con errore per campo. Controlla con:
+
+```bash
+vibe doctor            # config, sonda opencode, repo git, path di stato
+vibe doctor --json     # leggibile dalle macchine
+```
+
+`doctor` verifica anche che la CLI OpenCode parli il protocollo
+(`--format json`) e rispetti la versione supportata.
+
+## 4. Scrivi un PRD
+
+Il PRD è Markdown. Le tabelle dei requisiti sono la forma normativa:
+la prima cella di ogni riga è l'ID del requisito, e i piani devono
+coprire esattamente quegli ID — né più, né meno.
+
+```markdown
+| FR-01 | P0 | Aggiungi greeting.txt con una riga "hello" | greeting.txt esiste con una riga |
+```
+
+Regole degli ID (applicate prima che parta qualsiasi agente):
+
+- Formato `FR-01` o `NFR-12` (due o più cifre).
+- Niente schemi misti (`FR-` accanto a `NFR-` è rifiutato).
+- ID ignoti o spuri (es. una cella di tabella che sembra un ID ma non
+  è un requisito) sono rifiutati; token tecnici come `SHA-256` non
+  vengono scambiati per ID.
+
+## 5. Pianifica (`vibe plan`)
+
+```bash
+vibe plan --prd prd.md --run r1
+```
+
+- `--run` è obbligatorio e deve essere un singolo componente di path
+  (niente `/`).
+- L'architect (X) produce un piano versionato; i task ricevono ID
+  runtime unici e ogni task mappa almeno un requisito.
+- Output leggibile: `plan v1 ready: N tasks`, più
+  `approval pending: <id>` quando serve l'approvazione (il default).
+- Output `--json`: `run`, `plan_version`, `plan_version_id`,
+  `approval` (vuoto se l'approvazione è spenta), `tasks` (ID in
+  ordine).
+- Un piano rifiutato (violazione di schema, copertura o DAG) blocca
+  la run con la motivazione; niente viene schedulato. Exit code `1`
+  in errore, `2` quando serve una decisione umana.
+
+## 6. Approva il piano
+
+```bash
+vibe approve --approval <id> [--reason "..."] [--actor owner]
+vibe reject  --approval <id> [--reason "..."] [--actor owner]
+```
+
+- Approve porta la run a `ready`; reject la porta a `blocked`, da
+  cui si può fare replan (vedi sezione 9).
+- Le approvazioni scadono dopo 24 ore. Decidere un'approvazione
+  scaduta la fa scadere rumorosamente e blocca la run, invece di
+  applicare un giudizio umano vecchio.
+
+## 7. Esegui (`vibe run`)
+
+```bash
+vibe run --run r1
+```
+
+L'engine seriale ripete: prende il prossimo task eleggibile, lo tenta
+sotto lease, esegue gli step di verifica più il gate obbligatorio,
+raccoglie le review (R, poi il supervisore X) e applica il verdetto —
+approva, rework entro budget, replan, oppure blocca. Ctrl-C ferma il
+loop tra un task e l'altro: ogni attempt committa in modo atomico.
+Flag: `--corr` (correlation id) e `--max-iterations` (paracadute del
+loop, default 1000).
+
+Exit code:
+
+- `0` — run completata: ogni task in scope approvato o skippato e
+  gate finale verde.
+- `2` — serve una decisione umana (approvazione piano o skip, oppure
+  run parcheggiata).
+- `1` — errore o run bloccata. La riga leggibile termina con la
+  motivazione (es. `run blocked after 3 iterations: task … blocked`).
+
+I budget limitano il lavoro nuovo, mai la chiusura contabile: gli
+attempt sono limitati a `max_attempts_per_task × task` (alzati in modo
+additivo dai replan, mai abbassati), i replan a `max_replans`, e il
+wall clock parte dalla creazione della run. Un budget esaurito blocca
+la schedulazione con un messaggio esplicito invece di fermarsi in
+silenzio.
+
+## 8. Segui l'avanzamento
+
+```bash
+vibe status --run r1              # stato, versione piano, task fatti/totali,
+                                  # approvazioni pendenti, eventi, riga budget
+vibe tasks  --run r1              # una riga per task: id [stato]
+                                  # attempts=N verdict=… gates=green|red — titolo
+vibe logs   --run r1 [--limit N]  # audit trail degli eventi, i recenti per ultimi (default 100)
+vibe report --run r1 [--format md|json] [--out PATH]
+                                  # tracciabilità dei requisiti ed evidenze
+```
+
+Tutti e quattro accettano `--json` (per `report`, `--json` implica
+formato JSON) e, come ogni comando, `--config PATH` per puntare a un
+altro `vibe.yaml`.
+
+## 9. Dashboard (`vibe serve`)
+
+```bash
+export VIBE_AUTH_TOKEN='scegli-un-token'
+vibe serve [--port 8787] [--bind 127.0.0.1]
+# vibe dashboard on http://127.0.0.1:8787 (mutations require VIBE_AUTH_TOKEN bearer)
+```
+
+- Solo loopback: qualsiasi altro bind è rifiutato. Una porta occupata
+  fallisce rumorosamente invece di servire altrove.
+- Senza `VIBE_AUTH_TOKEN` il comando rifiuta di partire: le mutazioni
+  richiedono un bearer token, e il token non vive mai nello YAML.
+- Apri l'URL stampato e incolla il token (resta in `sessionStorage`).
+  Le letture sono libere; ogni mutazione invia l'header bearer e deve
+  arrivare dalla stessa origin. Niente CDN, niente richieste esterne.
+- La dashboard segue le run via server-sent events (con fallback a
+  polling). Osserva e decide; **non** avvia le run — l'esecuzione è
+  `vibe run` da CLI.
+
+## 10. L'umano nel loop
+
+Tagli di scope, parcheggi, crash e retry:
+
+```bash
+vibe skip --run r1 --task <id> [--risk "…"] [--reason "perché lo scope cade"] [--ttl 24h]
+vibe approve --approval <id>   # applica lo skip
+vibe reject  --approval <id>   # lascia il task intatto
+vibe pause  --run r1           # stop dell'operatore (parcheggio)
+vibe hold   --run r1           # parcheggia in attesa di una decisione umana
+vibe resume --run r1           # torna a running (rifiuta le bloccate con lavoro in sospeso)
+vibe recover --run r1          # riconcilia dopo lo stop dell'engine:
+                               # gli attempt running diventano unknown, le run
+                               # pulite si parcheggiano, la pianificazione
+                               # interrotta si azzera; rifiuta mentre un altro
+                               # engine tiene il lock della run
+vibe retry --run r1 --task <id> [--force]
+                               # riprova un task incerto dopo recovery;
+                               # --force scavalca un budget esaurito per
+                               # esattamente un attempt in più (auditato)
+```
+
+Regole che contano:
+
+- Uno skip si chiede solo per task pending, ready o blocked, e si
+  decide solo mentre è pending e non scaduto (TTL default 24 ore).
+  L'applicazione controlla insieme id esatto del task, stato approved
+  e scadenza.
+- Mentre uno skip è indeciso, l'engine parcheggia invece di
+  schedulare il task; un attempt che perde la corsa rifiuta di
+  partire.
+- `retry` riporta a running una run bloccata così il prossimo
+  `vibe run` la continua; `resume` riavvia le run parcheggiate.
+
+## 11. Dove sta lo stato
+
+- **Database di stato** (default): fuori dal worktree, in
+  `XDG_STATE_HOME/vibe/<workspace>-<hash>/state.db`, così lo stato
+  dell'engine non può mai invalidare un diff del worktree. Imposta
+  `storage.path` per cambiarlo; un path relativo mantiene il layout
+  legacy dentro il worktree con un warning.
+- **Directory di run**: `.vibe/runs/<id>/` contiene snapshot del PRD,
+  prompt e `.engine.lock`. Un solo engine per run: un secondo `run`,
+  `plan`, `replan` o `recover` sulla stessa run fallisce subito
+  invece di correre in parallelo. Il lock si rilascia alla morte del
+  processo, quindi la recovery dopo crash funziona sempre.
+- **Tabella eventi** append-only (UPDATE/DELETE rifiutati dai
+  trigger): l'audit trail è la fonte di verità.
+
+## 12. Risoluzione problemi
+
+| Sintomo | Causa | Cosa fare |
+|---|---|---|
+| `plan rejected: …` (schema/copertura/DAG) | PRD o piano viola il contratto | Leggi la motivazione, correggi il PRD (ID, copertura, dipendenze), pianifica di nuovo; la run resta pianificabile |
+| Gate rosso, `gates=red` su un task | Verifica o `./scripts/check` falliti | Guarda l'excerpt in `logs`, correggi, il task fa rework entro budget poi si blocca |
+| `attempt budget exhausted (n/m)` | Allowance per task esaurita | `retry --force` per un attempt auditato, oppure replan (più task, cap più alto) |
+| `skip approval expired` | Decisione oltre il TTL | La run si blocca rumorosamente; chiedi un nuovo skip |
+| `plan approval expired` | Decisione oltre le 24h | La run si blocca; replan da `blocked` |
+| `is already running under another engine` | Un engine vivo possiede la run | Ferma quell'engine prima, poi `recover`/`run` |
+| `refusing non-loopback bind` | `--bind` fuori da 127.0.0.1/::1/localhost | Bind loopback; la dashboard è locale per disegno |
+| `mutating API requires auth` | `VIBE_AUTH_TOKEN` non impostato | Esportalo prima di `serve` |
+| `opencode … older than supported` | CLI troppo vecchia | Aggiorna OpenCode (>= 1.18.0); `doctor` riporta la versione |
+| `run left …` / `no eligible tasks` | Un task è morto fuori dallo scheduler | `recover`, poi `retry`/`skip` del task in sospeso, poi `resume` + `run` |
+| `task … is …, an attempt requires ready or rework` | Stato toccato a mano o corsa | `recover` per riconciliare, poi procedi |
+
+## 13. Prossimi passi
+
+- `docs/it/SMOKE.md` — il controllo end-to-end con agente reale che
+  la suite ermetica non può coprire; eseguilo prima di una release e
+  dopo aver toccato prompt, schemi, config degli agenti o l'adapter.
+- `docs/it/DEBUGGING.md` — log, bundle e loop di debug.
+- `docs/it/SECURITY.md` — modello delle minacce, secret, auth.
+- `docs/it/INVARIANTS.md` — i dodici invarianti applicati e i test
+  che li fissano.
+- `docs/it/PROJECT-CONTRACT.md` — le dieci decisioni pinnate.
+- `docs/it/adr/` — architecture decision records.
+- `internal/cli/example.yaml` — il riferimento annotato della config
+  che `vibe init` copia.

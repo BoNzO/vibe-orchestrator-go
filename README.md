@@ -4,7 +4,7 @@ Go project boilerplate for AI-assisted development with OpenCode.
 Opinionated defaults: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 hermetic tests, bilingual docs (EN/IT).
 
-[Italiano](README.it.md) · Last updated: 2026-11-20
+[Italiano](README.it.md) · Last updated: 2026-11-21
 
 ## Vibe Development Platform — design PRD
 
@@ -30,6 +30,9 @@ make test      # fast test run
 ```
 
 Rename the module: change `module` in `go.mod` and the import paths.
+
+To run the app itself (init → plan → approve → run → dashboard), follow
+[Getting started](docs/en/GETTING-STARTED.md).
 
 ## Layout
 
@@ -73,7 +76,7 @@ blocks while it still contains placeholders.
 `go test -race`, `gitleaks` and `govulncheck`. A missing tool fails the
 gate instead of being skipped; `make tools` installs the exact pinned
 versions, and CI runs the same script. The quality contract lives in
-[docs/en/INVARIANTS.md](docs/en/INVARIANTS.md) (ten invariants, each
+[docs/en/INVARIANTS.md](docs/en/INVARIANTS.md) (twelve invariants, each
 pinned by tests), [docs/en/ACCEPTED-RISKS.md](docs/en/ACCEPTED-RISKS.md)
 (closed tradeoffs, not bugs) and
 [docs/en/SMOKE.md](docs/en/SMOKE.md) (the manual real-agent check the
