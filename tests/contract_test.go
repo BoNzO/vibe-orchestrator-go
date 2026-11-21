@@ -31,6 +31,8 @@ var requiredFiles = []string{
 var docPairs = []string{
 	"RULES.md", "GUARDRAILS.md", "DEBUGGING.md",
 	"SECURITY.md", "DOD.md", "CORE.md", "PRD.md", "RELEASE.md",
+	// Quality-process contract: these are enforced, not advisory.
+	"INVARIANTS.md", "ACCEPTED-RISKS.md", "SMOKE.md",
 }
 
 var skipDirs = map[string]bool{

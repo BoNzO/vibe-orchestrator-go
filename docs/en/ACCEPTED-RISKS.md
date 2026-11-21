@@ -1,0 +1,24 @@
+# Accepted risks (v1)
+
+These are **deliberate** tradeoffs, reviewed and accepted. They are not
+bugs. A finding that lands here is closed by pointing at this list; a
+finding that is not on the list is a bug candidate and must name a
+broken invariant.
+
+| Risk | Why it is accepted | Revisit when |
+|---|---|---|
+| Wall-time budget starts at run creation, so a plan approval taking longer than `max_wall_time` blocks the run. | The budget bounds the whole run lifetime; blocking is visible and recoverable (`replan`/new run). | Users routinely approve plans slowly; then start the clock at first `run`. |
+| The reviewer reads the whole dirty worktree, not only the attempt diff. | The workspace is the source of truth; prior uncommitted work is legitimate context. It can cause extra rework rounds. | Rework rounds grow from cross-task noise. |
+| Redaction is best-effort on free text (regex + reflection). Unlabelled high-entropy secrets in agent output are not detected. | Perfect secret detection in arbitrary text is unsolved; labelled keys, bearer tokens and common credential shapes are covered. | A real leak path is found. |
+| `--json` is honoured by read commands, not by `retry/recover/skip/pause/resume/hold`. | Those commands print one actionable human line and a stable exit code. | Scripts need machine output from them. |
+| A legacy `.vibe/state.db` keeps being used (with a warning) instead of being migrated automatically. | Automatic migration of user state is riskier than a loud warning. | A v2 release can offer an explicit `vibe migrate`. |
+| Git-ignored build outputs (`dist`, `build`, `out`, `coverage`) are fingerprinted, so a gate that writes there fails the attempt. | Build outputs can be deliverables; dependency caches (`node_modules`, `target`, `vendor`) are the only ones excluded. | A common gate writes large ignored outputs. |
+| One-shot `retry --force` grants exactly one extra attempt and can exhaust the run-level cap for other tasks. | Explicit human override with audit; the alternative (silently raising caps) hides budget drift. | Operators need bulk overrides. |
+| The Windows CI job runs build/vet/test but not the linter set. | Linters run in the Linux job with the same pinned versions; Windows-specific code is covered by vet/compile/tests. | A Windows-only lint failure reaches main. |
+
+## Freeze
+
+v1 is feature-complete. Until the invariants in
+[INVARIANTS.md](INVARIANTS.md) stay green across a full release cycle,
+no new features land: only fixes that restore an invariant, with a
+regression test.

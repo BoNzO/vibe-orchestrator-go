@@ -1,0 +1,31 @@
+# Invarianti (contratto v1)
+
+Ogni invariante qui sotto è imposto nel codice **e** fissato da almeno
+un test che fallisce in modo esplicito quando si rompe. Una modifica che
+ne viola uno è un bug, non un tradeoff. Se il comportamento deve
+cambiare, l'invariante si rinegozia esplicitamente (ADR) prima del
+codice.
+
+`make check` esegue tutta la suite; i nomi dei test sono il contratto.
+
+| ID | Invariante | Imposto da (codice) | Fissato da (test) |
+|---|---|---|---|
+| I1 | Al massimo un engine lavora una run: `run`, `plan`, `replan` e `recover` sono mutuamente esclusivi per run, rientranti solo nello stesso processo. | `orchestrator/runlock.go` | `TestAcquireRunLockReentrantSameProcess`, `TestAcquireRunLockExclusiveAcrossProcesses` |
+| I2 | Nessun task è approvato senza gate verde, verdetto `APPROVE` del supervisore ed evidence per ogni requisito mappato. | `orchestrator/approval.go` (`CanApproveTask`), `transitions.go` (`ApplyTaskApproval`) | `TestCanApproveTask`, `TestApplyTaskApprovalRequiresSupervisorEvidence`, `TestApplyTaskApprovalEndToEnd`, `TestApplyTaskApprovalRejects` |
+| I3 | Il diff del worktree è sottoinsieme di `expected_files`, non contiene path riservati o in fuga, e non è vuoto quando sono dichiarati expected files. | `gates/diff.go` (`ValidateDiff`) | `TestValidateDiff`, `TestValidateDiffRequiresRealChange` |
+| I4 | Nessun segreto raggiunge eventi, log o estratti dei gate: chiavi e valori sono redatti sia dal path regex sia da quello riflessivo. | `logging/logging.go` (`Redact`, `RedactValue`) | `TestRedactSecrets`, `TestRedactValueNested`, `TestRedactValueTyped`, `TestRedactAuthorizationCode`, `TestRedactValueNestedTypedStrings`, `TestRedactValueArrayKeepsType` |
+| I5 | Un crash in qualunque stato è recuperabile con la CLI: gli attempt `running` diventano `unknown`, le run pulite si parcheggiano, il planning interrotto si resetta. | `orchestrator/engine.go` (`RecoverRun`) | `TestRecoverRunMarksUnknown`, `TestRecoverRunStaleRunningStates`, `TestRecoverRunPreservesNewerLease`, `TestRecoverParksCleanRunAsPaused`, `TestRecoverPlanningRunWithoutVersionsResetsCreated`, `TestRecoverPlanningRunWithVersionsBlocks` |
+| I6 | `completed` è irraggiungibile senza tutti i task del piano attivo approvati/skippati e un gate finale verde. | `orchestrator/status.go` (`CompleteRunTransition`), `ApplyRunCompletion` | `TestCompleteRunTransitionGuarded`, `TestApplyRunCompletion` |
+| I7 | Ogni ID requisito del PRD è coperto dal piano, oppure la run è rifiutata; gli schemi di ID misti sono rifiutati prima di qualsiasi agente. | `contracts/prd.go`, `contracts/validate.go` (`CheckCoverage`), `orchestrator/planner.go` | `TestCheckCoverage`, `TestPlanRunRequiresRequirementIDs`, `TestPlanRunRejectsMixedIDScheme`, `TestFindStrayRequirementIDs`, `TestExtractIgnoresTechnicalTokens` |
+| I8 | Il recovery è idempotente: eseguirlo due volte non cambia nulla e non aggiunge attempt. | `orchestrator/engine.go` (`RecoverRun`) | `TestRecoverRunIdempotent` |
+| I9 | I budget crescono soltanto e non bloccano mai la chiusura: il cap attempt run-level è alzato dai replan, mai abbassato, e il completamento non è mai gated da esso. | `storage/budget.go` (`BumpAttemptCap`), `orchestrator/engine.go` (`CheckRunBudget`) | `TestBumpAttemptCap`, `TestRequestReplanRaisesAttemptCap`, `TestBudgetEnforceAndRecord`, `TestLoopEnforcesAttemptBudget` |
+| I10 | Nulla viene scritto fuori dal workspace e nessun path fugge o tocca directory riservate. | `fsx/fsx.go` (`Contain`, `RunDir`), `contracts/paths.go` | `TestContainAllowsInside`, `TestContainRejectsTraversal`, `TestRunDir*`, `TestValidateWorkspacePath`, `TestValidateWorkspacePathWindows`, `TestPlanRejectsEscapingRunID` |
+
+## Come si usa questa lista
+
+- Un finding di review è **azionabile** solo se nomina l'invariante
+  violato e il test che dovrebbe intercettarlo. Tutto il resto è una
+  preferenza, e le preferenze non riaprono un round chiuso.
+- Aggiungere un invariante richiede prima un test che fallisce, poi il
+  codice.
+- Rimuovere un invariante richiede un ADR che lo dica.

@@ -1,0 +1,29 @@
+# Invariants (v1 contract)
+
+Every invariant below is enforced in code **and** pinned by at least one
+test that fails loudly when it breaks. A change that violates one is a
+bug, not a tradeoff. If behaviour must change, the invariant is
+renegotiated explicitly (ADR) before the code changes.
+
+`make check` runs the full suite; the test names are the contract.
+
+| ID | Invariant | Enforced by (code) | Pinned by (test) |
+|---|---|---|---|
+| I1 | At most one engine works a run: `run`, `plan`, `replan` and `recover` are mutually exclusive per run, re-entrant only inside one process. | `orchestrator/runlock.go` | `TestAcquireRunLockReentrantSameProcess`, `TestAcquireRunLockExclusiveAcrossProcesses` |
+| I2 | No task is approved without a green gate, an `APPROVE` verdict from the supervisor and evidence for every mapped requirement. | `orchestrator/approval.go` (`CanApproveTask`), `transitions.go` (`ApplyTaskApproval`) | `TestCanApproveTask`, `TestApplyTaskApprovalRequiresSupervisorEvidence`, `TestApplyTaskApprovalEndToEnd`, `TestApplyTaskApprovalRejects` |
+| I3 | The worktree diff is a subset of `expected_files`, contains no reserved or escaping path, and is non-empty when expected files are declared. | `gates/diff.go` (`ValidateDiff`) | `TestValidateDiff`, `TestValidateDiffRequiresRealChange` |
+| I4 | No secret reaches an event, a log line or a gate excerpt: keys and values are redacted through both the regex and the reflection path. | `logging/logging.go` (`Redact`, `RedactValue`) | `TestRedactSecrets`, `TestRedactValueNested`, `TestRedactValueTyped`, `TestRedactAuthorizationCode`, `TestRedactValueNestedTypedStrings`, `TestRedactValueArrayKeepsType` |
+| I5 | A crash in any state is recoverable with the CLI: `running` attempts become `unknown`, clean runs park, interrupted planning resets. | `orchestrator/engine.go` (`RecoverRun`) | `TestRecoverRunMarksUnknown`, `TestRecoverRunStaleRunningStates`, `TestRecoverRunPreservesNewerLease`, `TestRecoverParksCleanRunAsPaused`, `TestRecoverPlanningRunWithoutVersionsResetsCreated`, `TestRecoverPlanningRunWithVersionsBlocks` |
+| I6 | `completed` is unreachable without every active-plan task approved/skipped and a green final gate. | `orchestrator/status.go` (`CompleteRunTransition`), `ApplyRunCompletion` | `TestCompleteRunTransitionGuarded`, `TestApplyRunCompletion` |
+| I7 | Every PRD requirement ID is covered by the plan or the run is refused; mixed ID schemes are refused before any agent runs. | `contracts/prd.go`, `contracts/validate.go` (`CheckCoverage`), `orchestrator/planner.go` | `TestCheckCoverage`, `TestPlanRunRequiresRequirementIDs`, `TestPlanRunRejectsMixedIDScheme`, `TestFindStrayRequirementIDs`, `TestExtractIgnoresTechnicalTokens` |
+| I8 | Recovery is idempotent: running it twice changes nothing and never adds attempts. | `orchestrator/engine.go` (`RecoverRun`) | `TestRecoverRunIdempotent` |
+| I9 | Budgets only grow and never block completion bookkeeping: the run-level attempt cap is raised by replans, never lowered, and completion is never gated by it. | `storage/budget.go` (`BumpAttemptCap`), `orchestrator/engine.go` (`CheckRunBudget`) | `TestBumpAttemptCap`, `TestRequestReplanRaisesAttemptCap`, `TestBudgetEnforceAndRecord`, `TestLoopEnforcesAttemptBudget` |
+| I10 | Nothing is written outside the workspace, and no path escapes or touches reserved directories. | `fsx/fsx.go` (`Contain`, `RunDir`), `contracts/paths.go` | `TestContainAllowsInside`, `TestContainRejectsTraversal`, `TestRunDir*`, `TestValidateWorkspacePath`, `TestValidateWorkspacePathWindows`, `TestPlanRejectsEscapingRunID` |
+
+## How to use this list
+
+- A review finding is **actionable** only if it names the invariant it
+  violates and the test that should catch it. Anything else is a
+  preference, and preferences do not reopen a closed round.
+- Adding an invariant requires a failing test first, then the code.
+- Removing an invariant requires an ADR that says so.

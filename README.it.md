@@ -53,7 +53,8 @@ Rinomina il modulo: cambia `module` in `go.mod` e gli import.
 | ---------------- | ---------------------------------------------- |
 | `make setup`     | scarica moduli, installa hook                   |
 | `make doctor`    | verifica toolchain, hook, env, placeholder     |
-| `make check`     | format, build, vet, test; lint/scan se installati |
+| `make tools`     | installa i linter pinnati richiesti dal gate   |
+| `make check`     | il gate obbligatorio completo (vedi sotto)     |
 | `make test`      | go test ./...                                 |
 | `make lint`      | fallisce per file Go non formattati; esegue go vet |
 | `make format`    | gofmt -w                       |
@@ -61,6 +62,16 @@ Rinomina il modulo: cambia `module` in `go.mod` e gli import.
 | `make logs`      | coda dei log locali (se presenti)              |
 | `make bench`     | baseline dei tempi della suite                 |
 | `make clean`     | rimuove cache e build                           |
+
+`make check` è obbligatorio, non consultivo: format, build, vet,
+`golangci-lint`, `staticcheck`, `deadcode`, contratto docs, dashboard UI,
+`go test -race`, `gitleaks` e `govulncheck`. Uno strumento mancante fa
+fallire il gate invece di essere saltato; `make tools` installa le
+versioni pinnate e la CI esegue lo stesso script. Il contratto di qualità
+vive in [docs/it/INVARIANTS.md](docs/it/INVARIANTS.md) (dieci invarianti,
+ognuno fissato da test), [docs/it/ACCEPTED-RISKS.md](docs/it/ACCEPTED-RISKS.md)
+(tradeoff chiusi, non bug) e [docs/it/SMOKE.md](docs/it/SMOKE.md) (il
+controllo manuale con agente reale che la suite ermetica non può coprire).
 
 Con OpenCode: `/menu` elenca i comandi, `/review` revisiona il diff,
 `/check` lancia il gate e riporta l’esito.

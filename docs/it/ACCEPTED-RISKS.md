@@ -1,0 +1,23 @@
+# Rischi accettati (v1)
+
+Questi sono tradeoff **deliberati**, rivisti e accettati. Non sono bug.
+Un finding che cade qui si chiude indicando questa lista; un finding che
+non è in lista è un candidato bug e deve nominare un invariante violato.
+
+| Rischio | Perché è accettato | Quando rivederlo |
+|---|---|---|
+| Il budget wall parte dalla creazione della run, quindi un'approvazione più lunga di `max_wall_time` blocca la run. | Il budget limita l'intera vita della run; il blocco è visibile e recuperabile (`replan`/nuova run). | Gli utenti approvano abitualmente con lentezza; allora far partire il clock al primo `run`. |
+| Il reviewer legge tutto il worktree sporco, non solo il diff dell'attempt. | Il workspace è la fonte di verità; il lavoro non committato precedente è contesto legittimo. Può causare round di rework extra. | I round di rework crescono per rumore cross-task. |
+| La redaction è best-effort su testo libero (regex + riflessione). Segreti ad alta entropia non etichettati nell'output dell'agente non sono rilevati. | Il rilevamento perfetto di segreti in testo arbitrario è irrisolto; chiavi etichettate, bearer token e forme comuni sono coperti. | Si trova un percorso di leak reale. |
+| `--json` è onorato dai comandi di lettura, non da `retry/recover/skip/pause/resume/hold`. | Quei comandi stampano una riga umana azionabile e un exit code stabile. | Gli script hanno bisogno di output macchina da essi. |
+| Un legacy `.vibe/state.db` continua a essere usato (con warning) invece di essere migrato automaticamente. | Migrare automaticamente lo stato utente è più rischioso di un warning esplicito. | Una release v2 può offrire un `vibe migrate` esplicito. |
+| Gli output di build git-ignored (`dist`, `build`, `out`, `coverage`) restano nell'impronta, quindi un gate che ci scrive fa fallire l'attempt. | Gli output di build possono essere deliverable; le sole cache di dipendenze escluse sono `node_modules`, `target`, `vendor`. | Un gate comune scrive output ignorati di grandi dimensioni. |
+| Il `retry --force` one-shot concede esattamente un attempt extra e può esaurire il cap run-level per altri task. | Override umano esplicito con audit; l'alternativa (alzare i cap in silenzio) nasconde la deriva del budget. | Gli operatori hanno bisogno di override in blocco. |
+| Il job CI Windows esegue build/vet/test ma non il set di linter. | I linter girano nel job Linux con le stesse versioni pinnate; il codice Windows-specifico è coperto da vet/compilazione/test. | Un fallimento lint solo-Windows arriva su main. |
+
+## Freeze
+
+La v1 è feature-complete. Finché gli invarianti di
+[INVARIANTS.md](INVARIANTS.md) non restano verdi per un intero ciclo di
+release, non entrano feature nuove: solo fix che ripristinano un
+invariante, con un test di regressione.
