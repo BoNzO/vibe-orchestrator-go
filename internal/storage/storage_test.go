@@ -192,11 +192,15 @@ func TestLeaseLifecycleAndFencing(t *testing.T) {
 	if err := db.ReleaseLease(ctx, db, "t1", 2); err != storage.ErrLeaseMismatch {
 		t.Fatalf("expected ErrLeaseMismatch, got %v", err)
 	}
-	if err := db.CheckLease(ctx, db, "t1", "att-1", 1); err != nil {
+	// The lease still belongs to the owner: a stale worker comparing its
+	// own attempt and token against this record detects the mismatch
+	// itself, which is exactly what the engine does before acting.
+	l, err := db.GetLease(ctx, db, "t1")
+	if err != nil {
 		t.Fatalf("owner check: %v", err)
 	}
-	if err := db.CheckLease(ctx, db, "t1", "att-2", 2); err != storage.ErrLeaseMismatch {
-		t.Fatalf("expected mismatch for stale worker, got %v", err)
+	if l.AttemptID != "att-1" || l.Token != 1 {
+		t.Fatalf("lease must still belong to att-1 with token 1: %+v", l)
 	}
 	if err := db.ReleaseLease(ctx, db, "t1", 1); err != nil {
 		t.Fatal(err)

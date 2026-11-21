@@ -109,26 +109,6 @@ func (db *DB) ReleaseLease(ctx context.Context, conn Conn, taskID string, token 
 	return nil
 }
 
-// CheckLease verifies that attemptID still owns the lease with token.
-func (db *DB) CheckLease(ctx context.Context, conn Conn, taskID, attemptID string, token int64) error {
-	var curAttempt string
-	var curToken int64
-	var released sql.NullString
-	err := conn.QueryRowContext(ctx,
-		`SELECT attempt_id, token, released_at FROM leases WHERE task_id = ?`,
-		taskID).Scan(&curAttempt, &curToken, &released)
-	if err == sql.ErrNoRows {
-		return ErrLeaseMismatch
-	}
-	if err != nil {
-		return fmt.Errorf("storage: check lease: %w", err)
-	}
-	if released.Valid || curAttempt != attemptID || curToken != token {
-		return ErrLeaseMismatch
-	}
-	return nil
-}
-
 // GetLease loads the current lease of a task for crash reconciliation.
 // Recovery needs the fencing token to release a dead attempt's claim
 // without touching a newer attempt that took over meanwhile.
