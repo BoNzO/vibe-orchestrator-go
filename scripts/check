@@ -1,6 +1,7 @@
 #!/bin/sh
-# Full gate: format, build, vet, lint, static analysis, dead code, docs
-# contract, dashboard UI, tests with -race, secret scan, vulnerability scan.
+# Full gate: format, module tidiness, build, vet, lint, static analysis,
+# dead code, docs contract, dashboard UI, tests with -race, secret scan,
+# vulnerability scan.
 # Every step is mandatory: a missing tool fails the gate instead of being
 # silently skipped (a skipped lint is how defects survive CI-green local
 # checks). Install once with: make tools
@@ -29,6 +30,15 @@ FMT_DIRS="cmd internal tests"
 
 step "gofmt -l"
 if [ -z "$(gofmt -l $FMT_DIRS 2>/dev/null)" ]; then ok "format"; else ko "format"; gofmt -l $FMT_DIRS; fi
+
+step "go mod tidy"
+if go mod tidy >"$LOGDIR/tidy.log" 2>&1 && git diff --exit-code --quiet -- go.mod go.sum; then
+  ok "modules tidy"
+else
+  ko "modules tidy: go.mod/go.sum are stale (commit the tidy result)"
+  cat "$LOGDIR/tidy.log"
+  git diff -- go.mod go.sum
+fi
 
 step "go build"
 if go build ./... >"$LOGDIR/build.log" 2>&1; then ok "build"; else ko "build"; tail -30 "$LOGDIR/build.log"; fi
@@ -66,11 +76,13 @@ fi
 step "docs contract"
 if go test -count=1 ./tests/ >"$LOGDIR/docs.log" 2>&1; then ok "docs"; else ko "docs"; tail -30 "$LOGDIR/docs.log"; fi
 
-if command -v node >/dev/null 2>&1; then
-  step "dashboard UI"
-  if node --test tests/web_ui.test.cjs >"$LOGDIR/web-ui.log" 2>&1; then ok "dashboard UI"; else ko "dashboard UI"; tail -30 "$LOGDIR/web-ui.log"; fi
+step "dashboard UI"
+if ! command -v node >/dev/null 2>&1; then
+  # A step only CI runs is a step that rots locally: a missing tool is a
+  # red gate, never a silent skip.
+  ko "node missing: dashboard UI tests are mandatory (install Node 22)"
 else
-  echo "skip: node not installed (CI runs dashboard UI tests)"
+  if node --test tests/web_ui.test.cjs >"$LOGDIR/web-ui.log" 2>&1; then ok "dashboard UI"; else ko "dashboard UI"; tail -30 "$LOGDIR/web-ui.log"; fi
 fi
 
 step "go test -race"

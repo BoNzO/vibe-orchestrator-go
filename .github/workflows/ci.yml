@@ -26,7 +26,6 @@ jobs:
       # A step that only CI runs is a step that can rot unnoticed.
       - run: make tools
       - run: ./scripts/check
-      - run: go mod tidy && git diff --exit-code -- go.mod go.sum
       # The floor is a ratchet: it may rise, never fall. Lowering it needs
       # an ADR (docs/en/ACCEPTED-RISKS.md), so the diff must show it.
       - name: coverage floor never decreases
