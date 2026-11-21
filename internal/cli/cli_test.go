@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -775,5 +777,26 @@ func TestServeRejectsUnsafeOverrides(t *testing.T) {
 			!strings.Contains(errOut, "bad port") {
 			t.Errorf("%v: unexpected error output %q", args, errOut)
 		}
+	}
+}
+
+// A taken port must fail the command, never silently serve elsewhere:
+// the printed address is the operator's only handle on the dashboard.
+func TestServeFailsWhenPortTaken(t *testing.T) {
+	fake := buildFakeCLI(t)
+	initWs(t, fake)
+	t.Setenv("VIBE_AUTH_TOKEN", "test-token")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+	code, _, errOut := runCLI(t, "serve", "--port", port)
+	if code != cli.ExitError {
+		t.Fatalf("taken port: expected exit %d, got %d", cli.ExitError, code)
+	}
+	if !strings.Contains(errOut, "listen:") {
+		t.Fatalf("taken port must report the listen failure, got %q", errOut)
 	}
 }
