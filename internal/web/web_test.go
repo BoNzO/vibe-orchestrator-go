@@ -420,3 +420,37 @@ func TestHoldAPI(t *testing.T) {
 		t.Fatalf("hold without token: %d", code)
 	}
 }
+
+// The create-run endpoint fails closed: empty input is rejected before
+// any planner runs, and a broken CLI surfaces as a gateway error,
+// never as a silently accepted run.
+func TestCreateRunRejectsEmptyPRDAndBrokenCLI(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workspace, ".vibe", "runs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := startServerAt(t, seedDB(t), testToken, workspace)
+	if code, data := do(t, "POST", base+"/api/v1/runs", testToken, "",
+		map[string]string{"run_id": "r2", "prd_markdown": ""}); code != http.StatusBadRequest {
+		t.Errorf("empty PRD: expected 400, got %d: %s", code, data)
+	}
+	broken := testConfig()
+	broken.OpenCode.Executable = "definitely-not-a-binary"
+	srv, err := web.NewServer(seedDB(t), broken, workspace, testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() { _ = srv.Serve(ctx, ln) }()
+	brokenBase := "http://" + ln.Addr().String()
+	if code, data := do(t, "POST", brokenBase+"/api/v1/runs", testToken, "",
+		map[string]string{"run_id": "r3", "prd_markdown": "FR-01: test"}); code != http.StatusBadGateway {
+		t.Errorf("broken CLI: expected 502, got %d: %s", code, data)
+	}
+}
