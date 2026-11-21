@@ -108,7 +108,8 @@ func TestCoverageRatchet(t *testing.T) {
 
 // Log redaction is a stated guarantee ("Never prints secrets"): the
 // scripts must match the app logger, not just bare key=value pairs.
-// JSON log lines and bearer tokens are the shapes that used to leak.
+// JSON log lines, bearer tokens and 'key: value' with a space are the
+// shapes that used to leak into shared bundles.
 func TestLogRedaction(t *testing.T) {
 	repo := t.TempDir()
 	for _, name := range []string{"logs", "support-bundle"} {
@@ -128,9 +129,14 @@ func TestLogRedaction(t *testing.T) {
 	// must catch, and realistic-looking secrets would trip gitleaks.
 	fixture := strings.Join([]string{
 		`{"level":"error","token":"aaaa"}`,
-		`Authorization: Bearer bbbb`,
-		`api_key: cccc`,
-		`password=dddd`,
+		`{"token" : "bbbb"}`,
+		`Authorization: Bearer cccc`,
+		`api_key: dddd`,
+		`api_key:eeee`,
+		`password=ffff`,
+		`password = gggg`,
+		`api-key = "hhhh"`,
+		`authorization_code=iiii`,
 		`level=info msg=all-ok`,
 		"",
 	}, "\n")
@@ -149,8 +155,9 @@ func TestLogRedaction(t *testing.T) {
 		}
 		return string(out)
 	}
+	secrets := []string{"aaaa", "bbbb", "cccc", "dddd", "eeee", "ffff", "gggg", "hhhh", "iiii"}
 	logsOut := run("logs")
-	for _, leaked := range []string{"aaaa", "bbbb", "cccc", "dddd"} {
+	for _, leaked := range secrets {
 		if strings.Contains(logsOut, leaked) {
 			t.Errorf("scripts/logs leaked %q:\n%s", leaked, logsOut)
 		}
@@ -164,7 +171,7 @@ func TestLogRedaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, leaked := range []string{"aaaa", "bbbb", "cccc", "dddd"} {
+	for _, leaked := range secrets {
 		if strings.Contains(string(tail), leaked) {
 			t.Errorf("support-bundle leaked %q:\n%s", leaked, tail)
 		}
