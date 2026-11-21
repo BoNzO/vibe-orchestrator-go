@@ -16,6 +16,8 @@ non è in lista è un candidato bug e deve nominare un invariante violato.
 | Il contratto wire con la CLI OpenCode reale è fissato da `make check-live` (serve il binario e la rete per il pacchetto del provider), non da `make check`, quindi è un gate di release, non per-commit. | Le run ermetiche per-commit non devono dipendere da un binario scaricato o da npm; l'harness mock-provider (ADR-0015) guida comunque la CLI reale end to end con un cervello scriptato. | La CLI diventa installabile in modo ermetico (binario vendorizzato) o si rompe in produzione tra una release e l'altra. |
 | Il job CI Windows esegue build/vet/test ma non il set di linter. | I linter girano nel job Linux con le stesse versioni pinnate; il codice Windows-specifico è coperto da vet/compilazione/test. | Un fallimento lint solo-Windows arriva su main. |
 
+| I file di run (snapshot PRD, prompt, lock di engine) vivono sotto `.vibe/runs` nel worktree invece che accanto allo state DB. | La run dir nasce accanto al lavoro che descrive; I10 più le esclusioni di snapshot tengono i file di run fuori dai diff dei gate, e `init` mette `.vibe` in git-ignore. | I file di run finiscono in un diff di gate o un agente legge i prompt di un'altra run. |
+| Le righe JSONL malformate nell'output dell'agente sono contate (`Result.MalformedLines`) e saltate, mai fatali: un verdetto `stop` con righe malformate resta valido. | Fallire per una riga malformata permetterebbe allo skew di versione della CLI di rompere le run; i tipi di evento ignoti sono ignorati per la stessa forward-compatibility. | Si scopre che righe malformate nascondono contenuto rilevante per il verdetto; allora si espone il conteggio nel report di run. |
 ## Freeze
 
 La v1 è feature-complete. Finché gli invarianti di

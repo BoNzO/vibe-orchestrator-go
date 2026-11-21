@@ -17,6 +17,8 @@ broken invariant.
 | The wire contract with the real OpenCode CLI is pinned by `make check-live` (needs the binary and network for the provider package), not by `make check`, so it is a release gate, not a per-commit gate. | Hermetic per-commit runs must not depend on a downloaded binary or npm; the mock-provider harness (ADR-0015) still drives the real CLI end to end with a scripted brain. | The CLI becomes installable hermetically (vendored binary) or breaks in production between releases. |
 | The Windows CI job runs build/vet/test but not the linter set. | Linters run in the Linux job with the same pinned versions; Windows-specific code is covered by vet/compile/tests. | A Windows-only lint failure reaches main. |
 
+| Run-scoped files (PRD snapshot, prompts, the engine lock) live under `.vibe/runs` in the worktree instead of next to the state DB. | The run dir is created beside the work it describes; I10 plus the snapshot exclusions keep run files out of gate diffs, and `init` git-ignores `.vibe`. | Run files leak into a gate diff or an agent reads another run's prompts. |
+| Malformed JSONL lines in agent output are counted (`Result.MalformedLines`) and skipped, never fatal: a `stop` verdict with malformed lines still succeeds. | Failing on any malformed line would let CLI version skew break runs; unknown event kinds are ignored for the same forward-compatibility reason. | Malformed lines are found to hide verdict-relevant content; then surface the count in the run report. |
 ## Freeze
 
 v1 is feature-complete. Until the invariants in
