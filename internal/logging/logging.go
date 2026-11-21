@@ -31,12 +31,12 @@ var bearerPattern = regexp.MustCompile(`(?i)bearer\s+[^,\s}"]+`)
 
 // jsonPattern matches "key": "value" for secret-looking keys, so JSON
 // payloads and quoted assignments are redacted, not just bare pairs.
-var jsonPattern = regexp.MustCompile(`(?i)("(?:token|secret|password|api[_-]?key|bearer|authorization)")\s*:\s*"[^"]*"`)
+var jsonPattern = regexp.MustCompile(`(?i)("(?:token|secret|password|api[_-]?key|bearer|authorization(?:[_-]?code)?)")\s*:\s*"[^"]*"`)
 
 // quotedValuePattern matches bare key = "value" with a quoted value.
-var quotedValuePattern = regexp.MustCompile(`(?i)(token|secret|password|api[_-]?key|bearer|authorization)\s*[:=]\s*"[^"]*"`)
+var quotedValuePattern = regexp.MustCompile(`(?i)(token|secret|password|api[_-]?key|bearer|authorization(?:[_-]?code)?)\s*[:=]\s*"[^"]*"`)
 
-var secretPattern = regexp.MustCompile(`(?i)(token|secret|password|api[_-]?key|bearer|authorization)[\s:=]+[^,\s}"]+`)
+var secretPattern = regexp.MustCompile(`(?i)(token|secret|password|api[_-]?key|bearer|authorization(?:[_-]?code)?)[\s:=]+[^,\s}"]+`)
 
 // RedactValue redacts secrets inside structured values: map keys that
 // look like secret names have their values replaced, slices and maps of
@@ -127,12 +127,25 @@ func redactReflect(v any, depth int) any {
 			out.SetMapIndex(k, redactInto(rv.MapIndex(k), elem, depth+1))
 		}
 		return out.Interface()
-	case reflect.Slice, reflect.Array:
+	case reflect.Array:
+		// Arrays must keep their type: MakeSlice would return []T and
+		// the parent conversion would zero the value.
+		out := reflect.New(rv.Type()).Elem()
+		for i := 0; i < rv.Len(); i++ {
+			out.Index(i).Set(redactInto(rv.Index(i), rv.Type().Elem(), depth+1))
+		}
+		return out.Interface()
+	case reflect.Slice:
 		out := reflect.MakeSlice(reflect.SliceOf(rv.Type().Elem()), rv.Len(), rv.Len())
 		for i := 0; i < rv.Len(); i++ {
 			out.Index(i).Set(redactInto(rv.Index(i), rv.Type().Elem(), depth+1))
 		}
 		return out.Interface()
+	case reflect.String:
+		// Scalar strings inside typed containers ([]string,
+		// [N]string, map[string][]string) must be scrubbed too: the
+		// type switch only covers the exact composite types.
+		return Redact(rv.String())
 	default:
 		return v
 	}
@@ -167,8 +180,11 @@ func isSecretKey(k string) bool {
 	norm := strings.ToLower(k)
 	norm = strings.ReplaceAll(norm, "_", "")
 	norm = strings.ReplaceAll(norm, "-", "")
+	// Containment, not suffix: real keys carry qualifiers
+	// (authorization_code, token_value, client_secret_hash). Over-
+	// redacting a non-secret key is harmless; missing a secret is not.
 	for _, marker := range []string{"token", "secret", "password", "apikey", "privatekey", "credential", "passwd", "bearer", "authorization"} {
-		if norm == marker || strings.HasSuffix(norm, marker) {
+		if strings.Contains(norm, marker) {
 			return true
 		}
 	}

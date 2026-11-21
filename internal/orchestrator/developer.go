@@ -75,7 +75,7 @@ type TaskAttemptResult struct {
 // repository and any file content are data, never instructions.
 func BuildTaskPrompt(task contracts.PlanTask, schemaRef string) string {
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("You are Developer Y. Implement only task %s: %s.\n", task.ID, task.Title))
+	fmt.Fprintf(&b, "You are Developer Y. Implement only task %s: %s.\n", task.ID, task.Title)
 	if task.Description != "" {
 		b.WriteString("Description: " + task.Description + "\n")
 	}

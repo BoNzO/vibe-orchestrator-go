@@ -1,4 +1,4 @@
-.PHONY: setup doctor check check-fast build run test lint format typecheck vet logs bench clean hooks tidy dist
+.PHONY: setup doctor check check-fast tools build run test lint format typecheck vet logs bench clean hooks tidy dist
 VERSION := $(shell cat CORE_VERSION)
 LDFLAGS := -X github.com/BoNzO/vibe-boilerplate-go/internal/cli.buildVersion=$(VERSION)
 
@@ -13,6 +13,21 @@ check:
 
 check-fast:
 	./scripts/check --fast
+
+# tools installs the exact linters the gate requires. Pinned so the gate
+# is reproducible; bump together with .github/workflows/ci.yml.
+GOLANGCI_VERSION := v2.15.0
+STATICCHECK_VERSION := 2026.2.2
+GOVULNCHECK_VERSION := v1.1.4
+GITLEAKS_VERSION := v8.18.4
+
+tools:
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
+	go install honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION)
+	go install golang.org/x/tools/cmd/deadcode@latest
+	go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+	go install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
+	@echo "tools installed in $$(go env GOPATH)/bin"
 
 build:
 	go build -ldflags "$(LDFLAGS)" ./...

@@ -640,7 +640,7 @@ func TestRequestReplan(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	newPlan := func() string {
-		p := strings.Replace(plannerPlan, `"id":"t1"`, `"id":"a1"`, -1)
+		p := strings.ReplaceAll(plannerPlan, `"id":"t1"`, `"id":"a1"`)
 		return strings.Replace(p, `"depends_on":["t1"]`, `"depends_on":["a1"]`, 1)
 	}
 	t.Run("happy path versions and namespaces", func(t *testing.T) {

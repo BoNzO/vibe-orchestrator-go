@@ -1,35 +1,49 @@
+version: "2"
+
 run:
   timeout: 5m
   tests: true
-  skip-dirs:
-    - ^\.githooks$
-    - ^scripts$
-    - ^\.github$
-
-linters-settings:
-  govet:
-    enable-all: true
-    disable:
-      - fieldalignment
-      - shadow
-  misspell:
-    locale: US
-  testpackage:
-    skip-regexp: ^(export|example|test)_test\.go$
 
 linters:
+  default: none
   enable:
+    - bodyclose
+    - copyloopvar
+    - dupword
     - errcheck
     - govet
     - ineffassign
-    - staticcheck
-    - unused
     - misspell
-    - unconvert
-    - whitespace
+    - staticcheck
     - testpackage
-    - dupword
-    - copyloopvar
-    - bodyclose
-  disable:
-    - exhaustive
+    - unconvert
+    - unused
+    - whitespace
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+        - shadow
+    misspell:
+      locale: US
+      ignore-rules:
+        - cancelled
+        - Cancelled
+        - cancelling
+    testpackage:
+      skip-regexp: (^(export|example|test)_test\.go$)|(_internal_test\.go$)
+  exclusions:
+    rules:
+      # CLI output goes to injected writers; a write error there is not
+      # actionable and would mask the command's own exit code.
+      - linters: [errcheck]
+        source: 'fmt\.F(print|printf|println)\('
+    paths:
+      - ^\.githooks$
+      - ^scripts$
+      - ^\.github$
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

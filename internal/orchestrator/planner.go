@@ -494,14 +494,6 @@ func ApprovePlan(ctx context.Context, db *storage.DB, clk clock.Clock, runID, ap
 	return expired
 }
 
-// blockRun moves a planning run to blocked with a redacted reason. It is
-// the failure exit of PlanRun once planning has started: nothing
-// half-validated persists. Persistence uses a detached context so
-// cancellation of the agent run cannot strand the run in planning.
-func blockRun(ctx context.Context, db *storage.DB, req PlanRequest, reason string) error {
-	return blockRunWith(ctx, db, req.RunID, req.CorrelationID, loggerOrDiscard(req.Log), reason)
-}
-
 // blockRunWith moves a run to blocked with a redacted reason on a detached
 // context, so cancellation of the agent run cannot strand the run. It never
 // returns a partial result: callers return zero values on error.

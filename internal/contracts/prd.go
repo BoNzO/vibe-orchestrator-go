@@ -14,11 +14,11 @@ import (
 var prdRequirementPattern = regexp.MustCompile(`\b((?:FR|NFR)-[0-9]{2,})\b`)
 
 // strayRequirementPattern matches table first cells shaped like a
-// requirement ID but outside the canonical scheme (REQ-02, fr-01,
-// FR-1): technical tokens such as SHA-256 or ISO-8601 are excluded the
-// same way the canonical allowlist excludes them, since only short
-// alphabetic prefixes qualify.
-var strayRequirementPattern = regexp.MustCompile(`(?i)^[a-z]{1,6}-\d+$`)
+// requirement ID but outside the canonical scheme. The prefix
+// allowlist (fr/nfr/req) is deliberate: a broader `[a-z]+-\d+` would
+// also flag delivery cells such as deploy-1 or stage-2 in a table that
+// merely mentions an FR, rejecting valid PRDs.
+var strayRequirementPattern = regexp.MustCompile(`(?i)^(?:fr|nfr|req)-[0-9]+$`)
 
 func isCanonicalRequirementID(cell string) bool {
 	return prdRequirementPattern.MatchString(cell) && cell == prdRequirementPattern.FindString(cell)

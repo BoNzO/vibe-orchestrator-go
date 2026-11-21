@@ -60,24 +60,6 @@ func PauseRun(ctx context.Context, db *storage.DB, runID, actor, reason, corrID 
 		EventRunPaused, `{"reason":"`+jsonEscape(reason)+`"}`, corrID)
 }
 
-// HasStrandedWork reports whether resuming a run is unsafe: an
-// active-plan task still marked running, or an unreleased lease on one
-// (a live engine may own it). Verifying tasks with released leases are
-// resumable: the loop re-runs their reviews instead of duplicating
-// work.
-func HasStrandedWork(ctx context.Context, db *storage.DB, runID string) (bool, error) {
-	var stranded bool
-	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		var err error
-		stranded, err = hasStrandedWork(ctx, db, conn, runID)
-		return err
-	})
-	if err != nil {
-		return false, err
-	}
-	return stranded, nil
-}
-
 func hasStrandedWork(ctx context.Context, db *storage.DB, conn storage.Conn, runID string) (bool, error) {
 	run, err := db.GetRun(ctx, conn, runID)
 	if err != nil {

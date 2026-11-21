@@ -120,7 +120,7 @@ func TestCheckAcyclicOrder(t *testing.T) {
 	for i, id := range order {
 		pos[id] = i
 	}
-	if !(pos["a"] < pos["b"] && pos["a"] < pos["c"] && pos["b"] < pos["d"] && pos["c"] < pos["d"]) {
+	if pos["a"] >= pos["b"] || pos["a"] >= pos["c"] || pos["b"] >= pos["d"] || pos["c"] >= pos["d"] {
 		t.Fatalf("order violates dependencies: %v", order)
 	}
 }
@@ -212,24 +212,5 @@ func TestCanApproveTask(t *testing.T) {
 	bad.CriticalFindings = 1
 	if err := orchestrator.CanApproveTask(bad); err == nil {
 		t.Fatal("critical findings must block approval")
-	}
-}
-
-func TestCheckUsage(t *testing.T) {
-	t.Parallel()
-	limits := orchestrator.Limits{MaxAttempts: 3, MaxReplans: 2, MaxWallSeconds: 60}
-	if err := orchestrator.CheckUsage(limits, orchestrator.Usage{Attempts: 2}); err != nil {
-		t.Fatalf("within budget rejected: %v", err)
-	}
-	for _, u := range []orchestrator.Usage{
-		{Attempts: 3}, {Replans: 2}, {WallSecs: 60},
-	} {
-		if err := orchestrator.CheckUsage(limits, u); err == nil {
-			t.Fatalf("exhausted budget accepted: %+v", u)
-		}
-	}
-	// Unknown cost/token usage never invents a failure.
-	if err := orchestrator.CheckUsage(limits, orchestrator.Usage{}); err != nil {
-		t.Fatal(err)
 	}
 }

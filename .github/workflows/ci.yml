@@ -11,23 +11,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          # Keep in sync with the local toolchain: a newer local Go with
+          # an older CI Go hides issues until after the commit.
+          go-version: "1.27"
           cache: true
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: gofmt -l cmd internal tests | tee /tmp/fmt && test ! -s /tmp/fmt
-      - run: go build ./...
-      - run: go vet ./...
-      - uses: golangci/golangci-lint-action@v6
-        with:
-          version: v1.63.4
+      # The CI gate is the local gate: same script, same pinned tools.
+      # A step that only CI runs is a step that can rot unnoticed.
+      - run: make tools
+      - run: ./scripts/check
       - run: go mod tidy && git diff --exit-code -- go.mod go.sum
-      - run: go test -race -count=1 ./...
-      - run: node --test tests/web_ui.test.cjs
-      # Pinned: latest govulncheck requires a newer Go than the CI toolchain.
-      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
-      - run: ~/go/bin/govulncheck ./...
 
   windows:
     runs-on: windows-latest
@@ -35,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version: "1.27"
           cache: true
       - run: |
           $fmt = gofmt -l cmd internal tests

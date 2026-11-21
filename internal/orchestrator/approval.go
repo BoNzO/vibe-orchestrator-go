@@ -41,33 +41,17 @@ func CanApproveTask(in ApprovalInput) error {
 	return nil
 }
 
-// Limits bounds one run. CheckUsage treats zero as unset; persisted
-// MaxReplans follows config semantics, where zero forbids replanning.
+// Usage is the consumed budget so far, derived from persisted rows.
+type Usage struct {
+	Attempts int
+	Replans  int
+	WallSecs int64
+}
+
+// Limits bounds one run. Persisted MaxReplans follows config
+// semantics, where zero forbids replanning.
 type Limits struct {
 	MaxAttempts    int
 	MaxReplans     int
 	MaxWallSeconds int64
-}
-
-// Usage is the consumed budget so far.
-type Usage struct {
-	Attempts  int
-	Replans   int
-	WallSecs  int64
-	HasTokens bool
-	HasCost   bool
-}
-
-// CheckUsage rejects work that already exhausted a configured limit.
-func CheckUsage(l Limits, u Usage) error {
-	if l.MaxAttempts > 0 && u.Attempts >= l.MaxAttempts {
-		return fmt.Errorf("orchestrator: attempt budget exhausted (%d/%d)", u.Attempts, l.MaxAttempts)
-	}
-	if l.MaxReplans > 0 && u.Replans >= l.MaxReplans {
-		return fmt.Errorf("orchestrator: replan budget exhausted (%d/%d)", u.Replans, l.MaxReplans)
-	}
-	if l.MaxWallSeconds > 0 && u.WallSecs >= l.MaxWallSeconds {
-		return fmt.Errorf("orchestrator: wall-time budget exhausted (%ds/%ds)", u.WallSecs, l.MaxWallSeconds)
-	}
-	return nil
 }

@@ -265,7 +265,9 @@ func drainWithGrace(pr *os.File, parseDone <-chan error) error {
 		return err
 	case <-time.After(drainGracePeriod):
 		_ = pr.Close()
-		<-parseDone
+		// The abandoned drain's final error is irrelevant: the
+		// timeout verdict wins.
+		<-parseDone //nolint:errcheck // timeout verdict supersedes the drain error
 		return errDrainAbandoned
 	}
 }

@@ -106,3 +106,62 @@ func TestRedactValueTyped(t *testing.T) {
 		t.Fatalf("suffix key missed: %v", v)
 	}
 }
+
+func TestRedactAuthorizationCode(t *testing.T) {
+	t.Parallel()
+	cases := []string{
+		`authorization_code=abcd1234`,
+		`Authorization_Code: abcd1234`,
+		`{"authorization_code":"abcd1234"}`,
+	}
+	for _, in := range cases {
+		if out := logging.Redact(in); strings.Contains(out, "abcd1234") {
+			t.Errorf("authorization_code leaked: %q -> %q", in, out)
+		}
+	}
+	if logging.RedactValue(map[string]string{"authorization_code": "abcd1234"}) == nil {
+		t.Fatal("value must not be nil")
+	}
+	got := logging.RedactValue(map[string]string{"authorization_code": "abcd1234"}).(map[string]string)
+	if got["authorization_code"] != "[REDACTED]" {
+		t.Fatalf("authorization_code key must be redacted: %v", got)
+	}
+}
+
+// Arrays must keep their type through the reflection redaction path:
+// a []T result would be zeroed by the parent conversion.
+func TestRedactValueArrayKeepsType(t *testing.T) {
+	t.Parallel()
+	in := [2]string{"keep", "secret=abc"}
+	out := logging.RedactValue(in)
+	arr, ok := out.([2]string)
+	if !ok {
+		t.Fatalf("array must keep its type, got %T", out)
+	}
+	if arr[0] != "keep" || strings.Contains(arr[1], "abc") {
+		t.Fatalf("array contents: %v", arr)
+	}
+	nested := logging.RedactValue(map[string][2]string{"v": in}).(map[string][2]string)
+	if strings.Contains(nested["v"][1], "abc") {
+		t.Fatalf("nested array leaked: %v", nested)
+	}
+}
+
+// Nested typed containers must scrub their strings: the type switch
+// only covers exact composite types, so []string / map[string][]string
+// go through the reflection path.
+func TestRedactValueNestedTypedStrings(t *testing.T) {
+	t.Parallel()
+	in := map[string][]string{
+		"cmd":    {"curl -H 'Authorization: Bearer abc123'"},
+		"single": {"token=xyz"},
+	}
+	out := logging.RedactValue(in).(map[string][]string)
+	for k, vals := range out {
+		for _, v := range vals {
+			if strings.Contains(v, "abc123") || strings.Contains(v, "xyz") {
+				t.Fatalf("%s leaked: %q", k, v)
+			}
+		}
+	}
+}

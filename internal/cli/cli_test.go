@@ -753,3 +753,27 @@ func TestResumeBlockedStrandedNeedsRecover(t *testing.T) {
 		t.Fatalf("expected a recover hint, got: %s", errOut)
 	}
 }
+
+// serve must refuse non-loopback binds and invalid ports before ever
+// listening: these are the only hermetic branches of the command (the
+// serving loop is exercised by the web package tests).
+func TestServeRejectsUnsafeOverrides(t *testing.T) {
+	fake := buildFakeCLI(t)
+	initWs(t, fake)
+	cases := [][]string{
+		{"serve", "--bind", "0.0.0.0"},
+		{"serve", "--bind", "::"},
+		{"serve", "--bind", "10.0.0.1"},
+		{"serve", "--port", "70000"},
+	}
+	for _, args := range cases {
+		code, _, errOut := runCLI(t, args...)
+		if code != cli.ExitError {
+			t.Errorf("%v: expected exit %d, got %d", args, cli.ExitError, code)
+		}
+		if !strings.Contains(errOut, "refusing non-loopback bind") &&
+			!strings.Contains(errOut, "bad port") {
+			t.Errorf("%v: unexpected error output %q", args, errOut)
+		}
+	}
+}

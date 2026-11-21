@@ -1,8 +1,18 @@
 #!/bin/sh
-# Full gate: format, build, vet, lint, docs contract, tests, secret scan.
+# Full gate: format, build, vet, lint, static analysis, dead code, docs
+# contract, dashboard UI, tests with -race, secret scan, vulnerability scan.
+# Every step is mandatory: a missing tool fails the gate instead of being
+# silently skipped (a skipped lint is how defects survive CI-green local
+# checks). Install once with: make tools
 # Usage: scripts/check [--fast]  (--fast runs tests without -race)
 set -u
 cd "$(dirname "$0")/.."
+
+# Tools installed by `make tools` land in GOBIN/GOPATH/bin, which is not
+# always on PATH for non-interactive shells.
+GOBIN_DIR="$(go env GOBIN)"; [ -n "$GOBIN_DIR" ] || GOBIN_DIR="$(go env GOPATH)/bin"
+PATH="$PATH:$GOBIN_DIR"
+export PATH
 
 FAST=0
 [ "${1:-}" = "--fast" ] && FAST=1
@@ -26,11 +36,31 @@ if go build ./... >"$LOGDIR/build.log" 2>&1; then ok "build"; else ko "build"; t
 step "go vet"
 if go vet ./... >"$LOGDIR/vet.log" 2>&1; then ok "vet"; else ko "vet"; tail -30 "$LOGDIR/vet.log"; fi
 
-if command -v golangci-lint >/dev/null 2>&1; then
-  step "golangci-lint"
-  if golangci-lint run ./... >"$LOGDIR/lint.log" 2>&1; then ok "lint"; else ko "lint"; tail -30 "$LOGDIR/lint.log"; fi
+step "golangci-lint"
+if ! command -v golangci-lint >/dev/null 2>&1; then
+  ko "golangci-lint missing: run make tools"
 else
-  echo "skip: golangci-lint not installed (CI runs the pinned linter)"
+  if golangci-lint run ./... >"$LOGDIR/lint.log" 2>&1; then ok "lint"; else ko "lint"; tail -30 "$LOGDIR/lint.log"; fi
+fi
+
+step "staticcheck"
+if ! command -v staticcheck >/dev/null 2>&1; then
+  ko "staticcheck missing: run make tools"
+else
+  if staticcheck ./... >"$LOGDIR/staticcheck.log" 2>&1; then ok "staticcheck"; else ko "staticcheck"; tail -30 "$LOGDIR/staticcheck.log"; fi
+fi
+
+step "deadcode"
+if ! command -v deadcode >/dev/null 2>&1; then
+  ko "deadcode missing: run make tools"
+else
+  # -test counts test reachability as a root, so helper-only exports are
+  # not flagged; anything still unreachable is genuinely dead.
+  if deadcode -test ./... >"$LOGDIR/deadcode.log" 2>&1; then
+    if [ -s "$LOGDIR/deadcode.log" ]; then ko "deadcode"; cat "$LOGDIR/deadcode.log"; else ok "deadcode"; fi
+  else
+    ko "deadcode"; tail -30 "$LOGDIR/deadcode.log"
+  fi
 fi
 
 step "docs contract"
@@ -48,18 +78,18 @@ if [ "$FAST" -eq 1 ]; then FLAGS=""; else FLAGS="-race -count=1"; fi
 # shellcheck disable=SC2086
 if go test $FLAGS ./... >"$LOGDIR/test.log" 2>&1; then ok "tests"; tail -4 "$LOGDIR/test.log"; else ko "tests"; tail -30 "$LOGDIR/test.log"; fi
 
-step "gitleaks (optional)"
-if command -v gitleaks >/dev/null 2>&1; then
-  if gitleaks detect --no-git -v >"$LOGDIR/leak.log" 2>&1; then ok "secrets"; else ko "secrets"; tail -20 "$LOGDIR/leak.log"; fi
+step "gitleaks"
+if ! command -v gitleaks >/dev/null 2>&1; then
+  ko "gitleaks missing: run make tools"
 else
-  echo "skip: gitleaks not installed (CI runs it)"
+  if gitleaks detect --no-git -v >"$LOGDIR/leak.log" 2>&1; then ok "secrets"; else ko "secrets"; tail -20 "$LOGDIR/leak.log"; fi
 fi
 
-step "govulncheck (optional)"
-if command -v govulncheck >/dev/null 2>&1; then
-  if govulncheck ./... >"$LOGDIR/vuln.log" 2>&1; then ok "vuln"; else ko "vuln"; tail -20 "$LOGDIR/vuln.log"; fi
+step "govulncheck"
+if ! command -v govulncheck >/dev/null 2>&1; then
+  ko "govulncheck missing: run make tools"
 else
-  echo "skip: govulncheck not installed (CI runs it if configured)"
+  if govulncheck ./... >"$LOGDIR/vuln.log" 2>&1; then ok "vuln"; else ko "vuln"; tail -20 "$LOGDIR/vuln.log"; fi
 fi
 
 if [ "$fail" -ne 0 ]; then

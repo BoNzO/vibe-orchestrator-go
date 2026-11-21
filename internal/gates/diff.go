@@ -190,6 +190,9 @@ var skippedIgnoredDirs = map[string]bool{
 	".venv": true, "venv": true, ".tox": true, ".nox": true,
 	"__pycache__": true, ".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true,
 	"vendor": true, ".bundle": true, ".gradle": true,
+	// target is a compiler cache (Rust/Maven), never a deliverable: it
+	// reaches gigabytes and is rewritten by every build.
+	"target": true,
 }
 
 func skippedIgnoredPath(p string) bool {
