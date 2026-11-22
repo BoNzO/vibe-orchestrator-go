@@ -60,19 +60,19 @@ func newActivityWriter(db *storage.DB, runID, taskID, corrID string) *activityWr
 // the content. The dashboard fetches the text on demand from the
 // read-only artifact endpoint.
 func (w *activityWriter) prompt(phase, path string, content []byte, hash string) {
-	w.emit(EventAgentPrompt, fmt.Sprintf(`{"phase":%q,"path":%q,"bytes":%d,"sha256":%q}`,
-		phase, path, len(content), hash))
+	w.emit(EventAgentPrompt, fmt.Sprintf(`{"phase":"%s","path":"%s","bytes":%d,"sha256":"%s"}`,
+		jsonEscape(phase), jsonEscape(path), len(content), jsonEscape(hash)))
 }
 
 // hook implements opencode.RunConfig.OnActivity.
 func (w *activityWriter) hook(a opencode.Activity) {
 	switch a.Kind {
 	case "tool":
-		w.emit(EventAgentTool, fmt.Sprintf(`{"tool":%q,"status":%q,"target":%q,"output":%q,"error":%q}`,
-			logging.Redact(a.Tool), logging.Redact(a.Status),
-			logging.Redact(truncateRunes(a.Target, maxActivityTarget)),
-			logging.Redact(truncateRunes(a.Output, maxActivityOutput)),
-			logging.Redact(a.Error)))
+		w.emit(EventAgentTool, fmt.Sprintf(`{"tool":"%s","status":"%s","target":"%s","output":"%s","error":"%s"}`,
+			jsonEscape(logging.Redact(a.Tool)), jsonEscape(logging.Redact(a.Status)),
+			jsonEscape(logging.Redact(truncateRunes(a.Target, maxActivityTarget))),
+			jsonEscape(logging.Redact(truncateRunes(a.Output, maxActivityOutput))),
+			jsonEscape(logging.Redact(a.Error))))
 	case "text":
 		if w.textLen < maxActivityText {
 			room := maxActivityText - w.textLen
@@ -89,8 +89,8 @@ func (w *activityWriter) hook(a opencode.Activity) {
 	case "step":
 		w.flush()
 	case "error":
-		w.emit(EventAgentError, fmt.Sprintf(`{"name":%q,"message":%q}`,
-			logging.Redact(a.Name), logging.Redact(truncateRunes(a.Error, maxActivityOutput))))
+		w.emit(EventAgentError, fmt.Sprintf(`{"name":"%s","message":"%s"}`,
+			jsonEscape(logging.Redact(a.Name)), jsonEscape(logging.Redact(truncateRunes(a.Error, maxActivityOutput)))))
 	}
 }
 
@@ -108,7 +108,7 @@ func (w *activityWriter) flush() {
 	if cut {
 		more = "…(truncated)"
 	}
-	w.emit(EventAgentText, fmt.Sprintf(`{"text":%q}`, logging.Redact(text+more)))
+	w.emit(EventAgentText, fmt.Sprintf(`{"text":"%s"}`, jsonEscape(logging.Redact(text+more))))
 }
 
 // finish flushes pending text and, when the cap dropped events, records
@@ -130,15 +130,15 @@ func (w *activityWriter) finish() {
 // finished. Payloads match the planner's established shape.
 func (w *activityWriter) started(agent, model string) time.Time {
 	start := time.Now()
-	w.emit(EventAgentStarted, fmt.Sprintf(`{"agent":%q,"model":%q}`, agent, model))
+	w.emit(EventAgentStarted, fmt.Sprintf(`{"agent":"%s","model":"%s"}`, jsonEscape(agent), jsonEscape(model)))
 	return start
 }
 
 // finished records terminal reason, wall time and usage. Callers pass
 // outcome.Result even on runner errors (zero value then).
 func (w *activityWriter) finished(agent string, start time.Time, res opencode.Result) {
-	w.emit(EventAgentFinished, fmt.Sprintf(`{"agent":%q,"terminal":%q,"duration_ms":%d,"input_tokens":%d,"output_tokens":%d,"cost":%g}`,
-		agent, res.TerminalReason, time.Since(start).Milliseconds(),
+	w.emit(EventAgentFinished, fmt.Sprintf(`{"agent":"%s","terminal":"%s","duration_ms":%d,"input_tokens":%d,"output_tokens":%d,"cost":%g}`,
+		jsonEscape(agent), jsonEscape(res.TerminalReason), time.Since(start).Milliseconds(),
 		res.Tokens.Input, res.Tokens.Output, res.Cost))
 }
 

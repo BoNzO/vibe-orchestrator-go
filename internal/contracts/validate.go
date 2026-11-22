@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"regexp"
 )
 
@@ -78,12 +77,9 @@ func strictDecode(data []byte, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return FieldError{Path: "$", Reason: "malformed JSON: " + err.Error()}
 	}
-	// dec.More is only meaningful inside arrays/objects; a second Decode
-	// against io.EOF is the reliable trailing-data check at top level.
-	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
-		return FieldError{Path: "$", Reason: "trailing data after JSON document"}
-	}
+	// No trailing-data check: callers pass ExtractJSONDocument output,
+	// which is exactly one balanced object by construction. A second
+	// document is rejected there ("multiple JSON documents"), never here.
 	return nil
 }
 

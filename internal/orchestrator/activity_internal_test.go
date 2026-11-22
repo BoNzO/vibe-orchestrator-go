@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +50,31 @@ func TestActivityWriterRedactsAndTruncates(t *testing.T) {
 	}
 	if len(events[1].Payload) > 700 {
 		t.Fatalf("tool target must be truncated, got %d bytes", len(events[1].Payload))
+	}
+}
+
+func TestActivityWriterEmitsValidJSON(t *testing.T) {
+	t.Parallel()
+	db := activityTestDB(t)
+	w := newActivityWriter(db, "run-1", "", "corr-1")
+	// Control characters (ANSI escapes, raw newlines) must not break
+	// the JSON contract of payload_json.
+	w.hook(opencode.Activity{Kind: "tool", Tool: "bash", Status: "completed", Target: "go test", Output: "ok\x1b[0m\nline2"})
+	w.hook(opencode.Activity{Kind: "text", Text: "hello\x1b[31mworld"})
+	w.hook(opencode.Activity{Kind: "step", Status: "stop"})
+	w.finish()
+	events, err := db.ListEvents(context.Background(), db, "run-1", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) == 0 {
+		t.Fatal("expected activity events")
+	}
+	for _, e := range events {
+		var v any
+		if err := json.Unmarshal([]byte(e.Payload), &v); err != nil {
+			t.Fatalf("event %s payload is not valid JSON: %v\n%s", e.Type, err, e.Payload)
+		}
 	}
 }
 

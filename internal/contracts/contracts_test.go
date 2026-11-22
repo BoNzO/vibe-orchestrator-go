@@ -93,7 +93,7 @@ func TestDecodePlanRejects(t *testing.T) {
 		"duplicate dependency":        strings.Replace(validPlan, `"depends_on": ["t1"]`, `"depends_on": ["t1", "t1"]`, 1),
 		"duplicate task":              strings.Replace(validPlan, `"id": "t2"`, `"id": "t1"`, 1),
 		"not json":                    `{oops`,
-		"trailing data":               validPlan + `{}`,
+		"two documents":               validPlan + `{}`,
 		"missing requirement mapping": strings.Replace(validPlan, `"requirement_ids": ["FR-02"]`, `"requirement_ids": []`, 1),
 	}
 	for name, doc := range cases {
