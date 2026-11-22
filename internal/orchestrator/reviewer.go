@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -102,6 +103,29 @@ func BuildSupervisorPrompt(task contracts.PlanTask, changed []string, gateSummar
 	b.WriteString("Map requirement evidence explicitly for every mapped requirement ID.\n")
 	b.WriteString("Answer with a single JSON document validating against " + schemaRef + ".\n")
 	return b.String()
+}
+
+// reviewFromRecord rebuilds a persisted review for reuse after a resume.
+// A row that no longer decodes is treated as absent: the orphaned
+// verdict is judged again instead of failing the resume.
+func reviewFromRecord(r storage.ReviewRecord) (contracts.Review, error) {
+	var out contracts.Review
+	out.TaskID = r.TaskID
+	out.Verdict = contracts.Verdict(r.Verdict)
+	out.Rationale = r.Rationale
+	if r.Findings != "" {
+		if err := json.Unmarshal([]byte(r.Findings), &out.Findings); err != nil {
+			return contracts.Review{}, err
+		}
+	}
+	if r.Evidence != "" {
+		ev := map[string]string{}
+		if err := json.Unmarshal([]byte(r.Evidence), &ev); err != nil {
+			return contracts.Review{}, err
+		}
+		out.RequirementEvidence = ev
+	}
+	return out, nil
 }
 
 // RunTaskReviews executes the independent review (R, when enabled) and the
@@ -273,14 +297,34 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		return review, nil
 	}
 
-	if req.ReviewerEnabled {
+	// Reviews judge one finished attempt: a crash after the persist but
+	// before the approval resumes here, so the persisted reviews are
+	// reused instead of bought again. Only missing reviewers spawn.
+	persisted, err := db.ListReviews(ctx, db, req.AttemptID)
+	if err != nil {
+		return failReview(ctx, db, req, "review lookup failed: "+logging.Redact(err.Error()))
+	}
+	var rDone bool
+	var persistedX *contracts.Review
+	for _, r := range persisted {
+		switch {
+		case req.ReviewerEnabled && r.Reviewer == req.ReviewerAgent:
+			rDone = true
+		case r.Reviewer == req.SupervisorAgent:
+			if rev, verr := reviewFromRecord(r); verr == nil {
+				cp := rev
+				persistedX = &cp
+			}
+		}
+	}
+	if req.ReviewerEnabled && !rDone {
 		rPrompt := BuildReviewPrompt(task, changes.All(), gateSummary.String(), schemaRef)
 		if _, err := runReview(req.ReviewerAgent, req.ReviewerModel, req.ReviewerAgent, rPrompt); err != nil {
 			return failReview(ctx, db, req, "reviewer run failed: "+logging.Redact(err.Error()))
 		}
 	}
 	var prior string
-	if req.ReviewerEnabled {
+	if req.ReviewerEnabled && persistedX == nil {
 		reviews, err := db.ListReviews(ctx, db, req.AttemptID)
 		if err != nil {
 			return failReview(ctx, db, req, "review lookup failed: "+logging.Redact(err.Error()))
@@ -292,10 +336,17 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		}
 		prior = sb.String()
 	}
-	xPrompt := BuildSupervisorPrompt(task, changes.All(), gateSummary.String(), prior, schemaRef)
-	xReview, err := runReview(req.SupervisorAgent, req.SupervisorModel, req.SupervisorAgent, xPrompt)
-	if err != nil {
-		return failReview(ctx, db, req, "supervisor run failed: "+logging.Redact(err.Error()))
+	var xReview contracts.Review
+	if persistedX != nil {
+		xReview = *persistedX
+		log.Info("review reused", map[string]any{"run": req.RunID, "task": req.TaskID, "by": req.SupervisorAgent})
+	} else {
+		xPrompt := BuildSupervisorPrompt(task, changes.All(), gateSummary.String(), prior, schemaRef)
+		var err error
+		xReview, err = runReview(req.SupervisorAgent, req.SupervisorModel, req.SupervisorAgent, xPrompt)
+		if err != nil {
+			return failReview(ctx, db, req, "supervisor run failed: "+logging.Redact(err.Error()))
+		}
 	}
 
 	switch xReview.Verdict {

@@ -42,5 +42,5 @@ web:
 # then lives outside the worktree in the OS state dir
 # (XDG_STATE_HOME/vibe/<workspace>-<hash>/state.db), so engine state can
 # never invalidate a worktree diff. Set an explicit path to override:
-# relative paths resolve against the workspace, absolute paths as-is.
+# it must be relative to the workspace (absolute paths are rejected).
 storage: {}

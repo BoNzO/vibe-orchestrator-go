@@ -107,7 +107,6 @@ func BuildApprovalInput(ctx context.Context, db *storage.DB, taskID, attemptID, 
 			return err
 		}
 		var findings []contracts.Finding
-		xSeen := false
 		for _, r := range reviews {
 			var f []contracts.Finding
 			if err := json.Unmarshal([]byte(r.Findings), &f); err != nil {
@@ -125,9 +124,6 @@ func BuildApprovalInput(ctx context.Context, db *storage.DB, taskID, attemptID, 
 						in.Evidence[k] = v
 					}
 				}
-				if in.XVerdict == contracts.VerdictApprove {
-					xSeen = true
-				}
 			}
 		}
 		for _, f := range findings {
@@ -137,9 +133,6 @@ func BuildApprovalInput(ctx context.Context, db *storage.DB, taskID, attemptID, 
 		}
 		if in.XVerdict == "" {
 			return fmt.Errorf("orchestrator: no supervisor review recorded for attempt %s", attemptID)
-		}
-		if in.XVerdict == contracts.VerdictApprove && !xSeen {
-			return fmt.Errorf("orchestrator: no supervisor APPROVE for attempt %s", attemptID)
 		}
 		return nil
 	})

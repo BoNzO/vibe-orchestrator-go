@@ -21,6 +21,7 @@ renegotiated explicitly (ADR) before the code changes.
 | I10 | isolation | Nothing is written outside the workspace, and no path escapes or touches reserved directories. | `fsx/fsx.go` (`Contain`, `RunDir`), `contracts/paths.go` | `TestContainAllowsInside`, `TestContainRejectsTraversal`, `TestRunDir*`, `TestValidateWorkspacePath`, `TestValidateWorkspacePathWindows`, `TestPlanRejectsEscapingRunID` |
 | I11 | isolation | Every absolute path handed to the agent (prompts, schemas, PRD snapshots) must exist and be readable; prompts never point at files the agent cannot open. | `orchestrator/planner.go`, `orchestrator/reviewer.go`, `orchestrator/developer.go` (prompt builders), `opencode/prompt.go` (`WritePromptFile`), `contracts/schema.go` (`MaterializeSchemas`) | `TestPromptAbsolutePathsResolve` |
 | I12 | recovery | Recovery runs under the run lock: it refuses a live engine, holds the lock for the whole operation, and releases it when done. | `orchestrator/engine.go` (`RecoverRun`), `orchestrator/runlock.go` | `TestRecoverRunAcquiresAndReleasesLock`, `TestAcquireRunLockExclusiveAcrossProcesses`, `TestRecoverRunMarksUnknown` |
+| I13 | recovery | Resume never re-runs a recorded review: a verifying task reuses the persisted per-attempt reviews of each reviewer, and only missing reviewers spawn. | `orchestrator/reviewer.go` (`RunTaskReviews`) | `TestRunTaskReviewsReusesPersistedReviews`, `TestRunTaskReviewsReusesPersistedRework`, `TestRunTaskReviewsOnlyRunsMissingSupervisor` |
 
 ## Coverage ratchet
 

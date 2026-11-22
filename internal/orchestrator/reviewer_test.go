@@ -451,3 +451,115 @@ func TestRunTaskReviewsSplitVerdict(t *testing.T) {
 		t.Fatalf("task: %+v %v", task, err)
 	}
 }
+
+func seedPersistedReview(t *testing.T, db *storage.DB, id, reviewer, doc string) {
+	t.Helper()
+	rev, err := contracts.DecodeReview([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.Transact(context.Background(), func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateReview(ctx, conn, id, "run-1", "t1", "att-1", reviewer, rev); err != nil {
+			return err
+		}
+		return db.AppendEvent(ctx, conn, "run-1", "t1", orchestrator.EventTaskReviewed, reviewer,
+			`{"review_id":"`+id+`","verdict":"`+string(rev.Verdict)+`"}`, "corr-rev")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+const persistedDocApprove = `{"schema_version":1,"task_id":"t1","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"gate green"},"rationale":"already judged"}`
+const persistedDocRework = `{"schema_version":1,"task_id":"t1","verdict":"REWORK","findings":[{"severity":"major","file":"a.go","line":1,"scenario":"bug","remediation":"fix"}],"requirement_evidence":{"FR-01":"partial"},"rationale":"already judged"}`
+
+func reviewCount(t *testing.T, db *storage.DB) int {
+	t.Helper()
+	reviews, err := db.ListReviews(context.Background(), db, "att-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(reviews)
+}
+
+// A crash after the reviews were persisted but before the approval must
+// not spend model calls again: the resume reuses the persisted verdicts.
+func TestRunTaskReviewsReusesPersistedReviews(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	seedPersistedReview(t, db, "rev-r", "reviewer", persistedDocApprove)
+	seedPersistedReview(t, db, "rev-x", "architect", persistedDocApprove)
+	stub := &queueStub{}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionApprove {
+		t.Fatalf("action: %+v", res)
+	}
+	if stub.calls != 0 {
+		t.Fatalf("persisted reviews must not spawn agent runs, got %d", stub.calls)
+	}
+	if n := reviewCount(t, db); n != 2 {
+		t.Fatalf("no duplicate reviews may be persisted, got %d", n)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "approved" {
+		t.Fatalf("task: %+v %v", task, err)
+	}
+}
+
+func TestRunTaskReviewsReusesPersistedRework(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	seedPersistedReview(t, db, "rev-r", "reviewer", persistedDocRework)
+	seedPersistedReview(t, db, "rev-x", "architect", persistedDocRework)
+	stub := &queueStub{}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionRework {
+		t.Fatalf("action: %+v", res)
+	}
+	if stub.calls != 0 {
+		t.Fatalf("persisted reviews must not spawn agent runs, got %d", stub.calls)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "rework" {
+		t.Fatalf("task: %+v %v", task, err)
+	}
+}
+
+// A crash between the R and X persist runs only the missing supervisor:
+// the independent review is evidence and must not be bought twice.
+func TestRunTaskReviewsOnlyRunsMissingSupervisor(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	seedPersistedReview(t, db, "rev-r", "reviewer", persistedDocRework)
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+	}}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionApprove {
+		t.Fatalf("action: %+v", res)
+	}
+	if stub.calls != 1 {
+		t.Fatalf("only the missing supervisor may run, got %d", stub.calls)
+	}
+	if n := reviewCount(t, db); n != 2 {
+		t.Fatalf("expected the persisted R plus one X, got %d", n)
+	}
+}
