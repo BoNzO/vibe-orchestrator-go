@@ -562,6 +562,32 @@ func TestValidateDiffRequiresRealChange(t *testing.T) {
 	}
 }
 
+// A rework may find the task already done by a previous attempt: the
+// per-attempt baseline then shows no change even though the expected
+// file is correct. The no-op is accepted only when every expected file
+// exists and every claimed file is one of them; inventing or idling
+// through a missing file still fails.
+func TestValidateDiffAcceptsNoOpRework(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	empty := gates.WorktreeChanges{}
+	if err := os.WriteFile(filepath.Join(dir, "greeting.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := gates.ValidateDiff(dir, empty, []string{"greeting.txt"}, []string{"greeting.txt"}); err != nil {
+		t.Fatalf("no-op rework on an existing expected file must validate: %v", err)
+	}
+	if err := gates.ValidateDiff(dir, empty, []string{"other.txt"}, []string{"greeting.txt"}); err == nil {
+		t.Fatal("no-op with a claim outside the expected set must not validate")
+	}
+	if err := gates.ValidateDiff(dir, empty, []string{"missing.txt"}, []string{"missing.txt"}); err == nil {
+		t.Fatal("no-op with a missing expected file must not validate")
+	}
+	if err := gates.ValidateDiff(dir, empty, []string{"../escape.txt"}, []string{"greeting.txt"}); err == nil {
+		t.Fatal("no-op with a forbidden claim must not validate")
+	}
+}
+
 // A rename must keep both sides: the destination is a modification and
 // the source is a deletion, so neither escapes the diff allowlist and a
 // claim naming the old path is not rejected as missing.

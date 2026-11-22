@@ -19,6 +19,7 @@ broken invariant.
 
 | Run-scoped files (PRD snapshot, prompts, the engine lock) live under `.vibe/runs` in the worktree instead of next to the state DB. | The run dir is created beside the work it describes; I10 plus the snapshot exclusions keep run files out of gate diffs, and `init` git-ignores `.vibe`. | Run files leak into a gate diff or an agent reads another run's prompts. |
 | Malformed JSONL lines in agent output are counted (`Result.MalformedLines`) and skipped, never fatal: a `stop` verdict with malformed lines still succeeds. | Failing on any malformed line would let CLI version skew break runs; unknown event kinds are ignored for the same forward-compatibility reason. | Malformed lines are found to hide verdict-relevant content; then surface the count in the run report. |
+| A rework that changes nothing is accepted when the expected files already exist in the worktree. | Attempts are diffed per attempt, so work done by a previous attempt looks like a no-op; rejecting it would strand reworks of already-correct files. The gate and the reviewer still judge the content. | The no-op path is found to let idle agents pass work they never did; then require a per-task baseline. |
 ## Freeze
 
 v1 is feature-complete. Until the invariants in

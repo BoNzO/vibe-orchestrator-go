@@ -346,11 +346,36 @@ func ValidateDiff(workDir string, changes WorktreeChanges, claimed, expected []s
 			return fmt.Errorf("gates: forbidden change: %w", err)
 		}
 	}
+	allowed := map[string]bool{}
+	for _, p := range expected {
+		allowed[normalizeClaim(p)] = true
+	}
 	if len(expected) > 0 && len(actual) == 0 {
-		// A task that names expected files must leave a real worktree
-		// change: a no-op attempt with an empty (or invented) claim
-		// must not reach verifying.
-		return fmt.Errorf("gates: no worktree changes for expected files %v", expected)
+		// A rework may find the task's work already done by a previous
+		// attempt: the per-attempt baseline then shows no change, even
+		// though the expected files are correct. Accept the no-op only
+		// when every expected file exists in the worktree and every
+		// claimed file is one of them; the gate and the reviewer still
+		// judge the content. Anything else keeps failing here so an
+		// inventing or idle agent cannot reach verifying.
+		for _, p := range claimed {
+			if err := contracts.ValidateWorkspacePath(p); err != nil {
+				return fmt.Errorf("gates: forbidden claim: %w", err)
+			}
+			if !allowed[normalizeClaim(p)] {
+				return fmt.Errorf("gates: no worktree changes for expected files %v (claimed file %q is not expected)", expected, p)
+			}
+		}
+		for _, p := range expected {
+			full, err := fsx.Contain(workDir, normalizeClaim(p))
+			if err != nil {
+				return fmt.Errorf("gates: expected file escapes workspace: %s", p)
+			}
+			if _, err := os.Stat(full); err != nil {
+				return fmt.Errorf("gates: no worktree changes for expected files %v (missing %s)", expected, p)
+			}
+		}
+		return nil
 	}
 	have := map[string]bool{}
 	for _, p := range claimed {
@@ -373,10 +398,6 @@ func ValidateDiff(workDir string, changes WorktreeChanges, claimed, expected []s
 		if !want[normalizeClaim(p)] {
 			missing = append(missing, p)
 		}
-	}
-	allowed := map[string]bool{}
-	for _, p := range expected {
-		allowed[normalizeClaim(p)] = true
 	}
 	for _, p := range actual {
 		if !allowed[p] {
