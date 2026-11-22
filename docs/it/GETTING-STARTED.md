@@ -304,8 +304,12 @@ richiede l'header bearer più una richiesta same-origin.
   arrivare dalla stessa origin. Niente CDN, niente richieste esterne.
 - La pagina iniziale crea le run: incolla il markdown del PRD (o carica
   un file `.md`, che riempie solo la casella) con un id di run
-  opzionale — vuoto significa generato dal server. Creare una run la
-  pianifica soltanto.
+  opzionale — vuoto significa generato dal client. Creare una run la
+  pianifica soltanto, e la pagina naviga subito: lo stream degli eventi
+  racconta il planning in background in tempo reale (`run.created` →
+  `run.planning` → `agent.started` → `agent.finished` →
+  `run.plan_ready` o `run.blocked`), così un plan bloccato è visibile
+  invece di un bottone congelato.
 - Il pannello pre-volo rispecchia `vibe doctor` (config, sonda
   OpenCode, repo, database di stato): controllalo prima del primo
   piano, così modelli sbagliati o CLI assente emergono qui e non a

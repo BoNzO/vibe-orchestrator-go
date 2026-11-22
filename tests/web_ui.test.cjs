@@ -91,27 +91,76 @@ test("an older run response cannot replace a newer route", async () => {
   assert.equal(requests.filter((r) => r.options?.method === "POST")[0].url, "/api/v1/runs/new/pause");
 });
 
-test("create run posts the PRD and navigates to the new run", async () => {
+test("create run posts the PRD and navigates to the client run id", async () => {
   const requests = [];
   const ui = dashboard("#/", async (url, options) => {
     requests.push({ url, options });
     if (url === "/api/v1/runs" && options?.method === "POST") {
       const body = JSON.parse(options.body);
-      assert.equal(body.run_id, "");
+      assert.match(body.run_id, /^run-/);
       assert.match(body.prd_markdown, /FR-01/);
-      return { ok: true, json: async () => ({ run: "r9", plan_version: 1, plan_version_id: "pv-1", approval: "ap-9", tasks: ["t1"] }) };
+      return { ok: true, json: async () => ({ run: body.run_id, plan_version: 1, plan_version_id: "pv-1", approval: "ap-9", tasks: ["t1"] }) };
     }
-    if (url === "/api/v1/runs/r9") return { ok: true, json: async () => report("r9") };
+    const m = url.match(/^\/api\/v1\/runs\/([^/]+)$/);
+    if (m) return { ok: true, json: async () => report(decodeURIComponent(m[1])) };
     return { ok: true, json: async () => [] };
   });
   await ui.start();
   vm.runInContext(`$("new-prd").value = "| FR-01 | P0 | test | done |"`, ui.context);
   await ui.elements.get("btn-create-run").listeners.click();
-  assert.equal(ui.context.location.hash, "#/runs/r9");
-  assert.equal(ui.elements.get("run-title").textContent, "Run r9");
+  const id = decodeURIComponent(ui.context.location.hash.split("/").pop());
+  assert.match(id, /^run-/);
+  assert.equal(ui.elements.get("run-title").textContent, "Run " + id);
   const posts = requests.filter((r) => r.options?.method === "POST");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].url, "/api/v1/runs");
+});
+
+test("create run streams planning live before the POST resolves", async () => {
+  let postResolve;
+  let runExists = false;
+  const ui = dashboard("#/", (url, options) => {
+    if (url === "/api/v1/runs" && options?.method === "POST") {
+      return new Promise((resolve) => { postResolve = resolve; });
+    }
+    const m = url.match(/^\/api\/v1\/runs\/([^/]+)$/);
+    if (m) {
+      if (!runExists) return Promise.resolve({ ok: false, status: 404, json: async () => ({ error: "not found" }) });
+      return Promise.resolve({ ok: true, json: async () => report(m[1]) });
+    }
+    return Promise.resolve({ ok: true, json: async () => [] });
+  });
+  await ui.start();
+  vm.runInContext(`$("new-prd").value = "| FR-01 | P0 | test | done |"`, ui.context);
+  const created = ui.elements.get("btn-create-run").listeners.click();
+  const id = decodeURIComponent(ui.context.location.hash.split("/").pop());
+  assert.match(id, /^run-/);
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.match(ui.elements.get("run-title").textContent, /planning/);
+  // The run row commits: the first streamed event reloads the detail.
+  runExists = true;
+  vm.runInContext(`addEvent({id:1, type:"run.created", task_id:"", payload_json:"{}"})`, ui.context);
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(ui.elements.get("run-title").textContent, "Run " + id);
+  postResolve({ ok: true, json: async () => ({ run: id }) });
+  await created;
+});
+
+test("create run failing before the run exists alerts", async () => {
+  const ui = dashboard("#/", (url, options) => {
+    if (url === "/api/v1/runs" && options?.method === "POST") {
+      return Promise.resolve({ ok: false, status: 422, json: async () => ({ error: "bad prd" }) });
+    }
+    return Promise.resolve({ ok: false, status: 404, json: async () => ({ error: "not found" }) });
+  });
+  await ui.start();
+  vm.runInContext(`$("new-prd").value = "| FR-01 | P0 | test | done |"`, ui.context);
+  await assert.rejects(
+    ui.elements.get("btn-create-run").listeners.click(),
+    /create run failed: bad prd/
+  );
 });
 
 test("create run refuses an empty PRD without any request", async () => {

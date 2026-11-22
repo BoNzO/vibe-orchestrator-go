@@ -295,7 +295,11 @@ header plus a same-origin request.
   come from the same origin. No CDN, no external requests.
 - The overview page creates runs: paste PRD markdown (or load a `.md`
   file, which only fills the box) with an optional run id — empty
-  means the server generates one. Creating a run only plans it.
+  means the client generates one. Creating a run only plans it, and the
+  page navigates immediately: the event stream narrates the background
+  planning live (`run.created` → `run.planning` → `agent.started` →
+  `agent.finished` → `run.plan_ready` or `run.blocked`), so a stuck plan
+  is visible instead of a frozen button.
 - The pre-flight panel mirrors `vibe doctor` (config, OpenCode
   probe, repo, state database): check it before the first plan, as
   bad models or a missing CLI surface here instead of mid-run.

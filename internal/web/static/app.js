@@ -190,6 +190,13 @@ function addEvent(e) {
   li.textContent = "#" + e.id + " " + e.type + " " + (e.task_id || "") + " " + e.payload_json;
   $("events").appendChild(li);
   state.lastEvent = Number(e.id);
+  // The detail page can open before the run row exists (live create):
+  // the first delivered event proves it does, so load it once.
+  if (state.pendingId) {
+    const id = state.pendingId;
+    state.pendingId = null;
+    loadRun(id, state.routeVersion).catch(() => { /* the run vanished; the events tell the story */ });
+  }
 }
 
 function startStream(id) {
@@ -229,6 +236,7 @@ function stopStream() {
 
 function clearRun() {
   state.run = null;
+  state.pendingId = null;
   state.lastEvent = 0;
   for (const id of ["run-title", "run-meta", "tasks", "reqs", "approvals", "budget", "events", "settings", "skip-status"]) {
     $(id).textContent = "";
@@ -266,14 +274,32 @@ $("new-prd-file").addEventListener("change", () => {
 $("btn-create-run").addEventListener("click", async () => {
   const prd = $("new-prd").value.trim();
   if (!prd) { alert("create run failed: PRD markdown is required"); return; }
+  let id = $("new-run-id").value.trim();
+  if (!id) {
+    id = "run-" + Date.now().toString(36) + "-" + Math.floor(Math.random() * 0xffff).toString(36);
+  }
+  $("new-prd").value = "";
+  $("new-run-id").value = "";
+  // The planning POST blocks until the architect finishes, so navigate
+  // first: the stream narrates the background work live. POST errors
+  // surface as run.blocked in that same stream — except when the run
+  // row never gets created (see below).
+  state.creating = id;
+  location.hash = "#/runs/" + encodeURIComponent(id);
+  await route();
   try {
-    const res = await api("/api/v1/runs",
-      authed({ run_id: $("new-run-id").value.trim(), prd_markdown: prd }));
-    $("new-prd").value = "";
-    $("new-run-id").value = "";
-    location.hash = "#/runs/" + encodeURIComponent(res.run);
-    await route();
-  } catch (e) { alert("create run failed: " + e.message); }
+    await api("/api/v1/runs", authed({ run_id: id, prd_markdown: prd }));
+  } catch (e) {
+    const exists = await api("/api/v1/runs/" + encodeURIComponent(id)).then(() => true, () => false);
+    if (!exists) {
+      stopStream();
+      alert("create run failed: " + e.message);
+      location.hash = "#/";
+      await route();
+    }
+  } finally {
+    if (state.creating === id) state.creating = null;
+  }
 });
 
 async function route() {
@@ -284,8 +310,23 @@ async function route() {
   if (m) {
     $("overview").hidden = true;
     $("detail").hidden = false;
-    try { await loadRun(decodeURIComponent(m[1]), version); }
-    catch (e) { if (version === state.routeVersion) $("run-title").textContent = "Run not found"; }
+    try {
+      await loadRun(decodeURIComponent(m[1]), version);
+      if (version === state.routeVersion) state.pendingId = null;
+    } catch (e) {
+      if (version !== state.routeVersion) return;
+      // A 404 here has two meanings: a run that does not exist, or a
+      // run row not committed yet. Only a create in flight gets the
+      // planning panel and the stream; anything else is really missing.
+      const id = decodeURIComponent(m[1]);
+      if (state.creating === id) {
+        state.pendingId = id;
+        $("run-title").textContent = "Run " + id + " — planning…";
+        startStream(id);
+      } else {
+        $("run-title").textContent = "Run not found";
+      }
+    }
   } else {
     $("detail").hidden = true;
     $("overview").hidden = false;
