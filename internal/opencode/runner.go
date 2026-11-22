@@ -38,6 +38,11 @@ type RunConfig struct {
 	CLIVersion string
 	// OnStart observes the child PID in tests.
 	OnStart func(pid int)
+	// OnActivity receives every decoded tool call, text chunk, step
+	// boundary and session error as the stream arrives, for live
+	// dashboards. It runs on the parser goroutine: implementations
+	// must be non-blocking and thread-safe, and redact before storing.
+	OnActivity func(Activity)
 }
 
 // Outcome is the audited result of one CLI invocation.
@@ -126,7 +131,7 @@ func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
 	parseDone := make(chan parseResult, 1)
 	go func() {
 		defer func() { _ = pr.Close() }()
-		res, perr := ParseStream(io.TeeReader(pr, hasher), maxBytes)
+		res, perr := ParseStreamWith(io.TeeReader(pr, hasher), maxBytes, cfg.OnActivity)
 		parseDone <- parseResult{res: res, err: perr}
 	}()
 

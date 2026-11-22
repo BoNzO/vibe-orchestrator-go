@@ -259,6 +259,42 @@ func TestPlanRunSavesRejectedResult(t *testing.T) {
 	}
 }
 
+func TestPlanRunStreamsAgentActivity(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	runDir := t.TempDir()
+	req := plannerReq(runDir)
+	req.Executable = buildFakeCLI(t)
+	req.Env = append(req.Env, "FAKECLI_MODE=tool", "FAKECLI_TEXT="+plannerPlan)
+	runner := opencode.FuncRunner(opencode.Run)
+	if _, err := orchestrator.PlanRun(ctx, db, runner, req); err != nil {
+		t.Fatal(err)
+	}
+	events, err := db.ListEvents(ctx, db, "run-1", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byType := map[string]string{}
+	for _, e := range events {
+		byType[e.Type] = e.Payload
+	}
+	for _, want := range []string{"run.prompt", "run.agent_started", "agent.tool", "agent.text", "run.agent_finished", "run.plan_ready"} {
+		if _, ok := byType[want]; !ok {
+			t.Fatalf("missing live event %s", want)
+		}
+	}
+	if !strings.Contains(byType["run.prompt"], `"phase":"plan"`) || !strings.Contains(byType["run.prompt"], "prompts/plan.md") {
+		t.Fatalf("run.prompt must name the plan prompt: %s", byType["run.prompt"])
+	}
+	if !strings.Contains(byType["agent.tool"], `"tool":"bash"`) || !strings.Contains(byType["agent.tool"], "go test ./...") {
+		t.Fatalf("agent.tool must carry tool and target: %s", byType["agent.tool"])
+	}
+	if !strings.Contains(byType["agent.text"], "FR-01") {
+		t.Fatalf("agent.text must carry the step text: %s", byType["agent.text"])
+	}
+}
+
 func TestPlanRunWithoutApprovalGoesReady(t *testing.T) {
 	t.Parallel()
 	db := plannerDB(t)

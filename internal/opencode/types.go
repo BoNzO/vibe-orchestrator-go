@@ -11,11 +11,24 @@ import "encoding/json"
 const (
 	EventStepStart  = "step_start"
 	EventText       = "text"
+	EventToolUse    = "tool_use"
 	EventStepFinish = "step_finish"
 	EventError      = "error"
 )
 
-// RunEvent is one JSONL record: {type, timestamp, sessionID, part}.
+// Activity is one observable agent action for live dashboards: a tool
+// call, a model text chunk, a step boundary, or a session error. Callers
+// redact and truncate before persisting; the parser only extracts.
+type Activity struct {
+	Kind   string // "tool", "text", "step", "error"
+	Tool   string
+	Status string
+	Target string
+	Output string
+	Text   string
+	Name   string
+	Error  string
+}
 type RunEvent struct {
 	Type      string          `json:"type"`
 	Timestamp int64           `json:"timestamp"`

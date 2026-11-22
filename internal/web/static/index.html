@@ -75,8 +75,17 @@
     </div>
     <h3>Budget</h3>
     <p id="budget"></p>
-    <h3>Events</h3>
-    <ol id="events" aria-live="polite"></ol>
+    <h3>Agent log</h3>
+    <div class="row">
+      <span id="log-status" role="status">idle</span>
+      <label for="log-autoscroll">auto-scroll</label>
+      <input id="log-autoscroll" type="checkbox" checked>
+      <button id="btn-prompt" type="button">Prompt</button>
+      <button id="btn-prd-view" type="button">PRD</button>
+      <button id="btn-result" type="button">Result</button>
+    </div>
+    <pre id="prompt-panel" hidden></pre>
+    <ol id="events" aria-live="off"></ol>
     <h3>Settings (read-only)</h3>
     <p id="settings"></p>
   </section>

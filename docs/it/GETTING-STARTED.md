@@ -327,6 +327,13 @@ richiede l'header bearer più una richiesta same-origin.
 - La dashboard segue le run via server-sent events (con fallback a
   polling). Osserva e decide; **non** avvia le run — l'esecuzione è
   `vibe run` da CLI.
+- La pagina di dettaglio ha un **log dell'agente**: cosa è stato scritto
+  all'agente (il bottone Prompt mostra il prompt esatto, PRD i requisiti)
+  e cosa fa l'agente in tempo reale — chiamate tool con target e stato,
+  testo del modello aggregato per step, errori. Il testo del modello è
+  redatto e troncato, il log arriva al massimo a 200 eventi per
+  invocazione più un marcatore di troncamento (la tabella eventi è
+  append-only), e il DOM tiene le 500 righe più recenti.
 
 ## 10. L'umano nel loop
 

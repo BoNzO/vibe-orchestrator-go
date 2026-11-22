@@ -22,7 +22,9 @@ function dashboard(hash, fetch) {
         addEventListener(type, fn) { this.listeners[type] = fn; },
         appendChild(child) { this.children.push(child); },
         append(...children) { this.children.push(...children); },
+        removeChild(child) { const i = node.children.indexOf(child); if (i >= 0) node.children.splice(i, 1); return child; },
       };
+      Object.defineProperty(node, "firstChild", { get() { return node.children[0] || null; } });
       let content = "";
       Object.defineProperty(node, "textContent", {
         get() { return content; },
@@ -259,4 +261,41 @@ test("save token validates before storing", async () => {
   await ui.elements.get("save-token").listeners.click();
   assert.equal(ui.elements.get("token-status").textContent, "token valido");
   assert.equal(vm.runInContext(`$("token").value`, ui.context), "");
+});
+
+test("agent log renders tool and text rows with badges", async () => {
+  const ui = dashboard("#/", async () => ({ ok: true, json: async () => ({}) }));
+  await ui.start();
+  vm.runInContext(`addEvent({id:1, type:"run.prompt", task_id:"", payload_json:'{"path":"prompts/plan.md","bytes":10}'})`, ui.context);
+  vm.runInContext(`addEvent({id:2, type:"agent.tool", task_id:"", payload_json:'{"tool":"read","target":"a.md","status":"completed"}'})`, ui.context);
+  vm.runInContext(`addEvent({id:3, type:"agent.tool", task_id:"", payload_json:'{"tool":"edit","target":"b.md","status":"denied"}'})`, ui.context);
+  vm.runInContext(`addEvent({id:4, type:"agent.text", task_id:"", payload_json:'{"text":"hello"}'})`, ui.context);
+  const rows = ui.elements.get("events").children.map((li) => li.textContent);
+  assert.deepEqual(rows, [
+    "📄 prompt prompts/plan.md (10 bytes)",
+    "🔧 read a.md — completed",
+    "🔧 edit b.md — denied",
+    "💬 hello",
+  ]);
+  const classes = ui.elements.get("events").children.map((li) => li.className);
+  assert.deepEqual(classes, ["", "tool-ok", "tool-fail", ""]);
+});
+
+test("agent log caps rows and loads the prompt panel", async () => {
+  const ui = dashboard("#/runs/r1", async (url) => {
+    if (url === "/api/v1/runs/r1/artifact?name=plan") {
+      return { ok: true, json: async () => ({ name: "plan", path: "prompts/plan.md", bytes: 12, truncated: false, content: "PROMPT-BODY" }) };
+    }
+    if (url === "/api/v1/runs/r1") return { ok: true, json: async () => report("r1") };
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  await ui.route();
+  for (let i = 1; i <= 505; i++) {
+    vm.runInContext(`addEvent({id:${i}, type:"agent.text", task_id:"", payload_json:'{"text":"x"}'})`, ui.context);
+  }
+  assert.equal(ui.elements.get("events").children.length, 500);
+  await vm.runInContext(`loadArtifact("plan")`, ui.context);
+  assert.match(ui.elements.get("prompt-panel").textContent, /PROMPT-BODY/);
+  assert.equal(ui.elements.get("prompt-panel").hidden, false);
 });

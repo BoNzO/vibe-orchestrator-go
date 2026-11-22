@@ -242,11 +242,14 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		// Reviewer identity is part of the name: R and X judge the
 		// same attempt, and one overwriting the other would lose the
 		// evidence trail of what each was asked.
+		promptContent := []byte(prompt)
 		promptPath, _, err := opencode.WritePromptFile(runDir,
-			fmt.Sprintf("prompts/review-%s-%d-%s.md", req.TaskID, attemptN, promptSlug(reviewer)), []byte(prompt))
+			fmt.Sprintf("prompts/review-%s-%d-%s.md", req.TaskID, attemptN, promptSlug(reviewer)), promptContent)
 		if err != nil {
 			return contracts.Review{}, err
 		}
+		aw := newActivityWriter(db, req.RunID, req.TaskID, req.CorrelationID)
+		aw.prompt("review", promptPath, promptContent, "")
 		// Same exclusion as the executor: dashboard reads rewrite the
 		// WAL/SHM sidecars, which must never look like reviewer edits.
 		excludeDB := gates.StateDBExclusions(workDir, db.Path())
@@ -254,12 +257,16 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		if err != nil {
 			return contracts.Review{}, fmt.Errorf("review snapshot failed: %w", err)
 		}
+		agentStart := aw.started(agent, model)
 		outcome, err := runner.Run(ctx, opencode.RunConfig{
 			Executable: req.Executable, Agent: agent, Model: model, WorkDir: workDir,
 			Message: PromptMessage(promptPath, schemaRef),
 			Timeout: timeout, MaxOutputBytes: req.MaxOutputBytes,
 			Env: req.Env, CLIVersion: req.CLIVersion,
+			OnActivity: aw.hook,
 		})
+		aw.finish()
+		aw.finished(agent, agentStart, outcome.Result)
 		if err != nil {
 			return contracts.Review{}, err
 		}

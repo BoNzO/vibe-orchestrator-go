@@ -359,11 +359,13 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		}
 	}
 
-	promptPath, promptHash, err := opencode.WritePromptFile(runDir, fmt.Sprintf("prompts/task-%s-%d.md", req.TaskID, n),
-		[]byte(BuildTaskPrompt(task, schemaRef)))
+	promptContent := []byte(BuildTaskPrompt(task, schemaRef))
+	promptPath, promptHash, err := opencode.WritePromptFile(runDir, fmt.Sprintf("prompts/task-%s-%d.md", req.TaskID, n), promptContent)
 	if err != nil {
 		return fail("prompt write failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})
 	}
+	aw := newActivityWriter(db, req.RunID, req.TaskID, req.CorrelationID)
+	aw.prompt("developer", promptPath, promptContent, promptHash)
 	// The state DB lives inside the worktree: its WAL/SHM sidecars are
 	// rewritten by every connection, including read-only dashboard
 	// polling. Fingerprinting them would fail the attempt on unrelated
@@ -374,6 +376,7 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	if err != nil {
 		return fail("snapshot worktree failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})
 	}
+	agentStart := aw.started(req.Agent, req.Model)
 	outcome, err := runner.Run(ctx, opencode.RunConfig{
 		Executable:     req.Executable,
 		Agent:          req.Agent,
@@ -384,7 +387,10 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		MaxOutputBytes: req.MaxOutputBytes,
 		Env:            req.Env,
 		CLIVersion:     req.CLIVersion,
+		OnActivity:     aw.hook,
 	})
+	aw.finish()
+	aw.finished(req.Agent, agentStart, outcome.Result)
 	audit := auditFor(outcome, promptHash)
 	if err != nil {
 		return fail("agent run failed: "+logging.Redact(err.Error()), nil, audit)

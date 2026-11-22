@@ -316,6 +316,13 @@ header plus a same-origin request.
 - The dashboard follows runs over server-sent events (with polling
   fallback). It observes and decides; it does **not** start runs —
   execution is `vibe run` from the CLI.
+- The detail page has an **Agent log**: what was written to the agent
+  (the Prompt button shows the exact prompt, PRD the requirements) and
+  what the agent does live — tool calls with target and status, model
+  text aggregated per step, errors. Model text is redacted and
+  truncated, the log caps at 200 events per agent invocation plus one
+  truncation marker (the events table is append-only), and the DOM keeps
+  the newest 500 rows.
 
 ## 10. Human in the loop
 

@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
@@ -29,6 +32,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/runs/{id}/tasks", s.handleTasks)
 	m.HandleFunc("GET /api/v1/runs/{id}/events", s.handleEvents)
 	m.HandleFunc("GET /api/v1/runs/{id}/events/stream", s.handleStream)
+	m.HandleFunc("GET /api/v1/runs/{id}/artifact", s.handleArtifact)
 	m.HandleFunc("GET /api/v1/runs/{id}/report", s.handleReport)
 	m.HandleFunc("POST /api/v1/runs/{id}/pause", s.mutate(s.handlePause))
 	m.HandleFunc("POST /api/v1/runs/{id}/hold", s.mutate(s.handleHold))
@@ -316,6 +320,107 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 // handleStream tails the audit trail over server-sent events. Clients
 // resume with Last-Event-ID (or ?after=); when EventSource is
 // unavailable the UI falls back to polling the events endpoint.
+// maxArtifactBytes bounds one artifact read: prompts are small by
+// construction, and the UI must never pull an unbounded file.
+const maxArtifactBytes = 256 << 10
+
+// artifactFiles maps the artifact endpoint enum to a fixed path inside
+// the run dir. Developer and reviewer prompts are per attempt, so they
+// resolve to the newest matching file instead.
+var artifactFiles = map[string]string{
+	"plan":   "prompts/plan.md",
+	"prd":    "prd.md",
+	"result": "prompts/plan.result.txt",
+}
+
+func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "run id is required"})
+		return
+	}
+	name := r.URL.Query().Get("name")
+	rel, ok := artifactFiles[name]
+	prefix := ""
+	switch {
+	case ok:
+	case name == "developer":
+		prefix = "prompts/task-"
+	case name == "review":
+		prefix = "prompts/review-"
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown artifact"})
+		return
+	}
+	var out []byte
+	var display string
+	err := s.db.Transact(r.Context(), func(ctx context.Context, conn storage.Conn) error {
+		if _, err := s.db.GetRun(ctx, conn, id); err != nil {
+			return err
+		}
+		runDir, err := fsx.RunDir(s.workspace, id)
+		if err != nil {
+			return err
+		}
+		if prefix != "" {
+			rel, err = newestPrompt(runDir, prefix)
+			if err != nil {
+				return err
+			}
+		}
+		path, err := fsx.Contain(runDir, rel)
+		if err != nil {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		display, out = rel, raw
+		return nil
+	})
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	truncated := false
+	if len(out) > maxArtifactBytes {
+		out = out[:maxArtifactBytes]
+		truncated = true
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"name": name, "path": display, "bytes": len(out), "truncated": truncated, "content": string(out),
+	})
+}
+
+// newestPrompt returns the newest prompts/<prefix>*.md file relative to
+// the run dir, so the artifact endpoint can serve per-attempt prompts
+// without accepting client paths.
+func newestPrompt(runDir, prefix string) (string, error) {
+	entries, err := os.ReadDir(filepath.Join(runDir, "prompts"))
+	if err != nil {
+		return "", fmt.Errorf("web: no prompts: %w", err)
+	}
+	var best string
+	var bestTime time.Time
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), strings.TrimPrefix(prefix, "prompts/")) || !strings.HasSuffix(e.Name(), ".md") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if best == "" || info.ModTime().After(bestTime) {
+			best, bestTime = e.Name(), info.ModTime()
+		}
+	}
+	if best == "" {
+		return "", fmt.Errorf("web: no %s prompt yet", prefix)
+	}
+	return filepath.Join("prompts", best), nil
+}
+
 func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {

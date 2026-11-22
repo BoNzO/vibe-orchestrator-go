@@ -66,6 +66,15 @@ func readLineBounded(r *bufio.Reader, limit int64) ([]byte, error) {
 // ignored; malformed lines are counted and skipped; neither can produce
 // a result. Success requires a terminal step_finish with reason "stop".
 func ParseStream(r io.Reader, maxBytes int64) (Result, error) {
+	return ParseStreamWith(r, maxBytes, nil)
+}
+
+// ParseStreamWith behaves like ParseStream and additionally reports
+// every decoded tool call, text chunk, step boundary and session error
+// to hook as it arrives, for live dashboards. The hook runs on the
+// parser goroutine: it must be non-blocking and thread-safe, and the
+// orchestrator caps and redacts before persisting anything.
+func ParseStreamWith(r io.Reader, maxBytes int64, hook func(Activity)) (Result, error) {
 	var res Result
 	reader := bufio.NewReader(r)
 	for {
@@ -82,7 +91,7 @@ func ParseStream(r io.Reader, maxBytes int64) (Result, error) {
 				_, _ = io.Copy(io.Discard, reader)
 				return res, ErrOutputCap
 			}
-			ingestLine(line, &res)
+			ingestLine(line, &res, hook)
 		}
 		if err == io.EOF {
 			break
@@ -101,7 +110,7 @@ func ParseStream(r io.Reader, maxBytes int64) (Result, error) {
 	return res, nil
 }
 
-func ingestLine(line []byte, res *Result) {
+func ingestLine(line []byte, res *Result, hook func(Activity)) {
 	trimmed := bytes.TrimRight(line, "\r\n")
 	if len(bytes.TrimSpace(trimmed)) == 0 {
 		return
@@ -114,6 +123,11 @@ func ingestLine(line []byte, res *Result) {
 	if ev.SessionID != "" && res.SessionID == "" {
 		res.SessionID = ev.SessionID
 	}
+	emit := func(a Activity) {
+		if hook != nil {
+			hook(a)
+		}
+	}
 	switch ev.Type {
 	case EventStepStart:
 		// Boundary marker only; steps are counted on finish.
@@ -124,6 +138,18 @@ func ingestLine(line []byte, res *Result) {
 			return
 		}
 		res.Texts = append(res.Texts, p.Text)
+		emit(Activity{Kind: "text", Text: p.Text})
+	case EventToolUse:
+		var p ToolPart
+		if err := json.Unmarshal(ev.Part, &p); err != nil {
+			res.MalformedLines++
+			return
+		}
+		emit(Activity{
+			Kind: "tool", Tool: p.Tool, Status: p.State.Status,
+			Target: toolTarget(p.State.Input),
+			Output: p.State.Output, Error: p.State.Error,
+		})
 	case EventStepFinish:
 		var p StepFinishPart
 		if err := json.Unmarshal(ev.Part, &p); err != nil {
@@ -137,6 +163,7 @@ func ingestLine(line []byte, res *Result) {
 		res.Tokens.CacheRead += p.Tokens.Cache.Read
 		res.Tokens.CacheWrite += p.Tokens.Cache.Write
 		res.Cost += p.Cost
+		emit(Activity{Kind: "step", Status: p.Reason})
 	case EventError:
 		var e ErrorEvent
 		if err := json.Unmarshal(trimmed, &e); err != nil {
@@ -160,9 +187,25 @@ func ingestLine(line []byte, res *Result) {
 			name = "UnknownError"
 		}
 		res.Errors = append(res.Errors, SessionError{Name: name, Message: msg})
+		emit(Activity{Kind: "error", Name: name, Error: msg})
 	}
 	// Unknown event kinds fall through with no action: forward
 	// compatibility with newer CLIs must not break parsing.
+}
+
+// toolTarget summarizes a tool call input to one short human-readable
+// target: the command for bash, the path for file tools, the pattern
+// for searches. Anything else stays empty; the full input is never
+// logged, since tool arguments can carry secrets.
+func toolTarget(input map[string]any) string {
+	for _, k := range []string{"command", "filePath", "path", "pattern", "query", "url"} {
+		if v, ok := input[k]; ok {
+			if s, ok := v.(string); ok && s != "" {
+				return s
+			}
+		}
+	}
+	return ""
 }
 
 // truncateBytes caps raw payloads kept for diagnostics.

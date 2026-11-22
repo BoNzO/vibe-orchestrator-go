@@ -70,6 +70,7 @@ async function loadRun(id, version) {
   state.run = rep;
   $("run-title").textContent = "Run " + rep.run_id;
   $("run-meta").textContent = rep.status + " · plan v" + rep.plan_version + " · PRD " + rep.prd_hash + " · events " + rep.events;
+  $("log-status").textContent = rep.status;
   const tb = $("tasks");
   tb.textContent = "";
   for (const t of rep.tasks) {
@@ -185,11 +186,55 @@ $("btn-skip").addEventListener("click", async () => {
   } catch (e) { alert("request skip failed: " + e.message); }
 });
 
+const LOG_MAX_ROWS = 500;
+
+function logLine(e) {
+  let payload = {};
+  try { payload = JSON.parse(e.payload_json || "{}"); } catch (_) { /* keep raw below */ }
+  switch (e.type) {
+    case "agent.tool":
+      return "🔧 " + (payload.tool || "?") + " " + (payload.target || "") + " — " + (payload.status || "?") + (payload.error ? " — " + payload.error : "");
+    case "agent.text":
+      return "💬 " + (payload.text || e.payload_json);
+    case "agent.error":
+      return "⚠ " + (payload.name || "") + ": " + (payload.message || "");
+    case "agent.truncated":
+      return "… log truncated (" + (payload.dropped || "?") + " events dropped by the cap)";
+    case "run.prompt":
+      return "📄 prompt " + (payload.path || "") + " (" + (payload.bytes || "?") + " bytes)";
+    case "run.agent_started":
+      return "▶ agent " + (payload.agent || "") + " (" + (payload.model || "") + ")";
+    case "run.agent_finished":
+      return "■ agent " + (payload.agent || "") + " " + (payload.terminal || "") + " " + (payload.duration_ms || "?") + "ms";
+    default:
+      return "#" + e.id + " " + e.type + " " + (e.task_id || "") + " " + e.payload_json;
+  }
+}
+
+function logClass(e) {
+  if (e.type === "agent.tool") {
+    try {
+      const p = JSON.parse(e.payload_json || "{}");
+      return p.status === "completed" ? "tool-ok" : "tool-fail";
+    } catch (_) { return ""; }
+  }
+  if (e.type === "agent.error" || e.type === "run.blocked") return "agent-err";
+  return "";
+}
+
 function addEvent(e) {
   const li = document.createElement("li");
-  li.textContent = "#" + e.id + " " + e.type + " " + (e.task_id || "") + " " + e.payload_json;
+  li.textContent = logLine(e);
+  li.className = logClass(e);
+  li.title = e.type + " #" + e.id;
   $("events").appendChild(li);
+  while ($("events").children.length > LOG_MAX_ROWS) {
+    $("events").removeChild($("events").firstChild);
+  }
   state.lastEvent = Number(e.id);
+  if ($("log-autoscroll").checked) {
+    $("events").scrollTop = $("events").scrollHeight;
+  }
   // The detail page can open before the run row exists (live create):
   // the first delivered event proves it does, so load it once.
   if (state.pendingId) {
@@ -198,6 +243,22 @@ function addEvent(e) {
     loadRun(id, state.routeVersion).catch(() => { /* the run vanished; the events tell the story */ });
   }
 }
+
+async function loadArtifact(name) {
+  const m = location.hash.match(/^#\/runs\/(.+)$/);
+  const id = state.run ? state.run.run_id : (m ? decodeURIComponent(m[1]) : "");
+  if (!id) { alert("open a run first"); return; }
+  try {
+    const a = await api("/api/v1/runs/" + encodeURIComponent(id) + "/artifact?name=" + encodeURIComponent(name));
+    const panel = $("prompt-panel");
+    panel.textContent = "--- " + a.path + " (" + a.bytes + " bytes" + (a.truncated ? ", truncated" : "") + ") ---\n" + a.content;
+    panel.hidden = false;
+    $("log-status").textContent = name + " loaded";
+  } catch (e) { alert("artifact failed: " + e.message); }
+}
+$("btn-prompt").addEventListener("click", () => { loadArtifact("plan"); });
+$("btn-prd-view").addEventListener("click", () => { loadArtifact("prd"); });
+$("btn-result").addEventListener("click", () => { loadArtifact("result"); });
 
 function startStream(id) {
   stopStream();
@@ -238,9 +299,11 @@ function clearRun() {
   state.run = null;
   state.pendingId = null;
   state.lastEvent = 0;
-  for (const id of ["run-title", "run-meta", "tasks", "reqs", "approvals", "budget", "events", "settings", "skip-status"]) {
+  for (const id of ["run-title", "run-meta", "tasks", "reqs", "approvals", "budget", "events", "settings", "skip-status", "prompt-panel"]) {
     $(id).textContent = "";
   }
+  $("prompt-panel").hidden = true;
+  $("log-status").textContent = "idle";
   $("btn-pause").disabled = true;
   $("btn-hold").disabled = true;
   $("btn-resume").disabled = true;

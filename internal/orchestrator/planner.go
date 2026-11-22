@@ -269,22 +269,16 @@ func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner
 		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, redactErr(err))
 	}
 	snapshotPath := filepath.Join(p.runDir, "prd.md")
-	promptPath, promptHash, err := opencode.WritePromptFile(p.runDir, p.promptName,
-		[]byte(BuildPlannerPrompt(snapshotPath, stagedSchema, p.reqIDs, p.promptNote)))
+	promptContent := []byte(BuildPlannerPrompt(snapshotPath, stagedSchema, p.reqIDs, p.promptNote))
+	promptPath, promptHash, err := opencode.WritePromptFile(p.runDir, p.promptName, promptContent)
 	if err != nil {
 		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "prompt write failed: "+redactErr(err))
 	}
+	aw := newActivityWriter(db, p.runID, "", p.corrID)
+	aw.prompt("plan", promptPath, promptContent, promptHash)
 	// Progress events for live dashboards: best-effort, never a reason
 	// to block the run. The payload carries no prompt text.
-	appendProgress := func(typ, payload string) {
-		bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		_ = db.Transact(bctx, func(ctx context.Context, conn storage.Conn) error {
-			return db.AppendEvent(ctx, conn, p.runID, "", typ, ActorOrchestrator, payload, p.corrID)
-		})
-	}
-	appendProgress(EventAgentStarted, `{"agent":"`+jsonEscape(p.agent)+`","model":"`+jsonEscape(p.model)+`"}`)
-	agentStart := time.Now()
+	agentStart := aw.started(p.agent, p.model)
 	outcome, err := runner.Run(ctx, opencode.RunConfig{
 		Executable:     p.executable,
 		Agent:          p.agent,
@@ -295,8 +289,10 @@ func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner
 		MaxOutputBytes: p.maxOutput,
 		Env:            p.env,
 		CLIVersion:     p.cliVersion,
+		OnActivity:     aw.hook,
 	})
-	appendProgress(EventAgentFinished, `{"agent":"`+jsonEscape(p.agent)+`","terminal":"`+jsonEscape(outcome.Result.TerminalReason)+`","duration_ms":`+itoa(int(time.Since(agentStart).Milliseconds()))+`,"input_tokens":`+fmt.Sprintf("%d", outcome.Result.Tokens.Input)+`,"output_tokens":`+fmt.Sprintf("%d", outcome.Result.Tokens.Output)+`,"cost":`+fmt.Sprintf("%g", outcome.Result.Cost)+`}`)
+	aw.finish()
+	aw.finished(p.agent, agentStart, outcome.Result)
 	if err != nil {
 		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "agent run failed: "+redactErr(err))
 	}

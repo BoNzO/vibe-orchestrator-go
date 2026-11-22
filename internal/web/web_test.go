@@ -213,6 +213,57 @@ func TestAuthAndOrigin(t *testing.T) {
 	}
 }
 
+func TestArtifactEndpoint(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	db := seedDB(t)
+	prompts := filepath.Join(workspace, ".vibe", "runs", "r1", "prompts")
+	if err := os.MkdirAll(prompts, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(prompts, "plan.md"), []byte("PROMPT-BODY"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, ".vibe", "runs", "r1", "prd.md"), []byte("| FR-01 |"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(prompts, "task-t1-1.md"), []byte("DEV-PROMPT"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(prompts, "review-t1-1-r.md"), []byte("REVIEW-PROMPT"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	base := startServerAt(t, db, testToken, workspace)
+	if code, body := do(t, "GET", base+"/api/v1/runs/r1/artifact?name=plan", "", "", nil); code != 200 {
+		t.Fatalf("plan artifact: %d", code)
+	} else if !strings.Contains(string(body), "PROMPT-BODY") {
+		t.Fatalf("plan artifact must carry the prompt: %s", body)
+	}
+	if code, body := do(t, "GET", base+"/api/v1/runs/r1/artifact?name=developer", "", "", nil); code != 200 {
+		t.Fatalf("developer artifact: %d", code)
+	} else if !strings.Contains(string(body), "DEV-PROMPT") {
+		t.Fatalf("developer artifact must carry the latest task prompt: %s", body)
+	}
+	if code, body := do(t, "GET", base+"/api/v1/runs/r1/artifact?name=review", "", "", nil); code != 200 {
+		t.Fatalf("review artifact: %d", code)
+	} else if !strings.Contains(string(body), "REVIEW-PROMPT") {
+		t.Fatalf("review artifact must carry the latest review prompt: %s", body)
+	}
+	if code, _ := do(t, "GET", base+"/api/v1/runs/r1/artifact?name=bogus", "", "", nil); code != http.StatusBadRequest {
+		t.Fatalf("unknown artifact: %d", code)
+	}
+	if code, _ := do(t, "GET", base+"/api/v1/runs/r1/artifact?name=result", "", "", nil); code != http.StatusNotFound {
+		t.Fatalf("absent result: %d", code)
+	}
+	if code, _ := do(t, "GET", base+"/api/v1/runs/nope/artifact?name=plan", "", "", nil); code != http.StatusNotFound {
+		t.Fatalf("absent run: %d", code)
+	}
+	// No path traversal: only the enum resolves.
+	if code, _ := do(t, "GET", base+"/api/v1/runs/r1/artifact?name=..%2F..%2Fetc", "", "", nil); code != http.StatusBadRequest {
+		t.Fatalf("path traversal: %d", code)
+	}
+}
+
 func TestAuthProbe(t *testing.T) {
 	t.Parallel()
 	base := startServer(t, seedDB(t), testToken)
