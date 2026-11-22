@@ -238,6 +238,27 @@ func TestPlanRunStagesSchemaInRunDir(t *testing.T) {
 	}
 }
 
+func TestPlanRunSavesRejectedResult(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	runDir := t.TempDir()
+	// Prose starting with 'I': the exact shape that blocked a real run
+	// before the decoder tolerated wrapping.
+	stub := &stubRunner{outcome: okOutcome("I'll write the plan now, give me a moment.")}
+	req := plannerReq(runDir)
+	if _, err := orchestrator.PlanRun(ctx, db, stub, req); err == nil {
+		t.Fatal("prose-only answer must block the run")
+	}
+	raw, err := os.ReadFile(filepath.Join(runDir, "prompts", "plan.result.txt"))
+	if err != nil {
+		t.Fatalf("rejected output must be saved next to the prompt: %v", err)
+	}
+	if !strings.Contains(string(raw), "I'll write the plan") {
+		t.Fatalf("saved output must be the raw agent text, got %q", raw)
+	}
+}
+
 func TestPlanRunWithoutApprovalGoesReady(t *testing.T) {
 	t.Parallel()
 	db := plannerDB(t)

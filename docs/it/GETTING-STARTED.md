@@ -213,6 +213,11 @@ vibe plan --prd prd.md --run r1
   state negate. È sempre una definizione `.opencode/agents/` mancante
   — lancia `vibe init --agents` nel progetto, poi `vibe doctor` (il
   check `agents` deve essere verde).
+- Un piano rifiutato salva il testo grezzo dell'agente in
+  `.vibe/runs/<id>/prompts/plan.result.txt` accanto al prompt, così un
+  blocco `not valid JSON` si ispeziona senza riprodurre la run. Prosa
+  o un singolo fence markdown attorno all'unico documento JSON sono
+  tollerati; due documenti (o nessuno) sono rifiutati, mai indovinati.
 
 ## 6. Approva il piano
 

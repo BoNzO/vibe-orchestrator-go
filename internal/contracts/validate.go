@@ -9,13 +9,20 @@ import (
 )
 
 // DecodePlan validates data against the plan schema, then strictly decodes
-// and semantically validates it. Unknown fields are rejected.
+// and semantically validates it. Unknown fields are rejected. Agent
+// output need not be bare JSON: prose and one markdown fence around the
+// single document are tolerated, but anything else (no document, two
+// documents) is rejected, never guessed.
 func DecodePlan(data []byte) (Plan, error) {
 	var p Plan
-	if err := checkSchema("plan", data); err != nil {
+	doc, err := ExtractJSONDocument(data)
+	if err != nil {
 		return p, err
 	}
-	if err := strictDecode(data, &p); err != nil {
+	if err := checkSchema("plan", doc); err != nil {
+		return p, err
+	}
+	if err := strictDecode(doc, &p); err != nil {
 		return p, err
 	}
 	if err := ValidatePlan(p); err != nil {
@@ -25,12 +32,18 @@ func DecodePlan(data []byte) (Plan, error) {
 }
 
 // DecodeDeveloperResult validates and decodes a Y result document.
+// Prose and one fence around the single document are tolerated as in
+// DecodePlan.
 func DecodeDeveloperResult(data []byte) (DeveloperResult, error) {
 	var r DeveloperResult
-	if err := checkSchema("developer", data); err != nil {
+	doc, err := ExtractJSONDocument(data)
+	if err != nil {
 		return r, err
 	}
-	if err := strictDecode(data, &r); err != nil {
+	if err := checkSchema("developer", doc); err != nil {
+		return r, err
+	}
+	if err := strictDecode(doc, &r); err != nil {
 		return r, err
 	}
 	if err := ValidateDeveloperResult(r); err != nil {
@@ -39,13 +52,18 @@ func DecodeDeveloperResult(data []byte) (DeveloperResult, error) {
 	return r, nil
 }
 
-// DecodeReview validates and decodes an R/X review document.
+// DecodeReview validates and decodes an R/X review document. Prose and
+// one fence around the single document are tolerated as in DecodePlan.
 func DecodeReview(data []byte) (Review, error) {
 	var r Review
-	if err := checkSchema("review", data); err != nil {
+	doc, err := ExtractJSONDocument(data)
+	if err != nil {
 		return r, err
 	}
-	if err := strictDecode(data, &r); err != nil {
+	if err := checkSchema("review", doc); err != nil {
+		return r, err
+	}
+	if err := strictDecode(doc, &r); err != nil {
 		return r, err
 	}
 	if err := ValidateReview(r); err != nil {

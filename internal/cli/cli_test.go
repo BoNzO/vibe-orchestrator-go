@@ -222,6 +222,14 @@ func TestInitCreatesAgents(t *testing.T) {
 				t.Fatalf("agent %s must declare %q for non-interactive runs", f, want)
 			}
 		}
+		// The engine parses the answer as JSON: any standing invitation
+		// to add prose breaks the plan (see ExtractJSONDocument).
+		if !strings.Contains(string(raw), "ONLY the JSON") {
+			t.Fatalf("agent %s must demand a JSON-only answer", f)
+		}
+		if strings.Contains(string(raw), "rationale") || strings.Contains(string(raw), "prose is evidence") {
+			t.Fatalf("agent %s must not invite a prose rationale", f)
+		}
 	}
 	// Only the developer edits; architect and reviewer are read-only.
 	for _, f := range []string{"architect.md", "code-reviewer.md"} {

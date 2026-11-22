@@ -206,6 +206,11 @@ vibe plan --prd prd.md --run r1
   was pointed at: its tool calls were denied. This is always a missing
   `.opencode/agents/` definition — run `vibe init --agents` in the
   project, then `vibe doctor` (the `agents` check must be green).
+- A rejected plan saves the raw agent text to
+  `.vibe/runs/<id>/prompts/plan.result.txt` next to the prompt, so a
+  `not valid JSON` block can be inspected without reproducing the run.
+  Prose or one markdown fence around the single JSON document is
+  tolerated; two documents (or none) are rejected, never guessed.
 
 ## 6. Approve the plan
 

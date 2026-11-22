@@ -246,6 +246,18 @@ func containSchema(runDir, ref string) (string, error) {
 	return staged, nil
 }
 
+// rejectedArtifact stores the raw agent text that failed validation
+// next to the prompt, so the next "what did it say?" is answerable
+// without reproducing the run. Best-effort: an audit write must never
+// turn a bad plan into an infrastructure error. Returns the suffix to
+// append to the block reason, or "" when the write failed.
+func rejectedArtifact(runDir, text string) string {
+	if _, _, err := opencode.WritePromptFile(runDir, "prompts/plan.result.txt", []byte(text)); err != nil {
+		return ""
+	}
+	return " (raw output: prompts/plan.result.txt)"
+}
+
 // runPlanningPipeline runs architect X, validates the plan against the
 // PRD snapshot, and persists the next plan version, its tasks and the
 // acceptance event in one transaction. Validation failures move the run
@@ -295,14 +307,14 @@ func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner
 	}
 	plan, err := contracts.DecodePlan([]byte(outcome.Result.Text()))
 	if err != nil {
-		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "plan rejected: "+redactErr(err))
+		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "plan rejected: "+redactErr(err)+rejectedArtifact(p.runDir, outcome.Result.Text()))
 	}
 	if err := contracts.CheckCoverage(p.reqIDs, plan.Requirements); err != nil {
-		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "coverage rejected: "+redactErr(err))
+		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "coverage rejected: "+redactErr(err)+rejectedArtifact(p.runDir, outcome.Result.Text()))
 	}
 	order, err := ValidatePlanForRun(plan)
 	if err != nil {
-		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "DAG rejected: "+redactErr(err))
+		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "DAG rejected: "+redactErr(err)+rejectedArtifact(p.runDir, outcome.Result.Text()))
 	}
 	// Canonical PRD text wins over plan prose for the stored requirements:
 	// traceability needs the snapshot wording, not a paraphrase.

@@ -29,9 +29,10 @@ Rules:
 - Every task needs: stable id, title, description, dependencies,
   requirement IDs, acceptance criteria, expected files, verification.
 - Dependencies must form a DAG (no cycles, no dangling edges).
-- The final answer must be a single JSON document conforming to the
-  referenced schema, followed by a short human-readable rationale. The
-  JSON governs; the prose is evidence.
+- The final answer must be exactly one JSON document conforming to the
+  referenced schema, and nothing else: no prose before or after it, no
+  markdown fences, no commentary. Any non-JSON text invalidates the
+  answer.
 
-Answer with the JSON document and stop. Do not call tools you do not
-need: every unnecessary tool call risks ending the run.
+Answer with ONLY the JSON document and stop. Do not call tools you do
+not need: every unnecessary tool call risks ending the run.
