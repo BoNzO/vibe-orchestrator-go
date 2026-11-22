@@ -106,6 +106,34 @@ func TestActivityWriterAggregatesTextPerStep(t *testing.T) {
 	}
 }
 
+func TestActivityWriterKeepsStepOrder(t *testing.T) {
+	t.Parallel()
+	db := activityTestDB(t)
+	w := newActivityWriter(db, "run-1", "", "corr-1")
+	w.hook(opencode.Activity{Kind: "tool", Tool: "read", Status: "completed", Target: "a.md"})
+	w.hook(opencode.Activity{Kind: "text", Text: "reading done"})
+	w.hook(opencode.Activity{Kind: "tool", Tool: "edit", Status: "completed", Target: "b.md"})
+	w.hook(opencode.Activity{Kind: "step", Status: "stop"})
+	w.finish()
+	events, err := db.ListEvents(context.Background(), db, "run-1", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, e := range events {
+		kinds = append(kinds, e.Type)
+	}
+	want := []string{"agent.tool", "agent.text", "agent.tool"}
+	if len(kinds) != len(want) {
+		t.Fatalf("expected %v, got %v", want, kinds)
+	}
+	for i := range want {
+		if kinds[i] != want[i] {
+			t.Fatalf("expected %v, got %v", want, kinds)
+		}
+	}
+}
+
 func TestActivityWriterCapsEvents(t *testing.T) {
 	t.Parallel()
 	db := activityTestDB(t)

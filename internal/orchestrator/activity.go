@@ -33,13 +33,16 @@ const (
 	activityWriteTimeout = 10 * time.Second
 )
 
-// activityWriter persists live agent activity as audit events. Text
-// chunks are buffered and flushed as one event per step; tool calls and
-// errors are emitted immediately; everything is redacted and truncated,
-// and the count is capped. All writes are best-effort with their own
-// timeout: a failed audit write must never fail the agent run. The hook
-// runs on the parser goroutine while the caller blocks in runner.Run,
-// so no two writers overlap; finish runs after the parser drained.
+// activityWriter persists live agent activity as audit events. Hook
+// events are queued and flushed as one transaction per step, so the
+// parser goroutine never blocks on the single-connection database while
+// it should be draining the agent's stdout. Text chunks are aggregated
+// into one event per step; everything is redacted and truncated, and the
+// queued plus written count is capped with a single truncation marker.
+// All writes are best-effort with their own timeout: a failed audit
+// write must never fail the agent run. Hook and flush run on the parser
+// goroutine at step boundaries; finish runs on the caller after the
+// parser drained, so the queue needs no lock.
 type activityWriter struct {
 	db      *storage.DB
 	runID   string
@@ -47,9 +50,15 @@ type activityWriter struct {
 	corrID  string
 	emitted int
 	dropped int
+	queue   []stagedEvent
 	text    strings.Builder
 	textLen int
 	textCut bool
+}
+
+type stagedEvent struct {
+	typ     string
+	payload string
 }
 
 func newActivityWriter(db *storage.DB, runID, taskID, corrID string) *activityWriter {
@@ -64,11 +73,13 @@ func (w *activityWriter) prompt(phase, path string, content []byte, hash string)
 		jsonEscape(phase), jsonEscape(path), len(content), jsonEscape(hash)))
 }
 
-// hook implements opencode.RunConfig.OnActivity.
+// hook implements opencode.RunConfig.OnActivity. Tool and error events
+// join the step queue; text accumulates and flushes as one event.
 func (w *activityWriter) hook(a opencode.Activity) {
 	switch a.Kind {
 	case "tool":
-		w.emit(EventAgentTool, fmt.Sprintf(`{"tool":"%s","status":"%s","target":"%s","output":"%s","error":"%s"}`,
+		w.flushText()
+		w.stage(EventAgentTool, fmt.Sprintf(`{"tool":"%s","status":"%s","target":"%s","output":"%s","error":"%s"}`,
 			jsonEscape(logging.Redact(a.Tool)), jsonEscape(logging.Redact(a.Status)),
 			jsonEscape(logging.Redact(truncateRunes(a.Target, maxActivityTarget))),
 			jsonEscape(logging.Redact(truncateRunes(a.Output, maxActivityOutput))),
@@ -89,13 +100,24 @@ func (w *activityWriter) hook(a opencode.Activity) {
 	case "step":
 		w.flush()
 	case "error":
-		w.emit(EventAgentError, fmt.Sprintf(`{"name":"%s","message":"%s"}`,
+		w.flushText()
+		w.stage(EventAgentError, fmt.Sprintf(`{"name":"%s","message":"%s"}`,
 			jsonEscape(logging.Redact(a.Name)), jsonEscape(logging.Redact(truncateRunes(a.Error, maxActivityOutput)))))
 	}
 }
 
-// flush emits the buffered step text as a single event.
-func (w *activityWriter) flush() {
+// stage queues one hook event; the cap counts queued plus written.
+func (w *activityWriter) stage(typ, payload string) {
+	if w.emitted+len(w.queue) >= maxActivityEvents {
+		w.dropped++
+		return
+	}
+	w.queue = append(w.queue, stagedEvent{typ, payload})
+}
+
+// flushText moves the buffered step text into the queue as one event,
+// preserving order with the surrounding tool calls.
+func (w *activityWriter) flushText() {
 	if w.textLen == 0 {
 		return
 	}
@@ -108,7 +130,37 @@ func (w *activityWriter) flush() {
 	if cut {
 		more = "…(truncated)"
 	}
-	w.emit(EventAgentText, fmt.Sprintf(`{"text":"%s"}`, jsonEscape(logging.Redact(text+more))))
+	payload := fmt.Sprintf(`{"text":"%s"}`, jsonEscape(logging.Redact(text+more)))
+	if w.emitted+len(w.queue) >= maxActivityEvents {
+		w.dropped++
+		return
+	}
+	w.queue = append(w.queue, stagedEvent{EventAgentText, payload})
+}
+
+// flush writes the queued step in a single transaction.
+func (w *activityWriter) flush() {
+	w.flushText()
+	if len(w.queue) == 0 {
+		return
+	}
+	batch := w.queue
+	w.queue = nil
+	w.emitted += len(batch)
+	ctx, cancel := context.WithTimeout(context.Background(), activityWriteTimeout)
+	defer cancel()
+	err := w.db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		for _, e := range batch {
+			if err := w.db.AppendEvent(ctx, conn, w.runID, w.taskID, e.typ, ActorOrchestrator, e.payload, w.corrID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		w.dropped += len(batch)
+		w.emitted -= len(batch)
+	}
 }
 
 // finish flushes pending text and, when the cap dropped events, records
@@ -143,11 +195,6 @@ func (w *activityWriter) finished(agent string, start time.Time, res opencode.Re
 }
 
 func (w *activityWriter) emit(typ, payload string) {
-	if w.emitted >= maxActivityEvents {
-		w.dropped++
-		return
-	}
-	w.emitted++
 	ctx, cancel := context.WithTimeout(context.Background(), activityWriteTimeout)
 	defer cancel()
 	_ = w.db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
