@@ -152,6 +152,10 @@ already initialized workspace can gain them later with:
 vibe init --agents       # repair mode: write only missing agent files
 ```
 
+`vibe doctor` checks the three definitions exist **and** declare
+`mode: primary` (a `subagent` file makes `opencode run` fall back to a
+default agent whose tools are denied).
+
 ## 4. Write a PRD
 
 The PRD is Markdown. Requirement tables are the normative form: the

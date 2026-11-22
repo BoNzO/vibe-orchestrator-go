@@ -156,6 +156,10 @@ sovrascritti, e un workspace già inizializzato può aggiungerli dopo con:
 vibe init --agents       # modalità riparazione: scrive solo i file agente mancanti
 ```
 
+`vibe doctor` controlla che le tre definizioni esistano **e** dichiarino
+`mode: primary` (un file `subagent` fa ricadere `opencode run` su un
+agente di default i cui tool sono negati).
+
 ## 4. Scrivi un PRD
 
 Il PRD è Markdown. Le tabelle dei requisiti sono la forma normativa:

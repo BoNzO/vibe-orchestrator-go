@@ -19,6 +19,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"gopkg.in/yaml.v3"
 )
 
 type globalOpts struct {
@@ -166,21 +167,31 @@ func (c *command) cmdDoctor(args []string) int {
 		// Non-interactive runs resolve --agent from .opencode/agents;
 		// without these definitions the CLI falls back to a default
 		// agent whose tool calls are denied (terminal="tool-calls").
+		// Subagent-only definitions fall back the same way, so the
+		// mode must be primary.
 		required := []string{cfg.Agents.Architect.Name, cfg.Agents.Developer.Name}
 		if cfg.Agents.Reviewer.Enabled == nil || *cfg.Agents.Reviewer.Enabled {
 			required = append(required, cfg.Agents.Reviewer.Name)
 		}
 		var missing []string
+		var wrongMode []string
 		for _, name := range required {
 			if name == "" {
 				continue
 			}
-			if _, err := os.Stat(filepath.Join(ws, ".opencode", "agents", name+".md")); err != nil {
+			raw, err := os.ReadFile(filepath.Join(ws, ".opencode", "agents", name+".md"))
+			if err != nil {
 				missing = append(missing, name+".md")
+				continue
+			}
+			if mode, ok := agentMode(raw); ok && mode != "primary" {
+				wrongMode = append(wrongMode, name+".md (mode: "+mode+")")
 			}
 		}
 		if len(missing) > 0 {
 			checks = append(checks, doctorCheck{Name: "agents", Info: "missing .opencode/agents/" + strings.Join(missing, ", .opencode/agents/") + ": run `vibe init --agents`"})
+		} else if len(wrongMode) > 0 {
+			checks = append(checks, doctorCheck{Name: "agents", Info: "not primary, opencode run --agent falls back and its tools are denied: " + strings.Join(wrongMode, ", ") + " (needs `mode: primary`)"})
 		} else {
 			checks = append(checks, doctorCheck{Name: "agents", OK: true, Info: "agent definitions present"})
 		}
@@ -227,6 +238,37 @@ func (c *command) cmdDoctor(args []string) int {
 		return ExitError
 	}
 	return ExitOK
+}
+
+// agentMode returns the mode declared in an agent definition's YAML
+// frontmatter, or false when the file carries none (accepted: the CLI
+// default then applies, and only an explicit non-primary mode is known
+// to break `opencode run --agent`).
+func agentMode(raw []byte) (string, bool) {
+	lines := strings.Split(string(raw), "\n")
+	if len(lines) < 3 || strings.TrimSpace(lines[0]) != "---" {
+		return "", false
+	}
+	end := -1
+	for i := 1; i < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) == "---" {
+			end = i
+			break
+		}
+	}
+	if end < 0 {
+		return "", false
+	}
+	var front struct {
+		Mode string `yaml:"mode"`
+	}
+	if err := yaml.Unmarshal([]byte(strings.Join(lines[1:end], "\n")), &front); err != nil {
+		return "", false
+	}
+	if front.Mode == "" {
+		return "", false
+	}
+	return front.Mode, true
 }
 
 // cmdPlan snapshots the PRD and generates the plan via X. When the plan

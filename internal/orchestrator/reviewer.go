@@ -151,6 +151,12 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		}
 		schemaRef = filepath.Join(req.WorkspaceRoot, schemaRef)
 	}
+	// Same staging as planning and developing: the agent may only read
+	// inside the project, so the temp-dir schema copy would be denied.
+	schemaRef, err = containSchema(runDir, schemaRef)
+	if err != nil {
+		return out, fmt.Errorf("orchestrator: stage schema: %w", err)
+	}
 	if req.TaskID == "" || req.RunID == "" || req.AttemptID == "" {
 		return out, fmt.Errorf("orchestrator: run, task and attempt ids are required")
 	}

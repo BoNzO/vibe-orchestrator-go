@@ -117,6 +117,13 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		}
 		schemaRef = filepath.Join(req.WorkspaceRoot, schemaRef)
 	}
+	// The agent may only read inside the project (external_directory is
+	// denied): stage the schema next to the prompt, as planning does,
+	// instead of pointing at the temp dir copy.
+	schemaRef, err = containSchema(runDir, schemaRef)
+	if err != nil {
+		return out, fmt.Errorf("orchestrator: stage schema: %w", err)
+	}
 	if req.TaskID == "" || req.RunID == "" {
 		return out, fmt.Errorf("orchestrator: run id and task id are required")
 	}

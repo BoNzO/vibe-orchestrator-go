@@ -293,6 +293,24 @@ func TestInitAgentsRepair(t *testing.T) {
 	}
 }
 
+func TestDoctorRejectsNonPrimaryAgents(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	arch := filepath.Join(dir, ".opencode", "agents", "architect.md")
+	raw, err := os.ReadFile(arch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(arch, bytes.Replace(raw, []byte("mode: primary"), []byte("mode: subagent"), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runCLI(t, "doctor"); code == cli.ExitOK {
+		t.Fatal("doctor must fail when an agent is not primary")
+	} else if !strings.Contains(out, "mode: primary") {
+		t.Fatalf("doctor must name the required mode:\n%s", out)
+	}
+}
+
 func TestDoctorReportsMissingAgents(t *testing.T) {
 	fake := buildFakeCLI(t)
 	dir := initWs(t, fake)
