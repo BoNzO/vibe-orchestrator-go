@@ -117,12 +117,9 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 		return out, err
 	}
 	prdHash := contracts.SnapshotHash(req.PRDMarkdown)
-	reqIDs := contracts.ExtractRequirementIDs(req.PRDMarkdown)
-	if len(reqIDs) == 0 {
-		return out, fmt.Errorf("orchestrator: PRD has no requirement IDs (expected FR-## style markers)")
-	}
-	if strays := contracts.FindStrayRequirementIDs(req.PRDMarkdown); len(strays) > 0 {
-		return out, fmt.Errorf("orchestrator: PRD mixes ID schemes (FR-01 with %s): use FR-## or NFR-## for every requirement row", strings.Join(strays, ", "))
+	reqIDs, err := contracts.CheckRequirementIDs(req.PRDMarkdown)
+	if err != nil {
+		return out, fmt.Errorf("orchestrator: %w", err)
 	}
 	log := loggerOrDiscard(req.Log).WithCorrelation(req.CorrelationID)
 	log.Info("plan start", map[string]any{"run": req.RunID, "requirements": len(reqIDs)})
@@ -670,9 +667,9 @@ func RequestReplan(ctx context.Context, db *storage.DB, runner AgentRunner, req 
 		return out, fmt.Errorf("orchestrator: max replans must be >= 0")
 	}
 	prdHash := contracts.SnapshotHash(req.PRDMarkdown)
-	reqIDs := contracts.ExtractRequirementIDs(req.PRDMarkdown)
-	if len(reqIDs) == 0 {
-		return out, fmt.Errorf("orchestrator: PRD has no requirement IDs (expected FR-## style markers)")
+	reqIDs, err := contracts.CheckRequirementIDs(req.PRDMarkdown)
+	if err != nil {
+		return out, fmt.Errorf("orchestrator: %w", err)
 	}
 	log := loggerOrDiscard(req.Log).WithCorrelation(req.CorrelationID)
 	timeout := req.Timeout

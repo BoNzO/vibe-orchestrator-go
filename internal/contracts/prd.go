@@ -3,6 +3,7 @@ package contracts
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -139,6 +140,22 @@ func FindStrayRequirementIDs(markdown string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// CheckRequirementIDs enforces the single ID rule shared by every
+// entry point that consumes a PRD (plan, replan, prd check): the
+// document must declare at least one canonical FR-##/NFR-## ID, and no
+// table row may use a stray scheme. It returns the sorted canonical
+// IDs on success so callers never re-extract after validating.
+func CheckRequirementIDs(markdown string) ([]string, error) {
+	ids := ExtractRequirementIDs(markdown)
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("PRD has no requirement IDs (expected FR-## style markers)")
+	}
+	if strays := FindStrayRequirementIDs(markdown); len(strays) > 0 {
+		return nil, fmt.Errorf("PRD mixes ID schemes (FR-01 with %s): use FR-## or NFR-## for every requirement row", strings.Join(strays, ", "))
+	}
+	return ids, nil
 }
 
 // splitTableRow splits a Markdown table row into positional cells. Empty

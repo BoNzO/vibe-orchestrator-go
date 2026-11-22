@@ -139,6 +139,20 @@ ID rules (enforced before any agent runs):
 
 ## 5. Plan (`vibe plan`)
 
+Check the PRD first — the same ID rule `plan` enforces, without
+spending a model call:
+
+```bash
+vibe prd check --prd prd.md            # exit 0: canonical FR-##/NFR-## IDs present
+vibe prd check --prd prd.md --suggest  # no IDs? one architect call proposes
+                                       # the table to insert and where;
+                                       # the PRD is never rewritten
+```
+
+- `prd check` is read-only: it never writes to the workspace and never
+  calls a model unless `--suggest` is passed.
+- `--json` output: `prd`, `requirements`, `stray`, `ok`.
+
 ```bash
 vibe plan --prd prd.md --run r1
 ```

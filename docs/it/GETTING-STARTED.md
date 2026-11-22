@@ -141,6 +141,20 @@ Regole degli ID (applicate prima che parta qualsiasi agente):
 
 ## 5. Pianifica (`vibe plan`)
 
+Controlla prima il PRD — la stessa regola ID che `plan` impone,
+senza spendere una chiamata al modello:
+
+```bash
+vibe prd check --prd prd.md            # exit 0: presenti ID canonici FR-##/NFR-##
+vibe prd check --prd prd.md --suggest  # niente ID? una chiamata architect propone
+                                       # la tabella da inserire e dove;
+                                       # il PRD non viene mai riscritto
+```
+
+- `prd check` è read-only: non scrive mai nel workspace e non chiama
+  mai un modello salvo `--suggest`.
+- Output `--json`: `prd`, `requirements`, `stray`, `ok`.
+
 ```bash
 vibe plan --prd prd.md --run r1
 ```

@@ -23,6 +23,7 @@ codice.
 | I11 | isolation | Ogni path assoluto passato all’agente (prompt, schemi, snapshot PRD) deve esistere ed essere leggibile; i prompt non puntano mai a file che l’agente non può aprire. | `orchestrator/planner.go`, `orchestrator/reviewer.go`, `orchestrator/developer.go` (costruttori di prompt), `opencode/prompt.go` (`WritePromptFile`), `contracts/schema.go` (`MaterializeSchemas`) | `TestPromptAbsolutePathsResolve` |
 | I12 | recovery | Il recover gira sotto il lock di run: rifiuta un engine vivo, tiene il lock per l’intera operazione e lo rilascia alla fine. | `orchestrator/engine.go` (`RecoverRun`), `orchestrator/runlock.go` | `TestRecoverRunAcquiresAndReleasesLock`, `TestAcquireRunLockExclusiveAcrossProcesses`, `TestRecoverRunMarksUnknown` |
 | I13 | recovery | Il resume non riesegue mai una review già registrata: un task verifying riusa le review persistite di quell’attempt per ciascun reviewer, e solo i reviewer mancanti spawnano. | `orchestrator/reviewer.go` (`RunTaskReviews`) | `TestRunTaskReviewsReusesPersistedReviews`, `TestRunTaskReviewsReusesPersistedRework`, `TestRunTaskReviewsOnlyRunsMissingSupervisor` |
+| I14 | isolation | `prd check` è read-only e senza modello di default: valida gli ID dei requisiti senza scrivere nel workspace e senza invocare alcun modello; solo un `--suggest` esplicito spende una chiamata architect, eseguita in una directory temporanea fuori dal workspace. | `cli/prdcheck.go` (`cmdPRDCheck`) | `TestPRDCheckRejects`, `TestPRDCheckSuggest`, `TestPRDCheckSuggestSkippedWhenValid` |
 
 ## Ratchet della copertura
 

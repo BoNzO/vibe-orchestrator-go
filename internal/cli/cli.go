@@ -1,6 +1,6 @@
 // Package cli implements the vibe command surface (E9): init, doctor,
-// plan, run, status, tasks, logs, pause, resume, approve, reject and
-// report. Every command is a pure function of argv plus injected
+// plan, prd check, run, status, tasks, logs, pause, resume, approve,
+// reject and report. Every command is a pure function of argv plus injected
 // stdio, so hermetic tests drive the full loop with the fake OpenCode
 // CLI. Exit codes are stable: 0 success, 1 error, 2 human decision
 // pending (approval, pause, replan review).
@@ -60,6 +60,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return c.cmdDoctor(rest)
 	case "plan":
 		return c.cmdPlan(rest)
+	case "prd":
+		return c.cmdPRD(rest)
 	case "run":
 		return c.cmdRunLoop(rest)
 	case "status":
@@ -111,6 +113,7 @@ Commands:
   init                 create vibe.yaml and .vibe/ layout (never overwrites)
   doctor               validate config, probe OpenCode, check repo and state
   plan    --prd F --run ID   snapshot PRD and generate the plan via X
+  prd check --prd F [--suggest]   validate PRD requirement IDs before planning
   run     --run ID     drive the serial loop to completion
   status  --run ID     run summary (tasks, approvals, budget)
   tasks   --run ID     list tasks of the active plan
@@ -129,7 +132,7 @@ Commands:
 
 Flags:
   --config PATH   config file (default vibe.yaml in the workspace root)
-  --json          machine-readable output (status, tasks, logs, report, doctor)
+  --json          machine-readable output (status, tasks, logs, report, doctor, prd check)
   -h, --help      this help
 
 Exit codes: 0 success · 1 error · 2 human decision pending.

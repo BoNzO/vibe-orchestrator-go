@@ -432,3 +432,26 @@ func TestFindStrayRequirementIDs(t *testing.T) {
 		t.Fatalf("prose tokens must not be flagged: %v", got)
 	}
 }
+
+// CheckRequirementIDs is the single rule every PRD consumer shares:
+// at least one canonical ID, no stray schemes.
+func TestCheckRequirementIDs(t *testing.T) {
+	t.Parallel()
+	ids, err := contracts.CheckRequirementIDs("| FR-01 | x |\n| NFR-02 | y |\n")
+	if err != nil {
+		t.Fatalf("valid PRD rejected: %v", err)
+	}
+	if len(ids) != 2 || ids[0] != "FR-01" || ids[1] != "NFR-02" {
+		t.Fatalf("expected [FR-01 NFR-02], got %v", ids)
+	}
+	if _, err := contracts.CheckRequirementIDs("no IDs here\n"); err == nil {
+		t.Fatal("expected an error for a PRD without IDs")
+	} else if !strings.Contains(err.Error(), "no requirement IDs") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if _, err := contracts.CheckRequirementIDs("| FR-01 | x |\n| fr-02 | y |\n"); err == nil {
+		t.Fatal("expected an error for mixed ID schemes")
+	} else if !strings.Contains(err.Error(), "mixes ID schemes") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
