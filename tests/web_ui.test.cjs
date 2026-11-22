@@ -178,3 +178,36 @@ test("pre-flight panel renders the doctor checks", async () => {
   const items = ui.elements.get("doctor").children.map((li) => li.textContent);
   assert.deepEqual(items, ["ok config — validated at startup", "FAIL opencode — probe: missing"]);
 });
+
+test("token toggle reveals and masks the field", async () => {
+  const ui = dashboard("#/", async () => ({ ok: true, json: async () => ({}) }));
+  await ui.start();
+  vm.runInContext(`$("token").type = "password"`, ui.context);
+  await ui.elements.get("toggle-token").listeners.click();
+  assert.equal(vm.runInContext(`$("token").type`, ui.context), "text");
+  assert.equal(ui.elements.get("toggle-token").textContent, "Hide");
+  await ui.elements.get("toggle-token").listeners.click();
+  assert.equal(vm.runInContext(`$("token").type`, ui.context), "password");
+  assert.equal(ui.elements.get("toggle-token").textContent, "Show");
+});
+
+test("save token validates before storing", async () => {
+  const ui = dashboard("#/", async (url, options) => {
+    if (url === "/api/v1/auth") {
+      const ok = options?.headers?.Authorization === "Bearer good-token";
+      return ok
+        ? { ok: true, json: async () => ({ ok: true }) }
+        : { ok: false, status: 401, json: async () => ({ error: "unauthorized" }) };
+    }
+    return { ok: true, json: async () => ({}) };
+  });
+  await ui.start();
+  vm.runInContext(`$("token").value = "bad-token"`, ui.context);
+  await ui.elements.get("save-token").listeners.click();
+  assert.equal(ui.elements.get("token-status").textContent, "token non valido");
+  assert.equal(vm.runInContext(`$("token").value`, ui.context), "bad-token");
+  vm.runInContext(`$("token").value = "good-token"`, ui.context);
+  await ui.elements.get("save-token").listeners.click();
+  assert.equal(ui.elements.get("token-status").textContent, "token valido");
+  assert.equal(vm.runInContext(`$("token").value`, ui.context), "");
+});

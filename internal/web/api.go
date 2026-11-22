@@ -22,6 +22,7 @@ func (s *Server) routes() {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", s.handleHealth)
 	m.HandleFunc("GET /api/v1/doctor", s.handleDoctor)
+	m.HandleFunc("GET /api/v1/auth", s.handleAuth)
 	m.HandleFunc("GET /api/v1/runs", s.handleRuns)
 	m.HandleFunc("POST /api/v1/runs", s.mutate(s.handleCreateRun))
 	m.HandleFunc("GET /api/v1/runs/{id}", s.handleRun)
@@ -49,6 +50,19 @@ func (s *Server) corrID() string {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleAuth probes the dashboard token without side effects: the UI
+// calls it before storing a freshly pasted token, so a typo surfaces
+// as "token non valido" instead of silently breaking every mutation.
+// It is a read, but gated on the bearer like mutations (no same-origin
+// requirement: it changes nothing).
+func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

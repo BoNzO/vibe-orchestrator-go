@@ -288,6 +288,9 @@ header plus a same-origin request.
   `serve`: no state depends on it. Monitoring only needs no token —
   status, reports and events read without one.
 - Open the printed URL and paste the token (kept in `sessionStorage`).
+  The field is masked with a Show/Hide toggle, and Save first probes
+  the token against the server: `token valido` stores it, `token non
+  valido` means retype it (nothing is stored on failure).
   Reads are free; every mutation sends the bearer header and must
   come from the same origin. No CDN, no external requests.
 - The overview page creates runs: paste PRD markdown (or load a `.md`

@@ -2,12 +2,29 @@
 // Same-origin dashboard: no CDN, no external requests. Mutations send
 // the bearer token from session storage; reads need no auth.
 const $ = (id) => document.getElementById(id);
-const state = { run: null, routeVersion: 0, lastEvent: 0, source: null, pollTimer: null };
+const state = { run: null, routeVersion: 0, lastEvent: 0, source: null, pollTimer: null, pendingId: null, creating: null };
 
 function token() { return sessionStorage.getItem("vibe-token") || ""; }
-$("save-token").addEventListener("click", () => {
-  sessionStorage.setItem("vibe-token", $("token").value);
-  $("token").value = "";
+$("toggle-token").addEventListener("click", () => {
+  const input = $("token");
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  $("toggle-token").textContent = show ? "Hide" : "Show";
+});
+$("save-token").addEventListener("click", async () => {
+  const value = $("token").value;
+  const status = $("token-status");
+  if (!value) { status.textContent = "paste a token first"; return; }
+  try {
+    const res = await fetch("/api/v1/auth", { headers: { Authorization: "Bearer " + value } });
+    if (!res.ok) {
+      status.textContent = "token non valido";
+      return;
+    }
+    sessionStorage.setItem("vibe-token", value);
+    $("token").value = "";
+    status.textContent = "token valido";
+  } catch (e) { status.textContent = "auth check failed: " + e.message; }
 });
 
 async function api(path, opts) {

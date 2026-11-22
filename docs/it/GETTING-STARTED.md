@@ -296,6 +296,10 @@ richiede l'header bearer più una richiesta same-origin.
   `serve`: nessuno stato dipende da esso. Il solo monitoraggio non
   richiede token — stato, report ed eventi si leggono senza.
 - Apri l'URL stampato e incolla il token (resta in `sessionStorage`).
+  Il campo è mascherato con un toggle Mostra/Nascondi, e il salvataggio
+  prima verifica il token contro il server: `token valido` lo salva,
+  `token non valido` significa ridigitarlo (in caso di fallimento non
+  viene salvato nulla).
   Le letture sono libere; ogni mutazione invia l'header bearer e deve
   arrivare dalla stessa origin. Niente CDN, niente richieste esterne.
 - La pagina iniziale crea le run: incolla il markdown del PRD (o carica

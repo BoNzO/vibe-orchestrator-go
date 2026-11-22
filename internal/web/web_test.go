@@ -213,6 +213,22 @@ func TestAuthAndOrigin(t *testing.T) {
 	}
 }
 
+func TestAuthProbe(t *testing.T) {
+	t.Parallel()
+	base := startServer(t, seedDB(t), testToken)
+	if code, _ := do(t, "GET", base+"/api/v1/auth", "", "", nil); code != http.StatusUnauthorized {
+		t.Fatalf("missing token: %d", code)
+	}
+	if code, _ := do(t, "GET", base+"/api/v1/auth", "wrong", "", nil); code != http.StatusUnauthorized {
+		t.Fatalf("wrong token: %d", code)
+	}
+	if code, body := do(t, "GET", base+"/api/v1/auth", testToken, "", nil); code != 200 {
+		t.Fatalf("valid token: %d", code)
+	} else if !strings.Contains(string(body), `"ok":true`) {
+		t.Fatalf("auth probe must confirm the token: %s", body)
+	}
+}
+
 func TestServerRequiresToken(t *testing.T) {
 	t.Parallel()
 	db := seedDB(t)
