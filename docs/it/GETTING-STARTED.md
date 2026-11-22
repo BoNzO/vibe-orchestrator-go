@@ -154,7 +154,13 @@ sovrascritti, e un workspace già inizializzato può aggiungerli dopo con:
 
 ```bash
 vibe init --agents       # modalità riparazione: scrive solo i file agente mancanti
+vibe init --agents --force  # aggiorna scaffold obsoleti (sovrascrive)
 ```
+
+`init --agents` scrive i file con i nomi configurati in `vibe.yaml`,
+quindi ripara anche gli agenti rinominati. Queste definizioni sono del
+motore: non confonderle con i file subagent interattivi, che usano
+`mode: subagent` e sono ignorati da `opencode run`.
 
 `vibe doctor` controlla che le tre definizioni esistano **e** dichiarino
 `mode: primary` (un file `subagent` fa ricadere `opencode run` su un
@@ -299,11 +305,11 @@ richiede l'header bearer più una richiesta same-origin.
 
 - Solo loopback: qualsiasi altro bind è rifiutato. Una porta occupata
   fallisce rumorosamente invece di servire altrove.
-- Senza `VIBE_AUTH_TOKEN` il comando rifiuta di partire: le mutazioni
-  richiedono un bearer token, e il token non vive mai nello YAML (né
-  in script committati). Se lo perdi, generane uno nuovo e riavvia
-  `serve`: nessuno stato dipende da esso. Il solo monitoraggio non
-  richiede token — stato, report ed eventi si leggono senza.
+- Senza `VIBE_AUTH_TOKEN` il comando rifiuta di partire. Il token serve
+  per avviare il server; una volta avviato, le letture sono libere e
+  solo le mutazioni richiedono il bearer token. Il token non vive mai
+  nello YAML (né in script committati). Se lo perdi, generane uno nuovo
+  e riavvia `serve`: nessuno stato dipende da esso.
 - Apri l'URL stampato e incolla il token (resta in `sessionStorage`).
   Il campo è mascherato con un toggle Mostra/Nascondi, e il salvataggio
   prima verifica il token contro il server: `token valido` lo salva,

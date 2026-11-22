@@ -111,7 +111,7 @@ Usage: vibe [--config vibe.yaml] <command> [flags]
 
 Commands:
   init                 create vibe.yaml and .vibe/ layout (never overwrites)
-  init --agents        write only missing .opencode/agents files (repair mode)
+  init --agents        write agent files for configured names (missing only, or overwrite with --force)
   doctor               validate config, probe OpenCode, check repo and state
   plan    --prd F --run ID   snapshot PRD and generate the plan via X
   prd check --prd F [--suggest]   validate PRD requirement IDs before planning

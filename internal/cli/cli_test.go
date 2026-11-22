@@ -306,8 +306,54 @@ func TestDoctorRejectsNonPrimaryAgents(t *testing.T) {
 	}
 	if code, out, _ := runCLI(t, "doctor"); code == cli.ExitOK {
 		t.Fatal("doctor must fail when an agent is not primary")
-	} else if !strings.Contains(out, "mode: primary") {
-		t.Fatalf("doctor must name the required mode:\n%s", out)
+	} else if !strings.Contains(out, "not primary") || !strings.Contains(out, "--force") {
+		t.Fatalf("doctor must name the problem and the refresh path:\n%s", out)
+	}
+}
+
+func TestInitAgentsHonoursConfiguredNames(t *testing.T) {
+	ws := t.TempDir()
+	chdir(t, ws)
+	cfg := "version: 1\nagents:\n  architect: {name: planner, model: m, read_only: true}\n  developer: {name: builder, model: m, read_only: false}\n  reviewer: {enabled: false}\n"
+	if err := os.WriteFile(filepath.Join(ws, "vibe.yaml"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := runCLI(t, "init", "--agents"); code != cli.ExitOK {
+		t.Fatalf("init --agents: exit %d\n%s", code, errOut)
+	}
+	for _, f := range []string{"planner.md", "builder.md", "code-reviewer.md"} {
+		raw, err := os.ReadFile(filepath.Join(ws, ".opencode", "agents", f))
+		if err != nil {
+			t.Fatalf("missing agent %s: %v", f, err)
+		}
+		if !strings.Contains(string(raw), "mode: primary") {
+			t.Fatalf("agent %s must declare mode: primary", f)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(ws, ".opencode", "agents", "architect.md")); !os.IsNotExist(err) {
+		t.Fatal("init --agents must write configured names, not canonical ones")
+	}
+}
+
+func TestInitAgentsForceOverwrites(t *testing.T) {
+	ws := t.TempDir()
+	chdir(t, ws)
+	if code, _, errOut := runCLI(t, "init"); code != cli.ExitOK {
+		t.Fatalf("init: exit %d\n%s", code, errOut)
+	}
+	arch := filepath.Join(ws, ".opencode", "agents", "architect.md")
+	if err := os.WriteFile(arch, []byte("custom"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := runCLI(t, "init", "--agents", "--force"); code != cli.ExitOK {
+		t.Fatalf("init --agents --force: exit %d\n%s", code, errOut)
+	}
+	raw, err := os.ReadFile(arch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) == "custom" {
+		t.Fatal("--force must overwrite an outdated scaffold")
 	}
 }
 

@@ -29,9 +29,8 @@ var agentDeveloper []byte
 //go:embed agents/code-reviewer.md
 var agentReviewer []byte
 
-// AgentDefinitions maps agent file names to their embedded content. The
-// keys are file names (not agent short names) to keep the on-disk
-// layout explicit; vibe.yaml maps roles to names separately.
+// AgentDefinitions maps canonical agent file names to their embedded
+// content. Used for fresh scaffolds, where nothing exists yet.
 func AgentDefinitions() map[string][]byte {
 	return map[string][]byte{
 		"architect.md":     agentArchitect,
@@ -40,18 +39,28 @@ func AgentDefinitions() map[string][]byte {
 	}
 }
 
-// writeMissingAgents creates .opencode/agents/<name>.md for every
-// embedded definition that does not already exist, and returns the
-// created file names in sorted order. Existing files are never
-// touched: a customized agent setup always wins over the scaffold.
-func writeMissingAgents(ws string) (created []string, err error) {
+// RoleContent maps engine roles to their embedded definitions, so
+// init --agents can write them under configured names.
+func RoleContent() map[string][]byte {
+	return map[string][]byte{
+		"architect":     agentArchitect,
+		"developer":     agentDeveloper,
+		"code-reviewer": agentReviewer,
+	}
+}
+
+// writeMissingAgents creates .opencode/agents/<file> for every entry,
+// skipping existing files unless force is set. force overwrites even
+// customized files: it exists only to refresh outdated scaffolds, so it
+// stays explicit and is never the default.
+func writeMissingAgents(ws string, files map[string][]byte, force bool) (created []string, err error) {
 	dir := filepath.Join(ws, ".opencode", "agents")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("create agents dir: %w", err)
 	}
-	for name, content := range AgentDefinitions() {
+	for name, content := range files {
 		path := filepath.Join(dir, name)
-		if _, serr := os.Stat(path); serr == nil {
+		if _, err := os.Stat(path); err == nil && !force {
 			continue
 		}
 		if err := os.WriteFile(path, content, 0o644); err != nil {

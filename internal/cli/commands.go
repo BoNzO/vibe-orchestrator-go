@@ -63,10 +63,11 @@ func loadConfig(configPath string) (ws string, cfg contracts.Config, absCfg stri
 // silent reset, so checked-in configuration cannot vanish.
 func (c *command) cmdInit(args []string) int {
 	var o globalOpts
-	var onlyAgents bool
+	var onlyAgents, forceAgents bool
 	if _, ok := c.parseFlags("init", "", args, func(fs *flag.FlagSet) {
 		c.globals(fs, &o)
-		fs.BoolVar(&onlyAgents, "agents", false, "write only missing .opencode/agents files (repair mode)")
+		fs.BoolVar(&onlyAgents, "agents", false, "write only .opencode/agents files (repair mode)")
+		fs.BoolVar(&forceAgents, "force", false, "with --agents: overwrite existing agent files")
 	}); !ok {
 		return ExitError
 	}
@@ -75,7 +76,7 @@ func (c *command) cmdInit(args []string) int {
 		return c.fail("workspace: %v", err)
 	}
 	if onlyAgents {
-		created, err := writeMissingAgents(ws)
+		created, err := writeMissingAgents(ws, resolveAgentFiles(ws, o.config), forceAgents)
 		if err != nil {
 			return c.fail("%v", err)
 		}
@@ -116,7 +117,7 @@ func (c *command) cmdInit(args []string) int {
 	// from .opencode/agents (see agents.go): without these definitions
 	// the CLI falls back to a default agent whose tool calls are
 	// denied, ending every run with terminal="tool-calls".
-	if created, err := writeMissingAgents(ws); err != nil {
+	if created, err := writeMissingAgents(ws, AgentDefinitions(), false); err != nil {
 		return c.fail("%v", err)
 	} else if len(created) > 0 {
 		fmt.Fprintf(c.out, "agents: created %d file(s) under .opencode/agents\n", len(created))
@@ -191,7 +192,7 @@ func (c *command) cmdDoctor(args []string) int {
 		if len(missing) > 0 {
 			checks = append(checks, doctorCheck{Name: "agents", Info: "missing .opencode/agents/" + strings.Join(missing, ", .opencode/agents/") + ": run `vibe init --agents`"})
 		} else if len(wrongMode) > 0 {
-			checks = append(checks, doctorCheck{Name: "agents", Info: "not primary, opencode run --agent falls back and its tools are denied: " + strings.Join(wrongMode, ", ") + " (needs `mode: primary`)"})
+			checks = append(checks, doctorCheck{Name: "agents", Info: "not primary, opencode run --agent falls back and its tools are denied: " + strings.Join(wrongMode, ", ") + " (refresh with `vibe init --agents --force` or fix the mode by hand)"})
 		} else {
 			checks = append(checks, doctorCheck{Name: "agents", OK: true, Info: "agent definitions present"})
 		}
@@ -238,6 +239,57 @@ func (c *command) cmdDoctor(args []string) int {
 		return ExitError
 	}
 	return ExitOK
+}
+
+// resolveAgentFiles maps engine roles to their on-disk .md filenames
+// from vibe.yaml, falling back to canonical names when the config is
+// missing, unreadable, or a role is unnamed. It parses names only, so
+// repair works even on a config that would not validate.
+func resolveAgentFiles(ws, configPath string) map[string][]byte {
+	canonical := map[string]string{
+		"architect": "architect.md", "developer": "developer.md", "code-reviewer": "code-reviewer.md",
+	}
+	if configPath == "" {
+		configPath = "vibe.yaml"
+	}
+	if !filepath.IsAbs(configPath) {
+		configPath = filepath.Join(ws, configPath)
+	}
+	names := map[string]string{}
+	if raw, err := os.ReadFile(configPath); err == nil {
+		var v struct {
+			Agents struct {
+				Architect struct {
+					Name string `yaml:"name"`
+				} `yaml:"architect"`
+				Developer struct {
+					Name string `yaml:"name"`
+				} `yaml:"developer"`
+				Reviewer struct {
+					Name string `yaml:"name"`
+				} `yaml:"reviewer"`
+			} `yaml:"agents"`
+		}
+		if err := yaml.Unmarshal(raw, &v); err == nil {
+			names = map[string]string{
+				"architect":     v.Agents.Architect.Name,
+				"developer":     v.Agents.Developer.Name,
+				"code-reviewer": v.Agents.Reviewer.Name,
+			}
+		}
+	}
+	content := RoleContent()
+	files := map[string][]byte{}
+	for role, body := range content {
+		name := names[role]
+		if name == "" {
+			name = canonical[role]
+		} else {
+			name += ".md"
+		}
+		files[name] = body
+	}
+	return files
 }
 
 // agentMode returns the mode declared in an agent definition's YAML
