@@ -40,6 +40,19 @@ make tools     # installa i linter pinnati richiesti dal gate
 make check     # il gate completo obbligatorio (deve essere verde)
 ```
 
+Scorciatoia per una prima prova su repo scratch — binario, workspace,
+baseline git, gate stub, init, modelli e doctor finale in un colpo solo
+(pianificazione ed esecuzione restano manuali):
+
+```bash
+./scripts/bootstrap-trial /tmp/vibe-trial \
+  --architect-model <id-economico> --developer-model <id-economico> --reviewer-model <id-economico> \
+  [--with-prd]
+```
+
+Senza `--with-prd` scrivi tu il PRD; in ogni caso un doctor verde alla
+fine significa che il trial può procedere alla sezione 5.
+
 ## 3. Inizializza un workspace
 
 Dentro il progetto su cui devono lavorare gli agenti:

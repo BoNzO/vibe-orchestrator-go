@@ -39,6 +39,19 @@ make tools     # installs the pinned linters the gate requires
 make check     # the full mandatory gate (must be green)
 ```
 
+Shortcut for a first trial on a scratch repo — binary, workspace, git
+baseline, stub gate, init, models and a final doctor check in one go
+(planning and running stay manual):
+
+```bash
+./scripts/bootstrap-trial /tmp/vibe-trial \
+  --architect-model <cheap-id> --developer-model <cheap-id> --reviewer-model <cheap-id> \
+  [--with-prd]
+```
+
+Without `--with-prd` you write the PRD yourself; either way a green
+doctor at the end means the trial can proceed to section 5.
+
 ## 3. Initialize a workspace
 
 Inside the project you want the agents to work on:
