@@ -177,3 +177,91 @@ func TestLogRedaction(t *testing.T) {
 		}
 	}
 }
+
+// Bootstrap is the first thing a newcomer runs on a real project: it
+// must be hermetic and either green or loud. The stub CLI stands in
+// for a real OpenCode install; XDG_STATE_HOME keeps the trial state
+// database out of the developer's real state dir.
+func TestBootstrapTrial(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go not installed")
+	}
+	binDir := t.TempDir()
+	stub := filepath.Join(binDir, "opencode")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\necho 1.18.34\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(target string, args ...string) (string, int) {
+		cmd := exec.Command(filepath.Join(root, "scripts", "bootstrap-trial"), append([]string{target}, args...)...)
+		cmd.Dir = root
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			return string(out), 0
+		}
+		if exit, ok := err.(*exec.ExitError); ok {
+			return string(out), exit.ExitCode()
+		}
+		t.Fatalf("bootstrap: %v\n%s", err, out)
+		return "", -1
+	}
+	mustContain := func(path, want string) {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("%s: missing %q:\n%s", path, want, raw)
+		}
+	}
+
+	target := filepath.Join(t.TempDir(), "trial")
+	out, code := run(target,
+		"--architect-model", "a/m", "--developer-model", "d/m", "--reviewer-model", "r/m",
+		"--with-prd")
+	if code != 0 {
+		t.Fatalf("bootstrap exit=%d:\n%s", code, out)
+	}
+	mustContain(filepath.Join(target, "vibe.yaml"), "model: a/m")
+	mustContain(filepath.Join(target, "vibe.yaml"), "model: d/m")
+	mustContain(filepath.Join(target, "vibe.yaml"), "model: r/m")
+	for _, p := range []string{".vibe", ".vibe/runs", "scripts/check", "prd.md"} {
+		if _, err := os.Stat(filepath.Join(target, p)); err != nil {
+			t.Fatalf("bootstrap: missing %s: %v", p, err)
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(target, "scripts", "check")); err != nil || fi.Mode().Perm()&0o111 == 0 {
+		t.Fatalf("bootstrap: scripts/check not executable: %v", err)
+	}
+	mustContain(filepath.Join(target, "prd.md"), "FR-01")
+	mustContain(filepath.Join(target, ".vibe", ".gitignore"), "*")
+	if !strings.Contains(out, "trial ready") {
+		t.Fatalf("bootstrap: no next-steps summary:\n%s", out)
+	}
+
+	// A second run on the same workspace must refuse, never overwrite.
+	if _, code := run(target,
+		"--architect-model", "a/m", "--developer-model", "d/m", "--reviewer-model", "r/m"); code == 0 {
+		t.Fatal("bootstrap: second run on an initialized workspace must fail")
+	}
+
+	// Without --with-prd no PRD is invented.
+	plain := filepath.Join(t.TempDir(), "plain")
+	if out, code := run(plain,
+		"--architect-model", "a/m", "--developer-model", "d/m", "--reviewer-model", "r/m"); code != 0 {
+		t.Fatalf("bootstrap without --with-prd exit=%d:\n%s", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(plain, "prd.md")); !os.IsNotExist(err) {
+		t.Fatal("bootstrap: prd.md must not exist without --with-prd")
+	}
+}
