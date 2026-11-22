@@ -39,18 +39,27 @@ make tools     # installs the pinned linters the gate requires
 make check     # the full mandatory gate (must be green)
 ```
 
-Shortcut for a first trial on a scratch repo — binary, workspace, git
-baseline, stub gate, init, models and a final doctor check in one go
-(planning and running stay manual):
+Shortcut for a new project from a name — directories, git repo,
+README, agent rules, PRD template, a real quality gate per stack, init,
+models and a final doctor check in one go (planning and running stay
+manual). Run it from anywhere; a bare name creates `./<name>` in the
+current directory:
 
 ```bash
-./scripts/bootstrap-trial /tmp/vibe-trial \
+/path/to/vibe-repo/scripts/new-project ~/progetti/my-app \
   --architect-model <cheap-id> --developer-model <cheap-id> --reviewer-model <cheap-id> \
-  [--with-prd]
+  [--stack go] [--with-prd]
 ```
 
-Without `--with-prd` you write the PRD yourself; either way a green
-doctor at the end means the trial can proceed to section 5.
+- `--stack` defaults to `go` (`go.mod`, `main.go` placeholder, gate
+  runs `go vet`/`build`/`test`); `node` and `python` generate their own
+  gate and manifest, `none` leaves a passing stub — say so explicitly,
+  and replace it before trusting a run.
+- Model IDs are validated against `opencode models` before anything is
+  written; a typo fails loudly instead of at plan time.
+- Without `--with-prd` you get a `prd.md` template (no requirement IDs,
+  so planning refuses until you write them); either way a green doctor
+  at the end means the project can proceed to section 5.
 
 ## 3. Initialize a workspace
 

@@ -40,18 +40,28 @@ make tools     # installa i linter pinnati richiesti dal gate
 make check     # il gate completo obbligatorio (deve essere verde)
 ```
 
-Scorciatoia per una prima prova su repo scratch — binario, workspace,
-baseline git, gate stub, init, modelli e doctor finale in un colpo solo
-(pianificazione ed esecuzione restano manuali):
+Scorciatoia per un nuovo progetto da un nome — directory, repo git,
+README, regole agente, template PRD, un gate di qualità reale per
+stack, init, modelli e doctor finale in un colpo solo
+(pianificazione ed esecuzione restano manuali). Si lancia da ovunque;
+un nome nudo crea `./<nome>` nella directory corrente:
 
 ```bash
-./scripts/bootstrap-trial /tmp/vibe-trial \
+/path/to/vibe-repo/scripts/new-project ~/progetti/my-app \
   --architect-model <id-economico> --developer-model <id-economico> --reviewer-model <id-economico> \
-  [--with-prd]
+  [--stack go] [--with-prd]
 ```
 
-Senza `--with-prd` scrivi tu il PRD; in ogni caso un doctor verde alla
-fine significa che il trial può procedere alla sezione 5.
+- `--stack` vale `go` di default (`go.mod`, placeholder `main.go`,
+  gate con `go vet`/`build`/`test`); `node` e `python` generano gate e
+  manifest propri, `none` lascia uno stub che passa — va detto
+  esplicitamente, e sostituito prima di fidarsi di una run.
+- Gli ID modello sono validati contro `opencode models` prima di
+  scrivere qualsiasi cosa; un refuso fallisce subito, non al plan.
+- Senza `--with-prd` ottieni un template di `prd.md` (senza ID
+  requisito, quindi il plan rifiuta finché non li scrivi); in ogni
+  caso un doctor verde alla fine significa che il progetto può
+  procedere alla sezione 5.
 
 ## 3. Inizializza un workspace
 

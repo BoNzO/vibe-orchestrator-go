@@ -1,0 +1,372 @@
+#!/bin/sh
+# Scaffold a ready project workspace from a name: directories, git repo,
+# README, agent rules, PRD template, a real quality gate per stack, vibe
+# init, model wiring and a final doctor check. Planning and running stay
+# manual: they need human decisions, so the script stops at a green
+# doctor and prints the next commands instead of executing them.
+#
+# Usage: scripts/new-project PATH|NAME [--stack go|node|python|none] --architect-model ID --developer-model ID --reviewer-model ID [--with-prd] [--vibe-bin PATH]
+set -eu
+# The repo root is where the vibe binary is built from. It is resolved
+# in a subshell so the caller's working directory — and with it any
+# relative PATH|NAME — is never disturbed.
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+usage() {
+	echo "usage: scripts/new-project PATH|NAME [--stack go|node|python|none] --architect-model ID --developer-model ID --reviewer-model ID [--with-prd] [--vibe-bin PATH]"
+	exit "${1:-2}"
+}
+
+TARGET=""
+STACK="go"
+ARCHITECT_MODEL=""
+DEVELOPER_MODEL=""
+REVIEWER_MODEL=""
+WITH_PRD=0
+VIBE_BIN=""
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--architect-model|--developer-model|--reviewer-model|--vibe-bin|--stack)
+			if [ $# -lt 2 ]; then
+				echo "new-project: $1 needs a value" >&2
+				exit 2
+			fi
+			case "$1" in
+				--architect-model) ARCHITECT_MODEL="$2" ;;
+				--developer-model) DEVELOPER_MODEL="$2" ;;
+				--reviewer-model) REVIEWER_MODEL="$2" ;;
+				--stack) STACK="$2" ;;
+				--vibe-bin) VIBE_BIN="$2" ;;
+			esac
+			shift 2
+			;;
+		--with-prd)
+			WITH_PRD=1
+			shift
+			;;
+		-h|--help)
+			usage 0
+			;;
+		--*)
+			echo "new-project: unknown flag $1" >&2
+			exit 2
+			;;
+		*)
+			if [ -n "$TARGET" ]; then
+				echo "new-project: only one PATH|NAME" >&2
+				exit 2
+			fi
+			TARGET="$1"
+			shift
+			;;
+	esac
+done
+
+[ -n "$TARGET" ] || usage
+[ -n "$ARCHITECT_MODEL" ] || { echo "new-project: --architect-model is required" >&2; exit 2; }
+[ -n "$DEVELOPER_MODEL" ] || { echo "new-project: --developer-model is required" >&2; exit 2; }
+[ -n "$REVIEWER_MODEL" ] || { echo "new-project: --reviewer-model is required" >&2; exit 2; }
+case "$STACK" in
+	go|node|python|none) ;;
+	*) echo "new-project: --stack must be go, node, python or none" >&2; exit 2 ;;
+esac
+
+command -v go >/dev/null 2>&1 || { echo "new-project: go not found (https://go.dev/dl/)" >&2; exit 1; }
+command -v git >/dev/null 2>&1 || { echo "new-project: git not found" >&2; exit 1; }
+case "$STACK" in
+	node) command -v node >/dev/null 2>&1 || { echo "new-project: node not found but --stack node was requested" >&2; exit 1; } ;;
+	python) command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1 || { echo "new-project: no python3/python found but --stack python was requested" >&2; exit 1; } ;;
+esac
+command -v opencode >/dev/null 2>&1 || { echo "new-project: opencode not found on PATH" >&2; exit 1; }
+
+# A name safe for go.mod, package.json and markdown headers.
+PROJECT="$(basename "$TARGET" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._~-]/-/g; s/^[-.]*//')"
+if [ -z "$PROJECT" ]; then
+	echo "new-project: cannot derive a project name from $TARGET" >&2
+	exit 2
+fi
+
+# Temporary files only: the workspace keeps just project files.
+VIBE_TMPBIN=""
+MODELS_LIST=""
+cleanup() {
+	[ -n "$VIBE_TMPBIN" ] && rm -f "$VIBE_TMPBIN"
+	[ -n "$MODELS_LIST" ] && rm -f "$MODELS_LIST"
+	return 0
+}
+trap cleanup EXIT
+
+# Every model ID must exist in `opencode models`: a typo would only
+# surface at plan time, after the scaffolding is done. Match on the
+# first whitespace-delimited token of each line.
+MODELS_LIST="$(mktemp /tmp/vibe-models.XXXXXX)"
+if ! opencode models >"$MODELS_LIST" 2>/dev/null; then
+	echo "new-project: cannot list models with 'opencode models': check 'opencode auth login' and retry" >&2
+	exit 1
+fi
+check_model() {
+	awk -v want="$1" '$1 == want { found=1 } END { exit !found }' "$MODELS_LIST" || {
+		echo "new-project: unknown model '$1': pick one of" >&2
+		cat "$MODELS_LIST" >&2
+		exit 1
+	}
+}
+check_model "$ARCHITECT_MODEL"
+check_model "$DEVELOPER_MODEL"
+check_model "$REVIEWER_MODEL"
+
+# Never touch a non-empty directory: the scaffold owns everything it
+# writes. An empty directory (or a missing one) is fine.
+if [ -e "$TARGET" ]; then
+	if [ "$(ls -A "$TARGET")" != "" ]; then
+		echo "new-project: $TARGET exists and is not empty: will not overwrite" >&2
+		exit 1
+	fi
+else
+	mkdir -p "$TARGET"
+fi
+
+# A fresh repo gets a baseline commit at the end, so the first agent
+# diff is reviewable (with an inline identity that never touches the
+# user's git config); existing history is left alone.
+FRESH_REPO=0
+if [ ! -d "$TARGET/.git" ]; then
+	git -c init.defaultBranch=master -C "$TARGET" init -q
+	FRESH_REPO=1
+fi
+
+# Root ignores: only build artifacts. .vibe/ is ignored by the file
+# `vibe init` writes inside it, so it needs no entry here.
+case "$STACK" in
+	go) printf '/vibe\n/dist\n*.test\n*.out\ncoverage.out\n' > "$TARGET/.gitignore" ;;
+	node) printf 'node_modules/\n/vibe\n/dist\n' > "$TARGET/.gitignore" ;;
+	python) printf '__pycache__/\n*.py[cod]\n/vibe\n/dist\n' > "$TARGET/.gitignore" ;;
+	none) printf '/vibe\n' > "$TARGET/.gitignore" ;;
+esac
+
+# The engine runs this gate after every attempt and as the final gate.
+# Each stack gets a real gate that is green on the fresh scaffold, so
+# the first attempt never blocks on a gate the scaffold itself broke.
+case "$STACK" in
+	go)
+		(cd "$TARGET" && go mod init "$PROJECT" >/dev/null)
+		# vet and test need at least one package to be green: this
+		# placeholder is baseline scaffolding, the first planned task
+		# replaces it with real code.
+		cat > "$TARGET/main.go" <<'EOF'
+// Package main is the project entry point: the first planned task
+// replaces this placeholder with real code.
+package main
+
+func main() {}
+EOF
+		mkdir -p "$TARGET/scripts"
+		cat > "$TARGET/scripts/check" <<'EOF'
+#!/bin/sh
+# Project quality gate (--stack go): the engine runs this after every
+# attempt and as the final gate. Strengthen it, never weaken it.
+set -eu
+go vet ./...
+go build ./...
+go test ./...
+EOF
+		;;
+	node)
+		mkdir -p "$TARGET/scripts"
+		cat > "$TARGET/package.json" <<EOF
+{
+  "name": "$PROJECT",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  }
+}
+EOF
+		cat > "$TARGET/scripts/check" <<'EOF'
+#!/bin/sh
+# Project quality gate (--stack node): the engine runs this after every
+# attempt and as the final gate. Strengthen it, never weaken it.
+set -eu
+node --test
+EOF
+		;;
+	python)
+		mkdir -p "$TARGET/scripts"
+		cat > "$TARGET/scripts/check" <<'EOF'
+#!/bin/sh
+# Project quality gate (--stack python): the engine runs this after every
+# attempt and as the final gate. Strengthen it, never weaken it.
+set -eu
+if command -v python3 >/dev/null 2>&1; then
+	python3 -m compileall -q .
+else
+	python -m compileall -q .
+fi
+EOF
+		;;
+	none)
+		mkdir -p "$TARGET/scripts"
+		cat > "$TARGET/scripts/check" <<'EOF'
+#!/bin/sh
+# Stub quality gate (--stack none): it always passes. Replace it with
+# the project's real checks (tests, lint, build) before trusting a run.
+exit 0
+EOF
+		;;
+esac
+chmod +x "$TARGET/scripts/check"
+
+# Project rules the developer agent reads. Short and concrete: stack,
+# gate, and where the requirements live.
+case "$STACK" in
+	go) STACK_LINE="- Go: \`go build ./...\`, \`go vet ./...\`, \`go test ./...\`" ;;
+	node) STACK_LINE="- Node: \`npm test\` (\`node --test\`)" ;;
+	python) STACK_LINE="- Python: \`python3 -m compileall -q .\`" ;;
+	none) STACK_LINE="- No stack checks yet: the gate is a stub, see scripts/check." ;;
+esac
+cat > "$TARGET/AGENTS.md" <<'EOF'
+# __PROJECT__ — Agent Instructions (canonical, English)
+
+> Precedence: this file wins over global instructions, except safety and
+> truthfulness rules.
+
+## Stack
+
+__STACK_LINE__
+- The only green is the gate: `./scripts/check` must pass before any
+  work is reported done.
+
+## Workflow
+
+- `prd.md` is the contract: cover exactly its requirement IDs.
+- KISS: the simplest thing that works. Short functions, no clever tricks.
+EOF
+sed -e "s/__PROJECT__/$PROJECT/" -e "s|__STACK_LINE__|$STACK_LINE|" "$TARGET/AGENTS.md" > "$TARGET/AGENTS.md.tmp" && mv "$TARGET/AGENTS.md.tmp" "$TARGET/AGENTS.md"
+
+cat > "$TARGET/README.md" <<'EOF'
+# __PROJECT__
+
+A vibe-managed project: an architect (X) turns the PRD into a plan, a
+developer (Y) implements it behind quality gates, and reviewers (R+X)
+judge every attempt before anything is approved.
+
+## Workflow
+
+1. Write the requirements in `prd.md`.
+2. `vibe plan --prd prd.md --run r1` (exit 2 means an approval is pending)
+3. `vibe tasks --run r1` — inspect before approving
+4. `vibe approve --approval <id>`
+5. `vibe run --run r1`
+6. `vibe serve` — dashboard at http://127.0.0.1:8787
+
+## Quality gate
+
+`scripts/check` runs after every attempt and as the final gate.
+EOF
+sed -e "s/__PROJECT__/$PROJECT/" "$TARGET/README.md" > "$TARGET/README.md.tmp" && mv "$TARGET/README.md.tmp" "$TARGET/README.md"
+if [ "$STACK" = "none" ]; then
+	cat >> "$TARGET/README.md" <<'EOF'
+It is a stub (always passes): replace it with the project's real
+checks (tests, lint, build) before trusting a run.
+EOF
+fi
+
+# Build the binary from this repo so the project always runs the
+# checked out version. A prebuilt binary can be injected for tests.
+if [ -z "$VIBE_BIN" ]; then
+	VIBE_TMPBIN="$(mktemp /tmp/vibe-new-project.XXXXXX)"
+	VIBE_BIN="$VIBE_TMPBIN"
+	if ! (cd "$REPO_ROOT" && go build -o "$VIBE_BIN" ./cmd/vibe); then
+		echo "new-project: go build failed" >&2
+		exit 1
+	fi
+fi
+if [ ! -x "$VIBE_BIN" ]; then
+	echo "new-project: not executable: $VIBE_BIN" >&2
+	exit 1
+fi
+
+# init owns vibe.yaml and .vibe/: it refuses to overwrite either.
+if ! (cd "$TARGET" && "$VIBE_BIN" init); then
+	echo "new-project: vibe init failed" >&2
+	exit 1
+fi
+
+# Replace exactly the three model placeholders; anything else means the
+# embedded example changed shape and the script must be updated, not
+# guessed around.
+set_model() {
+	if [ "$(grep -c "model: $1" "$TARGET/vibe.yaml" || true)" != "1" ]; then
+		echo "new-project: expected exactly one 'model: $1' in vibe.yaml" >&2
+		exit 1
+	fi
+	sed "s|model: $1|model: $2|" "$TARGET/vibe.yaml" > "$TARGET/vibe.yaml.tmp" && mv "$TARGET/vibe.yaml.tmp" "$TARGET/vibe.yaml"
+}
+set_model "provider/model-x" "$ARCHITECT_MODEL"
+set_model "provider/model-y" "$DEVELOPER_MODEL"
+set_model "provider/model-r" "$REVIEWER_MODEL"
+if grep -q "provider/model-" "$TARGET/vibe.yaml"; then
+	echo "new-project: a model placeholder survived model wiring" >&2
+	exit 1
+fi
+
+# A template PRD carries no requirement IDs on purpose: the plan
+# refuses until real requirements are written. --with-prd writes a
+# runnable sample instead.
+if [ "$WITH_PRD" -eq 1 ]; then
+	cat > "$TARGET/prd.md" <<'EOF'
+| FR-01 | P0 | Add a file greeting.txt containing one line "hello" | greeting.txt exists with one line |
+EOF
+else
+	cat > "$TARGET/prd.md" <<'EOF'
+# PRD
+
+<!-- TODO: replace with real requirements.
+The requirements table is normative: the first cell of each row is the
+requirement ID, and the plan must cover exactly these IDs — no more,
+no less.
+
+Rules (enforced before any agent runs):
+- IDs look like FR-01 or NFR-12 (two or more digits; FR-NN below is an
+  illustration, not an ID).
+- Do not mix schemes (FR- next to NFR- is refused).
+
+Example row:
+| FR-NN | P0 | What to build | How acceptance is verified |
+-->
+EOF
+fi
+
+if [ "$FRESH_REPO" -eq 1 ] && ! git -C "$TARGET" rev-parse --verify --quiet HEAD >/dev/null; then
+	git -C "$TARGET" add -A
+	if [ -n "$(git -C "$TARGET" status --porcelain)" ]; then
+		git -C "$TARGET" -c user.email=new-project@example.invalid -c user.name=new-project commit -qm "new project baseline"
+	fi
+fi
+
+# Doctor is the arbiter: a green doctor means the project can proceed
+# to plan/approve/run. Anything red stops here with the checks as output.
+if ! (cd "$TARGET" && "$VIBE_BIN" doctor); then
+	echo "new-project: doctor is red: fix the checks above, then continue manually" >&2
+	exit 1
+fi
+
+echo "new project ready in $TARGET"
+echo "  cd $TARGET"
+if [ "$WITH_PRD" -eq 1 ]; then
+	echo "  vibe plan --prd prd.md --run r1"
+else
+	echo "  write the requirements in prd.md, then: vibe plan --prd prd.md --run r1"
+fi
+echo "  vibe tasks --run r1   # inspect before approving"
+echo "  vibe approve --approval <id>"
+echo "  vibe run --run r1"
+echo "models: architect=$ARCHITECT_MODEL developer=$DEVELOPER_MODEL reviewer=$REVIEWER_MODEL (edit vibe.yaml to change)"
+case "$STACK" in
+	none) echo "gate: $TARGET/scripts/check is a stub: replace it with the project's real checks" ;;
+	go) echo "gate: $TARGET/scripts/check runs go vet/build/test" ;;
+	node) echo "gate: $TARGET/scripts/check runs node --test" ;;
+	python) echo "gate: $TARGET/scripts/check compiles all python files" ;;
+esac

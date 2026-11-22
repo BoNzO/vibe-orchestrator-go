@@ -178,11 +178,12 @@ func TestLogRedaction(t *testing.T) {
 	}
 }
 
-// Bootstrap is the first thing a newcomer runs on a real project: it
+// NewProject is the first thing a newcomer runs on a real project: it
 // must be hermetic and either green or loud. The stub CLI stands in
-// for a real OpenCode install; XDG_STATE_HOME keeps the trial state
-// database out of the developer's real state dir.
-func TestBootstrapTrial(t *testing.T) {
+// for a real OpenCode install (version probe and model list);
+// XDG_STATE_HOME keeps the scaffolded state database out of the
+// developer's real state dir.
+func TestNewProject(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -191,7 +192,8 @@ func TestBootstrapTrial(t *testing.T) {
 	}
 	binDir := t.TempDir()
 	stub := filepath.Join(binDir, "opencode")
-	if err := os.WriteFile(stub, []byte("#!/bin/sh\necho 1.18.34\n"), 0o755); err != nil {
+	stubSrc := "#!/bin/sh\nif [ \"${1:-}\" = \"models\" ]; then\n  printf 'opencode/alpha\\nopencode/beta\\nopencode/gamma\\n'\nelse\n  echo 1.18.34\nfi\n"
+	if err := os.WriteFile(stub, []byte(stubSrc), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -201,9 +203,9 @@ func TestBootstrapTrial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := func(target string, args ...string) (string, int) {
-		cmd := exec.Command(filepath.Join(root, "scripts", "bootstrap-trial"), append([]string{target}, args...)...)
-		cmd.Dir = root
+	runIn := func(dir, target string, args ...string) (string, int) {
+		cmd := exec.Command(filepath.Join(root, "scripts", "new-project"), append([]string{target}, args...)...)
+		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
 		if err == nil {
 			return string(out), 0
@@ -211,7 +213,7 @@ func TestBootstrapTrial(t *testing.T) {
 		if exit, ok := err.(*exec.ExitError); ok {
 			return string(out), exit.ExitCode()
 		}
-		t.Fatalf("bootstrap: %v\n%s", err, out)
+		t.Fatalf("new-project: %v\n%s", err, out)
 		return "", -1
 	}
 	mustContain := func(path, want string) {
@@ -224,44 +226,156 @@ func TestBootstrapTrial(t *testing.T) {
 			t.Fatalf("%s: missing %q:\n%s", path, want, raw)
 		}
 	}
-
-	target := filepath.Join(t.TempDir(), "trial")
-	out, code := run(target,
-		"--architect-model", "a/m", "--developer-model", "d/m", "--reviewer-model", "r/m",
-		"--with-prd")
-	if code != 0 {
-		t.Fatalf("bootstrap exit=%d:\n%s", code, out)
-	}
-	mustContain(filepath.Join(target, "vibe.yaml"), "model: a/m")
-	mustContain(filepath.Join(target, "vibe.yaml"), "model: d/m")
-	mustContain(filepath.Join(target, "vibe.yaml"), "model: r/m")
-	for _, p := range []string{".vibe", ".vibe/runs", "scripts/check", "prd.md"} {
-		if _, err := os.Stat(filepath.Join(target, p)); err != nil {
-			t.Fatalf("bootstrap: missing %s: %v", p, err)
+	mustAbsent := func(path string) {
+		t.Helper()
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("new-project: %s must not exist", path)
 		}
 	}
-	if fi, err := os.Stat(filepath.Join(target, "scripts", "check")); err != nil || fi.Mode().Perm()&0o111 == 0 {
-		t.Fatalf("bootstrap: scripts/check not executable: %v", err)
-	}
-	mustContain(filepath.Join(target, "prd.md"), "FR-01")
-	mustContain(filepath.Join(target, ".vibe", ".gitignore"), "*")
-	if !strings.Contains(out, "trial ready") {
-		t.Fatalf("bootstrap: no next-steps summary:\n%s", out)
-	}
+	models := []string{"--architect-model", "opencode/alpha", "--developer-model", "opencode/beta", "--reviewer-model", "opencode/gamma"}
+
+	t.Run("go scaffold with sample PRD", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "trial")
+		out, code := runIn(root, target, append(models, "--with-prd")...)
+		if code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		mustContain(filepath.Join(target, "vibe.yaml"), "model: opencode/alpha")
+		mustContain(filepath.Join(target, "vibe.yaml"), "model: opencode/beta")
+		mustContain(filepath.Join(target, "vibe.yaml"), "model: opencode/gamma")
+		for _, p := range []string{".vibe", ".vibe/runs", "scripts/check", "prd.md",
+			"README.md", "AGENTS.md", ".gitignore", "go.mod", "main.go"} {
+			if _, err := os.Stat(filepath.Join(target, p)); err != nil {
+				t.Fatalf("new-project: missing %s: %v", p, err)
+			}
+		}
+		if fi, err := os.Stat(filepath.Join(target, "scripts", "check")); err != nil || fi.Mode().Perm()&0o111 == 0 {
+			t.Fatalf("new-project: scripts/check not executable: %v", err)
+		}
+		// The gate must be green on the fresh scaffold, or the first
+		// attempt would block on a gate the scaffold itself broke.
+		gate := exec.Command("sh", "scripts/check")
+		gate.Dir = target
+		if out, err := gate.CombinedOutput(); err != nil {
+			t.Fatalf("new-project: fresh gate is red:\n%s", out)
+		}
+		mustContain(filepath.Join(target, "prd.md"), "| FR-01 |")
+		mustContain(filepath.Join(target, "README.md"), "# trial")
+		mustContain(filepath.Join(target, "AGENTS.md"), "Precedence")
+		mustContain(filepath.Join(target, ".vibe", ".gitignore"), "*")
+		if !strings.Contains(out, "ready in") {
+			t.Fatalf("new-project: no next-steps summary:\n%s", out)
+		}
+		rev := exec.Command("git", "-C", target, "rev-parse", "--verify", "--quiet", "HEAD")
+		if out, err := rev.CombinedOutput(); err != nil {
+			t.Fatalf("new-project: no baseline commit:\n%s", out)
+		}
+	})
+
+	t.Run("bare name resolves in caller directory", func(t *testing.T) {
+		cwd := t.TempDir()
+		if out, code := runIn(cwd, "my-app", models...); code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		if _, err := os.Stat(filepath.Join(cwd, "my-app", "vibe.yaml")); err != nil {
+			t.Fatalf("new-project: bare name not created in caller dir: %v", err)
+		}
+		mustAbsent(filepath.Join(root, "my-app"))
+	})
+
+	t.Run("template PRD without --with-prd", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "plain")
+		if out, code := runIn(root, target, models...); code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		mustContain(filepath.Join(target, "prd.md"), "TODO")
+		if raw, err := os.ReadFile(filepath.Join(target, "prd.md")); err != nil {
+			t.Fatal(err)
+		} else if strings.Contains(string(raw), "| FR-01 |") {
+			t.Fatal("new-project: template PRD must not contain a runnable requirement row")
+		}
+	})
+
+	t.Run("stack none warns", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "plain-none")
+		out, code := runIn(root, target, append(models, "--stack", "none")...)
+		if code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		if !strings.Contains(out, "stub") {
+			t.Fatalf("new-project: --stack none must warn about the stub gate:\n%s", out)
+		}
+		mustContain(filepath.Join(target, "README.md"), "stub")
+	})
+
+	t.Run("unknown stack rejected", func(t *testing.T) {
+		if out, code := runIn(root, filepath.Join(t.TempDir(), "bogus"), append(models, "--stack", "bogus")...); code == 0 {
+			t.Fatalf("new-project: unknown --stack must fail:\n%s", out)
+		}
+	})
+
+	t.Run("unknown model refused with the available list", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "bad-model")
+		bad := []string{"--architect-model", "nope/x", "--developer-model", "opencode/beta", "--reviewer-model", "opencode/gamma"}
+		out, code := runIn(root, target, bad...)
+		if code == 0 {
+			t.Fatalf("new-project: unknown model must fail:\n%s", out)
+		}
+		if !strings.Contains(out, "unknown model") || !strings.Contains(out, "opencode/alpha") {
+			t.Fatalf("new-project: must name the bad model and list available ones:\n%s", out)
+		}
+		mustAbsent(filepath.Join(target, "vibe.yaml"))
+	})
+
+	t.Run("non-empty target refused", func(t *testing.T) {
+		target := t.TempDir()
+		if err := os.WriteFile(filepath.Join(target, "mine.txt"), []byte("mine"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, code := runIn(root, target, models...); code == 0 {
+			t.Fatalf("new-project: non-empty target must fail:\n%s", out)
+		}
+		mustAbsent(filepath.Join(target, "vibe.yaml"))
+	})
 
 	// A second run on the same workspace must refuse, never overwrite.
-	if _, code := run(target,
-		"--architect-model", "a/m", "--developer-model", "d/m", "--reviewer-model", "r/m"); code == 0 {
-		t.Fatal("bootstrap: second run on an initialized workspace must fail")
+	t.Run("second run refused", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "twice")
+		if out, code := runIn(root, target, models...); code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		if out, code := runIn(root, target, models...); code == 0 {
+			t.Fatalf("new-project: second run on an initialized workspace must fail:\n%s", out)
+		}
+	})
+
+	if _, err := exec.LookPath("node"); err == nil {
+		t.Run("node scaffold", func(t *testing.T) {
+			target := filepath.Join(t.TempDir(), "node-app")
+			if out, code := runIn(root, target, append(models, "--stack", "node")...); code != 0 {
+				t.Fatalf("new-project exit=%d:\n%s", code, out)
+			}
+			mustContain(filepath.Join(target, "package.json"), `"name": "node-app"`)
+			gate := exec.Command("sh", "scripts/check")
+			gate.Dir = target
+			if out, err := gate.CombinedOutput(); err != nil {
+				t.Fatalf("new-project: fresh node gate is red:\n%s", out)
+			}
+		})
 	}
 
-	// Without --with-prd no PRD is invented.
-	plain := filepath.Join(t.TempDir(), "plain")
-	if out, code := run(plain,
-		"--architect-model", "a/m", "--developer-model", "d/m", "--reviewer-model", "r/m"); code != 0 {
-		t.Fatalf("bootstrap without --with-prd exit=%d:\n%s", code, out)
-	}
-	if _, err := os.Stat(filepath.Join(plain, "prd.md")); !os.IsNotExist(err) {
-		t.Fatal("bootstrap: prd.md must not exist without --with-prd")
+	if _, err := exec.LookPath("python3"); err == nil {
+		t.Run("python scaffold", func(t *testing.T) {
+			target := filepath.Join(t.TempDir(), "py-app")
+			if out, code := runIn(root, target, append(models, "--stack", "python")...); code != 0 {
+				t.Fatalf("new-project exit=%d:\n%s", code, out)
+			}
+			mustContain(filepath.Join(target, "scripts", "check"), "compileall")
+			gate := exec.Command("sh", "scripts/check")
+			gate.Dir = target
+			if out, err := gate.CombinedOutput(); err != nil {
+				t.Fatalf("new-project: fresh python gate is red:\n%s", out)
+			}
+		})
 	}
 }
