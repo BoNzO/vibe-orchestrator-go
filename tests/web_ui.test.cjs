@@ -299,3 +299,46 @@ test("agent log caps rows and loads the prompt panel", async () => {
   assert.match(ui.elements.get("prompt-panel").textContent, /PROMPT-BODY/);
   assert.equal(ui.elements.get("prompt-panel").hidden, false);
 });
+
+function reportReady(id) {
+  const r = report(id);
+  r.status = "awaiting_plan_approval";
+  r.plan_version = 1;
+  r.tasks = [{ id: "t1", status: "pending", attempts: 0, last_verdict: null, gate_green: null }];
+  r.requirements = [{ id: "FR-01", covered_by: ["t1"] }];
+  r.pending_approvals = [{ id: "ap-1", kind: "plan_approval", risk: "scope", expires_at: "tomorrow" }];
+  return r;
+}
+
+test("state events refresh the run report without wiping the log", async () => {
+  let planReady = false;
+  const requests = [];
+  const ui = dashboard("#/runs/r9", (url, options) => {
+    requests.push({ url, options });
+    if (url === "/api/v1/runs/r9" && !options?.method) {
+      return Promise.resolve({ ok: true, json: async () => (planReady ? reportReady("r9") : report("r9")) });
+    }
+    return Promise.resolve({ ok: true, json: async () => [] });
+  });
+  await ui.start();
+  await ui.route();
+  assert.equal(ui.elements.get("tasks").children.length, 0);
+  assert.equal(ui.elements.get("approvals").textContent, "No pending approvals.");
+  const gets = () => requests.filter((r) => r.url === "/api/v1/runs/r9" && !r.options?.method).length;
+  const baseline = gets();
+  vm.runInContext(`addEvent({id:1, type:"run.agent_started", task_id:"", payload_json:'{"agent":"architect","model":"m"}'})`, ui.context);
+  vm.runInContext(`addEvent({id:2, type:"agent.tool", task_id:"", payload_json:'{"tool":"read","target":"a.md","status":"completed"}'})`, ui.context);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(gets(), baseline);
+  planReady = true;
+  vm.runInContext(`addEvent({id:3, type:"run.plan_ready", task_id:"", payload_json:'{"plan_version_id":"pv-1"}'})`, ui.context);
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(gets(), baseline + 1);
+  assert.equal(ui.elements.get("tasks").children.length, 1);
+  const approvals = ui.elements.get("approvals").children.map((d) => d.textContent).join(" ");
+  assert.match(approvals, /ap-1/);
+  const lines = ui.elements.get("events").children.map((li) => li.textContent);
+  assert.ok(lines.some((l) => l.includes("architect") && l.includes("agent")));
+  assert.ok(lines.some((l) => l.includes("plan ready")));
+});

@@ -2,7 +2,7 @@
 // Same-origin dashboard: no CDN, no external requests. Mutations send
 // the bearer token from session storage; reads need no auth.
 const $ = (id) => document.getElementById(id);
-const state = { run: null, routeVersion: 0, lastEvent: 0, source: null, pollTimer: null, pendingId: null, creating: null };
+const state = { run: null, routeVersion: 0, lastEvent: 0, source: null, pollTimer: null, pendingId: null, creating: null, refreshing: false, refreshAgain: false };
 
 function token() { return sessionStorage.getItem("vibe-token") || ""; }
 $("toggle-token").addEventListener("click", () => {
@@ -67,6 +67,40 @@ function esc(s) { return String(s); }
 async function loadRun(id, version) {
   const rep = await api("/api/v1/runs/" + encodeURIComponent(id));
   if (version !== state.routeVersion) return;
+  renderRun(rep);
+  state.lastEvent = 0;
+  $("events").textContent = "";
+  $("btn-pause").disabled = false;
+  $("btn-hold").disabled = false;
+  $("btn-resume").disabled = false;
+  startStream(id);
+}
+
+// refreshRun re-renders the report without touching the event log or
+// the stream. The live-create page loads during planning (no tasks,
+// no approvals yet); state-changing events then refresh the panels
+// instead of leaving them empty forever.
+async function refreshRun() {
+  if (state.refreshing) { state.refreshAgain = true; return; }
+  state.refreshing = true;
+  try {
+    do {
+      state.refreshAgain = false;
+      const m = location.hash.match(/^#\/runs\/(.+)$/);
+      if (!m) return;
+      let id;
+      try { id = decodeURIComponent(m[1]); } catch (e) { return; }
+      const version = state.routeVersion;
+      const rep = await api("/api/v1/runs/" + encodeURIComponent(id));
+      if (version !== state.routeVersion) return;
+      if (state.run && state.run.run_id !== rep.run_id) return;
+      renderRun(rep);
+    } while (state.refreshAgain);
+  } catch (e) { /* keep tailing; the stream will retry */ }
+  finally { state.refreshing = false; }
+}
+
+function renderRun(rep) {
   state.run = rep;
   $("run-title").textContent = "Run " + rep.run_id;
   $("run-meta").textContent = rep.status + " · plan v" + rep.plan_version + " · PRD " + rep.prd_hash + " · events " + rep.events;
@@ -122,12 +156,6 @@ async function loadRun(id, version) {
       " · cost " + b.cost
     : "No budget row yet.";
   $("settings").textContent = "Loopback-only dashboard. Mutations require the API token and a same-origin request. No data leaves this host.";
-  state.lastEvent = 0;
-  $("events").textContent = "";
-  $("btn-pause").disabled = false;
-  $("btn-hold").disabled = false;
-  $("btn-resume").disabled = false;
-  startStream(id);
 }
 
 function activeRunID() {
@@ -206,6 +234,10 @@ function logLine(e) {
       return "▶ agent " + (payload.agent || "") + " (" + (payload.model || "") + ")";
     case "run.agent_finished":
       return "■ agent " + (payload.agent || "") + " " + (payload.terminal || "") + " " + (payload.duration_ms || "?") + "ms";
+    case "run.plan_ready":
+      return "✔ plan ready — decide the pending approval in Approvals below";
+    case "run.blocked":
+      return "■ blocked — " + (payload.reason || e.payload_json);
     default:
       return "#" + e.id + " " + e.type + " " + (e.task_id || "") + " " + e.payload_json;
   }
@@ -220,6 +252,16 @@ function logClass(e) {
   }
   if (e.type === "agent.error" || e.type === "run.blocked") return "agent-err";
   return "";
+}
+
+// isStateEvent decides whether an event carries a run-state change that
+// the report must reflect. High-frequency agent activity (tool calls,
+// model text, errors, truncation) and informational markers (prompt,
+// agent lifecycle) never trigger a refetch: the state event that follows
+// them always does.
+function isStateEvent(type) {
+  return !type.startsWith("agent.") && type !== "run.prompt" &&
+    type !== "run.agent_started" && type !== "run.agent_finished";
 }
 
 function addEvent(e) {
@@ -237,10 +279,15 @@ function addEvent(e) {
   }
   // The detail page can open before the run row exists (live create):
   // the first delivered event proves it does, so load it once.
+  // Afterwards, state-changing events refresh the report in place so
+  // tasks and approvals appear without wiping the log; high-frequency
+  // agent activity never triggers a refetch.
   if (state.pendingId) {
     const id = state.pendingId;
     state.pendingId = null;
     loadRun(id, state.routeVersion).catch(() => { /* the run vanished; the events tell the story */ });
+  } else if (isStateEvent(e.type)) {
+    refreshRun();
   }
 }
 
@@ -359,10 +406,14 @@ $("btn-create-run").addEventListener("click", async () => {
       alert("create run failed: " + e.message);
       location.hash = "#/";
       await route();
+      return;
     }
   } finally {
     if (state.creating === id) state.creating = null;
   }
+  // Safety net: if the state event arrived before the stream opened,
+  // the POST response is the freshest signal we have.
+  await refreshRun();
 });
 
 async function route() {
