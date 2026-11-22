@@ -26,7 +26,7 @@ func jsonUnmarshal(data []byte, v any) error {
 
 const plannerPRD = "| FR-01 | Guided setup | init and doctor pass |\n| FR-02 | Snapshots | hash recorded |\n"
 
-const plannerPlan = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"Guided setup","acceptance_criteria":"init green"},{"id":"FR-02","text":"Snapshots","acceptance_criteria":"hash stored"}],"tasks":[{"id":"t1","title":"Setup","description":"Set up","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["doctor green"],"expected_files":["vibe.yaml"],"verification":["vibe doctor"]},{"id":"t2","title":"Snapshot","description":"Snapshot PRD","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["hash stored"],"expected_files":["docs/plan.md"],"verification":["vibe status"]}],"risks":[],"open_questions":[]}`
+const plannerPlan = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"Guided setup","acceptance_criteria":"init green"},{"id":"FR-02","text":"Snapshots","acceptance_criteria":"hash stored"}],"tasks":[{"id":"t1","title":"Setup","description":"Set up","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["doctor green"],"expected_files":["vibe.yaml"],"verification":["go version"]},{"id":"t2","title":"Snapshot","description":"Snapshot PRD","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["hash stored"],"expected_files":["docs/plan.md"],"verification":["go version"]}],"risks":[],"open_questions":[]}`
 
 func runtimeID(runID string, version int, taskID string) string {
 	return fmt.Sprintf("r%s.v%d.t%s", base64.RawURLEncoding.EncodeToString([]byte(runID)),
@@ -426,7 +426,7 @@ func TestPlanRunFailuresStayReplannable(t *testing.T) {
 
 func TestPlanRunCycleStaysReplannable(t *testing.T) {
 	t.Parallel()
-	cycle := `{"schema_version":1,"requirements":[{"id":"FR-01","text":"A","acceptance_criteria":"a"},{"id":"FR-02","text":"B","acceptance_criteria":"b"}],"tasks":[{"id":"t1","title":"A","description":"d","depends_on":["t2"],"requirement_ids":["FR-01"],"acceptance_criteria":["a"],"expected_files":["a"],"verification":["v"]},{"id":"t2","title":"B","description":"d","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["a"],"expected_files":["a"],"verification":["v"]}],"risks":[],"open_questions":[]}`
+	cycle := `{"schema_version":1,"requirements":[{"id":"FR-01","text":"A","acceptance_criteria":"a"},{"id":"FR-02","text":"B","acceptance_criteria":"b"}],"tasks":[{"id":"t1","title":"A","description":"d","depends_on":["t2"],"requirement_ids":["FR-01"],"acceptance_criteria":["a"],"expected_files":["a"],"verification":["go version"]},{"id":"t2","title":"B","description":"d","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["a"],"expected_files":["a"],"verification":["go version"]}],"risks":[],"open_questions":[]}`
 	db := plannerDB(t)
 	ctx := context.Background()
 	_, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(cycle)}, plannerReq(t.TempDir()))
@@ -436,6 +436,23 @@ func TestPlanRunCycleStaysReplannable(t *testing.T) {
 	run, rerr := db.GetRun(ctx, db, "run-1")
 	if rerr != nil || run.Status != "created" {
 		t.Fatalf("run not replannable: %+v %v", run, rerr)
+	}
+}
+
+func TestPlanRunRejectsUnexecutableVerification(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"prose instruction": strings.Replace(plannerPlan, `"verification":["go version"]`, `"verification":["Run go test and confirm it passes"]`, 1),
+		"shell operators":   strings.Replace(plannerPlan, `"verification":["go version"]`, `"verification":["go test ./... && echo done"]`, 1),
+		"non-allowlisted":   strings.Replace(plannerPlan, `"verification":["go version"]`, `"verification":["cat greeting.txt"]`, 1),
+	}
+	for name, doc := range cases {
+		db := plannerDB(t)
+		ctx := context.Background()
+		_, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(doc)}, plannerReq(t.TempDir()))
+		if err == nil || !strings.Contains(err.Error(), "unverifiable") {
+			t.Errorf("%s: expected unverifiable-step rejection, got %v", name, err)
+		}
 	}
 }
 

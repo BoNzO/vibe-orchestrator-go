@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/gates"
 )
 
 // CheckAcyclic verifies that plan dependencies form a DAG: every edge
@@ -124,11 +125,25 @@ func findCycle(tasks []contracts.PlanTask, byID map[string]contracts.PlanTask) [
 	return []string{"unknown"}
 }
 
-// ValidatePlanForRun is full plan acceptance: structural contract rules
-// plus DAG validation. Cyclic or dangling plans never reach storage.
+// ValidatePlanForRun is full plan acceptance: structural contract rules,
+// DAG validation, and the engine's verification policy. Every verification
+// step must be a single allowlisted command runnable without a shell;
+// prose or shell metacharacters would only surface mid-run as a blocked
+// task, so the plan is refused here instead.
 func ValidatePlanForRun(p contracts.Plan) ([]string, error) {
 	if err := contracts.ValidatePlan(p); err != nil {
 		return nil, err
+	}
+	for _, t := range p.Tasks {
+		for _, step := range t.Verification {
+			argv, err := gates.SplitVerification(step)
+			if err != nil {
+				return nil, fmt.Errorf("orchestrator: task %s has unverifiable step %q: %w", t.ID, step, err)
+			}
+			if err := gates.CheckVerificationAllowlist(argv); err != nil {
+				return nil, fmt.Errorf("orchestrator: task %s has unverifiable step %q: %w", t.ID, step, err)
+			}
+		}
 	}
 	return CheckAcyclic(p.Tasks)
 }

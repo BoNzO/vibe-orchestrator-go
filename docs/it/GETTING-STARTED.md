@@ -215,9 +215,15 @@ vibe plan --prd prd.md --run r1
 - Output `--json`: `run`, `plan_version`, `plan_version_id`,
   `approval` (vuoto se l'approvazione è spenta), `tasks` (ID in
   ordine).
-- Un piano rifiutato (violazione di schema, copertura o DAG) blocca
-  la run con la motivazione; niente viene schedulato. Exit code `1`
-  in errore, `2` quando serve una decisione umana.
+- Un piano rifiutato (violazione di schema, copertura, DAG o verifica)
+  blocca la run con la motivazione; niente viene schedulato. Exit code
+  `1` in errore, `2` quando serve una decisione umana.
+- Gli step di verifica girano senza shell, eseguiti alla lettera
+  dall'engine: ognuno deve essere un solo comando dalla allowlist
+  (`go build`, `go list`, `go test`, `go vet`, `go version`, `gofmt`
+  senza `-w`, `./scripts/check`), senza prosa, backtick, pipe, `&&`
+  o `;`. Prosa tipo "run the tests" viene rifiutata al plan, prima
+  che possa bloccare un task a metà run.
 - `terminal="tool-calls"` significa che l'architetto non ha potuto
   leggere ciò che gli era stato indicato: le sue chiamate tool sono
   state negate. È sempre una definizione `.opencode/agents/` mancante

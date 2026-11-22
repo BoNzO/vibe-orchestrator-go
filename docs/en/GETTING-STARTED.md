@@ -209,9 +209,15 @@ vibe plan --prd prd.md --run r1
   `approval pending: <id>` when approval is required (the default).
 - `--json` output: `run`, `plan_version`, `plan_version_id`,
   `approval` (empty when approval is off), `tasks` (ordered IDs).
-- A rejected plan (schema, coverage or DAG violation) blocks the run
-  with the reason; nothing is scheduled. Exit code `1` on error,
-  `2` when a human decision is pending.
+- A rejected plan (schema, coverage, DAG or verification violation)
+  blocks the run with the reason; nothing is scheduled. Exit code `1`
+  on error, `2` when a human decision is pending.
+- Verification steps run without a shell, executed verbatim by the
+  engine: each must be one command from the allowlist (`go build`,
+  `go list`, `go test`, `go vet`, `go version`, `gofmt` without `-w`,
+  `./scripts/check`), with no prose, backticks, pipes, `&&` or `;`.
+  Prose like "run the tests" is rejected at plan time, before it can
+  block a task mid-run.
 - `terminal="tool-calls"` means the architect could not read what it
   was pointed at: its tool calls were denied. This is always a missing
   `.opencode/agents/` definition — run `vibe init --agents` in the

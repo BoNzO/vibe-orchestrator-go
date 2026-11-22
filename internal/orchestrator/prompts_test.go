@@ -20,6 +20,11 @@ var absPathRe = regexp.MustCompile(`/[^\s"'(),;\[\]{}<>]+`)
 // without hiding real references (known paths are asserted separately).
 var parenGroupRe = regexp.MustCompile(`\([^()\n]*\)`)
 
+// codeSpanRe matches backtick-quoted literals: the verification policy
+// names allowlisted commands (e.g. `./scripts/check`) in code spans,
+// which are instructions, not file references.
+var codeSpanRe = regexp.MustCompile("`[^`\n]*`")
+
 // TestPromptAbsolutePathsResolve pins I11: every absolute path handed to
 // the agent (PRD snapshot, agent schemas, rendered prompt files) must
 // exist and be readable, and must appear verbatim so the agent can open
@@ -73,6 +78,7 @@ func TestPromptAbsolutePathsResolve(t *testing.T) {
 	// Parenthesized enumerations ("(critical/major/minor)") are prose,
 	// not paths; real paths our builders emit are always bare.
 	scrubbed := parenGroupRe.ReplaceAllString(all, " ")
+	scrubbed = codeSpanRe.ReplaceAllString(scrubbed, " ")
 	seen := map[string]bool{}
 	for _, m := range absPathRe.FindAllString(scrubbed, -1) {
 		p := strings.TrimRight(m, ".,:;)]}")
