@@ -86,11 +86,11 @@ func BuildTaskPrompt(task contracts.PlanTask, schemaRef string) string {
 	}
 	b.WriteString("Requirement IDs: " + strings.Join(task.RequirementIDs, ", ") + ".\n")
 	b.WriteString("Modify only these expected files: " + strings.Join(task.ExpectedFiles, ", ") + ".\n")
-	b.WriteString("Verification steps to run before finishing:\n")
+	b.WriteString("The engine runs these verification steps plus the mandatory gate after you finish; do not run commands yourself (your shell is restricted to read-only git commands).\n")
 	for _, v := range task.Verification {
 		b.WriteString("- " + v + "\n")
 	}
-	b.WriteString("Run the verification, report exact commands and outcomes, and never approve your own work.\n")
+	b.WriteString("Implement the files above, list them as changed files, and never approve your own work.\n")
 	b.WriteString("Answer with a single JSON document validating against " + schemaRef + ".\n")
 	return b.String()
 }

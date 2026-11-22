@@ -230,6 +230,10 @@ func TestInitCreatesAgents(t *testing.T) {
 		if strings.Contains(string(raw), "rationale") || strings.Contains(string(raw), "prose is evidence") {
 			t.Fatalf("agent %s must not invite a prose rationale", f)
 		}
+		// An agent whose shell is read-only must never be told to run checks.
+		if strings.Contains(string(raw), "report which checks") || strings.Contains(string(raw), "Run the verification") {
+			t.Fatalf("agent %s must not invite verification runs it cannot perform", f)
+		}
 	}
 	// Only the developer edits; architect and reviewer are read-only.
 	for _, f := range []string{"architect.md", "code-reviewer.md"} {

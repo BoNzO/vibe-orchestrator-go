@@ -30,6 +30,26 @@ var codeSpanRe = regexp.MustCompile("`[^`\n]*`")
 // exist and be readable, and must appear verbatim so the agent can open
 // the same file. A prompt that points outside the worktree at a path the
 // agent cannot read fails the whole run at the worst possible time.
+func TestDeveloperPromptDelegatesVerification(t *testing.T) {
+	t.Parallel()
+	task := devTask()
+	prompt := orchestrator.BuildTaskPrompt(task, "/tmp/schema.developer.json")
+	// The developer sandbox denies bash: asking it to run verification
+	// wastes a turn and contradicts the agent definition. The engine
+	// runs verification and the gate after the attempt instead.
+	if strings.Contains(prompt, "Run the verification") || strings.Contains(prompt, "report exact commands") {
+		t.Fatal("developer prompt must not ask the agent to run verification")
+	}
+	if !strings.Contains(prompt, "engine runs") && !strings.Contains(prompt, "do not run commands") {
+		t.Fatal("developer prompt must say the engine runs verification")
+	}
+	for _, v := range task.Verification {
+		if !strings.Contains(prompt, v) {
+			t.Fatalf("developer prompt must still list the acceptance checks: missing %q", v)
+		}
+	}
+}
+
 func TestPromptAbsolutePathsResolve(t *testing.T) {
 	t.Parallel()
 	runDir := t.TempDir()
