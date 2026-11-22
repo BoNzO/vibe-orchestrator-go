@@ -3,7 +3,11 @@
 # README, agent rules, PRD template, a real quality gate per stack, vibe
 # init, model wiring and a final doctor check. Planning and running stay
 # manual: they need human decisions, so the script stops at a green
-# doctor and prints the next commands instead of executing them.
+# doctor and prints the next commands instead of executing them. Run it
+# without the required values on a terminal (or with
+# NEW_PROJECT_WIZARD=1) for a guided wizard that collects them; every
+# validation below still applies, and nothing is created before a final
+# confirmation.
 #
 # Usage: scripts/new-project PATH|NAME [--stack go|node|python|none] --architect-model ID --developer-model ID --reviewer-model ID [--prd PATH | --with-prd] [--no-suggest] [--vibe-bin PATH]
 set -eu
@@ -14,6 +18,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 usage() {
 	echo "usage: scripts/new-project PATH|NAME [--stack go|node|python|none] --architect-model ID --developer-model ID --reviewer-model ID [--prd PATH | --with-prd] [--no-suggest] [--vibe-bin PATH]"
+	echo "  omit the required values on a terminal for an interactive wizard (NEW_PROJECT_WIZARD=1 forces it)"
 	exit "${1:-2}"
 }
 
@@ -26,6 +31,7 @@ PRD_SRC=""
 WITH_PRD=0
 SUGGEST=1
 VIBE_BIN=""
+INTERACTIVE=0
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -70,10 +76,149 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-[ -n "$TARGET" ] || usage
-[ -n "$ARCHITECT_MODEL" ] || { echo "new-project: --architect-model is required" >&2; exit 2; }
-[ -n "$DEVELOPER_MODEL" ] || { echo "new-project: --developer-model is required" >&2; exit 2; }
-[ -n "$REVIEWER_MODEL" ] || { echo "new-project: --reviewer-model is required" >&2; exit 2; }
+# Temporary files only: the workspace keeps just project files.
+VIBE_TMPBIN=""
+MODELS_LIST=""
+MODELS_LOADED=0
+cleanup() {
+	[ -n "$VIBE_TMPBIN" ] && rm -f "$VIBE_TMPBIN"
+	[ -n "$MODELS_LIST" ] && rm -f "$MODELS_LIST"
+	return 0
+}
+trap cleanup EXIT
+
+# Every model ID must exist in `opencode models`: a typo would only
+# surface at plan time, after the scaffolding is done. Match on the
+# first whitespace-delimited token of each line. Lazy so the wizard
+# and the flag path share one probe.
+load_models() {
+	if [ "$MODELS_LOADED" -eq 1 ]; then
+		return 0
+	fi
+	MODELS_LIST="$(mktemp /tmp/vibe-models.XXXXXX)"
+	if ! opencode models >"$MODELS_LIST" 2>/dev/null; then
+		echo "new-project: cannot list models with 'opencode models': check 'opencode auth login' and retry" >&2
+		exit 1
+	fi
+	MODELS_LOADED=1
+}
+check_model() {
+	awk -v want="$1" '$1 == want { found=1 } END { exit !found }' "$MODELS_LIST" || {
+		echo "new-project: unknown model '$1': pick one of" >&2
+		cat "$MODELS_LIST" >&2
+		exit 1
+	}
+}
+
+# ask PROMPT DEFAULT: print the prompt to stderr, read one line from
+# stdin, echo the answer (or DEFAULT on an empty line). Stdout stays
+# the progress log. Fails on EOF so callers abort instead of looping
+# forever on a closed pipe.
+ask() {
+	if [ -n "$2" ]; then
+		printf '%s [%s]: ' "$1" "$2" >&2
+	else
+		printf '%s: ' "$1" >&2
+	fi
+	if IFS= read -r ans; then
+		[ -z "$ans" ] && ans="$2"
+		printf '%s' "$ans"
+		return 0
+	fi
+	return 1
+}
+
+# pick_model ROLE DEFAULT: choose a model by list number or exact ID.
+# Fails on EOF, on an empty answer without a default, and retries on
+# an unknown ID instead of creating the scaffold with it.
+pick_model() {
+	while :; do
+		if [ -n "$2" ]; then
+			printf '%s model (number, ID, or Enter for %s): ' "$1" "$2" >&2
+		else
+			printf '%s model (number or ID): ' "$1" >&2
+		fi
+		IFS= read -r choice || return 1
+		if [ -z "$choice" ]; then
+			[ -n "$2" ] || return 1
+			printf '%s' "$2"
+			return 0
+		fi
+		id=""
+		case "$choice" in
+			*[!0-9]*) id="$choice" ;;
+			*) id="$(awk -v n="$choice" 'NR == n { print $1; exit }' "$MODELS_LIST")" ;;
+		esac
+		if [ -n "$id" ] && awk -v want="$id" '$1 == want { found=1 } END { exit !found }' "$MODELS_LIST"; then
+			printf '%s' "$id"
+			return 0
+		fi
+		echo "new-project: unknown model '$choice': enter a number from the list or an exact ID" >&2
+	done
+}
+
+# Guided setup for a terminal run with missing values: collects input
+# only, every validation below still applies unchanged.
+interactive() {
+	command -v opencode >/dev/null 2>&1 || { echo "new-project: opencode not found on PATH" >&2; exit 1; }
+	load_models
+	echo "new-project: guided setup (Enter keeps [default], Ctrl-D aborts)" >&2
+	if [ -z "$TARGET" ]; then
+		TARGET="$(ask "project path or name" "")" || return 1
+		[ -n "$TARGET" ] || return 1
+	fi
+	echo "stack:" >&2
+	echo "  1. go (default)" >&2
+	echo "  2. node" >&2
+	echo "  3. python" >&2
+	echo "  4. none (passing stub)" >&2
+	stack_choice="$(ask "stack [1-4]" "1")" || return 1
+	case "$stack_choice" in
+		1|go) STACK="go" ;;
+		2|node) STACK="node" ;;
+		3|python) STACK="python" ;;
+		4|none) STACK="none" ;;
+		*) echo "new-project: unknown stack '$stack_choice'" >&2; return 1 ;;
+	esac
+	if [ -z "$ARCHITECT_MODEL" ] || [ -z "$DEVELOPER_MODEL" ] || [ -z "$REVIEWER_MODEL" ]; then
+		awk '{ printf "  %d. %s\n", NR, $1 }' "$MODELS_LIST" >&2
+	fi
+	if [ -z "$ARCHITECT_MODEL" ]; then
+		ARCHITECT_MODEL="$(pick_model "architect" "")" || return 1
+	fi
+	if [ -z "$DEVELOPER_MODEL" ]; then
+		DEVELOPER_MODEL="$(pick_model "developer" "$ARCHITECT_MODEL")" || return 1
+	fi
+	if [ -z "$REVIEWER_MODEL" ]; then
+		REVIEWER_MODEL="$(pick_model "reviewer" "$DEVELOPER_MODEL")" || return 1
+	fi
+	if [ -z "$PRD_SRC" ] && [ "$WITH_PRD" -eq 0 ]; then
+		PRD_SRC="$(ask "existing PRD path (empty = template)" "")" || return 1
+	fi
+	if [ -n "$PRD_SRC" ] && [ "$SUGGEST" -eq 1 ]; then
+		suggest="$(ask "ask the architect for missing requirement IDs" "Y")" || return 1
+		case "$suggest" in
+			[Yy]*) SUGGEST=1 ;;
+			*) SUGGEST=0 ;;
+		esac
+	fi
+	return 0
+}
+
+if [ -z "$TARGET" ] || [ -z "$ARCHITECT_MODEL" ] || [ -z "$DEVELOPER_MODEL" ] || [ -z "$REVIEWER_MODEL" ]; then
+	if [ -t 0 ] || [ "${NEW_PROJECT_WIZARD:-0}" = "1" ]; then
+		INTERACTIVE=1
+	else
+		[ -n "$TARGET" ] || usage
+		[ -n "$ARCHITECT_MODEL" ] || { echo "new-project: --architect-model is required" >&2; exit 2; }
+		[ -n "$DEVELOPER_MODEL" ] || { echo "new-project: --developer-model is required" >&2; exit 2; }
+		[ -n "$REVIEWER_MODEL" ] || { echo "new-project: --reviewer-model is required" >&2; exit 2; }
+	fi
+fi
+if [ "$INTERACTIVE" -eq 1 ] && ! interactive; then
+	echo "new-project: setup aborted" >&2
+	exit 2
+fi
 if [ -n "$PRD_SRC" ] && [ "$WITH_PRD" -eq 1 ]; then
 	echo "new-project: --prd and --with-prd both write prd.md: pick one" >&2
 	exit 2
@@ -120,34 +265,34 @@ if [ -z "$PROJECT" ]; then
 	exit 2
 fi
 
-# Temporary files only: the workspace keeps just project files.
-VIBE_TMPBIN=""
-MODELS_LIST=""
-cleanup() {
-	[ -n "$VIBE_TMPBIN" ] && rm -f "$VIBE_TMPBIN"
-	[ -n "$MODELS_LIST" ] && rm -f "$MODELS_LIST"
-	return 0
-}
-trap cleanup EXIT
-
-# Every model ID must exist in `opencode models`: a typo would only
-# surface at plan time, after the scaffolding is done. Match on the
-# first whitespace-delimited token of each line.
-MODELS_LIST="$(mktemp /tmp/vibe-models.XXXXXX)"
-if ! opencode models >"$MODELS_LIST" 2>/dev/null; then
-	echo "new-project: cannot list models with 'opencode models': check 'opencode auth login' and retry" >&2
-	exit 1
-fi
-check_model() {
-	awk -v want="$1" '$1 == want { found=1 } END { exit !found }' "$MODELS_LIST" || {
-		echo "new-project: unknown model '$1': pick one of" >&2
-		cat "$MODELS_LIST" >&2
-		exit 1
-	}
-}
+load_models
 check_model "$ARCHITECT_MODEL"
 check_model "$DEVELOPER_MODEL"
 check_model "$REVIEWER_MODEL"
+
+# The wizard collects but never approves: a summary and an explicit
+# yes gate the first write (mkdir below). Flag runs skip this.
+if [ "$INTERACTIVE" -eq 1 ]; then
+	echo "new-project: ready to create:" >&2
+	echo "  project:   $TARGET" >&2
+	echo "  stack:     $STACK" >&2
+	echo "  architect: $ARCHITECT_MODEL" >&2
+	echo "  developer: $DEVELOPER_MODEL" >&2
+	echo "  reviewer:  $REVIEWER_MODEL" >&2
+	if [ -n "$PRD_SRC" ]; then
+		if [ "$SUGGEST" -eq 1 ]; then suggest_line="yes"; else suggest_line="no"; fi
+		echo "  prd:       $PRD_SRC (architect advice: $suggest_line)" >&2
+	elif [ "$WITH_PRD" -eq 1 ]; then
+		echo "  prd:       sample with FR-01" >&2
+	else
+		echo "  prd:       empty template" >&2
+	fi
+	create="$(ask "create it" "N")" || create=""
+	case "$create" in
+		[Yy]*) ;;
+		*) echo "new-project: setup aborted" >&2; exit 2 ;;
+	esac
+fi
 
 # Never touch a non-empty directory: the scaffold owns everything it
 # writes. An empty directory (or a missing one) is fine.

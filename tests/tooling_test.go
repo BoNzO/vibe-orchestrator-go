@@ -229,6 +229,23 @@ func TestNewProject(t *testing.T) {
 		t.Fatalf("new-project: %v\n%s", err, out)
 		return "", -1
 	}
+	// runWizard drives the script without a positional target so the
+	// wizard asks for it; stdin carries the answers. Callers set
+	// NEW_PROJECT_WIZARD=1 because tests have no TTY.
+	runWizard := func(dir, stdin string, args ...string) (string, int) {
+		cmd := exec.Command(filepath.Join(root, "scripts", "new-project"), args...)
+		cmd.Dir = dir
+		cmd.Stdin = strings.NewReader(stdin)
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			return string(out), 0
+		}
+		if exit, ok := err.(*exec.ExitError); ok {
+			return string(out), exit.ExitCode()
+		}
+		t.Fatalf("new-project: %v\n%s", err, out)
+		return "", -1
+	}
 	mustContain := func(path, want string) {
 		t.Helper()
 		raw, err := os.ReadFile(path)
@@ -470,6 +487,75 @@ func TestNewProject(t *testing.T) {
 			t.Fatalf("new-project: must refuse an empty file:\n%s", out)
 		}
 		mustAbsent(target)
+	})
+
+	t.Run("wizard collects missing input end to end", func(t *testing.T) {
+		calls := isolateCalls(t)
+		t.Setenv("NEW_PROJECT_WIZARD", "1")
+		cwd := t.TempDir()
+		// project, stack, architect, developer, reviewer, prd, confirm
+		in := "wiz-app\n\n1\n1\n1\n\ny\n"
+		out, code := runWizard(cwd, in)
+		if code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		if !strings.Contains(out, "guided setup") || !strings.Contains(out, "ready to create") {
+			t.Fatalf("new-project: wizard must announce itself and summarize:\n%s", out)
+		}
+		target := filepath.Join(cwd, "wiz-app")
+		mustContain(filepath.Join(target, "vibe.yaml"), "opencode/alpha")
+		mustContain(filepath.Join(target, "prd.md"), "TODO")
+		if got := stubRuns(t, calls); len(got) != 0 {
+			t.Fatalf("new-project: template PRD must not cost a model call: %v", got)
+		}
+	})
+
+	t.Run("wizard keeps values passed as flags", func(t *testing.T) {
+		t.Setenv("NEW_PROJECT_WIZARD", "1")
+		cwd := t.TempDir()
+		target := filepath.Join(cwd, "kept")
+		// stack, architect, developer (Enter keeps architect's), reviewer, prd, confirm
+		in := "\n1\n\n2\n\ny\n"
+		out, code := runWizard(cwd, in, target)
+		if code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		mustContain(filepath.Join(target, "vibe.yaml"), "opencode/alpha")
+		mustContain(filepath.Join(target, "vibe.yaml"), "opencode/beta")
+	})
+
+	t.Run("missing values without a terminal fail fast", func(t *testing.T) {
+		cwd := t.TempDir()
+		out, code := runWizard(cwd, "")
+		if code != 2 {
+			t.Fatalf("new-project: exit=%d, want 2:\n%s", code, out)
+		}
+		if !strings.Contains(out, "usage:") {
+			t.Fatalf("new-project: must print usage, not wait for input:\n%s", out)
+		}
+		target := filepath.Join(t.TempDir(), "never")
+		out, code = runIn(cwd, target)
+		if code != 2 {
+			t.Fatalf("new-project: exit=%d, want 2:\n%s", code, out)
+		}
+		if !strings.Contains(out, "is required") {
+			t.Fatalf("new-project: must name the missing flag:\n%s", out)
+		}
+		mustAbsent(target)
+	})
+
+	t.Run("wizard abort creates nothing", func(t *testing.T) {
+		t.Setenv("NEW_PROJECT_WIZARD", "1")
+		cwd := t.TempDir()
+		in := "wiz-no\n\n1\n1\n1\n\nn\n"
+		out, code := runWizard(cwd, in)
+		if code != 2 {
+			t.Fatalf("new-project: exit=%d, want 2:\n%s", code, out)
+		}
+		if !strings.Contains(out, "setup aborted") {
+			t.Fatalf("new-project: must say the setup was aborted:\n%s", out)
+		}
+		mustAbsent(filepath.Join(cwd, "wiz-no"))
 	})
 
 	t.Run("stack none warns", func(t *testing.T) {

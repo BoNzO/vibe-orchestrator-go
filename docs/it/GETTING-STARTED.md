@@ -52,6 +52,16 @@ un nome nudo crea `./<nome>` nella directory corrente:
   [--stack go] [--prd prd-esistente.md | --with-prd] [--no-suggest]
 ```
 
+Ometti i valori obbligatori su un terminale (o imposta
+`NEW_PROJECT_WIZARD=1`) per un wizard guidato: chiede il path, lo
+stack, i tre modelli (per numero da `opencode models` o ID esatto —
+Invio ripete la scelta precedente), un path PRD opzionale e il
+toggle del consiglio architect, poi mostra un riepilogo e chiede
+conferma prima di creare qualsiasi cosa. Ogni validazione del
+percorso con flag resta valida. Senza terminale e senza la
+variabile, i valori mancanti falliscono subito con l'usage invece
+di restare in attesa di input.
+
 - `--stack` vale `go` di default (`go.mod`, placeholder `main.go`,
   gate con `go vet`/`build`/`test`); `node` e `python` generano gate e
   manifest propri, `none` lascia uno stub che passa — va detto

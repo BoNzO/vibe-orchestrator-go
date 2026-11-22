@@ -51,6 +51,15 @@ current directory:
   [--stack go] [--prd existing-prd.md | --with-prd] [--no-suggest]
 ```
 
+Omit the required values on a terminal (or set `NEW_PROJECT_WIZARD=1`)
+for a guided wizard: it asks for the path, the stack, the three models
+(by number from `opencode models` or exact ID — Enter repeats the
+previous pick), an optional PRD path, and the architect-advice toggle,
+then shows a summary and asks for confirmation before creating
+anything. Every validation the flag path enforces still applies.
+Without a terminal and without the variable, missing values fail fast
+with usage instead of waiting for input.
+
 - `--stack` defaults to `go` (`go.mod`, `main.go` placeholder, gate
   runs `go vet`/`build`/`test`); `node` and `python` generate their own
   gate and manifest, `none` leaves a passing stub — say so explicitly,
