@@ -252,8 +252,10 @@ func TestArtifactEndpoint(t *testing.T) {
 	if code, _ := do(t, "GET", base+"/api/v1/runs/r1/artifact?name=bogus", "", "", nil); code != http.StatusBadRequest {
 		t.Fatalf("unknown artifact: %d", code)
 	}
-	if code, _ := do(t, "GET", base+"/api/v1/runs/r1/artifact?name=result", "", "", nil); code != http.StatusNotFound {
+	if code, body := do(t, "GET", base+"/api/v1/runs/r1/artifact?name=result", "", "", nil); code != http.StatusNotFound {
 		t.Fatalf("absent result: %d", code)
+	} else if !strings.Contains(string(body), "artifact not available") || strings.Contains(string(body), workspace) {
+		t.Fatalf("missing artifact must be a stable message without paths: %s", body)
 	}
 	if code, _ := do(t, "GET", base+"/api/v1/runs/nope/artifact?name=plan", "", "", nil); code != http.StatusNotFound {
 		t.Fatalf("absent run: %d", code)

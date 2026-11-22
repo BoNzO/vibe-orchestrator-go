@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -380,7 +381,18 @@ func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeError(w, http.StatusNotFound, err)
+		// Absent run or artifact is a normal state (e.g. no rejected
+		// output yet), not an error: answer 404 with a stable message
+		// and never leak the filesystem path into the UI.
+		if errors.Is(err, storage.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "run not found"})
+			return
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "artifact not available"})
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	truncated := false
@@ -416,7 +428,7 @@ func newestPrompt(runDir, prefix string) (string, error) {
 		}
 	}
 	if best == "" {
-		return "", fmt.Errorf("web: no %s prompt yet", prefix)
+		return "", fmt.Errorf("web: no %s prompt yet: %w", prefix, os.ErrNotExist)
 	}
 	return filepath.Join("prompts", best), nil
 }

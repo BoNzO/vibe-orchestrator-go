@@ -342,3 +342,19 @@ test("state events refresh the run report without wiping the log", async () => {
   assert.ok(lines.some((l) => l.includes("architect") && l.includes("agent")));
   assert.ok(lines.some((l) => l.includes("plan ready")));
 });
+
+test("missing artifact shows an inline note instead of an alert", async () => {
+  const ui = dashboard("#/runs/r1", async (url) => {
+    if (url === "/api/v1/runs/r1") return { ok: true, json: async () => report("r1") };
+    if (url === "/api/v1/runs/r1/artifact?name=result") {
+      return { ok: false, status: 404, json: async () => ({ error: "artifact not available" }) };
+    }
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  await ui.route();
+  await vm.runInContext(`loadArtifact("result")`, ui.context);
+  assert.match(ui.elements.get("prompt-panel").textContent, /No result artifact for this run yet/);
+  assert.equal(ui.elements.get("prompt-panel").hidden, false);
+  assert.equal(ui.elements.get("log-status").textContent, "result unavailable");
+});

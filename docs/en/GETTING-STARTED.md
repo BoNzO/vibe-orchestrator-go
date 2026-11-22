@@ -332,7 +332,8 @@ header plus a same-origin request.
   text aggregated per step, errors. Model text is redacted and
   truncated, the log caps at 200 events per agent invocation plus one
   truncation marker (the events table is append-only), and the DOM keeps
-  the newest 500 rows.
+  the newest 500 rows. Missing artifacts (e.g. rejected output on a run
+  that was never rejected) show an inline note instead of an error.
 
 ## 10. Human in the loop
 

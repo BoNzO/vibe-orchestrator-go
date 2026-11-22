@@ -31,7 +31,9 @@ async function api(path, opts) {
   const res = await fetch(path, opts);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || ("HTTP " + res.status));
+    const err = new Error(body.error || ("HTTP " + res.status));
+    err.status = res.status;
+    throw err;
   }
   return res.json();
 }
@@ -301,7 +303,18 @@ async function loadArtifact(name) {
     panel.textContent = "--- " + a.path + " (" + a.bytes + " bytes" + (a.truncated ? ", truncated" : "") + ") ---\n" + a.content;
     panel.hidden = false;
     $("log-status").textContent = name + " loaded";
-  } catch (e) { alert("artifact failed: " + e.message); }
+  } catch (e) {
+    // A missing artifact is a normal state (nothing produced it yet):
+    // say so inline instead of raising an alert.
+    if (e.status === 404) {
+      const panel = $("prompt-panel");
+      panel.textContent = "No " + name + " artifact for this run yet.";
+      panel.hidden = false;
+      $("log-status").textContent = name + " unavailable";
+      return;
+    }
+    alert("artifact failed: " + e.message);
+  }
 }
 $("btn-prompt").addEventListener("click", () => { loadArtifact("plan"); });
 $("btn-prd-view").addEventListener("click", () => { loadArtifact("prd"); });
