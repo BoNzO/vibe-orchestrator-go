@@ -285,6 +285,26 @@ Regole che contano:
 - **Tabella eventi** append-only (UPDATE/DELETE rifiutati dai
   trigger): l'audit trail è la fonte di verità.
 
+### Progetto vs piattaforma: cosa committare
+
+Quando usi vibe come strumento — compili il binario una volta sola,
+`vibe init` in un repository qualsiasi — un commit contiene solo il
+tuo progetto: i suoi file più `vibe.yaml`. Tutto il resto resta fuori
+per disegno:
+
+- `.vibe/` (run dir, prompt, snapshot, lock, stato legacy) è reso
+  git-ignored da `vibe init` stesso.
+- Il database di stato sta fuori dal worktree di default; gli schemi
+  degli agenti vanno in una temp dir.
+- I segreti non finiscono mai nei file: chiavi dei provider e
+  `VIBE_AUTH_TOKEN` viaggiano solo via ambiente, e `vibe.yaml`
+  contiene nomi, non valori.
+
+Regola pratica: `git status` deve mostrare i file di progetto e
+`vibe.yaml` — nient'altro. (Se sviluppi *dentro* un clone di questo
+boilerplate, piattaforma e progetto condividono un unico repo per
+costruzione.)
+
 ## 12. Risoluzione problemi
 
 | Sintomo | Causa | Cosa fare |

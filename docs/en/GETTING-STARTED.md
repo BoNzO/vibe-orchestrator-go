@@ -277,6 +277,25 @@ Rules that matter:
 - **Events table** is append-only (UPDATE/DELETE rejected by
   triggers): the audit trail is the source of truth.
 
+### Project vs platform: what to commit
+
+When you use vibe as a tool — build the binary once, `vibe init` in
+any repository — a commit holds only your project: its files plus
+`vibe.yaml`. Everything else stays out by design:
+
+- `.vibe/` (run dirs, prompts, snapshots, locks, legacy state) is
+  git-ignored by `vibe init` itself.
+- The state database lives outside the worktree by default; agent
+  schemas go to a temp dir.
+- Secrets never land in files: provider keys and `VIBE_AUTH_TOKEN`
+  travel via the environment only, and `vibe.yaml` holds names, not
+  values.
+
+Rule of thumb: `git status` should show project files and `vibe.yaml`
+— nothing else. (If you develop *inside* a clone of this
+boilerplate instead, platform and project share one repo by
+construction.)
+
 ## 12. Troubleshooting
 
 | Symptom | Cause | What to do |
