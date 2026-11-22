@@ -358,7 +358,7 @@ func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.db.GetRun(ctx, conn, id); err != nil {
 			return err
 		}
-		runDir, err := fsx.RunDir(s.workspace, id)
+		runDir, err := fsx.ResolveRunDir(s.workspace, id)
 		if err != nil {
 			return err
 		}

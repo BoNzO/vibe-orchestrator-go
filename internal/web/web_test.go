@@ -262,6 +262,19 @@ func TestArtifactEndpoint(t *testing.T) {
 	if code, _ := do(t, "GET", base+"/api/v1/runs/r1/artifact?name=..%2F..%2Fetc", "", "", nil); code != http.StatusBadRequest {
 		t.Fatalf("path traversal: %d", code)
 	}
+	// A read must not materialize state: a run row without a run dir
+	// stays absent instead of being created by the GET.
+	if err := db.Transact(context.Background(), func(ctx context.Context, conn storage.Conn) error {
+		return db.CreateRun(ctx, conn, "r2", "created", "h", "p")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := do(t, "GET", base+"/api/v1/runs/r2/artifact?name=plan", "", "", nil); code != http.StatusNotFound {
+		t.Fatalf("absent run dir: %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(workspace, ".vibe", "runs", "r2")); !os.IsNotExist(err) {
+		t.Fatalf("artifact GET must not create the run dir: %v", err)
+	}
 }
 
 func TestAuthProbe(t *testing.T) {

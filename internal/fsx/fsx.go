@@ -81,6 +81,17 @@ func RunDir(workspace, runID string) (string, error) {
 	return Contain(root, full)
 }
 
+// ResolveRunDir validates the run id and returns the run directory path
+// without creating anything. Reads must use this instead of RunDir: a
+// GET must never materialize state on disk. The subsequent Contain (or
+// the file read itself) fails when the run directory is absent.
+func ResolveRunDir(workspace, runID string) (string, error) {
+	if runID == "" || runID == "." || runID == ".." || strings.ContainsAny(runID, `/\\`) {
+		return "", fmt.Errorf("invalid run id %q: expected one path component", runID)
+	}
+	return filepath.Join(workspace, ".vibe", "runs", runID), nil
+}
+
 // WriteFileAtomic writes data with perm via a temp file plus rename,
 // so readers never observe a partial file. Missing parents are created.
 // The file is fsynced before the rename and the directory afterwards, so
