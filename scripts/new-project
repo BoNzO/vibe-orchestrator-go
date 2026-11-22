@@ -1,15 +1,15 @@
 #!/bin/sh
 # Scaffold a ready project workspace from a name: directories, git repo,
-# README, agent rules, PRD template, a real quality gate per stack, vibe
-# init, model wiring and a final doctor check. Planning and running stay
-# manual: they need human decisions, so the script stops at a green
-# doctor and prints the next commands instead of executing them. Run it
+# README, agent rules, a runnable demo PRD, a real quality gate per
+# stack, vibe init, model wiring and a final doctor check. Planning and
+# running stay manual: they need human decisions, so the script stops
+# at a green doctor and prints the next commands instead of executing them. Run it
 # without the required values on a terminal (or with
 # NEW_PROJECT_WIZARD=1) for a guided wizard that collects them; every
 # validation below still applies, and nothing is created before a final
-# confirmation.
+# confirmation (which defaults to yes).
 #
-# Usage: scripts/new-project PATH|NAME [--stack go|node|python|none] --architect-model ID --developer-model ID --reviewer-model ID [--prd PATH | --with-prd] [--no-suggest] [--vibe-bin PATH]
+# Usage: scripts/new-project PATH|NAME [--stack go|node|python|none] --architect-model ID --developer-model ID --reviewer-model ID [--prd PATH] [--no-suggest] [--vibe-bin PATH]
 set -eu
 # The repo root is where the vibe binary is built from. It is resolved
 # in a subshell so the caller's working directory — and with it any
@@ -17,8 +17,9 @@ set -eu
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 usage() {
-	echo "usage: scripts/new-project PATH|NAME [--stack go|node|python|none] --architect-model ID --developer-model ID --reviewer-model ID [--prd PATH | --with-prd] [--no-suggest] [--vibe-bin PATH]"
+	echo "usage: scripts/new-project PATH|NAME [--stack go|node|python|none] --architect-model ID --developer-model ID --reviewer-model ID [--prd PATH] [--no-suggest] [--vibe-bin PATH]"
 	echo "  omit the required values on a terminal for an interactive wizard (NEW_PROJECT_WIZARD=1 forces it)"
+	echo "  --with-prd is a deprecated alias for the default demo PRD"
 	exit "${1:-2}"
 }
 
@@ -193,7 +194,7 @@ interactive() {
 		REVIEWER_MODEL="$(pick_model "reviewer" "$DEVELOPER_MODEL")" || return 1
 	fi
 	if [ -z "$PRD_SRC" ] && [ "$WITH_PRD" -eq 0 ]; then
-		PRD_SRC="$(ask "existing PRD path (empty = template)" "")" || return 1
+		PRD_SRC="$(ask "existing PRD path (empty = demo PRD)" "")" || return 1
 	fi
 	if [ -n "$PRD_SRC" ] && [ "$SUGGEST" -eq 1 ]; then
 		suggest="$(ask "ask the architect for missing requirement IDs" "Y")" || return 1
@@ -283,11 +284,11 @@ if [ "$INTERACTIVE" -eq 1 ]; then
 		if [ "$SUGGEST" -eq 1 ]; then suggest_line="yes"; else suggest_line="no"; fi
 		echo "  prd:       $PRD_SRC (architect advice: $suggest_line)" >&2
 	elif [ "$WITH_PRD" -eq 1 ]; then
-		echo "  prd:       sample with FR-01" >&2
+		echo "  prd:       demo (hello file)" >&2
 	else
-		echo "  prd:       empty template" >&2
+		echo "  prd:       demo (hello file)" >&2
 	fi
-	create="$(ask "create it" "N")" || create=""
+	create="$(ask "create it" "Y")" || create=""
 	case "$create" in
 		[Yy]*) ;;
 		*) echo "new-project: setup aborted" >&2; exit 2 ;;
@@ -491,41 +492,50 @@ if grep -q "provider/model-" "$TARGET/vibe.yaml"; then
 fi
 
 # The PRD is the requirements contract. --prd copies an existing file
-# (always as prd.md, the canonical name the next steps reference); a
-# template carries no requirement IDs on purpose, so the plan refuses
-# until real requirements are written; --with-prd writes a runnable
-# sample instead.
+# (always as prd.md, the canonical name the next steps reference);
+# otherwise the scaffold ships a real, tiny, runnable demo PRD — the
+# same task the guides and SMOKE describe — so the first plan can run
+# immediately; replace it with the real PRD. --with-prd is a deprecated
+# alias for the demo: it only skips the wizard's PRD-path prompt.
 if [ -n "$PRD_SRC" ]; then
 	cp "$PRD_SRC" "$TARGET/prd.md"
-elif [ "$WITH_PRD" -eq 1 ]; then
-	cat > "$TARGET/prd.md" <<'EOF'
-| FR-01 | P0 | Add a file greeting.txt containing one line "hello" | greeting.txt exists with one line |
-EOF
 else
 	cat > "$TARGET/prd.md" <<'EOF'
-# PRD
+# PRD — demo: hello file
 
-<!-- TODO: replace with real requirements.
-The requirements table is normative: the first cell of each row is the
-requirement ID, and the plan must cover exactly these IDs — no more,
-no less.
+A minimal, runnable demo for trying the Vibe loop end to end: plan,
+approve, run, review, report. Replace this file with the real PRD.
 
-Rules (enforced before any agent runs):
-- IDs look like FR-01 or NFR-12 (two or more digits; FR-NN below is an
-  illustration, not an ID).
-- Do not mix schemes (FR- next to NFR- is refused).
+## Goal
 
-Example row:
-| FR-NN | P0 | What to build | How acceptance is verified |
--->
+Prove the platform can take one requirement, write the code for it,
+pass the mandatory gate and collect a review verdict.
+
+## Requirements
+
+| ID | Priority | Requirement | Acceptance |
+|---|---|---|---|
+| FR-01 | P0 | Add a file `greeting.txt` in the repository root containing exactly one line: `hello` | `greeting.txt` exists with a single line `hello`, and the project gate `./scripts/check` stays green |
+
+## Out of scope
+
+- No new dependencies, no build or deploy changes.
+- The file is data only: do not add code that reads it.
+
+## Notes
+
+- Acceptance is checked by the mandatory gate (`./scripts/check`) plus
+  the review verdict; there is no separate test to write.
 EOF
 fi
 
 # Validate the PRD with the same rule the plan enforces, right after
-# the models are wired. The check is read-only and never blocks the
-# scaffold: when IDs are missing it prints guidance (and, unless
-# --no-suggest, one architect call proposes the table to add), then the
-# project ships and the user fixes prd.md before the first plan.
+# the models are wired. A user PRD never blocks the scaffold: when IDs
+# are missing it prints guidance (and, unless --no-suggest, one
+# architect call proposes the table to add), then the project ships and
+# the user fixes prd.md before the first plan. The shipped demo must be
+# plan-ready instead, so it is always checked (never with --suggest):
+# a failure there is a scaffold bug and stops the run.
 PRD_READY=0
 if [ -n "$PRD_SRC" ]; then
 	echo "new-project: prd: copied from $PRD_SRC"
@@ -541,8 +551,11 @@ if [ -n "$PRD_SRC" ]; then
 	if [ "$PRD_READY" -eq 0 ]; then
 		echo "new-project: prd.md needs requirement IDs before the first plan (see above)" >&2
 	fi
-elif [ "$WITH_PRD" -eq 1 ]; then
+elif (cd "$TARGET" && "$VIBE_BIN" prd check --prd prd.md); then
 	PRD_READY=1
+else
+	echo "new-project: the demo prd.md failed its own ID check: report this bug" >&2
+	exit 1
 fi
 
 if [ "$FRESH_REPO" -eq 1 ] && ! git -C "$TARGET" rev-parse --verify --quiet HEAD >/dev/null; then

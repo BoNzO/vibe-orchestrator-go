@@ -41,7 +41,7 @@ make check     # il gate completo obbligatorio (deve essere verde)
 ```
 
 Scorciatoia per un nuovo progetto da un nome — directory, repo git,
-README, regole agente, template PRD, un gate di qualità reale per
+README, regole agente, un PRD demo eseguibile, un gate di qualità reale per
 stack, init, modelli e doctor finale in un colpo solo
 (pianificazione ed esecuzione restano manuali). Si lancia da ovunque;
 un nome nudo crea `./<nome>` nella directory corrente:
@@ -49,7 +49,7 @@ un nome nudo crea `./<nome>` nella directory corrente:
 ```bash
 /path/to/vibe-repo/scripts/new-project ~/progetti/my-app \
   --architect-model <id-economico> --developer-model <id-economico> --reviewer-model <id-economico> \
-  [--stack go] [--prd prd-esistente.md | --with-prd] [--no-suggest]
+  [--stack go] [--prd prd-esistente.md] [--no-suggest]
 ```
 
 Ometti i valori obbligatori su un terminale (o imposta
@@ -68,15 +68,24 @@ di restare in attesa di input.
   esplicitamente, e sostituito prima di fidarsi di una run.
 - Gli ID modello sono validati contro `opencode models` prima di
   scrivere qualsiasi cosa; un refuso fallisce subito, non al plan.
-- Senza `--with-prd` ottieni un template di `prd.md` (senza ID
-  requisito, quindi il plan rifiuta finché non li scrivi); `--prd PATH`
-  copia invece un file esistente come `prd.md` — l'originale resta
-  intatto, e un path sbagliato fallisce prima di creare qualsiasi cosa.
+- Di default ottieni un `prd.md` demo eseguibile (un requisito,
+  `FR-01`: un file `greeting.txt`): sostituiscilo con il PRD vero,
+  oppure lancia subito `vibe plan --prd prd.md --run r1` per provare
+  il ciclo completo. `--with-prd` è un alias deprecato dello stesso
+  demo. `--prd PATH` copia invece un file esistente come `prd.md` —
+  l'originale resta intatto, e un path sbagliato fallisce prima di
+  creare qualsiasi cosa.
 - Un PRD copiato viene controllato con la stessa regola che impone
   `plan`: se mancano gli ID requisito, una chiamata architect propone
-  la tabella da aggiungere (saltala con `--no-suggest`). Lo scaffold
-  si completa sempre; un doctor verde alla fine significa che il
-  progetto può procedere alla sezione 5.
+  la tabella da aggiungere (saltala con `--no-suggest`). Anche il demo
+  integrato viene sempre controllato (gratis, mai con `--suggest`):
+  un demo rosso è un bug dello scaffold, non un PRD mancante.
+  Lo scaffold si completa sempre; un doctor verde alla fine significa
+  che il progetto può procedere alla sezione 5.
+- Gli step di verifica sono allowlisted per comandi Go (`go test`,
+  `./scripts/check`, …): il demo punta allo `--stack go` di default.
+  Con altri stack il gate verifica comunque il lavoro, ma l'architetto
+  potrebbe aver bisogno di una guida se emette un check non allowlisted.
 
 ## 3. Inizializza un workspace
 
@@ -148,8 +157,10 @@ coprire esattamente quegli ID — né più, né meno.
 
 Regole degli ID (applicate prima che parta qualsiasi agente):
 
-- Formato `FR-01` o `NFR-12` (due o più cifre).
-- Niente schemi misti (`FR-` accanto a `NFR-` è rifiutato).
+- Formato `FR-01` o `NFR-12` (due o più cifre). I due schemi possono
+  coesistere in una tabella; ciò che viene rifiutato è uno schema non
+  canonico in una tabella dei requisiti (es. `REQ-02`, `fr-01` o
+  `FR-1` accanto a ID canonici).
 - ID ignoti o spuri (es. una cella di tabella che sembra un ID ma non
   è un requisito) sono rifiutati; token tecnici come `SHA-256` non
   vengono scambiati per ID.

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 )
 
 // The coverage floor is a ratchet: it may rise, never fall. CI cannot be
@@ -313,16 +315,29 @@ func TestNewProject(t *testing.T) {
 		mustAbsent(filepath.Join(root, "my-app"))
 	})
 
-	t.Run("template PRD without --with-prd", func(t *testing.T) {
+	t.Run("default PRD is a runnable demo", func(t *testing.T) {
 		target := filepath.Join(t.TempDir(), "plain")
 		if out, code := runIn(root, target, models...); code != 0 {
 			t.Fatalf("new-project exit=%d:\n%s", code, out)
 		}
-		mustContain(filepath.Join(target, "prd.md"), "TODO")
-		if raw, err := os.ReadFile(filepath.Join(target, "prd.md")); err != nil {
+		raw, err := os.ReadFile(filepath.Join(target, "prd.md"))
+		if err != nil {
 			t.Fatal(err)
-		} else if strings.Contains(string(raw), "| FR-01 |") {
-			t.Fatal("new-project: template PRD must not contain a runnable requirement row")
+		}
+		if !strings.Contains(string(raw), "| FR-01 |") {
+			t.Fatal("new-project: demo PRD must declare a runnable FR-01 row")
+		}
+		if strings.Contains(string(raw), "TODO") {
+			t.Fatal("new-project: demo PRD must not contain a TODO placeholder")
+		}
+		// The shipped demo must satisfy the exact rule the planner
+		// enforces, so the first plan can run immediately.
+		ids, err := contracts.CheckRequirementIDs(string(raw))
+		if err != nil {
+			t.Fatalf("new-project: demo PRD must pass the plan rule: %v", err)
+		}
+		if len(ids) != 1 || ids[0] != "FR-01" {
+			t.Fatalf("new-project: demo PRD must declare exactly FR-01, got %v", ids)
 		}
 	})
 
@@ -504,7 +519,7 @@ func TestNewProject(t *testing.T) {
 		}
 		target := filepath.Join(cwd, "wiz-app")
 		mustContain(filepath.Join(target, "vibe.yaml"), "opencode/alpha")
-		mustContain(filepath.Join(target, "prd.md"), "TODO")
+		mustContain(filepath.Join(target, "prd.md"), "| FR-01 |")
 		if got := stubRuns(t, calls); len(got) != 0 {
 			t.Fatalf("new-project: template PRD must not cost a model call: %v", got)
 		}
@@ -542,6 +557,24 @@ func TestNewProject(t *testing.T) {
 			t.Fatalf("new-project: must name the missing flag:\n%s", out)
 		}
 		mustAbsent(target)
+	})
+
+	t.Run("wizard confirm defaults to yes", func(t *testing.T) {
+		t.Setenv("NEW_PROJECT_WIZARD", "1")
+		cwd := t.TempDir()
+		// project, stack, architect, developer, reviewer, prd, confirm:
+		// an empty answer accepts the defaults, including creation.
+		in := "wiz-yes\n\n1\n1\n1\n\n\n"
+		out, code := runWizard(cwd, in)
+		if code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		if _, err := os.Stat(filepath.Join(cwd, "wiz-yes", "vibe.yaml")); err != nil {
+			t.Fatalf("new-project: an empty answer must accept the creation: %v", err)
+		}
+		if !strings.Contains(out, "create it [Y]") {
+			t.Fatalf("new-project: confirmation must advertise Y as the default:\n%s", out)
+		}
 	})
 
 	t.Run("wizard abort creates nothing", func(t *testing.T) {

@@ -40,7 +40,7 @@ make check     # the full mandatory gate (must be green)
 ```
 
 Shortcut for a new project from a name — directories, git repo,
-README, agent rules, PRD template, a real quality gate per stack, init,
+README, agent rules, a runnable demo PRD, a real quality gate per stack, init,
 models and a final doctor check in one go (planning and running stay
 manual). Run it from anywhere; a bare name creates `./<name>` in the
 current directory:
@@ -48,7 +48,7 @@ current directory:
 ```bash
 /path/to/vibe-repo/scripts/new-project ~/progetti/my-app \
   --architect-model <cheap-id> --developer-model <cheap-id> --reviewer-model <cheap-id> \
-  [--stack go] [--prd existing-prd.md | --with-prd] [--no-suggest]
+  [--stack go] [--prd existing-prd.md] [--no-suggest]
 ```
 
 Omit the required values on a terminal (or set `NEW_PROJECT_WIZARD=1`)
@@ -66,14 +66,22 @@ with usage instead of waiting for input.
   and replace it before trusting a run.
 - Model IDs are validated against `opencode models` before anything is
   written; a typo fails loudly instead of at plan time.
-- Without `--with-prd` you get a `prd.md` template (no requirement IDs,
-  so planning refuses until you write them); `--prd PATH` copies an
-  existing file as `prd.md` instead — the original is left untouched,
-  and a bad path fails before anything is created.
+- By default you get a runnable `prd.md` demo (one requirement,
+  `FR-01`: a `greeting.txt` file): replace it with the real PRD, or run
+  `vibe plan --prd prd.md --run r1` right away to try the full loop.
+  `--with-prd` is a deprecated alias for the same demo. `--prd PATH`
+  copies an existing file as `prd.md` instead — the original is left
+  untouched, and a bad path fails before anything is created.
 - A copied PRD is checked with the same rule `plan` enforces: when it
   has no requirement IDs, one architect call proposes the table to add
-  (skip it with `--no-suggest`). The scaffold always completes; a green
+  (skip it with `--no-suggest`). The shipped demo is always checked
+  too (for free, never with `--suggest`), so a red demo is a scaffold
+  bug, not a missing PRD. The scaffold always completes; a green
   doctor at the end means the project can proceed to section 5.
+- Verification steps are allowlisted for Go commands (`go test`,
+  `./scripts/check`, …): the demo targets the default `--stack go`.
+  On other stacks the gate still verifies the work, but the architect
+  may need guidance if it emits a non-allowlisted check.
 
 ## 3. Initialize a workspace
 
@@ -145,8 +153,10 @@ exactly these IDs — no more, no less.
 
 ID rules (enforced before any agent runs):
 
-- IDs look like `FR-01` or `NFR-12` (two or more digits).
-- Do not mix schemes (`FR-` next to `NFR-` is refused).
+- IDs look like `FR-01` or `NFR-12` (two or more digits). The two
+  schemes can coexist in one table; what is refused is a non-canonical
+  scheme in a requirements table (e.g. `REQ-02`, `fr-01` or `FR-1`
+  next to canonical IDs).
 - Unknown or stray IDs (e.g. a table cell shaped like an ID that is
   not a requirement) are refused; technical tokens such as `SHA-256`
   are not mistaken for IDs.
