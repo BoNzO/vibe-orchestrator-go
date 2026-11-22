@@ -104,6 +104,7 @@ async function refreshRun() {
 
 function renderRun(rep) {
   state.run = rep;
+  $("btn-run").disabled = rep.status !== "ready";
   $("run-title").textContent = "Run " + rep.run_id;
   $("run-meta").textContent = rep.status + " · plan v" + rep.plan_version + " · PRD " + rep.prd_hash + " · events " + rep.events;
   $("log-status").textContent = rep.status;
@@ -190,8 +191,17 @@ $("btn-resume").addEventListener("click", async () => {
   if (!runID) return;
   try {
     await api("/api/v1/runs/" + encodeURIComponent(runID) + "/resume", authed({}));
-    await route();
+    await refreshRun();
   } catch (e) { alert("resume failed: " + e.message); }
+});
+$("btn-run").addEventListener("click", async () => {
+  const runID = activeRunID();
+  if (!runID) return;
+  $("btn-run").disabled = true;
+  try {
+    await api("/api/v1/runs/" + encodeURIComponent(runID) + "/run", authed({}));
+    await refreshRun();
+  } catch (e) { alert("run failed: " + e.message); $("btn-run").disabled = false; }
 });
 $("btn-hold").addEventListener("click", async () => {
   const runID = activeRunID();
@@ -238,6 +248,8 @@ function logLine(e) {
       return "■ agent " + (payload.agent || "") + " " + (payload.terminal || "") + " " + (payload.duration_ms || "?") + "ms";
     case "run.plan_ready":
       return "✔ plan ready — decide the pending approval in Approvals below";
+    case "run.start_failed":
+      return "■ run failed to start — " + (payload.reason || e.payload_json);
     case "run.blocked":
       return "■ blocked — " + (payload.reason || e.payload_json);
     default:
@@ -367,6 +379,7 @@ function clearRun() {
   $("btn-pause").disabled = true;
   $("btn-hold").disabled = true;
   $("btn-resume").disabled = true;
+  $("btn-run").disabled = true;
 }
 
 $("back").addEventListener("click", (e) => { e.preventDefault(); location.hash = "#/"; });

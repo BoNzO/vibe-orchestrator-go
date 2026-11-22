@@ -38,6 +38,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/runs/{id}/pause", s.mutate(s.handlePause))
 	m.HandleFunc("POST /api/v1/runs/{id}/hold", s.mutate(s.handleHold))
 	m.HandleFunc("POST /api/v1/runs/{id}/resume", s.mutate(s.handleResume))
+	m.HandleFunc("POST /api/v1/runs/{id}/run", s.mutate(s.handleStartRun))
 	m.HandleFunc("POST /api/v1/runs/{id}/skip", s.mutate(s.handleSkip))
 	m.HandleFunc("POST /api/v1/approvals/{id}/decision", s.mutate(s.handleDecision))
 	m.HandleFunc("GET /", s.handleIndex)
@@ -512,6 +513,112 @@ func (a actorReason) who() string {
 		return a.Actor
 	}
 	return "web"
+}
+
+// handleStartRun starts the engine loop for a ready run in the
+// background and returns 202 immediately: planning-grade runs take
+// minutes, and the run lock plus the loop manager keep exactly one
+// engine per run. Only `ready` runs start here; paused ones use resume,
+// blocked ones need recover or a replan.
+func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "run id is required"})
+		return
+	}
+	var status string
+	ctx := r.Context()
+	err := s.db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		run, err := s.db.GetRun(ctx, conn, id)
+		if err != nil {
+			return err
+		}
+		status = run.Status
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "run not found"})
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if status != string(orchestrator.RunReady) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "run is " + status + ": only ready runs start; recover, replan or resume the rest"})
+		return
+	}
+	if err := s.loops.start(id, func(lctx context.Context) error {
+		return s.runLoop(lctx, id)
+	}); err != nil {
+		if errors.Is(err, errLoopAlreadyRunning) || errors.Is(err, errServerStopping) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"run": id, "status": "started"})
+}
+
+// executeLoop runs one run to completion (or to the next human
+// decision) on the server's behalf. Errors after a successful start are
+// recorded as run.start_failed so the dashboard shows them instead of
+// going silent; the run itself stays in whatever state the engine left.
+func (s *Server) executeLoop(ctx context.Context, runID string) error {
+	runDir, err := fsx.RunDir(s.workspace, runID)
+	if err != nil {
+		return s.failRunStart(ctx, runID, "workspace: "+logging.Redact(err.Error()))
+	}
+	version, err := opencode.ProbeVersion(ctx, s.cfg.OpenCode.Executable)
+	if err != nil {
+		return s.failRunStart(ctx, runID, "opencode probe: "+logging.Redact(err.Error()))
+	}
+	if err := opencode.CheckSupported(version); err != nil {
+		return s.failRunStart(ctx, runID, logging.Redact(err.Error()))
+	}
+	revAgent, revModel := "", ""
+	if s.cfg.Agents.Reviewer.Enabled == nil || *s.cfg.Agents.Reviewer.Enabled {
+		revAgent, revModel = s.cfg.Agents.Reviewer.Name, s.cfg.Agents.Reviewer.Model
+	}
+	if _, err := orchestrator.Loop(ctx, s.db, opencode.FuncRunner(opencode.Run), orchestrator.LoopConfig{
+		RunID: runID, RunDir: runDir, WorkspaceRoot: s.workspace, WorkDir: s.workspace,
+		Executable: s.cfg.OpenCode.Executable, CLIVersion: version,
+		ArchitectAgent: s.cfg.Agents.Architect.Name, ArchitectModel: s.cfg.Agents.Architect.Model,
+		DeveloperAgent: s.cfg.Agents.Developer.Name, DeveloperModel: s.cfg.Agents.Developer.Model,
+		ReviewerAgent: revAgent, ReviewerModel: revModel, ReviewerEnabled: revAgent != "",
+		Env: s.env, GateCommand: s.cfg.Execution.QualityGateCommand,
+		SchemaPlan: s.schemas["plan"], SchemaDeveloper: s.schemas["developer"], SchemaReview: s.schemas["review"],
+		TimeoutAttempt: time.Duration(s.cfg.OpenCode.Timeout),
+		TimeoutGate:    orchestrator.DefaultGateTimeout,
+		TimeoutReview:  time.Duration(s.cfg.OpenCode.Timeout),
+		TimeoutPlan:    orchestrator.DefaultPlannerTimeout,
+		MaxOutputBytes: s.cfg.OpenCode.MaxOutputBytes,
+		MaxAttempts:    s.cfg.Execution.MaxAttemptsPerTask,
+		MaxReplans:     s.cfg.Execution.MaxReplans,
+		MaxWallSeconds: int64(time.Duration(s.cfg.Execution.MaxWallTime) / time.Second),
+		MaxIterations:  orchestrator.DefaultLoopIterations, CorrelationID: s.corrID(),
+	}); err != nil {
+		return s.failRunStart(ctx, runID, logging.Redact(err.Error()))
+	}
+	return nil
+}
+
+// failRunStart records a detached loop failure as run.start_failed so
+// the dashboard shows it. The run itself is untouched: it stays in
+// whatever state the engine left, ready for retry.
+func (s *Server) failRunStart(ctx context.Context, runID, reason string) error {
+	err := fmt.Errorf("orchestrator: loop failed to start: %s", reason)
+	payload, merr := json.Marshal(map[string]string{"reason": reason})
+	if merr != nil {
+		return err
+	}
+	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	_ = s.db.Transact(bctx, func(ctx context.Context, conn storage.Conn) error {
+		return s.db.AppendEvent(ctx, conn, runID, "", "run.start_failed", orchestrator.ActorOrchestrator, string(payload), s.corrID())
+	})
+	return err
 }
 
 func (s *Server) handlePause(w http.ResponseWriter, r *http.Request) {

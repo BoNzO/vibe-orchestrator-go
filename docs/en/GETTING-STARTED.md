@@ -324,8 +324,12 @@ header plus a same-origin request.
   always use the default 24 h TTL; custom TTLs need the CLI. The
   engine parks instead of scheduling undecided scope.
 - The dashboard follows runs over server-sent events (with polling
-  fallback). It observes and decides; it does **not** start runs —
-  execution is `vibe run` from the CLI.
+  fallback). It observes and decides, and it can also start an approved
+  run: the **Run** button (enabled when the run is `ready`) starts the
+  engine loop in the background, narrated by the agent log. Only one
+  loop per run may exist — starting twice, or while `vibe run` holds it
+  elsewhere, is refused — and Ctrl-C on `serve` cancels and drains every
+  loop before the port closes.
 - The detail page has an **Agent log**: what was written to the agent
   (the Prompt button shows the exact prompt, PRD the requirements) and
   what the agent does live — tool calls with target and status, model

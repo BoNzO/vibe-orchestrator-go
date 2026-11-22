@@ -358,3 +358,34 @@ test("missing artifact shows an inline note instead of an alert", async () => {
   assert.equal(ui.elements.get("prompt-panel").hidden, false);
   assert.equal(ui.elements.get("log-status").textContent, "result unavailable");
 });
+
+test("run button is enabled only for ready runs and posts to run", async () => {
+  const requests = [];
+  const ui = dashboard("#/runs/r1", async (url, options) => {
+    requests.push({ url, options });
+    if (url === "/api/v1/runs/r1" && !options?.method) {
+      return { ok: true, json: async () => ({ ...report("r1"), status: "ready" }) };
+    }
+    if (url === "/api/v1/runs/r1/run") {
+      assert.equal(options.method, "POST");
+      assert.ok(options.headers.Authorization.startsWith("Bearer "));
+      return { ok: true, json: async () => ({ run: "r1", status: "started" }) };
+    }
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  await ui.route();
+  assert.equal(ui.elements.get("btn-run").disabled, false);
+  await ui.elements.get("btn-run").listeners.click();
+  assert.equal(requests.filter((r) => r.url === "/api/v1/runs/r1/run").length, 1);
+
+  const ui2 = dashboard("#/runs/r2", async (url) => {
+    if (url === "/api/v1/runs/r2" && !url.includes("/run")) {
+      return { ok: true, json: async () => report("r2") };
+    }
+    return { ok: true, json: async () => [] };
+  });
+  await ui2.start();
+  await ui2.route();
+  assert.equal(ui2.elements.get("btn-run").disabled, true);
+});

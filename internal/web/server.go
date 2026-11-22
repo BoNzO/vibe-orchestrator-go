@@ -40,6 +40,11 @@ type Server struct {
 	schemas   map[string]string
 	mux       *http.ServeMux
 	log       *logging.Logger
+	loops     *loopManager
+	// runLoop executes one run to completion. It is a field (defaulting
+	// to executeLoop) so tests can substitute a blocking stub; the
+	// production path always runs the real orchestrator.
+	runLoop func(ctx context.Context, runID string) error
 }
 
 // NewServer wires routes. It fails closed when mutations require auth
@@ -55,8 +60,9 @@ func NewServer(db *storage.DB, cfg contracts.Config, workspace, token string, lo
 	s := &Server{
 		db: db, cfg: cfg, workspace: workspace, token: token,
 		env: opencode.BuildEnv(cfg.OpenCode.EnvAllowlist),
-		log: log,
+		log: log, loops: newLoopManager(),
 	}
+	s.runLoop = s.executeLoop
 	var err error
 	if _, s.schemas, err = contracts.MaterializeSchemas(); err != nil {
 		return nil, err
@@ -69,12 +75,17 @@ func NewServer(db *storage.DB, cfg contracts.Config, workspace, token string, lo
 // header reads; streaming endpoints manage their own deadlines, so no
 // write timeout is set.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	s.loops.bind(ctx)
 	srv := &http.Server{
 		Handler:           s.mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
 		<-ctx.Done()
+		// Loops first: cmdServe closes the state database after Serve
+		// returns, so every dashboard-started engine must be cancelled
+		// and drained before the listener shuts down.
+		s.loops.stopAll(loopDrainTimeout)
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shut)

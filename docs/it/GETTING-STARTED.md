@@ -335,8 +335,12 @@ richiede l'header bearer più una richiesta same-origin.
   chiesti qui usano sempre il TTL di default di 24 h; TTL custom solo
   da CLI. L'engine parcheggia invece di schedulare scope indeciso.
 - La dashboard segue le run via server-sent events (con fallback a
-  polling). Osserva e decide; **non** avvia le run — l'esecuzione è
-  `vibe run` da CLI.
+  polling). Osserva e decide, e può anche avviare una run approvata:
+  il bottone **Run** (abilitato quando la run è `ready`) avvia il loop
+  del motore in background, raccontato dal log dell'agente. Può esistere
+  un solo loop per run — avviarne due, o mentre un altro `vibe run` lo
+  tiene altrove, viene rifiutato — e Ctrl-C su `serve` cancella e drena
+  ogni loop prima che la porta si chiuda.
 - La pagina di dettaglio ha un **log dell'agente**: cosa è stato scritto
   all'agente (il bottone Prompt mostra il prompt esatto, PRD i requisiti)
   e cosa fa l'agente in tempo reale — chiamate tool con target e stato,
