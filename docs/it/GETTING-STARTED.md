@@ -49,7 +49,7 @@ un nome nudo crea `./<nome>` nella directory corrente:
 ```bash
 /path/to/vibe-repo/scripts/new-project ~/progetti/my-app \
   --architect-model <id-economico> --developer-model <id-economico> --reviewer-model <id-economico> \
-  [--stack go] [--with-prd]
+  [--stack go] [--prd prd-esistente.md | --with-prd] [--no-suggest]
 ```
 
 - `--stack` vale `go` di default (`go.mod`, placeholder `main.go`,
@@ -59,9 +59,14 @@ un nome nudo crea `./<nome>` nella directory corrente:
 - Gli ID modello sono validati contro `opencode models` prima di
   scrivere qualsiasi cosa; un refuso fallisce subito, non al plan.
 - Senza `--with-prd` ottieni un template di `prd.md` (senza ID
-  requisito, quindi il plan rifiuta finché non li scrivi); in ogni
-  caso un doctor verde alla fine significa che il progetto può
-  procedere alla sezione 5.
+  requisito, quindi il plan rifiuta finché non li scrivi); `--prd PATH`
+  copia invece un file esistente come `prd.md` — l'originale resta
+  intatto, e un path sbagliato fallisce prima di creare qualsiasi cosa.
+- Un PRD copiato viene controllato con la stessa regola che impone
+  `plan`: se mancano gli ID requisito, una chiamata architect propone
+  la tabella da aggiungere (saltala con `--no-suggest`). Lo scaffold
+  si completa sempre; un doctor verde alla fine significa che il
+  progetto può procedere alla sezione 5.
 
 ## 3. Inizializza un workspace
 

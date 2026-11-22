@@ -5,7 +5,7 @@
 # manual: they need human decisions, so the script stops at a green
 # doctor and prints the next commands instead of executing them.
 #
-# Usage: scripts/new-project PATH|NAME [--stack go|node|python|none] --architect-model ID --developer-model ID --reviewer-model ID [--with-prd] [--vibe-bin PATH]
+# Usage: scripts/new-project PATH|NAME [--stack go|node|python|none] --architect-model ID --developer-model ID --reviewer-model ID [--prd PATH | --with-prd] [--no-suggest] [--vibe-bin PATH]
 set -eu
 # The repo root is where the vibe binary is built from. It is resolved
 # in a subshell so the caller's working directory — and with it any
@@ -13,7 +13,7 @@ set -eu
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 usage() {
-	echo "usage: scripts/new-project PATH|NAME [--stack go|node|python|none] --architect-model ID --developer-model ID --reviewer-model ID [--with-prd] [--vibe-bin PATH]"
+	echo "usage: scripts/new-project PATH|NAME [--stack go|node|python|none] --architect-model ID --developer-model ID --reviewer-model ID [--prd PATH | --with-prd] [--no-suggest] [--vibe-bin PATH]"
 	exit "${1:-2}"
 }
 
@@ -22,12 +22,14 @@ STACK="go"
 ARCHITECT_MODEL=""
 DEVELOPER_MODEL=""
 REVIEWER_MODEL=""
+PRD_SRC=""
 WITH_PRD=0
+SUGGEST=1
 VIBE_BIN=""
 
 while [ $# -gt 0 ]; do
 	case "$1" in
-		--architect-model|--developer-model|--reviewer-model|--vibe-bin|--stack)
+		--architect-model|--developer-model|--reviewer-model|--vibe-bin|--stack|--prd)
 			if [ $# -lt 2 ]; then
 				echo "new-project: $1 needs a value" >&2
 				exit 2
@@ -38,11 +40,16 @@ while [ $# -gt 0 ]; do
 				--reviewer-model) REVIEWER_MODEL="$2" ;;
 				--stack) STACK="$2" ;;
 				--vibe-bin) VIBE_BIN="$2" ;;
+				--prd) PRD_SRC="$2" ;;
 			esac
 			shift 2
 			;;
 		--with-prd)
 			WITH_PRD=1
+			shift
+			;;
+		--no-suggest)
+			SUGGEST=0
 			shift
 			;;
 		-h|--help)
@@ -67,6 +74,32 @@ done
 [ -n "$ARCHITECT_MODEL" ] || { echo "new-project: --architect-model is required" >&2; exit 2; }
 [ -n "$DEVELOPER_MODEL" ] || { echo "new-project: --developer-model is required" >&2; exit 2; }
 [ -n "$REVIEWER_MODEL" ] || { echo "new-project: --reviewer-model is required" >&2; exit 2; }
+if [ -n "$PRD_SRC" ] && [ "$WITH_PRD" -eq 1 ]; then
+	echo "new-project: --prd and --with-prd both write prd.md: pick one" >&2
+	exit 2
+fi
+# The source PRD is validated before anything is created: a bad path
+# must fail here, not leave half a scaffold behind. Missing requirement
+# IDs are deliberately NOT a hard error (see the check below): the
+# architect suggests them, the user adds them, the plan validates.
+if [ -n "$PRD_SRC" ]; then
+	if [ ! -e "$PRD_SRC" ]; then
+		echo "new-project: --prd $PRD_SRC: file not found" >&2
+		exit 1
+	fi
+	if [ ! -f "$PRD_SRC" ]; then
+		echo "new-project: --prd $PRD_SRC: not a regular file" >&2
+		exit 1
+	fi
+	if [ ! -s "$PRD_SRC" ]; then
+		echo "new-project: --prd $PRD_SRC: file is empty" >&2
+		exit 1
+	fi
+	if [ ! -r "$PRD_SRC" ]; then
+		echo "new-project: --prd $PRD_SRC: file is not readable" >&2
+		exit 1
+	fi
+fi
 case "$STACK" in
 	go|node|python|none) ;;
 	*) echo "new-project: --stack must be go, node, python or none" >&2; exit 2 ;;
@@ -312,10 +345,14 @@ if grep -q "provider/model-" "$TARGET/vibe.yaml"; then
 	exit 1
 fi
 
-# A template PRD carries no requirement IDs on purpose: the plan
-# refuses until real requirements are written. --with-prd writes a
-# runnable sample instead.
-if [ "$WITH_PRD" -eq 1 ]; then
+# The PRD is the requirements contract. --prd copies an existing file
+# (always as prd.md, the canonical name the next steps reference); a
+# template carries no requirement IDs on purpose, so the plan refuses
+# until real requirements are written; --with-prd writes a runnable
+# sample instead.
+if [ -n "$PRD_SRC" ]; then
+	cp "$PRD_SRC" "$TARGET/prd.md"
+elif [ "$WITH_PRD" -eq 1 ]; then
 	cat > "$TARGET/prd.md" <<'EOF'
 | FR-01 | P0 | Add a file greeting.txt containing one line "hello" | greeting.txt exists with one line |
 EOF
@@ -339,6 +376,30 @@ Example row:
 EOF
 fi
 
+# Validate the PRD with the same rule the plan enforces, right after
+# the models are wired. The check is read-only and never blocks the
+# scaffold: when IDs are missing it prints guidance (and, unless
+# --no-suggest, one architect call proposes the table to add), then the
+# project ships and the user fixes prd.md before the first plan.
+PRD_READY=0
+if [ -n "$PRD_SRC" ]; then
+	echo "new-project: prd: copied from $PRD_SRC"
+	if [ "$SUGGEST" -eq 1 ]; then
+		if (cd "$TARGET" && "$VIBE_BIN" prd check --prd prd.md --suggest); then
+			PRD_READY=1
+		fi
+	else
+		if (cd "$TARGET" && "$VIBE_BIN" prd check --prd prd.md); then
+			PRD_READY=1
+		fi
+	fi
+	if [ "$PRD_READY" -eq 0 ]; then
+		echo "new-project: prd.md needs requirement IDs before the first plan (see above)" >&2
+	fi
+elif [ "$WITH_PRD" -eq 1 ]; then
+	PRD_READY=1
+fi
+
 if [ "$FRESH_REPO" -eq 1 ] && ! git -C "$TARGET" rev-parse --verify --quiet HEAD >/dev/null; then
 	git -C "$TARGET" add -A
 	if [ -n "$(git -C "$TARGET" status --porcelain)" ]; then
@@ -355,7 +416,7 @@ fi
 
 echo "new project ready in $TARGET"
 echo "  cd $TARGET"
-if [ "$WITH_PRD" -eq 1 ]; then
+if [ "$PRD_READY" -eq 1 ]; then
 	echo "  vibe plan --prd prd.md --run r1"
 else
 	echo "  write the requirements in prd.md, then: vibe plan --prd prd.md --run r1"

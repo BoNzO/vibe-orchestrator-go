@@ -48,7 +48,7 @@ current directory:
 ```bash
 /path/to/vibe-repo/scripts/new-project ~/progetti/my-app \
   --architect-model <cheap-id> --developer-model <cheap-id> --reviewer-model <cheap-id> \
-  [--stack go] [--with-prd]
+  [--stack go] [--prd existing-prd.md | --with-prd] [--no-suggest]
 ```
 
 - `--stack` defaults to `go` (`go.mod`, `main.go` placeholder, gate
@@ -58,8 +58,13 @@ current directory:
 - Model IDs are validated against `opencode models` before anything is
   written; a typo fails loudly instead of at plan time.
 - Without `--with-prd` you get a `prd.md` template (no requirement IDs,
-  so planning refuses until you write them); either way a green doctor
-  at the end means the project can proceed to section 5.
+  so planning refuses until you write them); `--prd PATH` copies an
+  existing file as `prd.md` instead — the original is left untouched,
+  and a bad path fails before anything is created.
+- A copied PRD is checked with the same rule `plan` enforces: when it
+  has no requirement IDs, one architect call proposes the table to add
+  (skip it with `--no-suggest`). The scaffold always completes; a green
+  doctor at the end means the project can proceed to section 5.
 
 ## 3. Initialize a workspace
 

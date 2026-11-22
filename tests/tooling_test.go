@@ -192,7 +192,20 @@ func TestNewProject(t *testing.T) {
 	}
 	binDir := t.TempDir()
 	stub := filepath.Join(binDir, "opencode")
-	stubSrc := "#!/bin/sh\nif [ \"${1:-}\" = \"models\" ]; then\n  printf 'opencode/alpha\\nopencode/beta\\nopencode/gamma\\n'\nelse\n  echo 1.18.34\nfi\n"
+	// The stub logs every invocation to $TMPDIR: the built binary
+	// re-execs opencode with a filtered environment (PATH HOME TMPDIR
+	// LANG FAKECLI_*), so only TMPDIR survives to observe model calls.
+	stubSrc := "#!/bin/sh\n" +
+		"printf '%s\\n' \"$*\" >> \"${TMPDIR:-/tmp}/new-project-calls.log\"\n" +
+		"if [ \"${1:-}\" = \"models\" ]; then\n" +
+		"  printf 'opencode/alpha\\nopencode/beta\\nopencode/gamma\\n'\n" +
+		"elif [ \"${1:-}\" = \"run\" ]; then\n" +
+		"  printf '%s\\n' '{\"type\":\"step_start\",\"timestamp\":1,\"sessionID\":\"ses_stub\",\"part\":{\"id\":\"p1\",\"sessionID\":\"ses_stub\",\"messageID\":\"m1\",\"type\":\"step-start\"}}'\n" +
+		"  printf '%s\\n' '{\"type\":\"text\",\"timestamp\":1,\"sessionID\":\"ses_stub\",\"part\":{\"id\":\"p2\",\"sessionID\":\"ses_stub\",\"messageID\":\"m2\",\"type\":\"text\",\"text\":\"SUGGESTED-TABLE-HERE\"}}'\n" +
+		"  printf '%s\\n' '{\"type\":\"step_finish\",\"timestamp\":1,\"sessionID\":\"ses_stub\",\"part\":{\"id\":\"p3\",\"sessionID\":\"ses_stub\",\"messageID\":\"m2\",\"type\":\"step-finish\",\"reason\":\"stop\",\"cost\":0.001,\"tokens\":{\"input\":1,\"output\":1,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}}'\n" +
+		"else\n" +
+		"  echo 1.18.34\n" +
+		"fi\n"
 	if err := os.WriteFile(stub, []byte(stubSrc), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -294,6 +307,169 @@ func TestNewProject(t *testing.T) {
 		} else if strings.Contains(string(raw), "| FR-01 |") {
 			t.Fatal("new-project: template PRD must not contain a runnable requirement row")
 		}
+	})
+
+	t.Run("existing PRD is copied as prd.md", func(t *testing.T) {
+		cwd := t.TempDir()
+		src := filepath.Join(cwd, "req.md")
+		content := "# PRD\n\n| FR-01 | P0 | Build a greeter | greeting.txt exists |\n"
+		if err := os.WriteFile(src, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(t.TempDir(), "copied")
+		out, code := runIn(cwd, target, append(models, "--prd", "req.md")...)
+		if code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		got, err := os.ReadFile(filepath.Join(target, "prd.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != content {
+			t.Fatalf("new-project: prd.md differs from the source:\n%s", got)
+		}
+		// The source is never moved or rewritten: copy, not mv.
+		srcAgain, err := os.ReadFile(src)
+		if err != nil || string(srcAgain) != content {
+			t.Fatalf("new-project: source PRD must be untouched: %v", err)
+		}
+		if !strings.Contains(out, "prd: copied from req.md") {
+			t.Fatalf("new-project: must say where the PRD came from:\n%s", out)
+		}
+		if !strings.Contains(out, "vibe plan --prd prd.md --run r1") {
+			t.Fatalf("new-project: ready PRD must print the plan command:\n%s", out)
+		}
+		if strings.Contains(out, "needs requirement IDs") {
+			t.Fatalf("new-project: valid PRD must not warn about IDs:\n%s", out)
+		}
+	})
+
+	prdWithoutIDs := func(t *testing.T, dir string) string {
+		t.Helper()
+		src := filepath.Join(dir, "noids.md")
+		if err := os.WriteFile(src, []byte("# PRD\n\nBuild a greeter.\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return src
+	}
+	stubRuns := func(t *testing.T, dir string) []string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(dir, "new-project-calls.log"))
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		var runs []string
+		for _, line := range strings.Split(string(raw), "\n") {
+			if strings.HasPrefix(line, "run ") {
+				runs = append(runs, line)
+			}
+		}
+		return runs
+	}
+	// Point TMPDIR at a fresh dir so the stub call log is per-subtest.
+	isolateCalls := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		t.Setenv("TMPDIR", dir)
+		return dir
+	}
+
+	t.Run("PRD without IDs gets architect advice", func(t *testing.T) {
+		calls := isolateCalls(t)
+		cwd := t.TempDir()
+		src := prdWithoutIDs(t, cwd)
+		target := filepath.Join(t.TempDir(), "advised")
+		out, code := runIn(cwd, target, append(models, "--prd", src)...)
+		if code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		if !strings.Contains(out, "--- suggested requirements (opencode/alpha) ---") ||
+			!strings.Contains(out, "SUGGESTED-TABLE-HERE") {
+			t.Fatalf("new-project: missing-ID PRD must print architect advice:\n%s", out)
+		}
+		if len(stubRuns(t, calls)) != 1 {
+			t.Fatalf("new-project: advice must cost exactly one model call:\n%s", out)
+		}
+		if !strings.Contains(out, "write the requirements in prd.md") {
+			t.Fatalf("new-project: must point at the fix before the plan command:\n%s", out)
+		}
+		if _, err := os.Stat(filepath.Join(target, "vibe.yaml")); err != nil {
+			t.Fatalf("new-project: advice must not block the scaffold: %v", err)
+		}
+	})
+
+	t.Run("no-suggest skips the model call", func(t *testing.T) {
+		calls := isolateCalls(t)
+		cwd := t.TempDir()
+		src := prdWithoutIDs(t, cwd)
+		target := filepath.Join(t.TempDir(), "quiet")
+		out, code := runIn(cwd, target, append(models, "--prd", src, "--no-suggest")...)
+		if code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		if len(stubRuns(t, calls)) != 0 {
+			t.Fatal("new-project: --no-suggest must not invoke the model")
+		}
+		if !strings.Contains(out, "needs requirement IDs") {
+			t.Fatalf("new-project: deterministic guidance must still print:\n%s", out)
+		}
+	})
+
+	t.Run("prd and with-prd are exclusive", func(t *testing.T) {
+		cwd := t.TempDir()
+		src := prdWithoutIDs(t, cwd)
+		target := filepath.Join(t.TempDir(), "both")
+		out, code := runIn(cwd, target, append(models, "--prd", src, "--with-prd")...)
+		if code != 2 {
+			t.Fatalf("new-project: exit=%d, want 2:\n%s", code, out)
+		}
+		if !strings.Contains(out, "pick one") {
+			t.Fatalf("new-project: must name the conflict:\n%s", out)
+		}
+		mustAbsent(target)
+	})
+
+	t.Run("missing prd refused before creating anything", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "ghost")
+		out, code := runIn(root, target, append(models, "--prd", filepath.Join(t.TempDir(), "nope.md"))...)
+		if code != 1 {
+			t.Fatalf("new-project: exit=%d, want 1:\n%s", code, out)
+		}
+		if !strings.Contains(out, "file not found") {
+			t.Fatalf("new-project: must name the missing file:\n%s", out)
+		}
+		mustAbsent(target)
+	})
+
+	t.Run("directory as prd refused", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "dirprd")
+		out, code := runIn(root, target, append(models, "--prd", t.TempDir())...)
+		if code != 1 {
+			t.Fatalf("new-project: exit=%d, want 1:\n%s", code, out)
+		}
+		if !strings.Contains(out, "not a regular file") {
+			t.Fatalf("new-project: must refuse a directory:\n%s", out)
+		}
+		mustAbsent(target)
+	})
+
+	t.Run("empty prd refused", func(t *testing.T) {
+		src := filepath.Join(t.TempDir(), "empty.md")
+		if err := os.WriteFile(src, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(t.TempDir(), "emptyprd")
+		out, code := runIn(root, target, append(models, "--prd", src)...)
+		if code != 1 {
+			t.Fatalf("new-project: exit=%d, want 1:\n%s", code, out)
+		}
+		if !strings.Contains(out, "empty") {
+			t.Fatalf("new-project: must refuse an empty file:\n%s", out)
+		}
+		mustAbsent(target)
 	})
 
 	t.Run("stack none warns", func(t *testing.T) {
