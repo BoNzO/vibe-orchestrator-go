@@ -276,7 +276,9 @@ func TestNewProject(t *testing.T) {
 		mustContain(filepath.Join(target, "vibe.yaml"), "model: opencode/beta")
 		mustContain(filepath.Join(target, "vibe.yaml"), "model: opencode/gamma")
 		for _, p := range []string{".vibe", ".vibe/runs", "scripts/check", "prd.md",
-			"README.md", "AGENTS.md", ".gitignore", "go.mod", "main.go"} {
+			"README.md", "AGENTS.md", ".gitignore", "go.mod", "main.go",
+			".opencode/agents/architect.md", ".opencode/agents/developer.md",
+			".opencode/agents/code-reviewer.md"} {
 			if _, err := os.Stat(filepath.Join(target, p)); err != nil {
 				t.Fatalf("new-project: missing %s: %v", p, err)
 			}

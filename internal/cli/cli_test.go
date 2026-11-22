@@ -206,6 +206,99 @@ func TestInitNonDestructive(t *testing.T) {
 	}
 }
 
+func TestInitCreatesAgents(t *testing.T) {
+	ws := t.TempDir()
+	chdir(t, ws)
+	if code, _, errOut := runCLI(t, "init"); code != cli.ExitOK {
+		t.Fatalf("init: exit %d\n%s", code, errOut)
+	}
+	for _, f := range []string{"architect.md", "developer.md", "code-reviewer.md"} {
+		raw, err := os.ReadFile(filepath.Join(ws, ".opencode", "agents", f))
+		if err != nil {
+			t.Fatalf("missing agent %s: %v", f, err)
+		}
+		for _, want := range []string{"mode: primary", "read: allow"} {
+			if !strings.Contains(string(raw), want) {
+				t.Fatalf("agent %s must declare %q for non-interactive runs", f, want)
+			}
+		}
+	}
+	// Only the developer edits; architect and reviewer are read-only.
+	for _, f := range []string{"architect.md", "code-reviewer.md"} {
+		raw, err := os.ReadFile(filepath.Join(ws, ".opencode", "agents", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), "edit: deny") {
+			t.Fatalf("agent %s must deny edit", f)
+		}
+	}
+	// The developer is the only role that edits.
+	dev, err := os.ReadFile(filepath.Join(ws, ".opencode", "agents", "developer.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dev), "edit: allow") {
+		t.Fatal("developer agent must allow edit")
+	}
+}
+
+func TestInitAgentsRepair(t *testing.T) {
+	ws := t.TempDir()
+	chdir(t, ws)
+	if code, _, errOut := runCLI(t, "init"); code != cli.ExitOK {
+		t.Fatalf("init: exit %d\n%s", code, errOut)
+	}
+	arch := filepath.Join(ws, ".opencode", "agents", "architect.md")
+	dev := filepath.Join(ws, ".opencode", "agents", "developer.md")
+	rev := filepath.Join(ws, ".opencode", "agents", "code-reviewer.md")
+	if err := os.Remove(arch); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dev, []byte("custom"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := runCLI(t, "init", "--agents"); code != cli.ExitOK {
+		t.Fatalf("init --agents: exit %d\n%s", code, errOut)
+	}
+	if _, err := os.Stat(arch); err != nil {
+		t.Fatalf("init --agents must recreate the missing architect.md: %v", err)
+	}
+	raw, err := os.ReadFile(dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != "custom" {
+		t.Fatal("init --agents must never overwrite an existing agent file")
+	}
+	if _, err := os.Stat(rev); err != nil {
+		t.Fatalf("untouched agent must survive repair: %v", err)
+	}
+	// Repair works on a workspace that was never initialized either.
+	bare := t.TempDir()
+	chdir(t, bare)
+	if code, _, errOut := runCLI(t, "init", "--agents"); code != cli.ExitOK {
+		t.Fatalf("init --agents on a bare dir: exit %d\n%s", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(bare, ".opencode", "agents", "architect.md")); err != nil {
+		t.Fatalf("repair must work without vibe.yaml: %v", err)
+	}
+}
+
+func TestDoctorReportsMissingAgents(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	arch := filepath.Join(dir, ".opencode", "agents", "architect.md")
+	if err := os.Remove(arch); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runCLI(t, "doctor"); code == cli.ExitOK {
+		t.Fatal("doctor must fail when an agent definition is missing")
+	} else if !strings.Contains(out, "architect.md") || !strings.Contains(out, "init --agents") {
+		t.Fatalf("doctor must name the missing file and the fix:\n%s", out)
+	}
+}
+
 func TestDoctor(t *testing.T) {
 	fake := buildFakeCLI(t)
 	initWs(t, fake)

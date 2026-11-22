@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -61,12 +62,28 @@ func loadConfig(configPath string) (ws string, cfg contracts.Config, absCfg stri
 // silent reset, so checked-in configuration cannot vanish.
 func (c *command) cmdInit(args []string) int {
 	var o globalOpts
-	if _, ok := c.parseFlags("init", "", args, func(fs *flag.FlagSet) { c.globals(fs, &o) }); !ok {
+	var onlyAgents bool
+	if _, ok := c.parseFlags("init", "", args, func(fs *flag.FlagSet) {
+		c.globals(fs, &o)
+		fs.BoolVar(&onlyAgents, "agents", false, "write only missing .opencode/agents files (repair mode)")
+	}); !ok {
 		return ExitError
 	}
 	ws, err := absWorkspace()
 	if err != nil {
 		return c.fail("workspace: %v", err)
+	}
+	if onlyAgents {
+		created, err := writeMissingAgents(ws)
+		if err != nil {
+			return c.fail("%v", err)
+		}
+		if len(created) == 0 {
+			fmt.Fprintln(c.out, "agents: already present, nothing to do")
+		} else {
+			fmt.Fprintf(c.out, "agents: created %d file(s) under .opencode/agents\n", len(created))
+		}
+		return ExitOK
 	}
 	target := o.config
 	if !filepath.IsAbs(target) {
@@ -93,6 +110,15 @@ func (c *command) cmdInit(args []string) int {
 	// (MaterializeSchemas), so nothing under .vibe changes mid-run.
 	if err := os.WriteFile(filepath.Join(vibeDir, ".gitignore"), []byte("*\n"), 0o600); err != nil {
 		return c.fail("write ignore: %v", err)
+	}
+	// Non-interactive engine runs resolve `opencode run --agent <name>`
+	// from .opencode/agents (see agents.go): without these definitions
+	// the CLI falls back to a default agent whose tool calls are
+	// denied, ending every run with terminal="tool-calls".
+	if created, err := writeMissingAgents(ws); err != nil {
+		return c.fail("%v", err)
+	} else if len(created) > 0 {
+		fmt.Fprintf(c.out, "agents: created %d file(s) under .opencode/agents\n", len(created))
 	}
 	fmt.Fprintf(c.out, "initialized: %s\n", target)
 	return ExitOK
@@ -135,6 +161,29 @@ func (c *command) cmdDoctor(args []string) int {
 		checks = append(checks, doctorCheck{Name: "repo", Info: "not a git workspace: " + logging.Redact(err.Error())})
 	} else {
 		checks = append(checks, doctorCheck{Name: "repo", OK: true, Info: "git worktree readable"})
+	}
+	if cfgErr == nil {
+		// Non-interactive runs resolve --agent from .opencode/agents;
+		// without these definitions the CLI falls back to a default
+		// agent whose tool calls are denied (terminal="tool-calls").
+		required := []string{cfg.Agents.Architect.Name, cfg.Agents.Developer.Name}
+		if cfg.Agents.Reviewer.Enabled == nil || *cfg.Agents.Reviewer.Enabled {
+			required = append(required, cfg.Agents.Reviewer.Name)
+		}
+		var missing []string
+		for _, name := range required {
+			if name == "" {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(ws, ".opencode", "agents", name+".md")); err != nil {
+				missing = append(missing, name+".md")
+			}
+		}
+		if len(missing) > 0 {
+			checks = append(checks, doctorCheck{Name: "agents", Info: "missing .opencode/agents/" + strings.Join(missing, ", .opencode/agents/") + ": run `vibe init --agents`"})
+		} else {
+			checks = append(checks, doctorCheck{Name: "agents", OK: true, Info: "agent definitions present"})
+		}
 	}
 	if cfgErr == nil {
 		dbPath, derr := resolveDBPath(ws, cfg.Storage.Path, c.err)

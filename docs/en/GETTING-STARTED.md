@@ -66,6 +66,7 @@ with usage instead of waiting for input.
   and replace it before trusting a run.
 - Model IDs are validated against `opencode models` before anything is
   written; a typo fails loudly instead of at plan time.
+- The scaffold also writes `.opencode/agents/` (see section 3).
 - By default you get a runnable `prd.md` demo (one requirement,
   `FR-01`: a `greeting.txt` file): replace it with the real PRD, or run
   `vibe plan --prd prd.md --run r1` right away to try the full loop.
@@ -141,6 +142,16 @@ vibe doctor --json     # machine-readable
 `doctor` also verifies the OpenCode CLI speaks the protocol
 (`--format json`) and meets the supported version.
 
+`init` also writes `.opencode/agents/` (architect, developer,
+code-reviewer) with explicit read-only tool permissions for
+non-interactive runs; without them every agent tool call is denied and
+planning fails. Missing agent files are never overwritten, and an
+already initialized workspace can gain them later with:
+
+```bash
+vibe init --agents       # repair mode: write only missing agent files
+```
+
 ## 4. Write a PRD
 
 The PRD is Markdown. Requirement tables are the normative form: the
@@ -191,6 +202,10 @@ vibe plan --prd prd.md --run r1
 - A rejected plan (schema, coverage or DAG violation) blocks the run
   with the reason; nothing is scheduled. Exit code `1` on error,
   `2` when a human decision is pending.
+- `terminal="tool-calls"` means the architect could not read what it
+  was pointed at: its tool calls were denied. This is always a missing
+  `.opencode/agents/` definition — run `vibe init --agents` in the
+  project, then `vibe doctor` (the `agents` check must be green).
 
 ## 6. Approve the plan
 

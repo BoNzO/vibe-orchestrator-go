@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -24,11 +25,13 @@ import (
 const (
 	ActorOrchestrator = "orchestrator"
 
-	EventRunCreated  = "run.created"
-	EventRunPlanning = "run.planning"
-	EventPlanReady   = "run.plan_ready"
-	EventRunBlocked  = "run.blocked"
-	EventPlanDecided = "run.plan_decided"
+	EventRunCreated    = "run.created"
+	EventRunPlanning   = "run.planning"
+	EventAgentStarted  = "run.agent_started"
+	EventAgentFinished = "run.agent_finished"
+	EventPlanReady     = "run.plan_ready"
+	EventRunBlocked    = "run.blocked"
+	EventPlanDecided   = "run.plan_decided"
 )
 
 // ApprovalKindPlan gates the human decision on a generated plan.
@@ -222,29 +225,66 @@ type planningParams struct {
 	promptNote    string
 }
 
+// containSchema stages the JSON schema the agent must validate against
+// inside the run dir, next to the prompt and the PRD snapshot. The
+// agent's permission grants deny external_directory reads, and the
+// materialized schema lives in a temp dir outside the workspace, so
+// referencing it directly would end the run with terminal="tool-calls".
+// A ref already inside the run dir (fixtures) is used as-is.
+func containSchema(runDir, ref string) (string, error) {
+	if rel, err := filepath.Rel(runDir, ref); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ref, nil
+	}
+	raw, err := os.ReadFile(ref)
+	if err != nil {
+		return "", fmt.Errorf("orchestrator: read schema %s: %w", ref, err)
+	}
+	staged := filepath.Join(runDir, "schema."+filepath.Base(ref))
+	if err := fsx.WriteFileAtomic(staged, raw, 0o600); err != nil {
+		return "", fmt.Errorf("orchestrator: stage schema: %w", err)
+	}
+	return staged, nil
+}
+
 // runPlanningPipeline runs architect X, validates the plan against the
 // PRD snapshot, and persists the next plan version, its tasks and the
 // acceptance event in one transaction. Validation failures move the run
 // to blocked; partial plans never reach storage.
 func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner, p planningParams) (PlanResult, error) {
 	var out PlanResult
+	stagedSchema, err := containSchema(p.runDir, p.schemaRef)
+	if err != nil {
+		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, redactErr(err))
+	}
 	snapshotPath := filepath.Join(p.runDir, "prd.md")
 	promptPath, promptHash, err := opencode.WritePromptFile(p.runDir, p.promptName,
-		[]byte(BuildPlannerPrompt(snapshotPath, p.schemaRef, p.reqIDs, p.promptNote)))
+		[]byte(BuildPlannerPrompt(snapshotPath, stagedSchema, p.reqIDs, p.promptNote)))
 	if err != nil {
 		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "prompt write failed: "+redactErr(err))
 	}
+	// Progress events for live dashboards: best-effort, never a reason
+	// to block the run. The payload carries no prompt text.
+	appendProgress := func(typ, payload string) {
+		bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_ = db.Transact(bctx, func(ctx context.Context, conn storage.Conn) error {
+			return db.AppendEvent(ctx, conn, p.runID, "", typ, ActorOrchestrator, payload, p.corrID)
+		})
+	}
+	appendProgress(EventAgentStarted, `{"agent":"`+jsonEscape(p.agent)+`","model":"`+jsonEscape(p.model)+`"}`)
+	agentStart := time.Now()
 	outcome, err := runner.Run(ctx, opencode.RunConfig{
 		Executable:     p.executable,
 		Agent:          p.agent,
 		Model:          p.model,
 		WorkDir:        p.runDir,
-		Message:        PromptMessage(promptPath, p.schemaRef),
+		Message:        PromptMessage(promptPath, stagedSchema),
 		Timeout:        p.timeout,
 		MaxOutputBytes: p.maxOutput,
 		Env:            p.env,
 		CLIVersion:     p.cliVersion,
 	})
+	appendProgress(EventAgentFinished, `{"agent":"`+jsonEscape(p.agent)+`","terminal":"`+jsonEscape(outcome.Result.TerminalReason)+`","duration_ms":`+itoa(int(time.Since(agentStart).Milliseconds()))+`,"input_tokens":`+fmt.Sprintf("%d", outcome.Result.Tokens.Input)+`,"output_tokens":`+fmt.Sprintf("%d", outcome.Result.Tokens.Output)+`,"cost":`+fmt.Sprintf("%g", outcome.Result.Cost)+`}`)
 	if err != nil {
 		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "agent run failed: "+redactErr(err))
 	}

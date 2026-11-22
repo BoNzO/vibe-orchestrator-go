@@ -180,7 +180,7 @@ func TestPlanRunHappyWithApproval(t *testing.T) {
 	for _, e := range events {
 		types = append(types, e.Type)
 	}
-	for _, want := range []string{"run.created", "run.planning", "run.plan_ready"} {
+	for _, want := range []string{"run.created", "run.planning", "run.agent_started", "run.agent_finished", "run.plan_ready"} {
 		found := false
 		for _, got := range types {
 			if got == want {
@@ -190,6 +190,51 @@ func TestPlanRunHappyWithApproval(t *testing.T) {
 		if !found {
 			t.Fatalf("missing event %s in %v", want, types)
 		}
+	}
+	byType := map[string]string{}
+	for _, e := range events {
+		byType[e.Type] = e.Payload
+	}
+	if !strings.Contains(byType["run.agent_started"], `"agent":"architect"`) ||
+		!strings.Contains(byType["run.agent_started"], `"model":"test/model"`) {
+		t.Fatalf("agent_started must name agent and model: %s", byType["run.agent_started"])
+	}
+	if !strings.Contains(byType["run.agent_finished"], `"terminal":"stop"`) {
+		t.Fatalf("agent_finished must record the terminal reason: %s", byType["run.agent_finished"])
+	}
+}
+
+func TestPlanRunStagesSchemaInRunDir(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	runDir := t.TempDir()
+	stub := &stubRunner{outcome: okOutcome(plannerPlan)}
+	req := plannerReq(runDir)
+	if _, err := orchestrator.PlanRun(ctx, db, stub, req); err != nil {
+		t.Fatal(err)
+	}
+	// The agent may only read inside its working directory, and the
+	// materialized schema lives in /tmp: the pipeline must stage a copy
+	// next to the prompt and reference that copy in the message.
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(filepath.Join(root, req.SchemaRef))
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged := filepath.Join(runDir, "schema.plan.schema.json")
+	got, err := os.ReadFile(staged)
+	if err != nil {
+		t.Fatalf("schema must be staged inside the run dir: %v", err)
+	}
+	if string(got) != string(want) {
+		t.Fatal("staged schema content differs from the source")
+	}
+	if !strings.Contains(stub.last.Message, staged) {
+		t.Fatalf("agent message must reference the staged schema: %q", stub.last.Message)
 	}
 }
 
@@ -568,6 +613,14 @@ func TestPlanRunRelativeRunDir(t *testing.T) {
 	ctx := context.Background()
 	stub := &stubRunner{outcome: okOutcome(plannerPlan)}
 	req := plannerReq(filepath.Join("runs", "rel"))
+	// plannerReq resolved the workspace root after the chdir below, so
+	// point the schema at the real repo file explicitly: containSchema
+	// actually reads it now (previously it was only a prompt string).
+	repo, err := filepath.Abs(filepath.Join(cwd, "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SchemaRef = filepath.Join(repo, "internal", "contracts", "schema", "plan.schema.json")
 	if _, err := orchestrator.PlanRun(ctx, db, stub, req); err != nil {
 		t.Fatal(err)
 	}

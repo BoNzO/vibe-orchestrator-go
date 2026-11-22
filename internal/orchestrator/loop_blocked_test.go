@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,17 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
+// repoSchema points at a real repo schema file. Since containSchema
+// actually reads the schema now (it used to be only a prompt string),
+// loop fixtures must reference files that exist.
+func repoSchema(name string) string {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		panic("runtime.Caller")
+	}
+	return filepath.Join(filepath.Dir(file), "..", "..", "internal", "contracts", "schema", name)
+}
+
 func loopCfg(runID, runDir, workDir string) orchestrator.LoopConfig {
 	return orchestrator.LoopConfig{
 		RunID: runID, RunDir: runDir, WorkspaceRoot: workDir, WorkDir: workDir,
@@ -24,9 +36,9 @@ func loopCfg(runID, runDir, workDir string) orchestrator.LoopConfig {
 		ReviewerEnabled: false,
 		Env:             []string{"PATH=/usr/bin:/bin"},
 		GateCommand:     []string{"./scripts/check"},
-		SchemaPlan:      "internal/contracts/schema/plan.schema.json",
-		SchemaDeveloper: "internal/contracts/schema/developer.schema.json",
-		SchemaReview:    "internal/contracts/schema/review.schema.json",
+		SchemaPlan:      repoSchema("plan.schema.json"),
+		SchemaDeveloper: repoSchema("developer.schema.json"),
+		SchemaReview:    repoSchema("review.schema.json"),
 		TimeoutAttempt:  time.Minute, TimeoutGate: time.Minute,
 		TimeoutReview: time.Minute, TimeoutPlan: time.Minute,
 		MaxOutputBytes: 1 << 20, MaxAttempts: 3, MaxReplans: 3,
