@@ -1117,7 +1117,7 @@ function renderExecutionTasks(rep) {
     }
     if (!approvals.length) group.append(v5Button(["good", "bad"].includes(v5TaskStatusClass(task.status)) ? "View results ↗" : "Details ↗", () => openV5TaskDrawer(task.id), "execution-action execution-action--details"));
     if (["pending", "ready", "blocked"].includes(String(task.status || "").toLowerCase())) {
-      const moreAction = v5Button("···", () => openV5TaskSkip(task.id), "execution-action execution-action--more");
+      const moreAction = v5Button("···", () => openTaskSkip(task.id), "execution-action execution-action--more");
       moreAction.setAttribute("aria-label", "More actions for task " + task.id);
       moreAction.title = "More task actions";
       group.append(moreAction);
@@ -1210,20 +1210,33 @@ function renderV5TaskDrawer(id, focus) {
   }
   if (focus === "evidence") section.scrollIntoView({block:"nearest"});
 }
-function openV5TaskSkip(id) {
-  // Land exactly on the skip form, not just on the drawer: expand its
-  // accordion, preselect the task, scroll it into view and focus the
-  // reason. Opening the drawer alone leaves the user staring at
-  // collapsed sections with no visible effect.
-  openAdvanced("technical");
-  const acc = $("skip-accordion");
-  if (acc) {
-    acc.open = true;
-    if (typeof acc.scrollIntoView === "function") acc.scrollIntoView({ block: "nearest" });
-  }
-  $("skip-task").value = id;
-  $("skip-reason").focus();
+let taskSkipTarget = null;
+function openTaskSkip(id) {
+  // A per-task skip gets its own dialog: reusing the global technical
+  // drawer here confused it with Settings, which opens the same view.
+  taskSkipTarget = id;
+  $("task-skip-task").textContent = id;
+  $("task-skip-risk").value = "scope";
+  $("task-skip-reason").value = "";
+  $("task-skip-dialog").showModal();
 }
+$("close-task-skip").addEventListener("click", () => { $("task-skip-dialog").close(); taskSkipTarget = null; });
+$("btn-task-skip-cancel").addEventListener("click", () => { $("task-skip-dialog").close(); taskSkipTarget = null; });
+$("btn-task-skip-confirm").addEventListener("click", () => withPending($("btn-task-skip-confirm"), async () => {
+  const runID = activeRunID();
+  const taskID = taskSkipTarget;
+  if (!runID || !taskID) return;
+  const reason = $("task-skip-reason").value.trim();
+  if (!reason) { notify("Add a reason so the reviewer knows what to skip.", "error"); $("task-skip-reason").focus(); return; }
+  try {
+    const res = await api("/api/v1/runs/" + encodeURIComponent(runID) + "/skip",
+      authed({ task_id: taskID, risk: $("task-skip-risk").value || "scope", reason, actor: "web" }));
+    $("task-skip-dialog").close();
+    taskSkipTarget = null;
+    await route();
+    notify("Skip requested for " + taskID + ": " + res.approval + " — decide it in Approvals.", "success");
+  } catch (e) { notify("request skip failed: " + e.message, "error"); }
+}));
 function openAdvanced(name) {
   $("advanced-title").textContent = name === "summary" ? "Run summary" : name === "artifacts" ? "Artifacts" : "Technical details";
   for (const key of ["summary", "artifacts", "technical"]) $("advanced-view-" + key).hidden = key !== name;
@@ -1258,7 +1271,7 @@ $("adapt-panel").before(reviewToggle);
 function v5UpdateCreateLabel() { $("btn-create-run").textContent = reviewCheckbox.checked ? "Review PRD →" : "Create run →"; }
 reviewCheckbox.addEventListener("change", v5UpdateCreateLabel); v5UpdateCreateLabel();
 // Closing the dialog never creates or changes a run.
-for (const id of ["new-run-dialog", "task-drawer", "advanced-drawer", "delete-run-dialog"]) {
+for (const id of ["new-run-dialog", "task-drawer", "advanced-drawer", "delete-run-dialog", "task-skip-dialog"]) {
   $(id).addEventListener("click", event => {
     if (event.target === $(id)) $(id).close();
   });

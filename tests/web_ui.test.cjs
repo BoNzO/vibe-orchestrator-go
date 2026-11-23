@@ -43,7 +43,7 @@ function dashboard(hash, fetch) {
   // never assert on, so they are faithful no-ops here.
   function makeNode(id) {
       const node = {
-        hidden: false, disabled: false, value: "", children: [], listeners: {},
+        hidden: false, disabled: false, value: "", open: false, children: [], listeners: {},
         parentNode: null,
         dataset: {}, style: {}, isConnected: false,
         classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
@@ -287,17 +287,63 @@ test("create run refuses an empty PRD without any request", async () => {
   assert.ok(ui.elements.get("toast-region").children.length > 0);
 });
 
-test("task shortcut lands on the expanded skip form, not on the drawer top", async () => {
+test("task shortcut opens its own skip dialog, not the technical drawer", async () => {
   const ui = dashboard("#/runs/r1", async (url) => {
     if (url === "/api/v1/runs/r1") return { ok: true, json: async () => report("r1") };
     return { ok: true, json: async () => [] };
   });
   await ui.start();
   await ui.route();
-  vm.runInContext(`openV5TaskSkip("t9")`, ui.context);
-  assert.equal(ui.elements.get("advanced-drawer").open, true);
-  assert.equal(ui.elements.get("skip-accordion").open, true);
-  assert.equal(ui.elements.get("skip-task").value, "t9");
+  vm.runInContext(`openTaskSkip("t9")`, ui.context);
+  assert.equal(ui.elements.get("task-skip-dialog").open, true);
+  assert.equal(ui.elements.get("task-skip-task").textContent, "t9");
+  assert.equal(ui.elements.get("advanced-drawer").open, false);
+});
+
+test("task skip dialog confirms a skip for its own task", async () => {
+  const requests = [];
+  const ui = dashboard("#/runs/r1", async (url, options) => {
+    requests.push({ url, options });
+    if (url === "/api/v1/runs/r1") return { ok: true, json: async () => report("r1") };
+    if (url === "/api/v1/runs/r1/skip" && options?.method === "POST") {
+      const body = JSON.parse(options.body);
+      assert.equal(body.task_id, "t9");
+      assert.equal(body.risk, "scope");
+      assert.equal(body.reason, "dropped");
+      assert.equal(body.actor, "web");
+      return { ok: true, json: async () => ({ approval: "ap-7" }) };
+    }
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  await ui.route();
+  vm.runInContext(`openTaskSkip("t9")`, ui.context);
+  vm.runInContext(`$("task-skip-reason").value = "dropped"`, ui.context);
+  await fire(ui.elements.get("btn-task-skip-confirm"));
+  const posts = requests.filter((r) => r.url === "/api/v1/runs/r1/skip" && r.options?.method === "POST");
+  assert.equal(posts.length, 1);
+  assert.equal(ui.elements.get("task-skip-dialog").open, false);
+  const toast = ui.elements.get("toast-region").children.map((t) => t.children.map((c) => c.textContent).join(" ")).join(" ");
+  assert.match(toast, /t9.*ap-7/);
+});
+
+test("task skip dialog needs a reason and cancels cleanly", async () => {
+  const requests = [];
+  const ui = dashboard("#/runs/r1", async (url) => {
+    requests.push({ url });
+    if (url === "/api/v1/runs/r1") return { ok: true, json: async () => report("r1") };
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  await ui.route();
+  vm.runInContext(`openTaskSkip("t9")`, ui.context);
+  await fire(ui.elements.get("btn-task-skip-confirm"));
+  assert.equal(requests.filter((r) => r.url.endsWith("/skip") && r.options?.method === "POST").length, 0);
+  const toastText = ui.elements.get("toast-region").children.map((t) => t.children.map((c) => c.textContent).join(" ")).join(" ");
+  assert.match(toastText, /reason/);
+  await fire(ui.elements.get("btn-task-skip-cancel"));
+  assert.equal(ui.elements.get("task-skip-dialog").open, false);
+  assert.equal(requests.filter((r) => String(r.url).endsWith("/skip")).length, 0);
 });
 
 test("skip request posts the selected skippable task", async () => {
