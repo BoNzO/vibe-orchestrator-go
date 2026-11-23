@@ -428,3 +428,24 @@ test("run report renders requirement evidence", async () => {
   assert.ok(items.some((l) => l.startsWith("t1: ") && l.includes("greeting.txt has one hello line")));
   assert.ok(items.some((l) => l.includes("gate green")));
 });
+
+test("adapt PRD replaces the textarea with the converted document", async () => {
+  const requests = [];
+  const ui = dashboard("#/", async (url, options) => {
+    requests.push({ url, options });
+    if (url === "/api/v1/prd/convert") {
+      assert.equal(options.method, "POST");
+      assert.ok(options.headers.Authorization.startsWith("Bearer "));
+      assert.match(JSON.parse(options.body).prd_markdown, /raw prd/);
+      return { ok: true, json: async () => ({ ok: true, markdown: "| FR-01 | P0 | x | y |", requirements: ["FR-01"], model: "m", fallback: true }) };
+    }
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  vm.runInContext(`$("new-prd").value = "raw prd"`, ui.context);
+  await ui.elements.get("btn-adapt").listeners.click();
+  assert.equal(vm.runInContext(`$("new-prd").value`, ui.context), "| FR-01 | P0 | x | y |");
+  assert.match(ui.elements.get("prd-status").textContent, /adapted: 1 requirement/);
+  assert.match(ui.elements.get("prd-status").textContent, /architect model/);
+  assert.equal(requests.filter((r) => r.url === "/api/v1/prd/convert").length, 1);
+});

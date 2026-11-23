@@ -680,3 +680,107 @@ func TestRunFilesEndpoint(t *testing.T) {
 		t.Fatalf("missing run: %d", code)
 	}
 }
+
+// buildFakeCLI compiles the hermetic fake OpenCode CLI for web tests.
+func buildFakeCLI(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "fakecli")
+	cmd := exec.Command("go", "build", "-o", bin, "./internal/opencode/testdata/fakecli")
+	cmd.Dir = filepath.Join("..", "..")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build fakecli: %v\n%s", err, out)
+	}
+	return bin
+}
+
+func convertConfig(fake string) contracts.Config {
+	cfg := testConfig()
+	cfg.OpenCode.Executable = fake
+	cfg.OpenCode.EnvAllowlist = []string{"PATH", "HOME", "TMPDIR", "LANG", "FAKECLI_*"}
+	cfg.Agents = contracts.AgentsConfig{
+		Architect: contracts.AgentConfig{Name: "architect", Model: "m/x", ReadOnly: true},
+		Developer: contracts.AgentConfig{Name: "developer", Model: "m/y"},
+		Reviewer:  contracts.ReviewerConfig{AgentConfig: contracts.AgentConfig{Name: "code-reviewer", Model: "m/r", ReadOnly: true}},
+	}
+	return cfg
+}
+
+func startConvertServer(t *testing.T, cfg contracts.Config, workspace string) string {
+	t.Helper()
+	srv, err := web.NewServer(seedDB(t), cfg, workspace, testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() { _ = srv.Serve(ctx, ln) }()
+	return "http://" + ln.Addr().String()
+}
+
+func convertWorkspace(t *testing.T) string {
+	t.Helper()
+	workspace := t.TempDir()
+	agentsDir := filepath.Join(workspace, ".opencode", "agents")
+	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agentsDir, "prd-converter.md"), []byte("---\nmode: primary\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return workspace
+}
+
+func TestConvertPRDEndpoint(t *testing.T) {
+	// No t.Parallel: t.Setenv drives the fake CLI's answer.
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go not installed")
+	}
+	fake := buildFakeCLI(t)
+	workspace := convertWorkspace(t)
+
+	// Auth is mandatory: the call spends a model call.
+	base := startConvertServer(t, convertConfig(fake), workspace)
+	if code, _ := do(t, "POST", base+"/api/v1/prd/convert", "", "", map[string]string{"prd_markdown": "# x"}); code != http.StatusUnauthorized {
+		t.Fatalf("missing token: %d", code)
+	}
+
+	// A valid conversion comes back with the document and the fallback flag.
+	t.Setenv("FAKECLI_TEXT", "| FR-01 | P0 | Add greeting.txt | exists |\n")
+	base = startConvertServer(t, convertConfig(fake), workspace)
+	code, body := do(t, "POST", base+"/api/v1/prd/convert", testToken, "", map[string]string{"prd_markdown": "# Raw\n\nWe need a greeter.\n"})
+	if code != 200 {
+		t.Fatalf("convert: %d %s", code, body)
+	}
+	var ok struct {
+		OK       bool     `json:"ok"`
+		Markdown string   `json:"markdown"`
+		Model    string   `json:"model"`
+		Fallback bool     `json:"fallback"`
+		Reqs     []string `json:"requirements"`
+	}
+	if err := json.Unmarshal(body, &ok); err != nil {
+		t.Fatalf("decode: %v %s", err, body)
+	}
+	if !ok.OK || !strings.Contains(ok.Markdown, "| FR-01 |") || len(ok.Reqs) != 1 || !ok.Fallback || ok.Model != "m/x" {
+		t.Fatalf("unexpected result: %+v", ok)
+	}
+
+	// An invalid answer is refused with the raw text, never accepted.
+	t.Setenv("FAKECLI_TEXT", "# Raw\n\nprose only\n")
+	base = startConvertServer(t, convertConfig(fake), workspace)
+	code, body = do(t, "POST", base+"/api/v1/prd/convert", testToken, "", map[string]string{"prd_markdown": "# Raw"})
+	if code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid conversion: %d %s", code, body)
+	}
+	var bad struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(body, &bad); err != nil || bad.OK || bad.Error == "" {
+		t.Fatalf("invalid result: %v %s", err, body)
+	}
+}

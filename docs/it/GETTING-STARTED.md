@@ -382,6 +382,10 @@ richiede l'header bearer più una richiesta same-origin.
   grezzo dell'architetto per un piano rifiutato dall'engine — esiste solo
   in quel caso, quindi su una run riuscita lo dice inline. L'evidenza dei
   requisiti registrata dai reviewer compare sotto **Evidence**.
+- **Adapt PRD** (nella pagina iniziale) riscrive il PRD incollato con il
+  modello converter e rimette il documento adattato nella casella per la
+  revisione; spende una chiamata al modello solo al click e non crea mai
+  la run.
 
 ## 10. L'umano nel loop
 

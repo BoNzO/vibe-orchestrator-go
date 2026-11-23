@@ -370,6 +370,10 @@ header plus a same-origin request.
   raw architect text of a plan the engine refused — it only exists for a
   rejected plan, so a successful run says so inline. Requirement
   evidence recorded by the reviewers appears under **Evidence**.
+- **Adapt PRD** (on the overview) rewrites the pasted PRD with the
+  converter model and puts the adapted document back in the box for
+  review; it only spends a model call when you click it and never
+  creates the run.
 
 ## 10. Human in the loop
 

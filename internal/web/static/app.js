@@ -462,6 +462,26 @@ $("new-prd-file").addEventListener("change", () => {
   rd.readAsText(input.files[0]);
 });
 
+// Adapt rewrites the pasted PRD into the platform format with the
+// converter model. It spends a model call, so the button disables while
+// it runs and the result replaces the textarea for review.
+$("btn-adapt").addEventListener("click", async () => {
+  const prd = $("new-prd").value.trim();
+  if (!prd) { alert("adapt failed: paste a PRD first"); return; }
+  $("btn-adapt").disabled = true;
+  $("prd-status").textContent = "adapting…";
+  try {
+    const res = await api("/api/v1/prd/convert", authed({ prd_markdown: prd }));
+    $("new-prd").value = res.markdown;
+    $("prd-status").textContent = "adapted: " + res.requirements.length + " requirement(s)" +
+      (res.fallback ? " (architect model)" : "");
+  } catch (e) {
+    $("prd-status").textContent = "adapt failed: " + e.message;
+  } finally {
+    $("btn-adapt").disabled = false;
+  }
+});
+
 $("btn-create-run").addEventListener("click", async () => {
   const prd = $("new-prd").value.trim();
   if (!prd) { alert("create run failed: PRD markdown is required"); return; }

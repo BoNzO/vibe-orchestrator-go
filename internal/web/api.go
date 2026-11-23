@@ -31,6 +31,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/auth", s.handleAuth)
 	m.HandleFunc("GET /api/v1/runs", s.handleRuns)
 	m.HandleFunc("POST /api/v1/runs", s.mutate(s.handleCreateRun))
+	m.HandleFunc("POST /api/v1/prd/convert", s.mutate(s.handleConvertPRD))
 	m.HandleFunc("GET /api/v1/runs/{id}", s.handleRun)
 	m.HandleFunc("GET /api/v1/runs/{id}/tasks", s.handleTasks)
 	m.HandleFunc("GET /api/v1/runs/{id}/events", s.handleEvents)
@@ -170,6 +171,68 @@ func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
 type createRunRequest struct {
 	RunID       string `json:"run_id"`
 	PRDMarkdown string `json:"prd_markdown"`
+}
+
+// convertPRDRequest carries the raw PRD to adapt.
+type convertPRDRequest struct {
+	PRDMarkdown string `json:"prd_markdown"`
+}
+
+// handleConvertPRD rewrites an unoptimized PRD with the converter model
+// and returns the adapted document. It spends a model call, so it is a
+// mutation (bearer + same-origin). The answer is validated with the same
+// ID rule the planner enforces: a rejected conversion returns 422 with
+// the raw text for inspection, never a document the UI could submit as a
+// plan.
+func (s *Server) handleConvertPRD(w http.ResponseWriter, r *http.Request) {
+	var req convertPRDRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.PRDMarkdown) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "prd_markdown is required"})
+		return
+	}
+	ctx := r.Context()
+	version, err := opencode.ProbeVersion(ctx, s.cfg.OpenCode.Executable)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "opencode probe: " + logging.Redact(err.Error())})
+		return
+	}
+	agent, model := s.cfg.Agents.Converter.Name, s.cfg.Agents.Converter.Model
+	fallback := false
+	if agent == "" {
+		agent = "prd-converter"
+	}
+	if model == "" {
+		model = s.cfg.Agents.Architect.Model
+		fallback = true
+	}
+	if _, err := os.Stat(filepath.Join(s.workspace, ".opencode", "agents", agent+".md")); err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "missing agent definition .opencode/agents/" + agent + ".md: run `vibe init --agents`"})
+		return
+	}
+	res, convErr := orchestrator.ConvertPRD(ctx, opencode.FuncRunner(opencode.Run), orchestrator.ConvertPRDRequest{
+		Markdown:       req.PRDMarkdown,
+		Executable:     s.cfg.OpenCode.Executable,
+		Agent:          agent,
+		Model:          model,
+		CLIVersion:     version,
+		Timeout:        time.Duration(s.cfg.OpenCode.Timeout),
+		MaxOutputBytes: s.cfg.OpenCode.MaxOutputBytes,
+		Env:            s.env,
+	})
+	if convErr != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"ok": false, "error": logging.Redact(convErr.Error()),
+			"model": model, "fallback": fallback, "markdown": res.Markdown,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "markdown": res.Markdown, "requirements": res.Requirements,
+		"model": model, "fallback": fallback,
+	})
 }
 
 func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
