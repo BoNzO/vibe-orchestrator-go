@@ -28,6 +28,7 @@ STACK="go"
 ARCHITECT_MODEL=""
 DEVELOPER_MODEL=""
 REVIEWER_MODEL=""
+PRD_MODEL=""
 PRD_SRC=""
 WITH_PRD=0
 SUGGEST=1
@@ -36,7 +37,7 @@ INTERACTIVE=0
 
 while [ $# -gt 0 ]; do
 	case "$1" in
-		--architect-model|--developer-model|--reviewer-model|--vibe-bin|--stack|--prd)
+		--architect-model|--developer-model|--reviewer-model|--prd-model|--vibe-bin|--stack|--prd)
 			if [ $# -lt 2 ]; then
 				echo "new-project: $1 needs a value" >&2
 				exit 2
@@ -45,6 +46,7 @@ while [ $# -gt 0 ]; do
 				--architect-model) ARCHITECT_MODEL="$2" ;;
 				--developer-model) DEVELOPER_MODEL="$2" ;;
 				--reviewer-model) REVIEWER_MODEL="$2" ;;
+				--prd-model) PRD_MODEL="$2" ;;
 				--stack) STACK="$2" ;;
 				--vibe-bin) VIBE_BIN="$2" ;;
 				--prd) PRD_SRC="$2" ;;
@@ -181,7 +183,7 @@ interactive() {
 		4|none) STACK="none" ;;
 		*) echo "new-project: unknown stack '$stack_choice'" >&2; return 1 ;;
 	esac
-	if [ -z "$ARCHITECT_MODEL" ] || [ -z "$DEVELOPER_MODEL" ] || [ -z "$REVIEWER_MODEL" ]; then
+	if [ -z "$ARCHITECT_MODEL" ] || [ -z "$DEVELOPER_MODEL" ] || [ -z "$REVIEWER_MODEL" ] || [ -z "$PRD_MODEL" ]; then
 		awk '{ printf "  %d. %s\n", NR, $1 }' "$MODELS_LIST" >&2
 	fi
 	if [ -z "$ARCHITECT_MODEL" ]; then
@@ -192,6 +194,9 @@ interactive() {
 	fi
 	if [ -z "$REVIEWER_MODEL" ]; then
 		REVIEWER_MODEL="$(pick_model "reviewer" "$DEVELOPER_MODEL")" || return 1
+	fi
+	if [ -z "$PRD_MODEL" ]; then
+		PRD_MODEL="$(pick_model "prd converter" "$ARCHITECT_MODEL")" || return 1
 	fi
 	if [ -z "$PRD_SRC" ] && [ "$WITH_PRD" -eq 0 ]; then
 		PRD_SRC="$(ask "existing PRD path (empty = demo PRD)" "")" || return 1
@@ -270,6 +275,7 @@ load_models
 check_model "$ARCHITECT_MODEL"
 check_model "$DEVELOPER_MODEL"
 check_model "$REVIEWER_MODEL"
+[ -z "$PRD_MODEL" ] || check_model "$PRD_MODEL"
 
 # The wizard collects but never approves: a summary and an explicit
 # yes gate the first write (mkdir below). Flag runs skip this.
@@ -280,6 +286,7 @@ if [ "$INTERACTIVE" -eq 1 ]; then
 	echo "  architect: $ARCHITECT_MODEL" >&2
 	echo "  developer: $DEVELOPER_MODEL" >&2
 	echo "  reviewer:  $REVIEWER_MODEL" >&2
+	echo "  converter: $PRD_MODEL" >&2
 	if [ -n "$PRD_SRC" ]; then
 		if [ "$SUGGEST" -eq 1 ]; then suggest_line="yes"; else suggest_line="no"; fi
 		echo "  prd:       $PRD_SRC (architect advice: $suggest_line)" >&2
@@ -489,6 +496,7 @@ set_model() {
 set_model "provider/model-x" "$ARCHITECT_MODEL"
 set_model "provider/model-y" "$DEVELOPER_MODEL"
 set_model "provider/model-r" "$REVIEWER_MODEL"
+set_model "provider/model-c" "${PRD_MODEL:-$ARCHITECT_MODEL}"
 if grep -q "provider/model-" "$TARGET/vibe.yaml"; then
 	echo "new-project: a model placeholder survived model wiring" >&2
 	exit 1
@@ -585,7 +593,7 @@ fi
 echo "  vibe tasks --run r1   # inspect before approving"
 echo "  vibe approve --approval <id>"
 echo "  vibe run --run r1"
-echo "models: architect=$ARCHITECT_MODEL developer=$DEVELOPER_MODEL reviewer=$REVIEWER_MODEL (edit vibe.yaml to change)"
+echo "models: architect=$ARCHITECT_MODEL developer=$DEVELOPER_MODEL reviewer=$REVIEWER_MODEL prd=$PRD_MODEL (edit vibe.yaml to change)"
 case "$STACK" in
 	none) echo "gate: $TARGET/scripts/check is a stub: replace it with the project's real checks" ;;
 	go) echo "gate: $TARGET/scripts/check runs go vet/build/test" ;;

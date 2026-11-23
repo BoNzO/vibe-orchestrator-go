@@ -200,7 +200,7 @@ func TestNewProject(t *testing.T) {
 	stubSrc := "#!/bin/sh\n" +
 		"printf '%s\\n' \"$*\" >> \"${TMPDIR:-/tmp}/new-project-calls.log\"\n" +
 		"if [ \"${1:-}\" = \"models\" ]; then\n" +
-		"  printf 'opencode/alpha\\nopencode/beta\\nopencode/gamma\\n'\n" +
+		"  printf 'opencode/alpha\\nopencode/beta\\nopencode/gamma\\nopencode/delta\\n'\n" +
 		"elif [ \"${1:-}\" = \"run\" ]; then\n" +
 		"  printf '%s\\n' '{\"type\":\"step_start\",\"timestamp\":1,\"sessionID\":\"ses_stub\",\"part\":{\"id\":\"p1\",\"sessionID\":\"ses_stub\",\"messageID\":\"m1\",\"type\":\"step-start\"}}'\n" +
 		"  printf '%s\\n' '{\"type\":\"text\",\"timestamp\":1,\"sessionID\":\"ses_stub\",\"part\":{\"id\":\"p2\",\"sessionID\":\"ses_stub\",\"messageID\":\"m2\",\"type\":\"text\",\"text\":\"SUGGESTED-TABLE-HERE\"}}'\n" +
@@ -513,8 +513,8 @@ func TestNewProject(t *testing.T) {
 		calls := isolateCalls(t)
 		t.Setenv("NEW_PROJECT_WIZARD", "1")
 		cwd := t.TempDir()
-		// project, stack, architect, developer, reviewer, prd, confirm
-		in := "wiz-app\n\n1\n1\n1\n\ny\n"
+		// project, stack, architect, developer, reviewer, converter, prd, confirm
+		in := "wiz-app\n\n1\n1\n1\n\n\ny\n"
 		out, code := runWizard(cwd, in)
 		if code != 0 {
 			t.Fatalf("new-project exit=%d:\n%s", code, out)
@@ -534,8 +534,8 @@ func TestNewProject(t *testing.T) {
 		t.Setenv("NEW_PROJECT_WIZARD", "1")
 		cwd := t.TempDir()
 		target := filepath.Join(cwd, "kept")
-		// stack, architect, developer (Enter keeps architect's), reviewer, prd, confirm
-		in := "\n1\n\n2\n\ny\n"
+		// stack, architect, developer (Enter keeps architect's), reviewer, converter, prd, confirm
+		in := "\n1\n\n2\n\n\ny\n"
 		out, code := runWizard(cwd, in, target)
 		if code != 0 {
 			t.Fatalf("new-project exit=%d:\n%s", code, out)
@@ -567,9 +567,9 @@ func TestNewProject(t *testing.T) {
 	t.Run("wizard confirm defaults to yes", func(t *testing.T) {
 		t.Setenv("NEW_PROJECT_WIZARD", "1")
 		cwd := t.TempDir()
-		// project, stack, architect, developer, reviewer, prd, confirm:
+		// project, stack, architect, developer, reviewer, converter, prd, confirm:
 		// an empty answer accepts the defaults, including creation.
-		in := "wiz-yes\n\n1\n1\n1\n\n\n"
+		in := "wiz-yes\n\n1\n1\n1\n\n\n\n"
 		out, code := runWizard(cwd, in)
 		if code != 0 {
 			t.Fatalf("new-project exit=%d:\n%s", code, out)
@@ -585,7 +585,7 @@ func TestNewProject(t *testing.T) {
 	t.Run("wizard abort creates nothing", func(t *testing.T) {
 		t.Setenv("NEW_PROJECT_WIZARD", "1")
 		cwd := t.TempDir()
-		in := "wiz-no\n\n1\n1\n1\n\nn\n"
+		in := "wiz-no\n\n1\n1\n1\n\n\nn\n"
 		out, code := runWizard(cwd, in)
 		if code != 2 {
 			t.Fatalf("new-project: exit=%d, want 2:\n%s", code, out)
@@ -612,6 +612,29 @@ func TestNewProject(t *testing.T) {
 		if out, code := runIn(root, filepath.Join(t.TempDir(), "bogus"), append(models, "--stack", "bogus")...); code == 0 {
 			t.Fatalf("new-project: unknown --stack must fail:\n%s", out)
 		}
+	})
+
+	t.Run("converter model wired and defaulted", func(t *testing.T) {
+		explicit := filepath.Join(t.TempDir(), "conv-explicit")
+		if out, code := runIn(root, explicit, append(models, "--prd-model", "opencode/delta")...); code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		mustContain(filepath.Join(explicit, "vibe.yaml"), "model: opencode/delta")
+		mustContain(filepath.Join(explicit, ".opencode", "agents", "prd-converter.md"), "mode: primary")
+
+		// Omitted: the converter falls back to the architect model, and
+		// the 4th placeholder is still replaced.
+		def := filepath.Join(t.TempDir(), "conv-default")
+		if out, code := runIn(root, def, models...); code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		mustContain(filepath.Join(def, "vibe.yaml"), "name: prd-converter\n    model: opencode/alpha")
+
+		bad := filepath.Join(t.TempDir(), "conv-bad")
+		if out, code := runIn(root, bad, append(models, "--prd-model", "nope/x")...); code == 0 {
+			t.Fatalf("new-project: an unknown converter model must fail:\n%s", out)
+		}
+		mustAbsent(filepath.Join(bad, "vibe.yaml"))
 	})
 
 	t.Run("unknown model refused with the available list", func(t *testing.T) {

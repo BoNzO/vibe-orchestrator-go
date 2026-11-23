@@ -245,6 +245,20 @@ func TestInitCreatesAgents(t *testing.T) {
 			t.Fatalf("agent %s must deny edit", f)
 		}
 	}
+	// The converter ships with a fresh scaffold and answers in Markdown,
+	// not JSON: it must be primary and read-only like the other agents.
+	conv, err := os.ReadFile(filepath.Join(ws, ".opencode", "agents", "prd-converter.md"))
+	if err != nil {
+		t.Fatalf("missing prd-converter.md: %v", err)
+	}
+	for _, want := range []string{"mode: primary", "read: allow", "edit: deny"} {
+		if !strings.Contains(string(conv), want) {
+			t.Fatalf("prd-converter.md must declare %q", want)
+		}
+	}
+	if strings.Contains(string(conv), "ONLY the JSON") {
+		t.Fatal("the converter outputs Markdown, not JSON")
+	}
 	// The developer is the only role that edits.
 	dev, err := os.ReadFile(filepath.Join(ws, ".opencode", "agents", "developer.md"))
 	if err != nil {
@@ -295,6 +309,9 @@ func TestInitAgentsRepair(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(bare, ".opencode", "agents", "architect.md")); err != nil {
 		t.Fatalf("repair must work without vibe.yaml: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(bare, ".opencode", "agents", "prd-converter.md")); !os.IsNotExist(err) {
+		t.Fatal("without a configured converter, init --agents must not write prd-converter.md")
+	}
 }
 
 func TestDoctorRejectsNonPrimaryAgents(t *testing.T) {
@@ -318,14 +335,14 @@ func TestDoctorRejectsNonPrimaryAgents(t *testing.T) {
 func TestInitAgentsHonoursConfiguredNames(t *testing.T) {
 	ws := t.TempDir()
 	chdir(t, ws)
-	cfg := "version: 1\nagents:\n  architect: {name: planner, model: m, read_only: true}\n  developer: {name: builder, model: m, read_only: false}\n  reviewer: {enabled: false}\n"
+	cfg := "version: 1\nagents:\n  architect: {name: planner, model: m, read_only: true}\n  developer: {name: builder, model: m, read_only: false}\n  reviewer: {enabled: false}\n  converter: {name: prd-shaper, model: m, read_only: true}\n"
 	if err := os.WriteFile(filepath.Join(ws, "vibe.yaml"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if code, _, errOut := runCLI(t, "init", "--agents"); code != cli.ExitOK {
 		t.Fatalf("init --agents: exit %d\n%s", code, errOut)
 	}
-	for _, f := range []string{"planner.md", "builder.md", "code-reviewer.md"} {
+	for _, f := range []string{"planner.md", "builder.md", "code-reviewer.md", "prd-shaper.md"} {
 		raw, err := os.ReadFile(filepath.Join(ws, ".opencode", "agents", f))
 		if err != nil {
 			t.Fatalf("missing agent %s: %v", f, err)
@@ -967,5 +984,35 @@ func TestServeFailsWhenPortTaken(t *testing.T) {
 	}
 	if !strings.Contains(errOut, "listen:") {
 		t.Fatalf("taken port must report the listen failure, got %q", errOut)
+	}
+}
+
+func TestDoctorReportsMissingConverter(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	cfgPath := filepath.Join(dir, "vibe.yaml")
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withConv := strings.Replace(string(raw),
+		"  reviewer: {enabled: true, name: code-reviewer, model: m/r, read_only: true}\n",
+		"  reviewer: {enabled: true, name: code-reviewer, model: m/r, read_only: true}\n  converter: {name: prd-converter, model: m/c, read_only: true}\n", 1)
+	if withConv == string(raw) {
+		t.Fatal("reviewer fixture not found")
+	}
+	if err := os.WriteFile(cfgPath, []byte(withConv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := runCLI(t, "init", "--agents"); code != cli.ExitOK {
+		t.Fatalf("init --agents: exit %d\n%s", code, errOut)
+	}
+	if err := os.Remove(filepath.Join(dir, ".opencode", "agents", "prd-converter.md")); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runCLI(t, "doctor"); code == cli.ExitOK {
+		t.Fatal("doctor must fail when the configured converter is missing")
+	} else if !strings.Contains(out, "prd-converter.md") {
+		t.Fatalf("doctor must name the missing converter file:\n%s", out)
 	}
 }

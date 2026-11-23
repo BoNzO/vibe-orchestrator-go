@@ -23,6 +23,12 @@ agents:
     name: code-reviewer
     model: provider/model-r # replace with an installed model ID
     read_only: true
+  # Optional: rewrites an unoptimized PRD into the platform format.
+  # When absent, `vibe prd convert` falls back to the architect model.
+  converter:
+    name: prd-converter
+    model: provider/model-c # replace with an installed model ID
+    read_only: true
 execution:
   max_parallel_tasks: 1
   max_attempts_per_task: 3

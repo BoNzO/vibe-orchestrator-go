@@ -293,6 +293,25 @@ func TestLoadConfigExample(t *testing.T) {
 	if cfg.Execution.MaxParallelTasks != 1 {
 		t.Fatal("example must stay serial")
 	}
+	if cfg.Agents.Converter.Name == "" || cfg.Agents.Converter.Model == "" {
+		t.Fatal("example must ship a configured converter")
+	}
+	// The converter is optional: a config without it stays valid.
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	without := strings.Replace(string(raw), "  converter:\n    name: prd-converter\n    model: provider/model-c # replace with an installed model ID\n    read_only: true\n", "", 1)
+	if without == string(raw) {
+		t.Fatal("converter block not found in the example")
+	}
+	noConvPath := filepath.Join(t.TempDir(), "vibe.yaml")
+	if err := os.WriteFile(noConvPath, []byte(without), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := contracts.LoadConfig(noConvPath); err != nil {
+		t.Fatalf("a config without a converter must stay valid: %v", err)
+	}
 }
 
 func TestLoadConfigRejects(t *testing.T) {
@@ -331,7 +350,10 @@ func TestLoadConfigRejects(t *testing.T) {
   path: \\server\share\state.db`),
 		"backslash escape": mutate("storage: {}", `storage:
   path: ..\state.db`),
-		"same reviewer and X": mutate("name: code-reviewer", "name: architect"),
+		"same reviewer and X":     mutate("name: code-reviewer", "name: architect"),
+		"converter without model": mutate("    name: prd-converter\n    model: provider/model-c # replace with an installed model ID", "    name: prd-converter"),
+		"converter writable":      mutate("  converter:\n    name: prd-converter\n    model: provider/model-c # replace with an installed model ID\n    read_only: true", "  converter:\n    name: prd-converter\n    model: provider/model-c\n    read_only: false"),
+		"converter same as X":     mutate("name: prd-converter", "name: architect"),
 	}
 	// Writable-architect mutation needs its own replacement.
 	cases["writable X"] = strings.Replace(string(raw), "    read_only: true", "    read_only: false", 1)

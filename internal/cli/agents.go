@@ -29,6 +29,9 @@ var agentDeveloper []byte
 //go:embed agents/code-reviewer.md
 var agentReviewer []byte
 
+//go:embed agents/prd-converter.md
+var agentConverter []byte
+
 // AgentDefinitions maps canonical agent file names to their embedded
 // content. Used for fresh scaffolds, where nothing exists yet.
 func AgentDefinitions() map[string][]byte {
@@ -36,6 +39,7 @@ func AgentDefinitions() map[string][]byte {
 		"architect.md":     agentArchitect,
 		"developer.md":     agentDeveloper,
 		"code-reviewer.md": agentReviewer,
+		"prd-converter.md": agentConverter,
 	}
 }
 
@@ -46,6 +50,7 @@ func RoleContent() map[string][]byte {
 		"architect":     agentArchitect,
 		"developer":     agentDeveloper,
 		"code-reviewer": agentReviewer,
+		"prd-converter": agentConverter,
 	}
 }
 

@@ -48,7 +48,7 @@ un nome nudo crea `./<nome>` nella directory corrente:
 
 ```bash
 /path/to/vibe-repo/scripts/new-project ~/progetti/my-app \
-  --architect-model <id-economico> --developer-model <id-economico> --reviewer-model <id-economico> \
+  --architect-model <id-economico> --developer-model <id-economico> --reviewer-model <id-economico> [--prd-model <id-economico>] \
   [--stack go] [--prd prd-esistente.md] [--no-suggest]
 ```
 
@@ -114,6 +114,7 @@ agents:
   architect:  {name: architect, model: <tuo-modello>, read_only: true}
   developer:  {name: developer, model: <tuo-modello>, read_only: false}
   reviewer:   {enabled: true, name: code-reviewer, model: <tuo-modello>, read_only: true}
+  converter:  {name: prd-converter, model: <tuo-modello>, read_only: true}  # opzionale
 execution:
   max_parallel_tasks: 1      # la v1 è seriale; deve restare 1
   max_attempts_per_task: 3

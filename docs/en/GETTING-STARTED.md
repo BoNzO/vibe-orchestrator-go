@@ -47,7 +47,7 @@ current directory:
 
 ```bash
 /path/to/vibe-repo/scripts/new-project ~/progetti/my-app \
-  --architect-model <cheap-id> --developer-model <cheap-id> --reviewer-model <cheap-id> \
+  --architect-model <cheap-id> --developer-model <cheap-id> --reviewer-model <cheap-id> [--prd-model <cheap-id>] \
   [--stack go] [--prd existing-prd.md] [--no-suggest]
 ```
 
@@ -110,6 +110,7 @@ agents:
   architect:  {name: architect, model: <your-model>, read_only: true}
   developer:  {name: developer, model: <your-model>, read_only: false}
   reviewer:   {enabled: true, name: code-reviewer, model: <your-model>, read_only: true}
+  converter:  {name: prd-converter, model: <your-model>, read_only: true}  # optional
 execution:
   max_parallel_tasks: 1      # v1 is serial; must stay 1
   max_attempts_per_task: 3

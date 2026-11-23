@@ -174,6 +174,9 @@ func (c *command) cmdDoctor(args []string) int {
 		if cfg.Agents.Reviewer.Enabled == nil || *cfg.Agents.Reviewer.Enabled {
 			required = append(required, cfg.Agents.Reviewer.Name)
 		}
+		if cfg.Agents.Converter.Name != "" {
+			required = append(required, cfg.Agents.Converter.Name)
+		}
 		var missing []string
 		var wrongMode []string
 		for _, name := range required {
@@ -248,6 +251,7 @@ func (c *command) cmdDoctor(args []string) int {
 func resolveAgentFiles(ws, configPath string) map[string][]byte {
 	canonical := map[string]string{
 		"architect": "architect.md", "developer": "developer.md", "code-reviewer": "code-reviewer.md",
+		"prd-converter": "prd-converter.md",
 	}
 	if configPath == "" {
 		configPath = "vibe.yaml"
@@ -256,6 +260,7 @@ func resolveAgentFiles(ws, configPath string) map[string][]byte {
 		configPath = filepath.Join(ws, configPath)
 	}
 	names := map[string]string{}
+	converterConfigured := false
 	if raw, err := os.ReadFile(configPath); err == nil {
 		var v struct {
 			Agents struct {
@@ -268,6 +273,10 @@ func resolveAgentFiles(ws, configPath string) map[string][]byte {
 				Reviewer struct {
 					Name string `yaml:"name"`
 				} `yaml:"reviewer"`
+				Converter struct {
+					Name  string `yaml:"name"`
+					Model string `yaml:"model"`
+				} `yaml:"converter"`
 			} `yaml:"agents"`
 		}
 		if err := yaml.Unmarshal(raw, &v); err == nil {
@@ -276,9 +285,18 @@ func resolveAgentFiles(ws, configPath string) map[string][]byte {
 				"developer":     v.Agents.Developer.Name,
 				"code-reviewer": v.Agents.Reviewer.Name,
 			}
+			// The converter is optional: write its definition only when
+			// the config actually asks for one.
+			if v.Agents.Converter.Name != "" || v.Agents.Converter.Model != "" {
+				converterConfigured = true
+				names["prd-converter"] = v.Agents.Converter.Name
+			}
 		}
 	}
 	content := RoleContent()
+	if !converterConfigured {
+		delete(content, "prd-converter")
+	}
 	files := map[string][]byte{}
 	for role, body := range content {
 		name := names[role]

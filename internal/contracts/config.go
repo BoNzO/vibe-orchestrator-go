@@ -62,11 +62,13 @@ type ReviewerConfig struct {
 	Enabled     *bool `yaml:"enabled"`
 }
 
-// AgentsConfig configures X, Y and the optional reviewer R.
+// AgentsConfig configures X, Y, the optional reviewer R and the
+// optional PRD converter.
 type AgentsConfig struct {
 	Architect AgentConfig    `yaml:"architect"`
 	Developer AgentConfig    `yaml:"developer"`
 	Reviewer  ReviewerConfig `yaml:"reviewer"`
+	Converter AgentConfig    `yaml:"converter"`
 }
 
 // ExecutionConfig bounds autonomy: serial work, bounded retries,
@@ -195,6 +197,29 @@ func (c Config) Validate() error {
 		}
 		if !c.Agents.Reviewer.ReadOnly {
 			add("agents.reviewer.read_only", "reviewer R must be read-only")
+		}
+	}
+	// The converter is optional: existing configs keep working. When it
+	// is configured, it must be a complete, read-only, distinct agent.
+	conv := c.Agents.Converter
+	if conv.Name != "" || conv.Model != "" {
+		if conv.Name == "" {
+			add("agents.converter.name", "must not be empty when the converter is configured")
+		}
+		if conv.Model == "" {
+			add("agents.converter.model", "must not be empty when the converter is configured")
+		}
+		if !conv.ReadOnly {
+			add("agents.converter.read_only", "the PRD converter must be read-only")
+		}
+		for _, other := range []struct{ field, name string }{
+			{"agents.architect.name", c.Agents.Architect.Name},
+			{"agents.developer.name", c.Agents.Developer.Name},
+			{"agents.reviewer.name", c.Agents.Reviewer.Name},
+		} {
+			if conv.Name != "" && conv.Name == other.name {
+				add("agents.converter.name", "must differ from "+other.field)
+			}
 		}
 	}
 	if c.Execution.MaxParallelTasks != 1 {
