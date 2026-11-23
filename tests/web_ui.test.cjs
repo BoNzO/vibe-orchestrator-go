@@ -41,8 +41,7 @@ function dashboard(hash, fetch) {
   // Minimal DOM shim: the app uses standard DOM APIs (classList,
   // dataset, attributes, focus, scrollIntoView, remove) that the tests
   // never assert on, so they are faithful no-ops here.
-  function element(id) {
-    if (!elements.has(id)) {
+  function makeNode(id) {
       const node = {
         hidden: false, disabled: false, value: "", children: [], listeners: {},
         parentNode: null,
@@ -103,13 +102,29 @@ function dashboard(hash, fetch) {
         set(value) { content = value; for (const c of this.children) c.parentNode = null; this.children = []; },
       });
       elements.set(id, node);
+    return node;
+  }
+  // Pre-register every id in the markup, hidden flags included: like a
+  // browser, getElementById returns null for unknown ids instead of
+  // conjuring nodes. Unknown ids assigned at runtime (inline console,
+  // review checkbox) register themselves through the id setter above.
+  // A dangling $("...") in the app now fails here exactly as it would
+  // in the browser, instead of passing against thin air.
+  const markup = fs.readFileSync(path.join(__dirname, "..", "internal", "web", "static", "index.html"), "utf8");
+  for (const m of markup.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)) {
+    if (!elements.has(m[1])) {
+      const node = makeNode(m[1]);
+      if (/\bhidden\b/.test(m[0])) node.hidden = true;
+      elements.set(m[1], node);
     }
-    return elements.get(id);
+  }
+  function element(id) {
+    return elements.get(id) || null;
   }
   const context = vm.createContext({
     document: {
       getElementById: element,
-      createElement: () => element(Symbol()),
+      createElement: () => makeNode(Symbol()),
       createTextNode: (text) => ({ textContent: text }),
       querySelector: () => null,
       querySelectorAll: () => [],
@@ -639,6 +654,21 @@ test("review off creates the run directly without converting", async () => {
 // section, plus events actually landing there at runtime.
 test("live surfaces live in the visible detail section", async () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "internal", "web", "static", "index.html"), "utf8");
+  // No duplicate ids: getElementById returns the first match, so a
+  // duplicate silently wires the app to the wrong node.
+  const seen = new Set();
+  for (const m of html.matchAll(/id="([^"]+)"/g)) {
+    assert.ok(!seen.has(m[1]), `duplicate id="${m[1]}" in index.html`);
+    seen.add(m[1]);
+  }
+  // Every static $() lookup must resolve in the markup (dynamic ids
+  // assigned at runtime are exempt): a dangling lookup throws at load
+  // in the browser and kills the whole dashboard.
+  const assigned = new Set([...app.matchAll(/\.id\s*=\s*"([^"]+)"/g)].map((m) => m[1]));
+  for (const m of new Set([...app.matchAll(/\$\("([^"]+)"\)/g)].map((m) => m[1]))) {
+    if (assigned.has(m)) continue;
+    assert.ok(html.includes(`id="${m}"`), `$("${m}") has no matching element in index.html`);
+  }
   assert.ok(!html.includes("compat-storage"), "no hidden compat block");
   const detailAt = html.indexOf('id="detail"');
   const dialogAt = html.indexOf('id="delete-run-dialog"');

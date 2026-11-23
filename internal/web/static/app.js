@@ -223,14 +223,10 @@ function scrollToRunCreate() {
   $("new-run-id").focus();
 }
 $("new-run-cta").addEventListener("click", e => { e.preventDefault(); scrollToRunCreate(); });
-$("nav-create").addEventListener("click", scrollToRunCreate);
-$("nav-activity").addEventListener("click", e => {
-  e.preventDefault();
-  if (location.hash.startsWith("#/runs/")) {
-    location.hash = "#/";
-    setTimeout(() => document.querySelector(".runs-panel").scrollIntoView({ behavior: "smooth" }), 50);
-  } else document.querySelector(".runs-panel").scrollIntoView({ behavior: "smooth" });
-});
+// NOTE: the compat nav (nav-create/nav-activity) was deleted with the
+// hidden compat block; its handlers went with it. Do not re-add
+// top-level $() bindings without checking the id exists in index.html:
+// a null lookup here kills the whole dashboard script at load.
 
 function esc(s) { return String(s); }
 
