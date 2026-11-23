@@ -20,6 +20,15 @@ function report(id) {
 // Dispatch every click listener in registration order, then drain the
 // microtask queue: app chains (route, render, POST) are pure microtasks
 // in tests, so one macrotask settles them deterministically.
+async function isVisible(node) {
+  let n = node;
+  while (n) {
+    if (n.hidden) return false;
+    n = n.parentNode;
+  }
+  return true;
+}
+
 async function fire(node, event) {
   for (const fn of (node.listeners.click || [])) {
     fn({ target: node, preventDefault() {}, stopImmediatePropagation() {}, ...(event || {}) });
@@ -36,17 +45,18 @@ function dashboard(hash, fetch) {
     if (!elements.has(id)) {
       const node = {
         hidden: false, disabled: false, value: "", children: [], listeners: {},
+        parentNode: null,
         dataset: {}, style: {}, isConnected: false,
         classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
         // Like a browser, keep every listener and fire in order:
         // collapsing to the last one hid the double-handler bug.
         addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
         removeEventListener() {},
-        appendChild(child) { this.children.push(child); return child; },
-        append(...children) { this.children.push(...children); },
-        prepend(...children) { this.children.unshift(...children); },
-        removeChild(child) { const i = node.children.indexOf(child); if (i >= 0) node.children.splice(i, 1); return child; },
-        remove() {},
+        appendChild(child) { child.parentNode = node; this.children.push(child); return child; },
+        append(...children) { for (const c of children) c.parentNode = node; this.children.push(...children); },
+        prepend(...children) { for (const c of children) c.parentNode = node; this.children.unshift(...children); },
+        removeChild(child) { const i = node.children.indexOf(child); if (i >= 0) node.children.splice(i, 1); child.parentNode = null; return child; },
+        remove() { if (node.parentNode) node.parentNode.removeChild(node); },
         setAttribute() {},
         removeAttribute() {},
         getAttribute() { return null; },
@@ -56,8 +66,24 @@ function dashboard(hash, fetch) {
         scrollIntoView() {},
         querySelector() { return null; },
         querySelectorAll() { return []; },
-        before(...siblings) { /* inserted before this node; order irrelevant here */ },
-        replaceChildren(...children) { node.children = [...children]; },
+        before(...siblings) {
+          const parent = node.parentNode;
+          if (!parent) return;
+          const at = parent.children.indexOf(node);
+          for (const sib of siblings) sib.parentNode = parent;
+          parent.children.splice(at < 0 ? parent.children.length : at, 0, ...siblings);
+        },
+        replaceChildren(...children) { for (const c of node.children) c.parentNode = null; node.children = [...children]; for (const c of children) c.parentNode = node; },
+        closest(selector) {
+          const match = (el) => {
+            if (selector.startsWith("#")) return el.id === selector.slice(1);
+            if (selector.startsWith(".")) return (el.className || "").split(/\\s+/).includes(selector.slice(1));
+            return false;
+          };
+          let n = node;
+          while (n) { if (match(n)) return n; n = n.parentNode; }
+          return null;
+        },
         showModal() { node.open = true; },
         close() { node.open = false; },
       };
@@ -74,7 +100,7 @@ function dashboard(hash, fetch) {
       let content = "";
       Object.defineProperty(node, "textContent", {
         get() { return content; },
-        set(value) { content = value; this.children = []; },
+        set(value) { content = value; for (const c of this.children) c.parentNode = null; this.children = []; },
       });
       elements.set(id, node);
     }
@@ -604,6 +630,39 @@ test("review off creates the run directly without converting", async () => {
   assert.equal(requests.filter((r) => r.url === "/api/v1/runs" && r.options?.method === "POST").length, 1);
   assert.equal(requests.filter((r) => r.url === "/api/v1/prd/convert").length, 0);
   assert.equal(ui.elements.get("adapt-panel").hidden, true);
+});
+
+// The compat-storage era taught us that passing tests mean nothing when
+// the app writes into display:none nodes: the harness auto-creates any
+// id, so only the markup can prove the live surfaces are visible.
+// This pins both: single occurrence nested in the visible detail
+// section, plus events actually landing there at runtime.
+test("live surfaces live in the visible detail section", async () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "internal", "web", "static", "index.html"), "utf8");
+  assert.ok(!html.includes("compat-storage"), "no hidden compat block");
+  const detailAt = html.indexOf('id="detail"');
+  const dialogAt = html.indexOf('id="delete-run-dialog"');
+  assert.ok(detailAt >= 0 && dialogAt > detailAt);
+  const live = ["events", "timeline", "task-flow", "console-search", "log-autoscroll",
+    "prompt-panel", "timeline-count", "console-empty", "console-waiting", "log-status",
+    "console-copy", "console-clear", "task-flow", "inspector-progress", "task-count"];
+  for (const id of live) {
+    assert.equal(html.split(`id="${id}"`).length - 1, 1, `${id} must exist exactly once`);
+    const at = html.indexOf(`id="${id}"`);
+    assert.ok(at > detailAt && at < dialogAt, `${id} must live in the visible detail section`);
+  }
+  const ui = dashboard("#/runs/r1", async (url) => {
+    if (url === "/api/v1/runs/r1") return { ok: true, json: async () => report("r1") };
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  await ui.route();
+  assert.equal(ui.elements.get("detail").hidden, false);
+  vm.runInContext(`addEvent({id:1, type:"agent.tool", task_id:"", payload_json:'{"tool":"read","target":"a.md","status":"completed"}'})`, ui.context);
+  assert.ok(ui.elements.get("events").children.length > 0);
+  for (const id of ["events", "timeline", "task-flow"]) {
+    assert.ok(isVisible(ui.elements.get(id)), `${id} must have no hidden ancestors`);
+  }
 });
 
 test("delete button opens a confirmation dialog with id and status", async () => {
