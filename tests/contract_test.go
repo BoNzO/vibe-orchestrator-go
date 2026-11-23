@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -41,10 +42,23 @@ var docPairs = []string{
 	"PROJECT-CONTRACT.md",
 }
 
-var skipDirs = map[string]bool{
-	".git": true, "bin": true, ".vscode": true,
-	// Local-only or generated content: never part of the committed repo.
-	"node_modules": true, ".vibe": true, "dist": true, ".bench": true,
+// trackedFiles lists repository-relative paths git knows about. The
+// hygiene contract covers committed content: untracked local artifacts
+// (a sibling project, build outputs) are not part of the repository and
+// must never fail the gate.
+func trackedFiles(t *testing.T, root string) []string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", root, "ls-files", "-z").Output()
+	if err != nil {
+		t.Fatalf("git ls-files: %v", err)
+	}
+	var files []string
+	for _, raw := range strings.Split(string(out), "\x00") {
+		if raw != "" {
+			files = append(files, filepath.ToSlash(raw))
+		}
+	}
+	return files
 }
 
 func repoRoot(t *testing.T) string {
@@ -73,23 +87,13 @@ func TestNoAbsoluteHomePaths(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
 	var hits []string
-	_ = filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+	for _, rel := range trackedFiles(t, root) {
+		if rel == "tests/contract_test.go" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(root, rel))
 		if err != nil {
-			return nil
-		}
-		if info.IsDir() {
-			if skipDirs[info.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, _ := filepath.Rel(root, p)
-		if rel == filepath.Join("tests", "contract_test.go") {
-			return nil
-		}
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return nil
+			continue
 		}
 		text := string(data)
 		for _, marker := range []string{"/Users/", "/home/", os.Getenv("HOME")} {
@@ -97,8 +101,7 @@ func TestNoAbsoluteHomePaths(t *testing.T) {
 				hits = append(hits, rel+": "+marker)
 			}
 		}
-		return nil
-	})
+	}
 	if len(hits) > 0 {
 		t.Fatalf("absolute paths leaked:\n%s", strings.Join(hits, "\n"))
 	}
@@ -108,36 +111,24 @@ func TestNoCommittedSecrets(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
 	var hits []string
-	_ = filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		if info.IsDir() {
-			if skipDirs[info.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if strings.HasSuffix(p, ".pem") || strings.HasSuffix(p, ".key") {
-			rel, _ := filepath.Rel(root, p)
+	for _, rel := range trackedFiles(t, root) {
+		if strings.HasSuffix(rel, ".pem") || strings.HasSuffix(rel, ".key") {
 			hits = append(hits, rel)
-			return nil
+			continue
 		}
-		rel, _ := filepath.Rel(root, p)
-		if rel == filepath.Join("tests", "contract_test.go") {
-			return nil
+		if rel == "tests/contract_test.go" {
+			continue
 		}
-		data, err := os.ReadFile(p)
+		data, err := os.ReadFile(filepath.Join(root, rel))
 		if err != nil {
-			return nil
+			continue
 		}
 		for _, token := range []string{"ghp_", "gho_", "xoxb-", "xoxp-"} {
 			if strings.Contains(string(data), token) {
 				hits = append(hits, rel+": "+token)
 			}
 		}
-		return nil
-	})
+	}
 	if len(hits) > 0 {
 		t.Fatalf("possible secrets:\n%s", strings.Join(hits, "\n"))
 	}
