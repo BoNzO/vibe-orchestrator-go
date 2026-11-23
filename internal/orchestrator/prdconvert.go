@@ -46,6 +46,10 @@ type ConvertPRDRequest struct {
 	Timeout        time.Duration
 	MaxOutputBytes int64
 	Env            []string
+	// OnActivity receives every decoded tool call, text chunk and step
+	// boundary while the converter runs. Nil disables live logging; the
+	// dashboard sets it to stream the conversion into the job log.
+	OnActivity func(opencode.Activity)
 }
 
 // ConvertPRDResult is a converted, validated PRD. The caller decides
@@ -91,6 +95,7 @@ func ConvertPRD(ctx context.Context, runner AgentRunner, req ConvertPRDRequest) 
 		MaxOutputBytes: req.MaxOutputBytes,
 		Env:            req.Env,
 		CLIVersion:     req.CLIVersion,
+		OnActivity:     req.OnActivity,
 	})
 	if err != nil {
 		return out, err

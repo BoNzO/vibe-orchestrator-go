@@ -734,6 +734,46 @@ func convertWorkspace(t *testing.T) string {
 	return workspace
 }
 
+func waitConvertDone(t *testing.T, base, token, id string) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		code, body := do(t, "GET", base+"/api/v1/prd/convert/"+id, token, "", nil)
+		if code != 200 {
+			t.Fatalf("snapshot: %d %s", code, body)
+		}
+		var snap map[string]any
+		if err := json.Unmarshal(body, &snap); err != nil {
+			t.Fatalf("decode snapshot: %v %s", err, body)
+		}
+		if snap["status"] != prdJobRunningName() {
+			return snap
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("conversion %s still running after 60s", id)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func prdJobRunningName() string { return "running" }
+
+func startConvertJob(t *testing.T, base, token, prd string) string {
+	t.Helper()
+	code, body := do(t, "POST", base+"/api/v1/prd/convert", token, "", map[string]string{"prd_markdown": prd})
+	if code != http.StatusAccepted {
+		t.Fatalf("start conversion: %d %s", code, body)
+	}
+	var started struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(body, &started); err != nil || started.ID == "" || started.Status != "running" {
+		t.Fatalf("bad 202: %v %s", err, body)
+	}
+	return started.ID
+}
+
 func TestConvertPRDEndpoint(t *testing.T) {
 	// No t.Parallel: t.Setenv drives the fake CLI's answer.
 	if _, err := exec.LookPath("go"); err != nil {
@@ -748,39 +788,64 @@ func TestConvertPRDEndpoint(t *testing.T) {
 		t.Fatalf("missing token: %d", code)
 	}
 
-	// A valid conversion comes back with the document and the fallback flag.
+	// A valid conversion runs detached: POST returns 202 at once and the
+	// snapshot flips to done with the document and the fallback flag.
+	t.Setenv("FAKECLI_MODE", "tool")
 	t.Setenv("FAKECLI_TEXT", "| FR-01 | P0 | Add greeting.txt | exists |\n")
 	base = startConvertServer(t, convertConfig(fake), workspace)
-	code, body := do(t, "POST", base+"/api/v1/prd/convert", testToken, "", map[string]string{"prd_markdown": "# Raw\n\nWe need a greeter.\n"})
-	if code != 200 {
-		t.Fatalf("convert: %d %s", code, body)
+	id := startConvertJob(t, base, testToken, "# Raw\n\nWe need a greeter.\n")
+	snap := waitConvertDone(t, base, testToken, id)
+	if snap["status"] != "done" {
+		t.Fatalf("job failed: %+v", snap)
 	}
-	var ok struct {
-		OK       bool     `json:"ok"`
-		Markdown string   `json:"markdown"`
-		Model    string   `json:"model"`
-		Fallback bool     `json:"fallback"`
-		Reqs     []string `json:"requirements"`
+	if md, _ := snap["markdown"].(string); !strings.Contains(md, "| FR-01 |") {
+		t.Fatalf("no converted document: %+v", snap)
 	}
-	if err := json.Unmarshal(body, &ok); err != nil {
-		t.Fatalf("decode: %v %s", err, body)
+	if reqs, _ := snap["requirements"].([]any); len(reqs) != 1 {
+		t.Fatalf("requirements: %+v", snap)
 	}
-	if !ok.OK || !strings.Contains(ok.Markdown, "| FR-01 |") || len(ok.Reqs) != 1 || !ok.Fallback || ok.Model != "m/x" {
-		t.Fatalf("unexpected result: %+v", ok)
+	if snap["fallback"] != true || snap["model"] != "m/x" {
+		t.Fatalf("selection: %+v", snap)
 	}
 
-	// An invalid answer is refused with the raw text, never accepted.
+	// The buffered log carries the converter's tool and text activity.
+	code, body := do(t, "GET", base+"/api/v1/prd/convert/"+id+"/events", testToken, "", nil)
+	if code != 200 {
+		t.Fatalf("events: %d %s", code, body)
+	}
+	var events []map[string]any
+	if err := json.Unmarshal(body, &events); err != nil || len(events) == 0 {
+		t.Fatalf("decode events: %v %s", err, body)
+	}
+	seen := map[string]bool{}
+	for _, e := range events {
+		seen[e["type"].(string)] = true
+		if _, ok := e["payload_json"].(string); !ok {
+			t.Fatalf("event without payload_json: %+v", e)
+		}
+	}
+	if !seen["agent.tool"] || !seen["agent.text"] {
+		t.Fatalf("log must show tool and text activity: %v", seen)
+	}
+
+	// An invalid answer becomes a failed job with the raw text, never a
+	// document the UI could submit as a plan.
+	t.Setenv("FAKECLI_MODE", "ok")
 	t.Setenv("FAKECLI_TEXT", "# Raw\n\nprose only\n")
 	base = startConvertServer(t, convertConfig(fake), workspace)
-	code, body = do(t, "POST", base+"/api/v1/prd/convert", testToken, "", map[string]string{"prd_markdown": "# Raw"})
-	if code != http.StatusUnprocessableEntity {
-		t.Fatalf("invalid conversion: %d %s", code, body)
+	id = startConvertJob(t, base, testToken, "# Raw")
+	snap = waitConvertDone(t, base, testToken, id)
+	if snap["status"] != "failed" {
+		t.Fatalf("invalid conversion must fail: %+v", snap)
 	}
-	var bad struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error"`
+	if errMsg, _ := snap["error"].(string); errMsg == "" {
+		t.Fatalf("failed job needs an error: %+v", snap)
 	}
-	if err := json.Unmarshal(body, &bad); err != nil || bad.OK || bad.Error == "" {
-		t.Fatalf("invalid result: %v %s", err, body)
+
+	// Unknown jobs are 404 on every endpoint.
+	for _, path := range []string{"", "/events", "/events/stream"} {
+		if code, _ := do(t, "GET", base+"/api/v1/prd/convert/nope"+path, testToken, "", nil); code != http.StatusNotFound {
+			t.Fatalf("GET %s: %d, want 404", path, code)
+		}
 	}
 }

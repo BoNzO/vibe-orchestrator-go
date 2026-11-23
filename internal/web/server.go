@@ -43,6 +43,7 @@ type Server struct {
 	mux       *http.ServeMux
 	log       *logging.Logger
 	loops     *loopManager
+	jobs      *prdJobs
 	// runLoop executes one run to completion. It is a field (defaulting
 	// to executeLoop) so tests can substitute a blocking stub; the
 	// production path always runs the real orchestrator.
@@ -63,6 +64,7 @@ func NewServer(db *storage.DB, cfg contracts.Config, workspace, token string, lo
 		db: db, cfg: cfg, workspace: workspace, token: token,
 		env: opencode.BuildEnv(cfg.OpenCode.EnvAllowlist),
 		log: log, loops: newLoopManager(),
+		jobs: newPRDJobs(),
 	}
 	s.runLoop = s.executeLoop
 	var err error
