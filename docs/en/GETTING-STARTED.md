@@ -207,6 +207,7 @@ To rewrite an unoptimized PRD instead of only checking it:
 ```bash
 vibe prd convert --prd raw.md            # writes raw.vibe.md
 vibe prd convert --prd raw.md --out prd.md
+vibe prd convert --prd raw.md --verbose # stream tool calls to stderr
 ```
 
 - One converter call (`agents.converter`; without it, the architect
@@ -217,7 +218,8 @@ vibe prd convert --prd raw.md --out prd.md
   rejected answer is saved as `<out>.rejected.md` and exits 1.
 - `--out` defaults to `<prd>.vibe.md` and never aliases the input.
 - `--json` output: `input`, `output`, `model`, `fallback`,
-  `requirements`, `ok`.
+  `requirements`, `ok`; `--verbose` narrates tool calls on stderr (stdout
+  keeps the verdict, or JSON).
 
 ```bash
 vibe plan --prd prd.md --run r1
@@ -370,10 +372,14 @@ header plus a same-origin request.
   raw architect text of a plan the engine refused — it only exists for a
   rejected plan, so a successful run says so inline. Requirement
   evidence recorded by the reviewers appears under **Evidence**.
-- **Adapt PRD** (on the overview) rewrites the pasted PRD with the
-  converter model and puts the adapted document back in the box for
-  review; it only spends a model call when you click it and never
-  creates the run.
+- **Adapt PRD** (on the overview) runs the converter as a background
+  job: the click returns at once, the panel streams the live log
+  (tool calls, text, errors) with model, duration and event count, and
+  on success shows the adapted document in an **editable** box with the
+  requirement count. **Approve & run** copies your edited version into
+  the PRD field and creates the run; **Discard** drops it and keeps the
+  original. A failure shows the error with the rejected output for
+  inspection. Jobs are in-memory: a restart drops them, never the PRD.
 
 ## 10. Human in the loop
 

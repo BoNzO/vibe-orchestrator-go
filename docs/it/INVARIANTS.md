@@ -26,6 +26,7 @@ codice.
 | I14 | isolation | `prd check` è read-only e senza modello di default: valida gli ID dei requisiti senza scrivere nel workspace e senza invocare alcun modello; solo un `--suggest` esplicito spende una chiamata architect, eseguita in una directory temporanea fuori dal workspace. | `cli/prdcheck.go` (`cmdPRDCheck`) | `TestPRDCheckRejects`, `TestPRDCheckSuggest`, `TestPRDCheckSuggestSkippedWhenValid` |
 | I15 | state | La dashboard avvia al massimo un loop del motore per run: un secondo avvio finché uno è attivo viene rifiutato, e `vibe serve` cancella e drena ogni loop prima di chiudere il database di stato. | `web/runloop.go` (`loopManager`), `web/server.go` (`Serve`) | `TestLoopManagerStartsOnce`, `TestLoopManagerDrainsOnStop`, `TestHandleStartRunRejectsSecondStart` |
 | I16 | isolation | La conversione del PRD non sovrascrive mai l'input e non scrive mai un PRD che fallisce la regola degli ID; la chiamata al modello gira in una directory temporanea fuori dal workspace. | `orchestrator/prdconvert.go` (`ConvertPRD`), `cli/prdconvert.go` (`cmdPRDConvert`) | `TestPRDConvertRefusesInvalid`, `TestPRDConvertNeverOverwritesInput` |
+| I17 | recovery | Una conversione PRD che crasha diventa un job fallito, mai una connessione HTTP troncata né una morte silenziosa: il worker in background recupera i panic con stack, il job resta interrogabile, e il server logga gli errori HTTP su stderr. | `web/prdconvert.go` (`runConvertJob`), `web/server.go` (`Serve`) | `TestConvertJobPanicBecomesFailed` |
 
 ## Ratchet della copertura
 

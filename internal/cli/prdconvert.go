@@ -42,10 +42,12 @@ func defaultConvertOut(in string) string {
 func (c *command) cmdPRDConvert(args []string) int {
 	var o globalOpts
 	var prdPath, outPath string
+	var verbose bool
 	if _, ok := c.parseFlags("prd convert", "", args, func(fs *flag.FlagSet) {
 		c.globals(fs, &o)
 		fs.StringVar(&prdPath, "prd", "", "PRD markdown file to convert (required)")
 		fs.StringVar(&outPath, "out", "", "output file (default <prd>.vibe.md)")
+		fs.BoolVar(&verbose, "verbose", false, "stream converter tool calls to stderr")
 	}); !ok {
 		return ExitError
 	}
@@ -107,6 +109,7 @@ func (c *command) cmdPRDConvert(args []string) int {
 		Timeout:        time.Duration(cfg.OpenCode.Timeout),
 		MaxOutputBytes: cfg.OpenCode.MaxOutputBytes,
 		Env:            opencode.BuildEnv(cfg.OpenCode.EnvAllowlist),
+		OnActivity:     convertActivityLogger(c, verbose),
 	})
 	result := prdConvertResult{Input: prdPath, Output: outPath, Model: model, Fallback: fallback}
 	if convErr != nil {
@@ -136,6 +139,23 @@ func (c *command) cmdPRDConvert(args []string) int {
 	}
 	fmt.Fprintf(c.out, "converted: %s (%d requirement(s), model %s%s)\n", outPath, len(res.Requirements), model, fallbackNote(fallback))
 	return ExitOK
+}
+
+// convertActivityLogger streams the converter's tool calls and errors to
+// stderr when --verbose is set, so a long conversion stays observable.
+// Nil without the flag; stdout keeps only the verdict (or JSON).
+func convertActivityLogger(c *command, verbose bool) func(opencode.Activity) {
+	if !verbose {
+		return nil
+	}
+	return func(a opencode.Activity) {
+		switch a.Kind {
+		case "tool":
+			fmt.Fprintf(c.err, "converter: tool %s %s (%s)\n", a.Tool, a.Target, a.Status)
+		case "error":
+			fmt.Fprintf(c.err, "converter: error %s: %s\n", a.Name, a.Error)
+		}
+	}
 }
 
 func fallbackNote(fallback bool) string {

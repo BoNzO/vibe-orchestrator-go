@@ -212,6 +212,7 @@ Per riscrivere un PRD non ottimizzato invece di controllarlo soltanto:
 ```bash
 vibe prd convert --prd raw.md            # scrive raw.vibe.md
 vibe prd convert --prd raw.md --out prd.md
+vibe prd convert --prd raw.md --verbose # tool call su stderr
 ```
 
 - Una chiamata al converter (`agents.converter`; senza, il **modello**
@@ -222,7 +223,8 @@ vibe prd convert --prd raw.md --out prd.md
   risposta rifiutata è salvata come `<out>.rejected.md` ed esce 1.
 - `--out` vale `<prd>.vibe.md` e non può essere un alias dell'input.
 - Output `--json`: `input`, `output`, `model`, `fallback`,
-  `requirements`, `ok`.
+  `requirements`, `ok`; `--verbose` racconta le tool call su stderr (lo
+  stdout tiene il verdetto, o JSON).
 
 ```bash
 vibe plan --prd prd.md --run r1
@@ -382,10 +384,14 @@ richiede l'header bearer più una richiesta same-origin.
   grezzo dell'architetto per un piano rifiutato dall'engine — esiste solo
   in quel caso, quindi su una run riuscita lo dice inline. L'evidenza dei
   requisiti registrata dai reviewer compare sotto **Evidence**.
-- **Adapt PRD** (nella pagina iniziale) riscrive il PRD incollato con il
-  modello converter e rimette il documento adattato nella casella per la
-  revisione; spende una chiamata al modello solo al click e non crea mai
-  la run.
+- **Adapt PRD** (nella pagina iniziale) esegue il converter come job in
+  background: il click ritorna subito, il pannello mostra il log live
+  (tool call, testo, errori) con modello, durata e conteggio eventi, e
+  a successo il documento adattato in una casella **modificabile** con il
+  conteggio requisiti. **Approve & run** copia la tua versione editata
+  nel campo PRD e crea la run; **Discard** la scarta e tiene l'originale.
+  Un fallimento mostra l'errore con l'output rifiutato. I job sono in
+  memoria: un restart li perde, mai il PRD.
 
 ## 10. L'umano nel loop
 

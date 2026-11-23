@@ -1145,3 +1145,27 @@ func TestPRDConvertUsesConverterModel(t *testing.T) {
 		t.Fatalf("a configured converter must be used without fallback:\n%s", out)
 	}
 }
+
+func TestPRDConvertVerboseStreamsTools(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	t.Setenv("FAKECLI_MODE", "tool")
+	t.Setenv("FAKECLI_TEXT", convertedDoc)
+	if err := os.WriteFile(filepath.Join(dir, "raw.md"), []byte("# Raw\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := runCLI(t, "prd", "convert", "--prd", "raw.md", "--verbose")
+	if code != cli.ExitOK {
+		t.Fatalf("convert --verbose: exit %d\n%s", code, errOut)
+	}
+	if !strings.Contains(errOut, "converter: tool bash") {
+		t.Fatalf("verbose must stream tool calls to stderr:\n%s", errOut)
+	}
+	code, _, errOut = runCLI(t, "prd", "convert", "--prd", "raw.md")
+	if code != cli.ExitOK {
+		t.Fatalf("convert: exit %d\n%s", code, errOut)
+	}
+	if strings.Contains(errOut, "converter: tool") {
+		t.Fatalf("silent by default:\n%s", errOut)
+	}
+}
