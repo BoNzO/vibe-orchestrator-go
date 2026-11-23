@@ -697,6 +697,7 @@ test("live surfaces live in the visible detail section", async () => {
   assert.equal(badges.length, 1);
   assert.equal(badges[0].textContent, "Task");
   assert.match(badges[0].title, /t1/);
+  assert.equal(badges[0].dataset.taskId, "t1");
   for (const id of ["events", "timeline", "task-flow"]) {
     assert.ok(isVisible(ui.elements.get(id)), `${id} must have no hidden ancestors`);
   }

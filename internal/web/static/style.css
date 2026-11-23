@@ -31,11 +31,11 @@
 .timeline-marker::before{content:"\25cf"}
 .timeline-item.timeline-danger .timeline-marker{color:var(--bad)}
 .timeline-item.timeline-success .timeline-marker{color:var(--good)}
-.timeline-content{min-width:0}
+.timeline-content{display:flex;flex-direction:column;flex:1;min-width:0}
 .timeline-entry-top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .timeline-entry-top strong{font-size:12px}
 .timeline-entry-top .log-time{color:var(--soft);font-size:11px}
-.timeline-task{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:2px 6px;cursor:help;text-decoration:underline dotted}
+.timeline-task{align-self:flex-end;position:relative;font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:2px 6px;cursor:help;text-decoration:underline dotted}.timeline-task:hover::after{content:attr(data-task-id);position:absolute;top:calc(100% + 6px);right:0;z-index:30;background:#1b1b21;border:1px solid #3c3c45;border-radius:8px;padding:8px 10px;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--text);overflow-wrap:anywhere;min-width:220px;max-width:min(420px,70vw);box-shadow:0 15px 45px #0009;pointer-events:none;white-space:normal}
 .timeline-count{font-size:11px;color:var(--muted);white-space:nowrap}
 .empty-timeline,.task-flow-empty{color:var(--muted);font-size:12px}
 .task-step{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--panel)}

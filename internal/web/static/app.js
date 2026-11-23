@@ -933,7 +933,7 @@ function addInspectorTimelineEvent(e) {
   const number = document.createElement("span"); number.textContent = "#" + e.id;
   top.append(title, number);
   const desc = document.createElement("p"); desc.textContent = logLine(e);
-  if (e.task_id) { const task = document.createElement("span"); task.className = "timeline-task"; task.textContent = "Task"; task.title = "Task " + e.task_id; content.appendChild(task); }
+  if (e.task_id) { const task = document.createElement("span"); task.className = "timeline-task"; task.textContent = "Task"; task.title = "Task " + e.task_id; task.dataset.taskId = String(e.task_id); content.appendChild(task); }
   content.prepend(top); content.appendChild(desc); li.append(marker, content);
   timeline.prepend(li);
   while (timeline.children.length > INSPECTOR_TIMELINE_LIMIT) timeline.lastElementChild.remove();
