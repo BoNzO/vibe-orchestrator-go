@@ -1094,10 +1094,8 @@ function renderExecutionTasks(rep) {
     tags.append(v5El("span", "task-tag", `${task.attempts || 0} attempt${task.attempts === 1 ? "" : "s"}`));
     if (task.last_verdict) tags.append(v5El("span", "task-tag", `Verdict: ${task.last_verdict}`));
     if (task.gate_green != null) tags.append(v5El("span", "task-tag", `Gate: ${task.gate_green ? "Passed" : "Failed"}`));
-    if ((task.requirement_evidence || []).length) {
-      const link = v5Button("View evidence ↗", () => openV5TaskDrawer(task.id, "evidence"), "evidence-link");
-      tags.append(link);
-    }
+    // No separate "View evidence" link: evidence lives one scroll below
+    // in the same task drawer that "View results"/"Details" opens.
     summaryCell.append(tags);
     const status = v5El("td", "task-status-cell");
     const rawStatus = String(task.status || "unknown").toLowerCase();
@@ -1183,11 +1181,11 @@ function renderInlineLog() {
   const check = $("inline-autoscroll");
   if (check && check.checked && atBottom) list.scrollTop = list.scrollHeight;
 }
-function openV5TaskDrawer(id, focus) {
-  v5DrawerTask = id; renderV5TaskDrawer(id, focus);
+function openV5TaskDrawer(id) {
+  v5DrawerTask = id; renderV5TaskDrawer(id);
   if (!$("task-drawer").open) $("task-drawer").showModal();
 }
-function renderV5TaskDrawer(id, focus) {
+function renderV5TaskDrawer(id) {
   const t = (state.run && state.run.tasks || []).find(x => x.id === id); if (!t) return;
   $("drawer-kicker").textContent = id;
   $("drawer-title").textContent = t.title || id;
@@ -1208,7 +1206,6 @@ function renderV5TaskDrawer(id, focus) {
     const pre = v5El("pre", "task-event-history", v5TaskEvents.filter(e => e.task_id === t.id).slice(-60).map(logLine).join("\n"));
     history.append(pre); b.append(history);
   }
-  if (focus === "evidence") section.scrollIntoView({block:"nearest"});
 }
 let taskSkipTarget = null;
 function openTaskSkip(id) {
