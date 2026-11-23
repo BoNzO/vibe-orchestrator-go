@@ -297,6 +297,9 @@ func TestNewProject(t *testing.T) {
 		mustContain(filepath.Join(target, "README.md"), "# trial")
 		mustContain(filepath.Join(target, "AGENTS.md"), "Precedence")
 		mustContain(filepath.Join(target, ".vibe", ".gitignore"), "*")
+		// `go build` in the root writes ./trial: the scaffold's own
+		// binary must never pollute the worktree or the review scope.
+		mustContain(filepath.Join(target, ".gitignore"), "/trial")
 		if !strings.Contains(out, "ready in") {
 			t.Fatalf("new-project: no next-steps summary:\n%s", out)
 		}

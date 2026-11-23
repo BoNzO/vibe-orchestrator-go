@@ -318,7 +318,10 @@ fi
 # Root ignores: only build artifacts. .vibe/ is ignored by the file
 # `vibe init` writes inside it, so it needs no entry here.
 case "$STACK" in
-	go) printf '/vibe\n/dist\n*.test\n*.out\ncoverage.out\n' > "$TARGET/.gitignore" ;;
+	# The project binary is named after the module: `go build` in the root
+	# writes ./<project>, which must never pollute the worktree or the
+	# reviewer's change set.
+	go) printf '/vibe\n/dist\n/%s\n*.test\n*.out\ncoverage.out\n' "$PROJECT" > "$TARGET/.gitignore" ;;
 	node) printf 'node_modules/\n/vibe\n/dist\n' > "$TARGET/.gitignore" ;;
 	python) printf '__pycache__/\n*.py[cod]\n/vibe\n/dist\n' > "$TARGET/.gitignore" ;;
 	none) printf '/vibe\n' > "$TARGET/.gitignore" ;;
