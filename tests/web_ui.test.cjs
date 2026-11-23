@@ -287,6 +287,19 @@ test("create run refuses an empty PRD without any request", async () => {
   assert.ok(ui.elements.get("toast-region").children.length > 0);
 });
 
+test("task shortcut lands on the expanded skip form, not on the drawer top", async () => {
+  const ui = dashboard("#/runs/r1", async (url) => {
+    if (url === "/api/v1/runs/r1") return { ok: true, json: async () => report("r1") };
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  await ui.route();
+  vm.runInContext(`openV5TaskSkip("t9")`, ui.context);
+  assert.equal(ui.elements.get("advanced-drawer").open, true);
+  assert.equal(ui.elements.get("skip-accordion").open, true);
+  assert.equal(ui.elements.get("skip-task").value, "t9");
+});
+
 test("skip request posts the selected skippable task", async () => {
   const requests = [];
   const rep = {

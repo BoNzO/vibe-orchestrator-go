@@ -1211,7 +1211,18 @@ function renderV5TaskDrawer(id, focus) {
   if (focus === "evidence") section.scrollIntoView({block:"nearest"});
 }
 function openV5TaskSkip(id) {
-  openAdvanced("technical"); $("skip-task").value = id; $("skip-reason").focus();
+  // Land exactly on the skip form, not just on the drawer: expand its
+  // accordion, preselect the task, scroll it into view and focus the
+  // reason. Opening the drawer alone leaves the user staring at
+  // collapsed sections with no visible effect.
+  openAdvanced("technical");
+  const acc = $("skip-accordion");
+  if (acc) {
+    acc.open = true;
+    if (typeof acc.scrollIntoView === "function") acc.scrollIntoView({ block: "nearest" });
+  }
+  $("skip-task").value = id;
+  $("skip-reason").focus();
 }
 function openAdvanced(name) {
   $("advanced-title").textContent = name === "summary" ? "Run summary" : name === "artifacts" ? "Artifacts" : "Technical details";
