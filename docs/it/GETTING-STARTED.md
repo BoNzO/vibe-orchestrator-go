@@ -49,7 +49,7 @@ un nome nudo crea `./<nome>` nella directory corrente:
 ```bash
 /path/to/vibe-repo/scripts/new-project ~/progetti/my-app \
   --architect-model <id-economico> --developer-model <id-economico> --reviewer-model <id-economico> [--prd-model <id-economico>] \
-  [--stack go] [--prd prd-esistente.md] [--no-suggest]
+  [--stack go] [--prd prd-esistente.md] [--convert] [--no-suggest]
 ```
 
 Ometti i valori obbligatori su un terminale (o imposta
@@ -76,6 +76,10 @@ di restare in attesa di input.
   demo. `--prd PATH` copia invece un file esistente come `prd.md` —
   l'originale resta intatto, e un path sbagliato fallisce prima di
   creare qualsiasi cosa.
+- `--convert` riscrive il PRD sorgente nel formato della piattaforma con
+  il modello converter prima di scrivere `prd.md`; se la conversione
+  fallisce, il PRD grezzo viene copiato e stampato un warning (lo
+  scaffold non si blocca mai).
 - Un PRD copiato viene controllato con la stessa regola che impone
   `plan`: se mancano gli ID requisito, una chiamata architect propone
   la tabella da aggiungere (saltala con `--no-suggest`). Anche il demo

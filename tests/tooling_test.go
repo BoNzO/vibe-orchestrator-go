@@ -203,7 +203,7 @@ func TestNewProject(t *testing.T) {
 		"  printf 'opencode/alpha\\nopencode/beta\\nopencode/gamma\\nopencode/delta\\n'\n" +
 		"elif [ \"${1:-}\" = \"run\" ]; then\n" +
 		"  printf '%s\\n' '{\"type\":\"step_start\",\"timestamp\":1,\"sessionID\":\"ses_stub\",\"part\":{\"id\":\"p1\",\"sessionID\":\"ses_stub\",\"messageID\":\"m1\",\"type\":\"step-start\"}}'\n" +
-		"  printf '%s\\n' '{\"type\":\"text\",\"timestamp\":1,\"sessionID\":\"ses_stub\",\"part\":{\"id\":\"p2\",\"sessionID\":\"ses_stub\",\"messageID\":\"m2\",\"type\":\"text\",\"text\":\"SUGGESTED-TABLE-HERE\"}}'\n" +
+		"  printf '%s\\n' '{\"type\":\"text\",\"timestamp\":1,\"sessionID\":\"ses_stub\",\"part\":{\"id\":\"p2\",\"sessionID\":\"ses_stub\",\"messageID\":\"m2\",\"type\":\"text\",\"text\":\"| FR-01 | P0 | Add greeting.txt | exists |\"}}'\n" +
 		"  printf '%s\\n' '{\"type\":\"step_finish\",\"timestamp\":1,\"sessionID\":\"ses_stub\",\"part\":{\"id\":\"p3\",\"sessionID\":\"ses_stub\",\"messageID\":\"m2\",\"type\":\"step-finish\",\"reason\":\"stop\",\"cost\":0.001,\"tokens\":{\"input\":1,\"output\":1,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}}'\n" +
 		"else\n" +
 		"  echo 1.18.34\n" +
@@ -424,7 +424,7 @@ func TestNewProject(t *testing.T) {
 			t.Fatalf("new-project exit=%d:\n%s", code, out)
 		}
 		if !strings.Contains(out, "--- suggested requirements (opencode/alpha) ---") ||
-			!strings.Contains(out, "SUGGESTED-TABLE-HERE") {
+			!strings.Contains(out, "| FR-01 | P0 |") {
 			t.Fatalf("new-project: missing-ID PRD must print architect advice:\n%s", out)
 		}
 		if len(stubRuns(t, calls)) != 1 {
@@ -612,6 +612,42 @@ func TestNewProject(t *testing.T) {
 		if out, code := runIn(root, filepath.Join(t.TempDir(), "bogus"), append(models, "--stack", "bogus")...); code == 0 {
 			t.Fatalf("new-project: unknown --stack must fail:\n%s", out)
 		}
+	})
+
+	t.Run("prd is converted when asked", func(t *testing.T) {
+		cwd := t.TempDir()
+		src := filepath.Join(cwd, "raw.md")
+		if err := os.WriteFile(src, []byte("# Raw\n\nWe need a greeter.\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(t.TempDir(), "converted")
+		out, code := runIn(cwd, target, append(models, "--prd", "raw.md", "--convert")...)
+		if code != 0 {
+			t.Fatalf("new-project exit=%d:\n%s", code, out)
+		}
+		mustContain(filepath.Join(target, "prd.md"), "| FR-01 | P0 |")
+		raw, err := os.ReadFile(filepath.Join(target, "prd.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "We need a greeter") {
+			t.Fatalf("the converted PRD must replace the raw prose:\n%s", raw)
+		}
+		if !strings.Contains(out, "prd: converted from") {
+			t.Fatalf("new-project must say the PRD was converted:\n%s", out)
+		}
+	})
+
+	t.Run("convert needs a prd", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "conv-alone")
+		out, code := runIn(root, target, append(models, "--convert")...)
+		if code != 2 {
+			t.Fatalf("new-project: exit=%d, want 2:\n%s", code, out)
+		}
+		if !strings.Contains(out, "--convert needs --prd") {
+			t.Fatalf("new-project must explain the missing --prd:\n%s", out)
+		}
+		mustAbsent(target)
 	})
 
 	t.Run("converter model wired and defaulted", func(t *testing.T) {

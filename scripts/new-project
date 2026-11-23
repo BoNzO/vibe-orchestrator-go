@@ -31,6 +31,7 @@ REVIEWER_MODEL=""
 PRD_MODEL=""
 PRD_SRC=""
 WITH_PRD=0
+CONVERT=0
 SUGGEST=1
 VIBE_BIN=""
 INTERACTIVE=0
@@ -52,6 +53,10 @@ while [ $# -gt 0 ]; do
 				--prd) PRD_SRC="$2" ;;
 			esac
 			shift 2
+			;;
+		--convert)
+			CONVERT=1
+			shift
 			;;
 		--with-prd)
 			WITH_PRD=1
@@ -229,6 +234,10 @@ if [ -n "$PRD_SRC" ] && [ "$WITH_PRD" -eq 1 ]; then
 	echo "new-project: --prd and --with-prd both write prd.md: pick one" >&2
 	exit 2
 fi
+if [ "$CONVERT" -eq 1 ] && [ -z "$PRD_SRC" ]; then
+	echo "new-project: --convert needs --prd" >&2
+	exit 2
+fi
 # The source PRD is validated before anything is created: a bad path
 # must fail here, not leave half a scaffold behind. Missing requirement
 # IDs are deliberately NOT a hard error (see the check below): the
@@ -250,6 +259,13 @@ if [ -n "$PRD_SRC" ]; then
 		echo "new-project: --prd $PRD_SRC: file is not readable" >&2
 		exit 1
 	fi
+	# The converter runs with the target as cwd, so the source must be
+	# absolute before we move.
+	PRD_SRC_ABS="$PRD_SRC"
+	case "$PRD_SRC_ABS" in
+		/*) ;;
+		*) PRD_SRC_ABS="$(cd "$(dirname "$PRD_SRC")" && pwd)/$(basename "$PRD_SRC")" ;;
+	esac
 fi
 case "$STACK" in
 	go|node|python|none) ;;
@@ -289,7 +305,11 @@ if [ "$INTERACTIVE" -eq 1 ]; then
 	echo "  converter: $PRD_MODEL" >&2
 	if [ -n "$PRD_SRC" ]; then
 		if [ "$SUGGEST" -eq 1 ]; then suggest_line="yes"; else suggest_line="no"; fi
-		echo "  prd:       $PRD_SRC (architect advice: $suggest_line)" >&2
+		if [ "$CONVERT" -eq 1 ]; then
+			echo "  prd:       $PRD_SRC (convert with the converter model)" >&2
+		else
+			echo "  prd:       $PRD_SRC (architect advice: $suggest_line)" >&2
+		fi
 	elif [ "$WITH_PRD" -eq 1 ]; then
 		echo "  prd:       demo (hello file)" >&2
 	else
@@ -509,7 +529,16 @@ fi
 # immediately; replace it with the real PRD. --with-prd is a deprecated
 # alias for the demo: it only skips the wizard's PRD-path prompt.
 if [ -n "$PRD_SRC" ]; then
-	cp "$PRD_SRC" "$TARGET/prd.md"
+	if [ "$CONVERT" -eq 1 ]; then
+		if (cd "$TARGET" && "$VIBE_BIN" prd convert --prd "$PRD_SRC_ABS" --out prd.md); then
+			echo "new-project: prd: converted from $PRD_SRC"
+		else
+			echo "new-project: conversion failed; copying the PRD as-is" >&2
+			cp "$PRD_SRC" "$TARGET/prd.md"
+		fi
+	else
+		cp "$PRD_SRC" "$TARGET/prd.md"
+	fi
 else
 	cat > "$TARGET/prd.md" <<'EOF'
 # PRD — demo: hello file

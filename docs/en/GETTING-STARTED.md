@@ -48,7 +48,7 @@ current directory:
 ```bash
 /path/to/vibe-repo/scripts/new-project ~/progetti/my-app \
   --architect-model <cheap-id> --developer-model <cheap-id> --reviewer-model <cheap-id> [--prd-model <cheap-id>] \
-  [--stack go] [--prd existing-prd.md] [--no-suggest]
+  [--stack go] [--prd existing-prd.md] [--convert] [--no-suggest]
 ```
 
 Omit the required values on a terminal (or set `NEW_PROJECT_WIZARD=1`)
@@ -73,6 +73,9 @@ with usage instead of waiting for input.
   `--with-prd` is a deprecated alias for the same demo. `--prd PATH`
   copies an existing file as `prd.md` instead — the original is left
   untouched, and a bad path fails before anything is created.
+- `--convert` rewrites the source PRD into the platform format with the
+  converter model before writing `prd.md`; if conversion fails, the raw
+  PRD is copied and a warning is printed (the scaffold never blocks).
 - A copied PRD is checked with the same rule `plan` enforces: when it
   has no requirement IDs, one architect call proposes the table to add
   (skip it with `--no-suggest`). The shipped demo is always checked
