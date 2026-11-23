@@ -78,6 +78,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return c.cmdResume(rest)
 	case "recover":
 		return c.cmdRecover(rest)
+	case "delete":
+		return c.cmdDelete(rest)
 	case "retry":
 		return c.cmdRetry(rest)
 	case "approve":
@@ -124,6 +126,7 @@ Commands:
   hold    --run ID     park a running run awaiting a human decision
   resume  --run ID     return a paused or awaiting run to running
   recover --run ID     reconcile a run after its engine has stopped
+  delete  --run ID --yes   hard-delete a run and its artifacts (irreversible)
   retry   --run ID --task ID   retry an uncertain recovered task
   approve --approval ID   decide a pending plan approval
   reject  --approval ID   reject a pending plan or skip approval
