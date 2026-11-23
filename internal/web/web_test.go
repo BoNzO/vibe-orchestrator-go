@@ -612,3 +612,71 @@ func TestDoctorEndpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestRunFilesEndpoint(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	db := seedDB(t)
+	ctx := context.Background()
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateRun(ctx, conn, "rf", "ready", "h", "p"); err != nil {
+			return err
+		}
+		plan := contracts.Plan{SchemaVersion: contracts.SchemaVersion}
+		if err := db.CreatePlanVersion(ctx, conn, "pv-f", "rf", 1, plan); err != nil {
+			return err
+		}
+		if err := db.UpdateRun(ctx, conn, "rf", "ready", "pv-f", ""); err != nil {
+			return err
+		}
+		return db.CreateTasks(ctx, conn, "rf", "pv-f", "pending", []contracts.PlanTask{{
+			ID: "tf1", Title: "T", RequirementIDs: []string{"FR-01"},
+			AcceptanceCriteria: []string{"a"}, Verification: []string{"go version"},
+			ExpectedFiles: []string{"greeting.txt", "missing.txt", "bin.dat", "../escape.txt"},
+		}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "greeting.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "bin.dat"), []byte("ab\x00cd"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	base := startServerAt(t, db, testToken, workspace)
+	code, body := do(t, "GET", base+"/api/v1/runs/rf/files", "", "", nil)
+	if code != 200 {
+		t.Fatalf("files: %d %s", code, body)
+	}
+	var out struct {
+		Files []struct {
+			Path    string `json:"path"`
+			Content string `json:"content"`
+			Binary  bool   `json:"binary"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("decode: %v %s", err, body)
+	}
+	byPath := map[string]string{}
+	binary := map[string]bool{}
+	for _, f := range out.Files {
+		byPath[f.Path] = f.Content
+		binary[f.Path] = f.Binary
+	}
+	if byPath["greeting.txt"] != "hello\n" {
+		t.Fatalf("greeting.txt content: %q", byPath["greeting.txt"])
+	}
+	if !binary["bin.dat"] || byPath["bin.dat"] != "" {
+		t.Fatalf("bin.dat must be flagged binary with no content: %+v", out.Files)
+	}
+	if _, ok := byPath["missing.txt"]; ok {
+		t.Fatal("missing expected file must not be listed")
+	}
+	if _, ok := byPath["../escape.txt"]; ok {
+		t.Fatal("path outside the workspace must never be served")
+	}
+	if code, _ := do(t, "GET", base+"/api/v1/runs/nope/files", "", "", nil); code != http.StatusNotFound {
+		t.Fatalf("missing run: %d", code)
+	}
+}

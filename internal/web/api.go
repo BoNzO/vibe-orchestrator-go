@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +36,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/runs/{id}/events", s.handleEvents)
 	m.HandleFunc("GET /api/v1/runs/{id}/events/stream", s.handleStream)
 	m.HandleFunc("GET /api/v1/runs/{id}/artifact", s.handleArtifact)
+	m.HandleFunc("GET /api/v1/runs/{id}/files", s.handleRunFiles)
 	m.HandleFunc("GET /api/v1/runs/{id}/report", s.handleReport)
 	m.HandleFunc("POST /api/v1/runs/{id}/pause", s.mutate(s.handlePause))
 	m.HandleFunc("POST /api/v1/runs/{id}/hold", s.mutate(s.handleHold))
@@ -333,6 +336,117 @@ var artifactFiles = map[string]string{
 	"plan":   "prompts/plan.md",
 	"prd":    "prd.md",
 	"result": "prompts/plan.result.txt",
+}
+
+// Bounds for the run-files view: the dashboard shows the produced files,
+// never the whole workspace, and never an unbounded read.
+const (
+	maxRunFileBytes   = 64 << 10
+	maxRunFilesTotal  = 256 << 10
+	maxRunFilesListed = 50
+)
+
+type runFile struct {
+	Path      string `json:"path"`
+	Bytes     int64  `json:"bytes"`
+	Truncated bool   `json:"truncated,omitempty"`
+	Binary    bool   `json:"binary,omitempty"`
+	Content   string `json:"content,omitempty"`
+}
+
+// handleRunFiles lists the active plan's expected files that actually
+// exist in the worktree, with their content. It is the "what did this run
+// produce?" view: the plan's expected_files are the only paths it will
+// read, resolved inside the workspace, so it can never serve an arbitrary
+// path or another run's artifact.
+func (s *Server) handleRunFiles(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "run id is required"})
+		return
+	}
+	var planVersionID string
+	var tasks []storage.Task
+	err := s.db.Transact(r.Context(), func(ctx context.Context, conn storage.Conn) error {
+		run, err := s.db.GetRun(ctx, conn, id)
+		if err != nil {
+			return err
+		}
+		planVersionID = run.PlanVersionID
+		tasks, err = s.db.ListTasks(ctx, conn, id)
+		return err
+	})
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "run not found"})
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	seen := map[string]bool{}
+	var paths []string
+	for _, t := range tasks {
+		if t.PlanVersionID != planVersionID {
+			continue
+		}
+		for _, p := range t.ExpectedFiles {
+			n := filepath.ToSlash(filepath.Clean(p))
+			if !seen[n] {
+				seen[n] = true
+				paths = append(paths, n)
+			}
+		}
+	}
+	sort.Strings(paths)
+	files := []runFile{}
+	total := 0
+	truncated := false
+	for _, p := range paths {
+		if len(files) >= maxRunFilesListed || total >= maxRunFilesTotal {
+			truncated = true
+			break
+		}
+		full, err := fsx.Contain(s.workspace, p)
+		if err != nil {
+			continue
+		}
+		info, err := os.Stat(full)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		f, err := os.Open(full)
+		if err != nil {
+			continue
+		}
+		raw, err := io.ReadAll(io.LimitReader(f, maxRunFileBytes+1))
+		_ = f.Close()
+		if err != nil {
+			continue
+		}
+		entry := runFile{Path: p, Bytes: info.Size()}
+		head := raw
+		if len(head) > 8192 {
+			head = head[:8192]
+		}
+		if strings.IndexByte(string(head), 0) >= 0 {
+			entry.Binary = true
+			files = append(files, entry)
+			continue
+		}
+		if len(raw) > maxRunFileBytes {
+			raw = raw[:maxRunFileBytes]
+			entry.Truncated = true
+		}
+		if total+len(raw) > maxRunFilesTotal {
+			raw = raw[:maxRunFilesTotal-total]
+			entry.Truncated = true
+		}
+		total += len(raw)
+		entry.Content = string(raw)
+		files = append(files, entry)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"run": id, "files": files, "truncated": truncated})
 }
 
 func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
