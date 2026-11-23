@@ -555,6 +555,53 @@ test("adapt streams the job, then approve copies the edit and starts the run", a
   assert.equal(posts.length, 1);
 });
 
+test("review gate routes Create to Adapt, never to a run", async () => {
+  const requests = [];
+  const done = { id: "c9", status: "done", agent: "prd-converter", model: "m", fallback: false,
+    prompt_bytes: 10, session: "s", markdown: "| FR-01 | P0 | x | y |", requirements: ["FR-01"],
+    error: "", duration_ms: 400, events: 0 };
+  const ui = dashboard("#/", async (url, options) => {
+    requests.push({ url, options });
+    if (url === "/api/v1/prd/convert" && options?.method === "POST") {
+      return { ok: true, json: async () => ({ id: "c9", status: "running" }) };
+    }
+    if (url === "/api/v1/prd/convert/c9") return { ok: true, json: async () => done };
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  assert.equal(vm.runInContext(`reviewCheckbox.checked`, ui.context), true);
+  vm.runInContext(`$("new-prd").value = "| FR-01 | P0 | x | y |"`, ui.context);
+  await fire(ui.elements.get("btn-create-run"));
+  // The review gate opens Adapt instead of creating the run: no run
+  // POST may fire, exactly one conversion POST must.
+  assert.equal(requests.filter((r) => r.url === "/api/v1/runs" && r.options?.method === "POST").length, 0);
+  assert.equal(requests.filter((r) => r.url === "/api/v1/prd/convert" && r.options?.method === "POST").length, 1);
+  assert.equal(ui.elements.get("adapt-panel").hidden, false);
+  assert.equal(ui.elements.get("adapt-out").value, "| FR-01 | P0 | x | y |");
+  assert.equal(ui.elements.get("new-prd").value, "| FR-01 | P0 | x | y |");
+});
+
+test("review off creates the run directly without converting", async () => {
+  const requests = [];
+  const ui = dashboard("#/", async (url, options) => {
+    requests.push({ url, options });
+    if (url === "/api/v1/runs" && options?.method === "POST") {
+      return { ok: true, json: async () => ({ run: "run-x" }) };
+    }
+    const m = url.match(/^\/api\/v1\/runs\/([^/]+)$/);
+    if (m) return { ok: true, json: async () => report(decodeURIComponent(m[1])) };
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  vm.runInContext(`$("prd-review-enabled").checked = false`, ui.context);
+  vm.runInContext(`$("adapt-panel").hidden = true`, ui.context);
+  vm.runInContext(`$("new-prd").value = "| FR-01 | P0 | x | y |"`, ui.context);
+  await fire(ui.elements.get("btn-create-run"));
+  assert.equal(requests.filter((r) => r.url === "/api/v1/runs" && r.options?.method === "POST").length, 1);
+  assert.equal(requests.filter((r) => r.url === "/api/v1/prd/convert").length, 0);
+  assert.equal(ui.elements.get("adapt-panel").hidden, true);
+});
+
 test("discard keeps the original PRD and starts nothing", async () => {
   const requests = [];
   const ui = dashboard("#/", async (url, options) => {
