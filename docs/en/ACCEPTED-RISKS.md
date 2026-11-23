@@ -8,7 +8,7 @@ broken invariant.
 | Risk | Why it is accepted | Revisit when |
 |---|---|---|
 | Wall-time budget starts at run creation, so a plan approval taking longer than `max_wall_time` blocks the run. | The budget bounds the whole run lifetime; blocking is visible and recoverable (`replan`/new run). | Users routinely approve plans slowly; then start the clock at first `run`. |
-| The reviewer reads the whole dirty worktree, not only the attempt diff. | The workspace is the source of truth; prior uncommitted work is legitimate context. It can cause extra rework rounds. | Rework rounds grow from cross-task noise. |
+| The reviewer reads the whole repository as context, while findings are scoped to the task's files. | The workspace is the source of truth and surrounding code is legitimate context; the prompt forbids reporting on paths outside the task. | The model still reports out-of-scope paths and causes rework rounds. |
 | Redaction is best-effort on free text (regex + reflection). Unlabelled high-entropy secrets in agent output are not detected. | Perfect secret detection in arbitrary text is unsolved; labelled keys, bearer tokens and common credential shapes are covered. | A real leak path is found. |
 | `--json` is honoured by read commands, not by `retry/recover/skip/pause/resume/hold`. | Those commands print one actionable human line and a stable exit code. | Scripts need machine output from them. |
 | A legacy `.vibe/state.db` keeps being used (with a warning) instead of being migrated automatically. | Automatic migration of user state is riskier than a loud warning. | A v2 release can offer an explicit `vibe migrate`. |

@@ -563,3 +563,43 @@ func TestRunTaskReviewsOnlyRunsMissingSupervisor(t *testing.T) {
 		t.Fatalf("expected the persisted R plus one X, got %d", n)
 	}
 }
+
+// Unrelated dirty paths (build outputs, harness scaffolding, other tasks'
+// work) must never enter the review scope: the reviewer reports on the
+// task's files, not on whatever else happens to be untracked.
+func TestRunTaskReviewsIgnoresOutOfScopeDirt(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	// A compiled binary at the repo root, exactly like the real run that
+	// was rejected as "out of scope".
+	if err := os.WriteFile(filepath.Join(workDir, "adgr"), []byte("\x00\x01binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runDir := t.TempDir()
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+	}}
+	if _, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(runDir, workDir)); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"review-t1-1-reviewer.md", "review-t1-1-architect.md"} {
+		raw, err := os.ReadFile(filepath.Join(runDir, "prompts", name))
+		if err != nil {
+			t.Fatalf("missing prompt %s: %v", name, err)
+		}
+		prompt := string(raw)
+		if strings.Contains(prompt, "adgr") {
+			t.Fatalf("%s must not list out-of-scope dirt:\n%s", name, prompt)
+		}
+		if !strings.Contains(prompt, "- y.txt") {
+			t.Fatalf("%s must list the task files:\n%s", name, prompt)
+		}
+		if !strings.Contains(prompt, "Do not report issues about files outside the task files list") {
+			t.Fatalf("%s must forbid out-of-scope findings:\n%s", name, prompt)
+		}
+	}
+}

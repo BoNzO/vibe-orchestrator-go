@@ -50,6 +50,29 @@ func TestDeveloperPromptDelegatesVerification(t *testing.T) {
 	}
 }
 
+func TestReviewPromptScopeIsTheTask(t *testing.T) {
+	t.Parallel()
+	task := devTask()
+	scope := []string{"y.txt"}
+	for name, prompt := range map[string]string{
+		"review":     orchestrator.BuildReviewPrompt(task, scope, "gate: pass\n", "/tmp/review.schema.json"),
+		"supervisor": orchestrator.BuildSupervisorPrompt(task, scope, "gate: pass\n", "", "/tmp/review.schema.json"),
+	} {
+		if !strings.Contains(prompt, "Task files") || !strings.Contains(prompt, "- y.txt") {
+			t.Fatalf("%s prompt must list the task files: %s", name, prompt)
+		}
+		if !strings.Contains(prompt, "Do not report issues about files outside the task files list") {
+			t.Fatalf("%s prompt must forbid out-of-scope findings: %s", name, prompt)
+		}
+		// Unrelated dirty paths are never part of the review scope.
+		for _, noise := range []string{"adgr", ".opencode/agents"} {
+			if strings.Contains(prompt, noise) {
+				t.Fatalf("%s prompt must not list out-of-scope %q: %s", name, noise, prompt)
+			}
+		}
+	}
+}
+
 func TestPromptAbsolutePathsResolve(t *testing.T) {
 	t.Parallel()
 	runDir := t.TempDir()
