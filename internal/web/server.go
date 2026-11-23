@@ -10,9 +10,11 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
+	stdlog "log"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
@@ -77,7 +79,11 @@ func NewServer(db *storage.DB, cfg contracts.Config, workspace, token string, lo
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.loops.bind(ctx)
 	srv := &http.Server{
-		Handler:           s.mux,
+		Handler: s.mux,
+		// Surface listener failures and recovered panics on stderr:
+		// with no deadline on conversions, a dead handler must leave a
+		// trace in the serve terminal instead of a silent "Failed to fetch".
+		ErrorLog:          stdlog.New(os.Stderr, "vibe: ", stdlog.LstdFlags),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
