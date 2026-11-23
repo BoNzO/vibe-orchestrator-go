@@ -92,6 +92,48 @@ func ResolveRunDir(workspace, runID string) (string, error) {
 	return filepath.Join(workspace, ".vibe", "runs", runID), nil
 }
 
+// RemoveRunDir deletes a single run's artifact directory and nothing
+// else. It applies the same redirect checks as RunDir but creates
+// nothing: removing a run whose directory is already gone succeeds.
+func RemoveRunDir(workspace, runID string) error {
+	if runID == "" || runID == "." || runID == ".." || strings.ContainsAny(runID, `/\\`) {
+		return fmt.Errorf("invalid run id %q: expected one path component", runID)
+	}
+	root := filepath.Join(workspace, ".vibe", "runs")
+	full := filepath.Join(root, runID)
+	if info, err := os.Lstat(full); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	} else if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("run directory %q is a symlink", runID)
+	}
+	realWorkspace, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		// The workspace itself is gone: nothing to remove.
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		// No runs root, no artifacts.
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if realRoot != filepath.Join(realWorkspace, ".vibe", "runs") {
+		return fmt.Errorf("run artifacts directory is redirected")
+	}
+	if _, err := Contain(root, runID); err != nil {
+		return err
+	}
+	return os.RemoveAll(full)
+}
+
 // WriteFileAtomic writes data with perm via a temp file plus rename,
 // so readers never observe a partial file. Missing parents are created.
 // The file is fsynced before the rename and the directory afterwards, so

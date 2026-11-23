@@ -80,6 +80,25 @@ func (db *DB) ListRuns(ctx context.Context, conn Conn) ([]Run, error) {
 	return out, rows.Err()
 }
 
+// DeleteRun removes a run row; every operational child table references
+// runs or tasks with ON DELETE CASCADE, so one statement clears the whole
+// run. The events table intentionally carries no foreign key and is
+// guarded by append-only triggers: the audit trail survives deletion by
+// design (see ADR 0019). It reports whether a run row was removed: false
+// means the run did not exist. Callers must run this inside Transact for
+// atomicity.
+func (db *DB) DeleteRun(ctx context.Context, conn Conn, id string) (bool, error) {
+	res, err := conn.ExecContext(ctx, `DELETE FROM runs WHERE id = ?`, id)
+	if err != nil {
+		return false, fmt.Errorf("storage: delete run: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("storage: delete run: %w", err)
+	}
+	return n > 0, nil
+}
+
 // AdoptPRDHash stores the snapshot hash on a legacy run created before
 // hashing existed. It never changes status or plan linkage.
 func (db *DB) AdoptPRDHash(ctx context.Context, conn Conn, id, prdHash string) error {

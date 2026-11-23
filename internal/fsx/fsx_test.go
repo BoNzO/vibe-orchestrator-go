@@ -102,3 +102,77 @@ func TestRunDirRejectsTraversal(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveRunDir(t *testing.T) {
+	t.Parallel()
+	ws := t.TempDir()
+	gone, err := fsx.RunDir(ws, "gone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fsx.WriteFileAtomic(filepath.Join(gone, "prd.md"), []byte("# gone"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keep, err := fsx.RunDir(ws, "keep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fsx.WriteFileAtomic(filepath.Join(keep, "prd.md"), []byte("# keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	worktree := filepath.Join(ws, "code.go")
+	if err := os.WriteFile(worktree, []byte("package main"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsx.RemoveRunDir(ws, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(gone); !os.IsNotExist(err) {
+		t.Fatalf("run dir must be gone: %v", err)
+	}
+	for _, p := range []string{filepath.Join(keep, "prd.md"), worktree} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("must survive run deletion: %s: %v", p, err)
+		}
+	}
+	// Removing a missing run dir succeeds.
+	if err := fsx.RemoveRunDir(ws, "gone"); err != nil {
+		t.Fatalf("missing dir: %v", err)
+	}
+}
+
+func TestRemoveRunDirRejectsBadIDs(t *testing.T) {
+	t.Parallel()
+	ws := t.TempDir()
+	for _, id := range []string{"", ".", "..", "a/b", `a\b`} {
+		if err := fsx.RemoveRunDir(ws, id); err == nil {
+			t.Fatalf("expected rejection for %q", id)
+		}
+	}
+}
+
+func TestRemoveRunDirRejectsSymlink(t *testing.T) {
+	t.Parallel()
+	ws := t.TempDir()
+	outside := t.TempDir()
+	target := filepath.Join(outside, "real")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "keep.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(ws, ".vibe", "runs")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, "evil")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := fsx.RemoveRunDir(ws, "evil"); err == nil {
+		t.Fatal("expected rejection for a symlinked run dir")
+	}
+	if data, err := os.ReadFile(filepath.Join(target, "keep.txt")); err != nil || string(data) != "keep" {
+		t.Fatalf("symlink target must survive: %q %v", data, err)
+	}
+}

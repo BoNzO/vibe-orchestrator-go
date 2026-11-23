@@ -536,3 +536,118 @@ func TestBumpAttemptCap(t *testing.T) {
 		t.Fatalf("non-positive bump must be a no-op: got %d", got)
 	}
 }
+
+func TestDeleteRunCascades(t *testing.T) {
+	t.Parallel()
+	db, _ := openMigrated(t)
+	ctx := context.Background()
+	plan := samplePlan()
+
+	seed := func(runID string) {
+		t.Helper()
+		// Task ids are global: prefix them per run.
+		tasks := []contracts.PlanTask{
+			{ID: runID + "-t1", Title: "Setup", Description: "d",
+				RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"a"},
+				ExpectedFiles: []string{"vibe.yaml"}, Verification: []string{"vibe doctor"}},
+			{ID: runID + "-t2", Title: "Build", Description: "d", DependsOn: []string{runID + "-t1"},
+				RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"a"},
+				ExpectedFiles: []string{"bin/vibe"}, Verification: []string{"go build"}},
+		}
+		t1 := runID + "-t1"
+		err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			if err := db.CreateRun(ctx, conn, runID, "completed", "hash", ".vibe/runs/"+runID+"/prd.md"); err != nil {
+				return err
+			}
+			if err := db.UpsertRequirements(ctx, conn, runID, plan.Requirements); err != nil {
+				return err
+			}
+			if err := db.CreatePlanVersion(ctx, conn, "pv-"+runID, runID, 1, plan); err != nil {
+				return err
+			}
+			if err := db.CreateTasks(ctx, conn, runID, "pv-"+runID, "approved", tasks); err != nil {
+				return err
+			}
+			if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "a-" + runID, RunID: runID, TaskID: t1, N: 1, Status: "succeeded"}); err != nil {
+				return err
+			}
+			if err := db.CreateSession(ctx, conn, "s-"+runID, runID, t1, "sess", "developer", "m"); err != nil {
+				return err
+			}
+			if err := db.CreateGateResult(ctx, conn, storage.GateResult{ID: "g-" + runID, RunID: runID, TaskID: t1, AttemptID: "a-" + runID, Passed: true}); err != nil {
+				return err
+			}
+			if err := db.CreateReview(ctx, conn, "r-"+runID, runID, t1, "a-"+runID, "reviewer", contracts.Review{}); err != nil {
+				return err
+			}
+			if err := db.CreateApproval(ctx, conn, storage.Approval{ID: "ap-" + runID, RunID: runID, TaskID: t1, Kind: "skip", Risk: "low", Status: storage.ApprovalPending}); err != nil {
+				return err
+			}
+			return db.AppendEvent(ctx, conn, runID, t1, "agent.tool", "orchestrator", `{"tool":"bash"}`, "")
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed("run-del")
+	seed("run-keep")
+
+	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		gone, err := db.DeleteRun(ctx, conn, "run-del")
+		if err != nil || !gone {
+			t.Fatalf("delete run-del: removed=%v err=%v", gone, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		t.Helper()
+		if _, err := db.GetRun(ctx, conn, "run-del"); err != storage.ErrNotFound {
+			t.Fatalf("run-del must be gone: %v", err)
+		}
+		checks := map[string]func() (int, error){
+			"tasks":        func() (int, error) { ts, err := db.ListTasks(ctx, conn, "run-del"); return len(ts), err },
+			"attempts":     func() (int, error) { return db.CountRunAttempts(ctx, conn, "run-del") },
+			"approvals":    func() (int, error) { as, err := db.ListApprovals(ctx, conn, "run-del"); return len(as), err },
+			"requirements": func() (int, error) { rs, err := db.RequirementIDs(ctx, conn, "run-del"); return len(rs), err },
+			"reviews":      func() (int, error) { rs, err := db.ListReviews(ctx, conn, "a-run-del"); return len(rs), err },
+			"gates":        func() (int, error) { gs, err := db.ListGateResults(ctx, conn, "a-run-del"); return len(gs), err },
+			"dependencies": func() (int, error) { ds, err := db.TaskDependencies(ctx, conn, "run-del"); return len(ds), err },
+		}
+		for name, count := range checks {
+			n, err := count()
+			if err != nil || n != 0 {
+				t.Fatalf("%s: got %d, err %v, want 0", name, n, err)
+			}
+		}
+		// The append-only audit trail survives by design (ADR 0019).
+		if n, err := db.CountEvents(ctx, conn, "run-del"); err != nil || n != 1 {
+			t.Fatalf("run-del events: got %d, err %v, want 1", n, err)
+		}
+		if _, err := db.GetPlanVersion(ctx, conn, "run-del", 1); err != storage.ErrNotFound {
+			t.Fatalf("plan version must be gone: %v", err)
+		}
+		// The sibling run is untouched.
+		if _, err := db.GetRun(ctx, conn, "run-keep"); err != nil {
+			t.Fatalf("run-keep must survive: %v", err)
+		}
+		if ts, err := db.ListTasks(ctx, conn, "run-keep"); err != nil || len(ts) != 2 {
+			t.Fatalf("run-keep tasks: %d, %v", len(ts), err)
+		}
+		if n, err := db.CountEvents(ctx, conn, "run-keep"); err != nil || n != 1 {
+			t.Fatalf("run-keep events: %d, %v", n, err)
+		}
+		// Unknown ids report false, not an error.
+		gone, err := db.DeleteRun(ctx, conn, "run-missing")
+		if err != nil || gone {
+			t.Fatalf("delete missing: removed=%v err=%v", gone, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
