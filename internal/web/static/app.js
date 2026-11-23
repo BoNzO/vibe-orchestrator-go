@@ -182,7 +182,12 @@ function renderRuns() {
     const td3 = document.createElement("td");
     td3.textContent = displayTimestamp(r.updated_at);
     if (r.updated_at) td3.title = String(r.updated_at);
-    tr.append(td0, td1, td2, td3);
+    const del = document.createElement("button");
+    del.type = "button"; del.className = "btn-subtle"; del.textContent = "Delete";
+    del.setAttribute("aria-label", "Delete run " + r.id);
+    del.addEventListener("click", () => openDeleteDialog(r.id, r.status));
+    const td4 = document.createElement("td"); td4.appendChild(del);
+    tr.append(td0, td1, td2, td3, td4);
     tb.appendChild(tr);
   }
 }
@@ -729,6 +734,57 @@ $("btn-adapt-discard").addEventListener("click", () => {
   $("adapt-panel").hidden = true;
 });
 
+// Run deletion is a confirm-then-DELETE flow: the dialog names the run
+// and its status, the server refuses live runs (409), and the list
+// refreshes from the local cache. Deleting the open run returns home.
+let deleteRunTarget = null;
+
+function openDeleteDialog(id, status) {
+  deleteRunTarget = { id, status };
+  $("delete-run-text").textContent = `Delete run ${id} (status ${status || "unknown"})?`;
+  $("delete-run-dialog").showModal();
+}
+
+function authedDelete() {
+  return { method: "DELETE", headers: { Authorization: "Bearer " + token() } };
+}
+
+$("btn-delete-run").addEventListener("click", () => {
+  const id = activeRunID();
+  if (!id) { notify("Open a run first.", "error"); return; }
+  openDeleteDialog(id, state.run ? state.run.status : "");
+});
+
+$("close-delete-run").addEventListener("click", () => { $("delete-run-dialog").close(); deleteRunTarget = null; });
+$("btn-delete-cancel").addEventListener("click", () => { $("delete-run-dialog").close(); deleteRunTarget = null; });
+$("btn-delete-confirm").addEventListener("click", () => withPending($("btn-delete-confirm"), async () => {
+  const target = deleteRunTarget;
+  if (!target) return;
+  try {
+    await api("/api/v1/runs/" + encodeURIComponent(target.id), authedDelete());
+  } catch (e) {
+    if (e.status === 404) {
+      // Already gone (deleted elsewhere): refresh as if it worked.
+    } else if (e.status === 409) {
+      notify("Run is executing — stop it first.", "error");
+      return;
+    } else {
+      notify("Delete failed: " + unreachable(e).message, "error");
+      return;
+    }
+  }
+  $("delete-run-dialog").close();
+  deleteRunTarget = null;
+  state.cachedRuns = (state.cachedRuns || []).filter((r) => r.id !== target.id);
+  renderRuns();
+  notify(`Run ${target.id} deleted.`, "success");
+  const m = location.hash.match(/^#\/runs\/(.+)$/);
+  if (m && decodeURIComponent(m[1]) === target.id) {
+    location.hash = "#/";
+    await route();
+  }
+}));
+
 $("btn-create-run").addEventListener("click", () => {
   // The review gate decides here: with review on, the PRD goes to Adapt
   // first and the run is created only by Approve & run. A second
@@ -1188,7 +1244,7 @@ $("adapt-panel").before(reviewToggle);
 function v5UpdateCreateLabel() { $("btn-create-run").textContent = reviewCheckbox.checked ? "Review PRD →" : "Create run →"; }
 reviewCheckbox.addEventListener("change", v5UpdateCreateLabel); v5UpdateCreateLabel();
 // Closing the dialog never creates or changes a run.
-for (const id of ["new-run-dialog", "task-drawer", "advanced-drawer"]) {
+for (const id of ["new-run-dialog", "task-drawer", "advanced-drawer", "delete-run-dialog"]) {
   $(id).addEventListener("click", event => {
     if (event.target === $(id)) $(id).close();
   });

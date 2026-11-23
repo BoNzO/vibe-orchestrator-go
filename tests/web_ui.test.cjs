@@ -6,6 +6,10 @@ const vm = require("node:vm");
 
 const app = fs.readFileSync(path.join(__dirname, "..", "internal", "web", "static", "app.js"), "utf8");
 
+function runRow(id, status) {
+  return { id, status: status || "running", plan_version_id: "pv-1", updated_at: "2026-11-23T12:00:00Z" };
+}
+
 function report(id) {
   return {
     run_id: id, status: "running", plan_version: 1, prd_hash: "hash",
@@ -600,6 +604,93 @@ test("review off creates the run directly without converting", async () => {
   assert.equal(requests.filter((r) => r.url === "/api/v1/runs" && r.options?.method === "POST").length, 1);
   assert.equal(requests.filter((r) => r.url === "/api/v1/prd/convert").length, 0);
   assert.equal(ui.elements.get("adapt-panel").hidden, true);
+});
+
+test("delete button opens a confirmation dialog with id and status", async () => {
+  const ui = dashboard("#/", async (url) => {
+    if (url === "/api/v1/runs") return { ok: true, json: async () => [runRow("r1")] };
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  const rows = ui.elements.get("runs").children;
+  assert.equal(rows.length, 1);
+  const btn = rows[0].children[rows[0].children.length - 1].children[0];
+  assert.equal(btn.textContent, "Delete");
+  await fire(btn);
+  assert.equal(ui.elements.get("delete-run-dialog").open, true);
+  assert.match(ui.elements.get("delete-run-text").textContent, /r1/);
+  assert.match(ui.elements.get("delete-run-text").textContent, /running/);
+});
+
+test("confirm deletes the run and removes the row", async () => {
+  const requests = [];
+  const ui = dashboard("#/", async (url, options) => {
+    requests.push({ url, options });
+    if (url === "/api/v1/runs") return { ok: true, json: async () => [runRow("r1")] };
+    if (url === "/api/v1/runs/r1" && options?.method === "DELETE") {
+      return { ok: true, json: async () => ({ ok: true, run_id: "r1", status: "running", artifacts_removed: true, artifacts_warning: "" }) };
+    }
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  const rows = ui.elements.get("runs").children;
+  await fire(rows[0].children[rows[0].children.length - 1].children[0]);
+  await fire(ui.elements.get("btn-delete-confirm"));
+  assert.equal(requests.filter((r) => r.url === "/api/v1/runs/r1" && r.options?.method === "DELETE").length, 1);
+  assert.equal(ui.elements.get("delete-run-dialog").open, false);
+  assert.equal(ui.elements.get("runs").children.length, 0);
+  const toast = ui.elements.get("toast-region").children.map((t) => t.children.map((c) => c.textContent).join(" ")).join(" ");
+  assert.match(toast, /r1 deleted/);
+});
+
+test("deleting the open run navigates home", async () => {
+  const ui = dashboard("#/runs/r1", async (url, options) => {
+    const m = url.match(/^\/api\/v1\/runs\/([^/]+)$/);
+    if (m && !options?.method) return { ok: true, json: async () => report(decodeURIComponent(m[1])) };
+    if (url === "/api/v1/runs/r1" && options?.method === "DELETE") {
+      return { ok: true, json: async () => ({ ok: true, run_id: "r1", status: "running", artifacts_removed: true, artifacts_warning: "" }) };
+    }
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  await ui.route();
+  await fire(ui.elements.get("btn-delete-run"));
+  assert.equal(ui.elements.get("delete-run-dialog").open, true);
+  await fire(ui.elements.get("btn-delete-confirm"));
+  assert.equal(ui.context.location.hash, "#/");
+  assert.equal(ui.elements.get("delete-run-dialog").open, false);
+});
+
+test("a busy run keeps its row and toasts", async () => {
+  const ui = dashboard("#/", async (url, options) => {
+    if (url === "/api/v1/runs") return { ok: true, json: async () => [runRow("r1")] };
+    if (url === "/api/v1/runs/r1" && options?.method === "DELETE") {
+      return { ok: false, status: 409, json: async () => ({ error: "run is executing (stop it first)" }) };
+    }
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  const rows = ui.elements.get("runs").children;
+  await fire(rows[0].children[rows[0].children.length - 1].children[0]);
+  await fire(ui.elements.get("btn-delete-confirm"));
+  assert.equal(ui.elements.get("runs").children.length, 1);
+  const toast = ui.elements.get("toast-region").children.map((t) => t.children.map((c) => c.textContent).join(" ")).join(" ");
+  assert.match(toast, /executing/);
+});
+
+test("cancel closes the dialog without any request", async () => {
+  const requests = [];
+  const ui = dashboard("#/", async (url) => {
+    requests.push({ url });
+    if (url === "/api/v1/runs") return { ok: true, json: async () => [runRow("r1")] };
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  const rows = ui.elements.get("runs").children;
+  await fire(rows[0].children[rows[0].children.length - 1].children[0]);
+  await fire(ui.elements.get("btn-delete-cancel"));
+  assert.equal(ui.elements.get("delete-run-dialog").open, false);
+  assert.equal(requests.filter((r) => r.url === "/api/v1/runs/r1").length, 0);
 });
 
 test("discard keeps the original PRD and starts nothing", async () => {
