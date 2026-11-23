@@ -11,7 +11,7 @@ to still contain placeholders.
 |---|---|---|---|
 | S1 | Mandatory gate command, with no skippable step | `make check` (format, build, vet, golangci-lint, staticcheck, deadcode, docs contract, UI tests, `-race`, coverage ratchet, gitleaks, govulncheck) | `scripts/check`, CI runs the same script |
 | S2 | Pinned toolchain (same locally and in CI) | Go 1.27 in CI (module requires 1.23), golangci-lint v2.15.0, staticcheck 2026.2.2 | `go.mod`, `Makefile` (`tools`), `.github/workflows/ci.yml` |
-| S3 | Invariants, each with a category and at least one existing test | 17 invariants, all eight categories covered | `docs/en/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
+| S3 | Invariants, each with a category and at least one existing test | 18 invariants, all eight categories covered | `docs/en/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
 | S4 | Coverage floor and ratchet policy | floor 79%, no production function at 0%, floor never decreases | `.quality/coverage-floor`, `scripts/check`, CI |
 | S5 | Accepted risks register | 13 documented tradeoffs, closed by definition | `docs/en/ACCEPTED-RISKS.md`, `TestQualityContract` |
 | S6 | Manual smoke procedure for what tests cannot cover | real-agent single-run procedure with triage | `docs/en/SMOKE.md` |

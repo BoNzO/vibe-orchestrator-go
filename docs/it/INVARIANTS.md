@@ -27,6 +27,7 @@ codice.
 | I15 | state | La dashboard avvia al massimo un loop del motore per run: un secondo avvio finché uno è attivo viene rifiutato, e `vibe serve` cancella e drena ogni loop prima di chiudere il database di stato. | `web/runloop.go` (`loopManager`), `web/server.go` (`Serve`) | `TestLoopManagerStartsOnce`, `TestLoopManagerDrainsOnStop`, `TestHandleStartRunRejectsSecondStart` |
 | I16 | isolation | La conversione del PRD non sovrascrive mai l'input e non scrive mai un PRD che fallisce la regola degli ID; la chiamata al modello gira in una directory temporanea fuori dal workspace. | `orchestrator/prdconvert.go` (`ConvertPRD`), `cli/prdconvert.go` (`cmdPRDConvert`) | `TestPRDConvertRefusesInvalid`, `TestPRDConvertNeverOverwritesInput` |
 | I17 | recovery | Una conversione PRD che crasha diventa un job fallito, mai una connessione HTTP troncata né una morte silenziosa: il worker in background recupera i panic con stack, il job resta interrogabile, e il server logga gli errori HTTP su stderr. | `web/prdconvert.go` (`runConvertJob`), `web/server.go` (`Serve`) | `TestConvertJobPanicBecomesFailed` |
+| I18 | state | Una run non viene mai eliminata mentre un engine la lavora (loop della dashboard o lock tenuto), e l'eliminazione rimuove solo la riga e `.vibe/runs/<id>`, mai il worktree; l'event log append-only sopravvive. | `orchestrator/rundelete.go` (`DeleteRun`), `web/api.go` (`handleDeleteRun`) | `TestDeleteRunRefusesBusyEngine`, `TestDeleteRunRemovesRowAndArtifacts`, `TestHandleDeleteRunRejectsActiveLoop` |
 
 ## Ratchet della copertura
 

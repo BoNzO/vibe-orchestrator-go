@@ -378,6 +378,11 @@ header plus a same-origin request.
   through the **Review PRD** gate by default: `Create run` opens Adapt
   first and only **Approve & run** creates the run; uncheck the gate to
   create directly.
+- **Delete** removes a run for good from the table (Actions column)
+  or the run detail menu, after a dialog naming the run id and its
+  status: the row, its history and `.vibe/runs/<id>` go, workspace
+  files stay, and a run an engine is working is refused — stop it
+  first. The append-only event log survives by design (ADR 0019).
 - **Adapt PRD** (on the overview) runs the converter as a background
   job: the click returns at once, the panel streams the live log
   (tool calls, text, errors) with model, duration and event count, and
@@ -406,6 +411,8 @@ vibe retry --run r1 --task <id> [--force]
                                # retry an uncertain recovered task;
                                # --force overrides an exhausted per-task
                                # budget for exactly one more attempt (audited)
+vibe delete --run r1 --yes    # hard-delete the run and .vibe/runs/r1
+                               # (refuses live runs; --yes is mandatory)
 ```
 
 Rules that matter:

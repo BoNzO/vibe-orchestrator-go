@@ -389,6 +389,11 @@ richiede l'header bearer più una richiesta same-origin.
   requisiti mappati, skip per quelli pending). Creare una run passa dal
   gate **Review PRD** di default: `Create run` apre prima Adapt e solo
   **Approve & run** crea la run; togli la spunta per creare subito.
+- **Delete** elimina una run per sempre dalla tabella (colonna Actions)
+  o dal menu della pagina di dettaglio, dopo un dialog con id e stato
+  della run: riga, storia e `.vibe/runs/<id>` spariscono, i file del
+  workspace restano, e una run lavorata da un engine viene rifiutata —
+  prima fermalo. L'event log append-only sopravvive per scelta (ADR 0019).
 - **Adapt PRD** (nella pagina iniziale) esegue il converter come job in
   background: il click ritorna subito, il pannello mostra il log live
   (tool call, testo, errori) con modello, durata e conteggio eventi, e
@@ -418,6 +423,8 @@ vibe retry --run r1 --task <id> [--force]
                                # riprova un task incerto dopo recovery;
                                # --force scavalca un budget esaurito per
                                # esattamente un attempt in più (auditato)
+vibe delete --run r1 --yes    # elimina run e .vibe/runs/r1 per sempre
+                               # (rifiuta le run vive; --yes obbligatorio)
 ```
 
 Regole che contano:
