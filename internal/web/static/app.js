@@ -945,6 +945,15 @@ function addInspectorTimelineEvent(e) {
   const title = document.createElement("strong"); title.textContent = String(e.type || "event").replaceAll("_", " ").replaceAll(".", " / ");
   const number = document.createElement("span"); number.textContent = "#" + e.id;
   top.append(title, number);
+  const ts = e.created_at || e.timestamp;
+  if (ts) {
+    const when = document.createElement("time");
+    when.className = "timeline-time";
+    when.dateTime = String(ts);
+    when.title = String(ts);
+    when.textContent = displayTimestamp(ts);
+    top.append(when);
+  }
   const desc = document.createElement("p"); desc.textContent = logLine(e);
   if (e.task_id) { const task = document.createElement("span"); task.className = "timeline-task"; task.textContent = "Task"; task.title = "Task " + e.task_id; task.dataset.taskId = String(e.task_id); content.appendChild(task); }
   content.prepend(top); content.appendChild(desc); li.append(marker, content);

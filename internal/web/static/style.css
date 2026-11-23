@@ -30,7 +30,7 @@
 .timeline-marker{color:var(--blue);flex:none}
 .timeline-marker::before{content:"\25cf"}
 .timeline-item.timeline-danger .timeline-marker{color:var(--bad)}
-.timeline-item.timeline-success .timeline-marker{color:var(--good)}
+.timeline-item.timeline-success .timeline-marker{color:var(--good)}.timeline-time{margin-left:auto;font:11px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--soft);white-space:nowrap}
 .timeline-content{display:flex;flex-direction:column;flex:1;min-width:0}
 .timeline-entry-top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .timeline-entry-top strong{font-size:12px}

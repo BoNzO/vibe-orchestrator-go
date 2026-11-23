@@ -749,7 +749,7 @@ test("live surfaces live in the visible detail section", async () => {
   assert.equal(ui.elements.get("detail").hidden, false);
   vm.runInContext(`addEvent({id:1, type:"agent.tool", task_id:"", payload_json:'{"tool":"read","target":"a.md","status":"completed"}'})`, ui.context);
   assert.ok(ui.elements.get("events").children.length > 0);
-  vm.runInContext(`addEvent({id:2, type:"run.agent_finished", task_id:"t1", payload_json:'{}'})`, ui.context);
+  vm.runInContext(`addEvent({id:2, type:"run.agent_finished", task_id:"t1", created_at:"2026-11-23T10:15:30Z", payload_json:'{}'})`, ui.context);
   const badges = [];
   const walk = (n) => { if (n.className === "timeline-task") badges.push(n); (n.children || []).forEach(walk); };
   walk(ui.elements.get("timeline"));
@@ -757,6 +757,12 @@ test("live surfaces live in the visible detail section", async () => {
   assert.equal(badges[0].textContent, "Task");
   assert.match(badges[0].title, /t1/);
   assert.equal(badges[0].dataset.taskId, "t1");
+  const times = [];
+  const walkTime = (n) => { if (n.className === "timeline-time") times.push(n); (n.children || []).forEach(walkTime); };
+  walkTime(ui.elements.get("timeline"));
+  assert.equal(times.length, 1);
+  assert.equal(times[0].dateTime, "2026-11-23T10:15:30Z");
+  assert.ok(times[0].textContent.length > 0);
   for (const id of ["events", "timeline", "task-flow"]) {
     assert.ok(isVisible(ui.elements.get(id)), `${id} must have no hidden ancestors`);
   }
