@@ -20,6 +20,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
@@ -48,6 +49,10 @@ type Server struct {
 	// to executeLoop) so tests can substitute a blocking stub; the
 	// production path always runs the real orchestrator.
 	runLoop func(ctx context.Context, runID string) error
+	// deleteRun hard-deletes one run. It is a field so tests can
+	// substitute failures (busy engine, missing run) without a live
+	// engine; the production path always runs the real service.
+	deleteRun func(ctx context.Context, req orchestrator.DeleteRunRequest) (orchestrator.DeleteRunResult, error)
 }
 
 // NewServer wires routes. It fails closed when mutations require auth
@@ -67,6 +72,9 @@ func NewServer(db *storage.DB, cfg contracts.Config, workspace, token string, lo
 		jobs: newPRDJobs(),
 	}
 	s.runLoop = s.executeLoop
+	s.deleteRun = func(ctx context.Context, req orchestrator.DeleteRunRequest) (orchestrator.DeleteRunResult, error) {
+		return orchestrator.DeleteRun(ctx, s.db, req)
+	}
 	var err error
 	if _, s.schemas, err = contracts.MaterializeSchemas(); err != nil {
 		return nil, err

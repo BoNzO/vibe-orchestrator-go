@@ -42,6 +42,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/runs/{id}/artifact", s.handleArtifact)
 	m.HandleFunc("GET /api/v1/runs/{id}/files", s.handleRunFiles)
 	m.HandleFunc("GET /api/v1/runs/{id}/report", s.handleReport)
+	m.HandleFunc("DELETE /api/v1/runs/{id}", s.mutate(s.handleDeleteRun))
 	m.HandleFunc("POST /api/v1/runs/{id}/pause", s.mutate(s.handlePause))
 	m.HandleFunc("POST /api/v1/runs/{id}/hold", s.mutate(s.handleHold))
 	m.HandleFunc("POST /api/v1/runs/{id}/resume", s.mutate(s.handleResume))
@@ -146,6 +147,39 @@ func toEventResponse(e storage.Event) eventResponse {
 		Actor: e.Actor, Payload: e.Payload, CorrelationID: e.CorrelationID,
 		CreatedAt: e.CreatedAt,
 	}
+}
+
+// handleDeleteRun hard-deletes a run and its artifacts. It refuses
+// while a dashboard loop works the run (the engine lock is re-entrant
+// in-process and would not stop it); a foreign engine holding the run
+// lock is refused by the service. The audit event log survives by
+// design (ADR 0019).
+func (s *Server) handleDeleteRun(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" || strings.ContainsAny(id, `/\`) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid run id"})
+		return
+	}
+	if s.loops.isRunning(id) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "run is executing (stop it first)"})
+		return
+	}
+	res, err := s.deleteRun(r.Context(), orchestrator.DeleteRunRequest{RunID: id, Workspace: s.workspace})
+	if err != nil {
+		switch {
+		case errors.Is(err, storage.ErrNotFound):
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "run not found"})
+		case errors.Is(err, orchestrator.ErrRunBusy):
+			writeJSON(w, http.StatusConflict, map[string]string{"error": logging.Redact(err.Error())})
+		default:
+			writeError(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "run_id": res.RunID, "status": res.Status,
+		"artifacts_removed": res.ArtifactsRemoved, "artifacts_warning": res.ArtifactsWarning,
+	})
 }
 
 func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {

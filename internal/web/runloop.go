@@ -77,6 +77,16 @@ func (m *loopManager) active() int {
 	return len(m.running)
 }
 
+// isRunning reports whether a loop for id is currently reserved. Delete
+// consults this before the service: the engine lock is re-entrant
+// inside one process, so it would not stop a dashboard-started loop.
+func (m *loopManager) isRunning(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.running[id]
+	return ok
+}
+
 // stopAll cancels every loop and blocks until all slots are released or
 // the timeout fires. Serve calls it before shutting the listener down,
 // so callers never race a closed state database.
