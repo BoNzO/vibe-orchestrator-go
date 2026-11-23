@@ -13,18 +13,60 @@ function report(id) {
   };
 }
 
+// Dispatch every click listener in registration order, then drain the
+// microtask queue: app chains (route, render, POST) are pure microtasks
+// in tests, so one macrotask settles them deterministically.
+async function fire(node, event) {
+  for (const fn of (node.listeners.click || [])) {
+    fn({ target: node, preventDefault() {}, stopImmediatePropagation() {}, ...(event || {}) });
+  }
+  await new Promise((r) => setImmediate(r));
+}
+
 function dashboard(hash, fetch) {
   const elements = new Map();
+  // Minimal DOM shim: the app uses standard DOM APIs (classList,
+  // dataset, attributes, focus, scrollIntoView, remove) that the tests
+  // never assert on, so they are faithful no-ops here.
   function element(id) {
     if (!elements.has(id)) {
       const node = {
-        id, hidden: false, disabled: false, value: "", children: [], listeners: {},
-        addEventListener(type, fn) { this.listeners[type] = fn; },
-        appendChild(child) { this.children.push(child); },
+        hidden: false, disabled: false, value: "", children: [], listeners: {},
+        dataset: {}, style: {}, isConnected: false,
+        classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+        // Like a browser, keep every listener and fire in order:
+        // collapsing to the last one hid the double-handler bug.
+        addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
+        removeEventListener() {},
+        appendChild(child) { this.children.push(child); return child; },
         append(...children) { this.children.push(...children); },
+        prepend(...children) { this.children.unshift(...children); },
         removeChild(child) { const i = node.children.indexOf(child); if (i >= 0) node.children.splice(i, 1); return child; },
+        remove() {},
+        setAttribute() {},
+        removeAttribute() {},
+        getAttribute() { return null; },
+        hasAttribute() { return false; },
+        focus() {}, blur() {},
+        click() { for (const fn of (node.listeners.click || [])) fn({ target: node, preventDefault() {}, stopImmediatePropagation() {} }); },
+        scrollIntoView() {},
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        before(...siblings) { /* inserted before this node; order irrelevant here */ },
+        replaceChildren(...children) { node.children = [...children]; },
+        showModal() { node.open = true; },
+        close() { node.open = false; },
       };
+      // Register under assigned ids too: the app creates some nodes
+      // (review checkbox, inline console) and sets their id afterwards.
+      let nodeId = id;
+      Object.defineProperty(node, "id", {
+        get() { return nodeId; },
+        set(v) { nodeId = v; elements.set(v, node); },
+        configurable: true,
+      });
       Object.defineProperty(node, "firstChild", { get() { return node.children[0] || null; } });
+      Object.defineProperty(node, "lastElementChild", { get() { return node.children[node.children.length - 1] || null; } });
       let content = "";
       Object.defineProperty(node, "textContent", {
         get() { return content; },
@@ -39,17 +81,34 @@ function dashboard(hash, fetch) {
       getElementById: element,
       createElement: () => element(Symbol()),
       createTextNode: (text) => ({ textContent: text }),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+      activeElement: null,
     },
-    window: { addEventListener() {} },
+    navigator: { clipboard: { writeText: async () => {} } },
+    window: { addEventListener() {}, prompt: () => "" },
+    MutationObserver: class { constructor() {} observe() {} disconnect() {} },
     location: { hash },
     sessionStorage: { getItem: () => "test-token", setItem() {} },
     fetch,
     EventSource: class { close() {} },
     setInterval: () => 1,
     clearInterval() {},
+    setTimeout: () => 1,
+    clearTimeout() {},
     alert(message) { throw new Error(message); },
   });
-  return { context, elements, start: () => vm.runInContext(app, context), route: () => vm.runInContext("route()", context) };
+  // Start the app and drain the microtask queue, so the initial route
+  // (and its first render) always completes before the test asserts.
+  // This keeps the tests independent of whatever statement the bundle
+  // happens to end with.
+  async function start() {
+    vm.runInContext(app, context);
+    await new Promise((r) => setImmediate(r));
+  }
+  return { context, elements, start, route: () => vm.runInContext("route()", context) };
 }
 
 test("a failed run navigation cannot mutate the previously displayed run", async () => {
@@ -62,11 +121,11 @@ test("a failed run navigation cannot mutate the previously displayed run", async
   await ui.start();
   ui.context.location.hash = "#/runs/missing";
   await ui.route();
-  assert.equal(ui.elements.get("run-title").textContent, "Run not found");
+  assert.equal(ui.elements.get("run-title").textContent, "Run unavailable");
   assert.equal(vm.runInContext("state.run", ui.context), null);
   assert.equal(ui.elements.get("btn-pause").disabled, true);
   assert.equal(ui.elements.get("approvals").children.length, 0);
-  await ui.elements.get("btn-pause").listeners.click();
+  await fire(ui.elements.get("btn-pause"));
   assert.equal(requests.filter((r) => r.options?.method === "POST").length, 0);
 });
 
@@ -89,7 +148,7 @@ test("an older run response cannot replace a newer route", async () => {
   await older;
   assert.equal(ui.elements.get("run-title").textContent, "Run new");
   assert.equal(vm.runInContext("state.run.run_id", ui.context), "new");
-  await ui.elements.get("btn-pause").listeners.click();
+  await fire(ui.elements.get("btn-pause"));
   assert.equal(requests.filter((r) => r.options?.method === "POST")[0].url, "/api/v1/runs/new/pause");
 });
 
@@ -108,8 +167,9 @@ test("create run posts the PRD and navigates to the client run id", async () => 
     return { ok: true, json: async () => [] };
   });
   await ui.start();
+  vm.runInContext(`$("prd-review-enabled").checked = false`, ui.context);
   vm.runInContext(`$("new-prd").value = "| FR-01 | P0 | test | done |"`, ui.context);
-  await ui.elements.get("btn-create-run").listeners.click();
+  await fire(ui.elements.get("btn-create-run"));
   const id = decodeURIComponent(ui.context.location.hash.split("/").pop());
   assert.match(id, /^run-/);
   assert.equal(ui.elements.get("run-title").textContent, "Run " + id);
@@ -133,8 +193,9 @@ test("create run streams planning live before the POST resolves", async () => {
     return Promise.resolve({ ok: true, json: async () => [] });
   });
   await ui.start();
+  vm.runInContext(`$("prd-review-enabled").checked = false`, ui.context);
   vm.runInContext(`$("new-prd").value = "| FR-01 | P0 | test | done |"`, ui.context);
-  const created = ui.elements.get("btn-create-run").listeners.click();
+  const created = fire(ui.elements.get("btn-create-run"));
   const id = decodeURIComponent(ui.context.location.hash.split("/").pop());
   assert.match(id, /^run-/);
   await new Promise((r) => setImmediate(r));
@@ -158,11 +219,14 @@ test("create run failing before the run exists alerts", async () => {
     return Promise.resolve({ ok: false, status: 404, json: async () => ({ error: "not found" }) });
   });
   await ui.start();
+  vm.runInContext(`$("prd-review-enabled").checked = false`, ui.context);
   vm.runInContext(`$("new-prd").value = "| FR-01 | P0 | test | done |"`, ui.context);
-  await assert.rejects(
-    ui.elements.get("btn-create-run").listeners.click(),
-    /create run failed: bad prd/
-  );
+  await fire(ui.elements.get("btn-create-run"));
+  const toastText = ui.elements.get("toast-region").children
+    .map((t) => t.children.map((c) => c.textContent).join(" ")).join(" ");
+  assert.match(toastText, /bad prd/);
+  assert.equal(ui.elements.get("new-prd").value, "| FR-01 | P0 | test | done |");
+  assert.equal(ui.context.location.hash, "#/");
 });
 
 test("create run refuses an empty PRD without any request", async () => {
@@ -172,8 +236,10 @@ test("create run refuses an empty PRD without any request", async () => {
     return { ok: true, json: async () => [] };
   });
   await ui.start();
-  await assert.rejects(ui.elements.get("btn-create-run").listeners.click(), /PRD markdown is required/);
-  assert.equal(requests.filter((r) => r.url === "/api/v1/runs").length, 1);
+  vm.runInContext(`$("prd-review-enabled").checked = false`, ui.context);
+  await fire(ui.elements.get("btn-create-run"));
+  assert.equal(requests.filter((r) => r.url === "/api/v1/runs" && r.options?.method === "POST").length, 0);
+  assert.ok(ui.elements.get("toast-region").children.length > 0);
 });
 
 test("skip request posts the selected skippable task", async () => {
@@ -205,7 +271,7 @@ test("skip request posts the selected skippable task", async () => {
   assert.equal(sel.children.length, 1);
   assert.equal(sel.children[0].value, "t1");
   vm.runInContext(`$("skip-task").value = "t1"; $("skip-risk").value = "low value"; $("skip-reason").value = "dropped";`, ui.context);
-  await ui.elements.get("btn-skip").listeners.click();
+  await fire(ui.elements.get("btn-skip"));
   const posts = requests.filter((r) => r.options?.method === "POST" && r.url.endsWith("/skip"));
   assert.equal(posts.length, 1);
   assert.match(ui.elements.get("skip-status").textContent, /ap-7/);
@@ -224,7 +290,7 @@ test("pre-flight panel renders the doctor checks", async () => {
     return { ok: true, json: async () => [] };
   });
   await ui.start();
-  await ui.elements.get("btn-doctor").listeners.click();
+  await fire(ui.elements.get("btn-doctor"));
   assert.equal(requests.filter((r) => r.url === "/api/v1/doctor").length, 1);
   const items = ui.elements.get("doctor").children.map((li) => li.textContent);
   assert.deepEqual(items, ["ok config — validated at startup", "FAIL opencode — probe: missing"]);
@@ -234,10 +300,10 @@ test("token toggle reveals and masks the field", async () => {
   const ui = dashboard("#/", async () => ({ ok: true, json: async () => ({}) }));
   await ui.start();
   vm.runInContext(`$("token").type = "password"`, ui.context);
-  await ui.elements.get("toggle-token").listeners.click();
+  await fire(ui.elements.get("toggle-token"));
   assert.equal(vm.runInContext(`$("token").type`, ui.context), "text");
   assert.equal(ui.elements.get("toggle-token").textContent, "Hide");
-  await ui.elements.get("toggle-token").listeners.click();
+  await fire(ui.elements.get("toggle-token"));
   assert.equal(vm.runInContext(`$("token").type`, ui.context), "password");
   assert.equal(ui.elements.get("toggle-token").textContent, "Show");
 });
@@ -254,13 +320,30 @@ test("save token validates before storing", async () => {
   });
   await ui.start();
   vm.runInContext(`$("token").value = "bad-token"`, ui.context);
-  await ui.elements.get("save-token").listeners.click();
+  await fire(ui.elements.get("save-token"));
   assert.equal(ui.elements.get("token-status").textContent, "token non valido");
   assert.equal(vm.runInContext(`$("token").value`, ui.context), "bad-token");
   vm.runInContext(`$("token").value = "good-token"`, ui.context);
-  await ui.elements.get("save-token").listeners.click();
+  await fire(ui.elements.get("save-token"));
   assert.equal(ui.elements.get("token-status").textContent, "token valido");
   assert.equal(vm.runInContext(`$("token").value`, ui.context), "");
+});
+
+test("api maps a dropped connection to an actionable error", async () => {
+  const ui = dashboard("#/", async () => { throw new TypeError("Failed to fetch"); });
+  await ui.start();
+  await assert.rejects(
+    vm.runInContext(`api("/api/v1/runs")`, ui.context),
+    /server not reachable.*vibe serve.*127\.0\.0\.1:8787/
+  );
+});
+
+test("token check reports an unreachable server instead of the raw error", async () => {
+  const ui = dashboard("#/", async () => { throw new TypeError("Failed to fetch"); });
+  await ui.start();
+  vm.runInContext(`$("token").value = "abc"`, ui.context);
+  await fire(ui.elements.get("save-token"));
+  assert.match(ui.elements.get("token-status").textContent, /server not reachable/);
 });
 
 test("agent log renders tool and text rows with badges", async () => {
@@ -322,8 +405,10 @@ test("state events refresh the run report without wiping the log", async () => {
   });
   await ui.start();
   await ui.route();
-  assert.equal(ui.elements.get("tasks").children.length, 0);
-  assert.equal(ui.elements.get("approvals").textContent, "No pending approvals.");
+  assert.equal(ui.elements.get("tasks").children.length, 1);
+  assert.match(ui.elements.get("tasks").children[0].children[0].textContent, /Task planning will populate/);
+  assert.equal(ui.elements.get("approvals").children.length, 0);
+  assert.equal(ui.elements.get("unassigned-approvals").hidden, true);
   const gets = () => requests.filter((r) => r.url === "/api/v1/runs/r9" && !r.options?.method).length;
   const baseline = gets();
   vm.runInContext(`addEvent({id:1, type:"run.agent_started", task_id:"", payload_json:'{"agent":"architect","model":"m"}'})`, ui.context);
@@ -336,8 +421,10 @@ test("state events refresh the run report without wiping the log", async () => {
   await new Promise((r) => setImmediate(r));
   assert.equal(gets(), baseline + 1);
   assert.equal(ui.elements.get("tasks").children.length, 1);
-  const approvals = ui.elements.get("approvals").children.map((d) => d.textContent).join(" ");
-  assert.match(approvals, /ap-1/);
+  assert.equal(ui.elements.get("unassigned-approvals").hidden, false);
+  const orphans = ui.elements.get("unassigned-approvals").children
+    .map((c) => (c.children || []).map((g) => g.textContent).join(" ")).join(" ");
+  assert.match(orphans, /ap-1/);
   const lines = ui.elements.get("events").children.map((li) => li.textContent);
   assert.ok(lines.some((l) => l.includes("architect") && l.includes("agent")));
   assert.ok(lines.some((l) => l.includes("plan ready")));
@@ -376,7 +463,7 @@ test("run button is enabled only for ready runs and posts to run", async () => {
   await ui.start();
   await ui.route();
   assert.equal(ui.elements.get("btn-run").disabled, false);
-  await ui.elements.get("btn-run").listeners.click();
+  await fire(ui.elements.get("btn-run"));
   assert.equal(requests.filter((r) => r.url === "/api/v1/runs/r1/run").length, 1);
 
   const ui2 = dashboard("#/runs/r2", async (url) => {
@@ -452,7 +539,7 @@ test("adapt streams the job, then approve copies the edit and starts the run", a
   });
   await ui.start();
   vm.runInContext(`$("new-prd").value = "raw prd"`, ui.context);
-  await ui.elements.get("btn-adapt").listeners.click();
+  await fire(ui.elements.get("btn-adapt"));
   // The panel shows the adapted document for review; the original PRD
   // is untouched until Approve.
   assert.equal(ui.elements.get("adapt-out").value, "| FR-01 | P0 | x | y |");
@@ -463,7 +550,7 @@ test("adapt streams the job, then approve copies the edit and starts the run", a
   assert.equal(ui.elements.get("btn-adapt-approve").hidden, false);
   // Edit, then Approve starts the run with the edited text.
   vm.runInContext(`$("adapt-out").value = "EDITED | FR-01 |"`, ui.context);
-  await ui.elements.get("btn-adapt-approve").listeners.click();
+  await fire(ui.elements.get("btn-adapt-approve"));
   const posts = requests.filter((r) => r.url === "/api/v1/runs" && r.options?.method === "POST");
   assert.equal(posts.length, 1);
 });
@@ -480,9 +567,9 @@ test("discard keeps the original PRD and starts nothing", async () => {
   });
   await ui.start();
   vm.runInContext(`$("new-prd").value = "raw prd"`, ui.context);
-  await ui.elements.get("btn-adapt").listeners.click();
+  await fire(ui.elements.get("btn-adapt"));
   assert.match(ui.elements.get("adapt-meta").textContent, /adapting/);
-  await ui.elements.get("btn-adapt-discard").listeners.click();
+  await fire(ui.elements.get("btn-adapt-discard"));
   assert.equal(ui.elements.get("adapt-panel").hidden, true);
   assert.equal(ui.elements.get("new-prd").value, "raw prd");
   assert.equal(requests.filter((r) => r.options?.method === "POST" && r.url !== "/api/v1/prd/convert").length, 0);
@@ -498,7 +585,7 @@ test("a failed conversion shows the error and the rejected output", async () => 
   });
   await ui.start();
   vm.runInContext(`$("new-prd").value = "raw prd"`, ui.context);
-  await ui.elements.get("btn-adapt").listeners.click();
+  await fire(ui.elements.get("btn-adapt"));
   assert.match(ui.elements.get("adapt-meta").textContent, /adapt failed: converted PRD rejected/);
   assert.equal(ui.elements.get("adapt-error-details").hidden, false);
   assert.equal(ui.elements.get("adapt-error-raw").textContent, "prose only");

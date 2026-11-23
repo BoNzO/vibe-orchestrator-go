@@ -1,110 +1,18 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vibe — local runs</title>
-<link rel="stylesheet" href="/style.css">
-</head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<header>
-  <h1>Vibe runs</h1>
-  <div class="auth">
-    <label for="token">API token</label>
-    <input id="token" type="password" autocomplete="off" placeholder="VIBE_AUTH_TOKEN value">
-    <button id="toggle-token" type="button">Show</button>
-    <button id="save-token" type="button">Save</button>
-    <span id="token-status" role="status" aria-live="polite"></span>
-  </div>
-</header>
-<main id="main" tabindex="-1">
-  <section id="overview" aria-label="Runs">
-    <h2>Runs</h2>
-    <table>
-      <thead><tr><th scope="col">Run</th><th scope="col">Status</th><th scope="col">Plan</th><th scope="col">Updated</th></tr></thead>
-      <tbody id="runs"></tbody>
-    </table>
-    <h3>Pre-flight</h3>
-    <div class="row">
-      <button id="btn-doctor" type="button">Check pre-flight</button>
-    </div>
-    <ul id="doctor"></ul>
-    <h3>New run</h3>
-    <div class="row">
-      <label for="new-run-id">Run ID</label>
-      <input id="new-run-id" type="text" placeholder="auto">
-      <label for="new-prd">PRD markdown</label>
-      <textarea id="new-prd" rows="6" placeholder="| FR-01 | P0 | requirement | acceptance |"></textarea>
-      <label for="new-prd-file">…or load from file</label>
-      <input id="new-prd-file" type="file">
-      <button id="btn-adapt" type="button">Adapt PRD</button>
-      <button id="btn-create-run" type="button">Create run</button>
-      <section id="adapt-panel" hidden>
-        <h3>Adapt PRD</h3>
-        <div id="adapt-meta" role="status" aria-live="polite"></div>
-        <ol id="adapt-log"></ol>
-        <label for="adapt-out">Adapted PRD (editable — Approve copies it above and starts the run)</label>
-        <textarea id="adapt-out" rows="10" hidden></textarea>
-        <button id="btn-adapt-approve" type="button" hidden>Approve &amp; run</button>
-        <button id="btn-adapt-discard" type="button" hidden>Discard</button>
-        <details id="adapt-error-details" hidden><summary>rejected output</summary><pre id="adapt-error-raw"></pre></details>
-      </section>
-    </div>
-  </section>
-  <section id="detail" aria-label="Run detail" hidden>
-    <p><a href="#" id="back">← all runs</a></p>
-    <h2 id="run-title">Run</h2>
-    <p id="run-meta"></p>
-    <h3>Tasks</h3>
-    <table>
-      <thead><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Attempts</th><th scope="col">Verdict</th><th scope="col">Gates</th></tr></thead>
-      <tbody id="tasks"></tbody>
-    </table>
-    <h3>Requirements</h3>
-    <ul id="reqs"></ul>
-    <h3>Evidence</h3>
-    <ul id="evidence"></ul>
-    <h3>Approvals</h3>
-    <div id="approvals"></div>
-    <h3>Request skip</h3>
-    <div class="row">
-      <label for="skip-task">Task</label>
-      <select id="skip-task"></select>
-      <label for="skip-risk">Risk</label>
-      <input id="skip-risk" type="text" value="scope">
-      <label for="skip-reason">Reason</label>
-      <input id="skip-reason" type="text" placeholder="why the scope is dropped">
-      <button id="btn-skip" type="button">Request skip</button>
-    </div>
-    <p id="skip-status" aria-live="polite"></p>
-    <h3>Controls</h3>
-    <div class="row">
-      <button id="btn-pause" type="button">Pause</button>
-      <button id="btn-hold" type="button">Hold for human</button>
-      <button id="btn-resume" type="button">Resume</button>
-      <button id="btn-run" type="button">Run</button>
-      <label for="reason">Reason</label>
-      <input id="reason" type="text" placeholder="operator note">
-    </div>
-    <h3>Budget</h3>
-    <p id="budget"></p>
-    <h3>Agent log</h3>
-    <div class="row">
-      <span id="log-status" role="status">idle</span>
-      <label for="log-autoscroll">auto-scroll</label>
-      <input id="log-autoscroll" type="checkbox" checked>
-      <button id="btn-files" type="button">Files</button>
-      <button id="btn-prompt" type="button">Prompt</button>
-      <button id="btn-prd-view" type="button">PRD</button>
-      <button id="btn-result" type="button">Rejected plan</button>
-    </div>
-    <pre id="prompt-panel" hidden></pre>
-    <ol id="events" aria-live="off"></ol>
-    <h3>Settings (read-only)</h3>
-    <p id="settings"></p>
-  </section>
-</main>
-<script src="/app.js"></script>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><meta content="#0b0b0e" name="theme-color"/><title>Vibe — Simplified Workspace</title><link href="/style.css" rel="stylesheet"/></head><body>
+<a class="skip" href="#main">Skip to content</a><div aria-live="polite" class="toast-region" id="toast-region" role="status"></div>
+<div class="app-shell"><header class="topbar"><a aria-label="Vibe runs" class="brand" href="#/"><span class="brand-mark">◈</span> vibe <span class="brand-sub">/ workspace</span></a><div class="topbar-right"><span class="environment">● Local workspace</span><button class="btn-subtle" id="open-settings" type="button">Settings</button><details class="auth-menu"><summary>API credentials <span class="chevron">⌄</span></summary><div class="auth-panel"><label for="token">API token</label><div class="token-input"><input autocomplete="off" id="token" placeholder="VIBE_AUTH_TOKEN value" type="password"/><button class="btn-subtle" id="toggle-token" type="button">Show</button></div><button class="btn-primary" id="save-token" type="button">Save token</button><span aria-live="polite" id="token-status" role="status"></span></div></details></div></header>
+<main id="main" tabindex="-1"><section aria-label="Runs" id="overview"><div class="page-heading"><div><p class="eyebrow">WORKSPACE / RUNS</p><h1>Runs</h1></div><button class="btn-primary" id="new-run-cta" type="button">+ New run</button></div>
+<div aria-busy="true" class="metrics" id="run-metrics"><div class="metric"><span>In progress</span><strong id="metric-active">—</strong></div><div class="metric metric-attention"><span>Needs attention</span><strong id="metric-attention">—</strong></div><span class="v5-hidden-metric"><span id="metric-total"></span><span id="metric-complete"></span></span></div>
+<section class="runs-panel"><div class="section-heading"><h2>All runs</h2><p>Monitor execution and open runs that need your attention.</p></div><div class="run-toolbar"><div class="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search runs" id="run-search" placeholder="Search runs…" type="search"/></div><div aria-label="Filter runs" class="segmented" role="group"><button aria-pressed="true" class="filter-chip is-selected" data-run-filter="all" type="button">All</button><button aria-pressed="false" class="filter-chip" data-run-filter="active" type="button">Active</button><button aria-pressed="false" class="filter-chip" data-run-filter="attention" type="button">Needs attention</button></div><button aria-label="Refresh run list" class="btn-secondary refresh-button" id="refresh-runs" title="Refresh run list" type="button">↻ <span>Refresh</span></button></div><div class="runs-feedback-state" hidden="" id="runs-state" role="status"><span aria-hidden="true" class="empty-symbol">◎</span><h3 id="runs-state-title">No runs yet</h3><p id="runs-feedback">Create your first run to see it here.</p><button class="btn-secondary" id="runs-state-action" type="button">Create a run</button></div><div aria-busy="true" class="table-wrap" id="runs-table-wrap"><table aria-label="Recent runs"><thead><tr><th scope="col">Run</th><th scope="col">Status</th><th scope="col">Plan</th><th scope="col">Updated</th></tr></thead><tbody id="runs"></tbody></table></div></section></section>
+<section aria-label="Run inspector" hidden="" id="detail"><div class="page-heading inspector-heading"><div><a class="back-link" href="#/" id="back">← Runs</a><p class="eyebrow">WORKSPACE / EXECUTION</p><h1 id="run-title">Run</h1><p class="page-subtitle" id="run-meta"></p></div><div class="action-cluster top-actions"><button class="btn-primary" id="btn-run" type="button">Run</button><button class="btn-secondary" id="btn-pause" type="button">Pause</button><button class="btn-primary" id="btn-resume" type="button">Resume</button><details class="action-menu"><summary aria-label="More run actions" title="More run actions">···</summary><div class="action-dropdown"><button id="open-summary" type="button">View summary</button><button id="open-artifacts" type="button">Artifacts</button><button id="open-technical" type="button">Technical details</button><button id="btn-hold" type="button">Hold for human</button></div></details></div></div>
+<div class="progress-shell"><div class="progress-heading"><span>Overall task completion</span><strong id="inspector-progress-label">0%</strong></div><div aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="inspector-progress" id="inspector-progress" role="progressbar"><span id="inspector-progress-fill"></span></div><p class="progress-state" id="inspector-run-status">Awaiting run</p></div>
+<div class="section-heading execution-heading"><h2>Execution</h2><span class="task-count" id="task-count">0 tasks</span></div><div class="execution-wrap"><table class="execution-table"><thead><tr><th>Task &amp; full summary</th><th>Status</th><th>Task actions</th></tr></thead><tbody id="tasks"></tbody></table></div>
+<div class="unassigned-approvals" hidden="" id="unassigned-approvals"></div>
+</section><footer class="workspace-footer">Vibe Orchestrator · Local control plane</footer></main></div>
+<dialog class="workspace-dialog" id="new-run-dialog"><div class="dialog-head"><div><p class="eyebrow">WORKSPACE</p><h2>New run</h2></div><button aria-label="Close" class="btn-subtle" id="close-new-run" type="button">✕</button></div><p class="dialog-intro">Upload a PRD or paste requirements. Optionally adapt the document with an agent before you run it.</p><section class="panel create-panel" id="create-run"><div class="panel-head"><div><h2>Start a new run</h2><p>Provide a PRD to initialize a controlled execution.</p></div><span class="panel-tag">CREATE</span></div><div class="form-body"><div class="field"><label for="new-run-id">Run ID <span class="optional">OPTIONAL</span></label><input id="new-run-id" placeholder="Auto-generated if left blank" type="text"/></div><div class="field"><label for="new-prd">Product requirements document</label><textarea id="new-prd" placeholder="Paste your Markdown PRD or requirements here..." rows="7"></textarea></div><div class="form-footer"><div class="upload-wrap"><label for="new-prd-file">Upload .md file</label><input accept=".md,.markdown,.txt" id="new-prd-file" type="file"/></div><div class="action-cluster"><button class="btn-secondary" id="btn-adapt" type="button">Adapt PRD</button><button class="btn-primary" id="btn-create-run" type="button">Create run →</button></div></div><section class="adapt-panel" hidden="" id="adapt-panel"><h3>Adapt PRD</h3><div aria-live="polite" id="adapt-meta" role="status"></div><ol id="adapt-log"></ol><label for="adapt-out">Adapted PRD (editable; approval starts the run)</label><textarea hidden="" id="adapt-out" rows="10"></textarea><div class="action-cluster"><button class="btn-primary" hidden="" id="btn-adapt-approve" type="button">Approve &amp; run</button><button class="btn-secondary" hidden="" id="btn-adapt-discard" type="button">Discard</button></div><details hidden="" id="adapt-error-details"><summary>Rejected output</summary><pre id="adapt-error-raw"></pre></details></section></div></section></dialog>
+<dialog class="workspace-drawer" id="task-drawer"><div class="drawer-head"><div><span class="eyebrow" id="drawer-kicker">TASK</span><h2 id="drawer-title">Details</h2></div><button aria-label="Close details" class="btn-subtle" id="close-task-drawer" type="button">✕</button></div><div id="task-drawer-body"></div></dialog>
+<dialog class="workspace-drawer" id="advanced-drawer"><div class="drawer-head"><div><span class="eyebrow">WORKSPACE</span><h2 id="advanced-title">Technical details</h2></div><button aria-label="Close details" class="btn-subtle" id="close-advanced-drawer" type="button">✕</button></div><div class="advanced-body"><div class="advanced-view" id="advanced-view-technical"><section class="panel check-panel"><div class="panel-head"><div><h2>Environment health</h2><p>Confirm dependencies before starting a run.</p></div></div><div class="form-body"><button class="btn-secondary full-width" id="btn-doctor" type="button">Run diagnostics →</button><ul class="diagnostic-list" id="doctor"></ul></div></section><section class="panel"><div class="panel-head"><div><h2>Resource budget</h2><p>Usage and execution limits</p></div></div><div class="form-body"><p class="budget-text" id="budget"></p></div></section><section class="panel"><div class="panel-head"><div><h2>Environment</h2></div></div><div class="form-body"><p class="settings-text" id="settings"></p></div></section><section class="panel"><h3>Operator note</h3><section class="panel"><div class="panel-head"><div><h2>Operator notes</h2><p>Reason attached to control actions.</p></div></div><div class="form-body"><div class="field"><label for="reason">Reason / note</label><input id="reason" placeholder="Add operator context..." type="text"/></div></div></section></section><section class="panel"><h3>Request task skip</h3><section class="panel"><div class="panel-head"><div><h2>Request task skip</h2><p>Skipping a task requires approval.</p></div></div><div class="form-body"><div class="field"><label for="skip-task">Task</label><select id="skip-task"></select></div><div class="field"><label for="skip-risk">Risk category</label><input id="skip-risk" type="text" value="scope"/></div><div class="field"><label for="skip-reason">Reason</label><input id="skip-reason" placeholder="Why is this out of scope?" type="text"/></div><button class="btn-secondary full-width" id="btn-skip" type="button">Request skip</button><p aria-live="polite" id="skip-status"></p></div></section></section></div><div class="advanced-view" hidden="" id="advanced-view-artifacts"><p>Choose an artifact to inspect.</p><div class="artifact-controls"><button id="btn-files" type="button">Files</button><button id="btn-prompt" type="button">Prompt</button><button id="btn-prd-view" type="button">PRD</button><button id="btn-result" type="button">Rejected plan</button></div><pre aria-live="polite" class="artifact-view" id="artifact-view"></pre></div><div class="advanced-view" hidden="" id="advanced-view-summary"><h3>Requirements &amp; evidence</h3><div class="summary-grid"><section><h4>Requirements</h4><ul id="reqs"></ul></section><section><h4>Evidence</h4><ul id="evidence"></ul></section></div><div hidden="" id="approvals"></div></div></div></dialog>
+<!-- Non-visible compatibility nodes consumed by original streaming/inspector functions. -->
+<div aria-hidden="true" class="compat-storage" hidden=""><nav><a class="nav-link" href="#/" id="nav-runs">Runs</a><a class="nav-link" href="#/" id="nav-activity">Activity</a><button class="nav-link" id="nav-create" type="button">New run</button></nav><span id="current-page"></span><section aria-label="Execution timeline" class="panel timeline-panel"><div class="panel-head"><div><div class="section-overline">EXECUTION HISTORY</div><h2>Timeline</h2><p>Milestones recorded from the live event stream.</p></div><span class="timeline-count" id="timeline-count">0 events</span></div><ol class="timeline-list" id="timeline"><li class="empty-timeline">Waiting for execution events…</li></ol></section><div aria-label="Task progression" class="task-flow" id="task-flow"><p class="task-flow-empty">Task progression appears after planning.</p></div><span id="inspector-completed"></span><span id="inspector-active"></span><span id="inspector-blocked"></span><span id="inspector-events"></span><span id="inspector-task-total"></span><section class="panel console-panel"><div class="panel-head"><div><h2>Agent console</h2><p>Live agent output, tool calls and orchestration events.</p></div><div class="console-status"><span class="pulse"></span><span id="log-status" role="status">idle</span></div></div><div class="console-toolbar"><label class="autoscroll-label" for="log-autoscroll"><input checked="" id="log-autoscroll" type="checkbox"/> Auto-scroll</label><div class="action-cluster"></div></div><div class="console-filter-row"><div aria-label="Event type filter" class="console-tabs" role="group"><button aria-pressed="true" class="console-filter is-active" data-console-filter="all" type="button">All events</button><button aria-pressed="false" class="console-filter" data-console-filter="agent" type="button">Agent</button><button aria-pressed="false" class="console-filter" data-console-filter="tools" type="button">Tools</button><button aria-pressed="false" class="console-filter" data-console-filter="errors" type="button">Errors</button></div><div class="console-controls"><input aria-label="Search console events" id="console-search" placeholder="Filter output…" type="search"/><button class="btn-subtle" id="console-copy" title="Copy visible console lines" type="button">Copy</button><button class="btn-subtle" id="console-clear" title="Clear visible console" type="button">Clear</button></div></div><p class="console-empty" hidden="" id="console-empty">No events match your filters.</p><pre hidden="" id="prompt-panel"></pre><ol aria-live="off" id="events"></ol><div class="console-waiting" id="console-waiting"><span aria-hidden="true" class="empty-symbol">⌁</span><strong>Console is ready</strong><span>Agent output will appear here as execution begins.</span></div></section></div>
+<script src="/app.js"></script></body></html>

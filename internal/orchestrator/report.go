@@ -22,6 +22,7 @@ type RequirementCoverage struct {
 type TaskSummary struct {
 	ID        string   `json:"id"`
 	Title     string   `json:"title"`
+	Summary   string   `json:"summary"`
 	Status    string   `json:"status"`
 	Attempts  int      `json:"attempts"`
 	Evidence  []string `json:"requirement_evidence,omitempty"`
@@ -103,7 +104,7 @@ func BuildReport(ctx context.Context, db *storage.DB, runID string) (Report, err
 			if t.PlanVersionID != run.PlanVersionID {
 				continue
 			}
-			sum := TaskSummary{ID: t.ID, Title: t.Title, Status: t.Status}
+			sum := TaskSummary{ID: t.ID, Title: t.Title, Summary: t.Description, Status: t.Status}
 			n, err := db.CountAttempts(ctx, conn, t.ID)
 			if err != nil {
 				return err

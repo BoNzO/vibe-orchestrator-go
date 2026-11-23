@@ -166,7 +166,7 @@ func TestHealthAndUI(t *testing.T) {
 		t.Fatalf("healthz: %d %s", code, data)
 	}
 	code, data := do(t, "GET", base+"/", "", "", nil)
-	if code != 200 || !strings.Contains(string(data), "Vibe runs") {
+	if code != 200 || !strings.Contains(string(data), `id="btn-create-run"`) {
 		t.Fatalf("index: %d", code)
 	}
 	for _, asset := range []string{"/app.js", "/style.css"} {
