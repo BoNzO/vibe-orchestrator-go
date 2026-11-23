@@ -292,15 +292,19 @@ function isStateEvent(type) {
     type !== "run.agent_started" && type !== "run.agent_finished";
 }
 
-function addEvent(e) {
+function appendLogLine(list, e) {
   const li = document.createElement("li");
   li.textContent = logLine(e);
   li.className = logClass(e);
   li.title = e.type + " #" + e.id;
-  $("events").appendChild(li);
-  while ($("events").children.length > LOG_MAX_ROWS) {
-    $("events").removeChild($("events").firstChild);
+  list.appendChild(li);
+  while (list.children.length > LOG_MAX_ROWS) {
+    list.removeChild(list.firstChild);
   }
+}
+
+function addEvent(e) {
+  appendLogLine($("events"), e);
   state.lastEvent = Number(e.id);
   if ($("log-autoscroll").checked) {
     $("events").scrollTop = $("events").scrollHeight;
@@ -462,27 +466,113 @@ $("new-prd-file").addEventListener("change", () => {
   rd.readAsText(input.files[0]);
 });
 
-// Adapt rewrites the pasted PRD into the platform format with the
-// converter model. It spends a model call, so the button disables while
-// it runs and the result replaces the textarea for review.
+// Adapt runs the converter as a background job: POST returns an id at
+// once, the log streams over SSE (polling where EventSource is
+// missing) and the snapshot reports the verdict. The pasted PRD is
+// never touched — Approve copies the edited result into the PRD box and
+// starts the run, Discard drops it.
+let adaptJob = null;
+let adaptSource = null;
+let adaptPoller = null;
+
+function stopAdapt() {
+  if (adaptSource) { adaptSource.close(); adaptSource = null; }
+  if (adaptPoller) { clearInterval(adaptPoller); adaptPoller = null; }
+}
+
+async function pollAdapt() {
+  const id = adaptJob;
+  if (!id) return;
+  let snap;
+  try {
+    snap = await api("/api/v1/prd/convert/" + encodeURIComponent(id));
+  } catch (e) {
+    if (adaptJob !== id) return;
+    $("adapt-meta").textContent = "adapt failed: " + e.message;
+    stopAdapt();
+    $("btn-adapt").disabled = false;
+    return;
+  }
+  if (adaptJob !== id) return;
+  if (snap.status === "running") {
+    $("adapt-meta").textContent = "adapting… model " + snap.model +
+      (snap.fallback ? " (architect fallback)" : "") + " · " + (snap.events || 0) + " log events";
+    return;
+  }
+  finishAdapt(snap);
+}
+
+function finishAdapt(snap) {
+  stopAdapt();
+  $("btn-adapt").disabled = false;
+  const bits = "model " + snap.model + (snap.fallback ? " (architect fallback)" : "") +
+    " · " + snap.duration_ms + "ms · " + snap.events + " log events";
+  if (snap.status === "done") {
+    $("adapt-meta").textContent = "adapted: " + snap.requirements.length + " requirement(s) · " + bits;
+    $("adapt-out").hidden = false;
+    $("adapt-out").value = snap.markdown;
+    $("btn-adapt-approve").hidden = false;
+    $("btn-adapt-discard").hidden = false;
+    $("adapt-error-details").hidden = true;
+  } else {
+    $("adapt-meta").textContent = "adapt failed: " + (snap.error || "conversion failed") + " · " + bits;
+    if (snap.markdown) {
+      $("adapt-error-raw").textContent = snap.markdown;
+      $("adapt-error-details").hidden = false;
+    }
+    $("btn-adapt-discard").hidden = false;
+  }
+}
+
 $("btn-adapt").addEventListener("click", async () => {
   const prd = $("new-prd").value.trim();
   if (!prd) { alert("adapt failed: paste a PRD first"); return; }
+  stopAdapt();
+  adaptJob = null;
+  $("adapt-panel").hidden = false;
+  $("adapt-log").textContent = "";
+  $("adapt-out").hidden = true;
+  $("adapt-out").value = "";
+  $("adapt-error-details").hidden = true;
+  $("btn-adapt-approve").hidden = true;
+  $("btn-adapt-discard").hidden = true;
+  $("adapt-meta").textContent = "starting…";
   $("btn-adapt").disabled = true;
-  $("prd-status").textContent = "adapting…";
+  let started;
   try {
-    const res = await api("/api/v1/prd/convert", authed({ prd_markdown: prd }));
-    $("new-prd").value = res.markdown;
-    $("prd-status").textContent = "adapted: " + res.requirements.length + " requirement(s)" +
-      (res.fallback ? " (architect model)" : "");
+    started = await api("/api/v1/prd/convert", authed({ prd_markdown: prd }));
   } catch (e) {
-    $("prd-status").textContent = "adapt failed: " + e.message;
-  } finally {
+    $("adapt-meta").textContent = "adapt failed to start: " + e.message;
     $("btn-adapt").disabled = false;
+    return;
   }
+  adaptJob = started.id;
+  if ("EventSource" in window) {
+    adaptSource = new EventSource("/api/v1/prd/convert/" + encodeURIComponent(adaptJob) + "/events/stream?after=0");
+    adaptSource.onmessage = (m) => {
+      try { appendLogLine($("adapt-log"), JSON.parse(m.data)); } catch (_) { /* keep tailing */ }
+    };
+    adaptSource.addEventListener("status", () => { pollAdapt(); });
+  }
+  adaptPoller = setInterval(() => { pollAdapt(); }, 1000);
+  await pollAdapt();
 });
 
-$("btn-create-run").addEventListener("click", async () => {
+$("btn-adapt-approve").addEventListener("click", async () => {
+  $("new-prd").value = $("adapt-out").value;
+  $("adapt-panel").hidden = true;
+  await createRun();
+});
+
+$("btn-adapt-discard").addEventListener("click", () => {
+  stopAdapt();
+  adaptJob = null;
+  $("adapt-panel").hidden = true;
+});
+
+$("btn-create-run").addEventListener("click", () => createRun());
+
+async function createRun() {
   const prd = $("new-prd").value.trim();
   if (!prd) { alert("create run failed: PRD markdown is required"); return; }
   let id = $("new-run-id").value.trim();
@@ -515,7 +605,7 @@ $("btn-create-run").addEventListener("click", async () => {
   // Safety net: if the state event arrived before the stream opened,
   // the POST response is the freshest signal we have.
   await refreshRun();
-});
+}
 
 async function route() {
   const version = ++state.routeVersion;

@@ -429,23 +429,78 @@ test("run report renders requirement evidence", async () => {
   assert.ok(items.some((l) => l.includes("gate green")));
 });
 
-test("adapt PRD replaces the textarea with the converted document", async () => {
+test("adapt streams the job, then approve copies the edit and starts the run", async () => {
+  const requests = [];
+  const done = { id: "c1", status: "done", agent: "prd-converter", model: "m", fallback: true,
+    prompt_bytes: 10, session: "s", markdown: "| FR-01 | P0 | x | y |", requirements: ["FR-01"],
+    error: "", duration_ms: 1200, events: 2 };
+  const ui = dashboard("#/", async (url, options) => {
+    requests.push({ url, options });
+    if (url === "/api/v1/prd/convert" && options.method === "POST") {
+      assert.ok(options.headers.Authorization.startsWith("Bearer "));
+      assert.match(JSON.parse(options.body).prd_markdown, /raw prd/);
+      return { ok: true, json: async () => ({ id: "c1", status: "running" }) };
+    }
+    if (url === "/api/v1/prd/convert/c1") return { ok: true, json: async () => done };
+    if (url === "/api/v1/runs" && options?.method === "POST") {
+      assert.match(JSON.parse(options.body).prd_markdown, /EDITED/);
+      return { ok: true, json: async () => ({ run: "run-x" }) };
+    }
+    const m = url.match(/^\/api\/v1\/runs\/([^/]+)$/);
+    if (m) return { ok: true, json: async () => report(decodeURIComponent(m[1])) };
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  vm.runInContext(`$("new-prd").value = "raw prd"`, ui.context);
+  await ui.elements.get("btn-adapt").listeners.click();
+  // The panel shows the adapted document for review; the original PRD
+  // is untouched until Approve.
+  assert.equal(ui.elements.get("adapt-out").value, "| FR-01 | P0 | x | y |");
+  assert.equal(ui.elements.get("new-prd").value, "raw prd");
+  assert.match(ui.elements.get("adapt-meta").textContent, /adapted: 1 requirement/);
+  assert.match(ui.elements.get("adapt-meta").textContent, /architect fallback/);
+  assert.match(ui.elements.get("adapt-meta").textContent, /1200ms/);
+  assert.equal(ui.elements.get("btn-adapt-approve").hidden, false);
+  // Edit, then Approve starts the run with the edited text.
+  vm.runInContext(`$("adapt-out").value = "EDITED | FR-01 |"`, ui.context);
+  await ui.elements.get("btn-adapt-approve").listeners.click();
+  const posts = requests.filter((r) => r.url === "/api/v1/runs" && r.options?.method === "POST");
+  assert.equal(posts.length, 1);
+});
+
+test("discard keeps the original PRD and starts nothing", async () => {
   const requests = [];
   const ui = dashboard("#/", async (url, options) => {
     requests.push({ url, options });
-    if (url === "/api/v1/prd/convert") {
-      assert.equal(options.method, "POST");
-      assert.ok(options.headers.Authorization.startsWith("Bearer "));
-      assert.match(JSON.parse(options.body).prd_markdown, /raw prd/);
-      return { ok: true, json: async () => ({ ok: true, markdown: "| FR-01 | P0 | x | y |", requirements: ["FR-01"], model: "m", fallback: true }) };
+    if (url === "/api/v1/prd/convert") return { ok: true, json: async () => ({ id: "c2", status: "running" }) };
+    if (url === "/api/v1/prd/convert/c2") {
+      return { ok: true, json: async () => ({ id: "c2", status: "running", model: "m", fallback: false, duration_ms: 3, events: 0 }) };
     }
     return { ok: true, json: async () => [] };
   });
   await ui.start();
   vm.runInContext(`$("new-prd").value = "raw prd"`, ui.context);
   await ui.elements.get("btn-adapt").listeners.click();
-  assert.equal(vm.runInContext(`$("new-prd").value`, ui.context), "| FR-01 | P0 | x | y |");
-  assert.match(ui.elements.get("prd-status").textContent, /adapted: 1 requirement/);
-  assert.match(ui.elements.get("prd-status").textContent, /architect model/);
-  assert.equal(requests.filter((r) => r.url === "/api/v1/prd/convert").length, 1);
+  assert.match(ui.elements.get("adapt-meta").textContent, /adapting/);
+  await ui.elements.get("btn-adapt-discard").listeners.click();
+  assert.equal(ui.elements.get("adapt-panel").hidden, true);
+  assert.equal(ui.elements.get("new-prd").value, "raw prd");
+  assert.equal(requests.filter((r) => r.options?.method === "POST" && r.url !== "/api/v1/prd/convert").length, 0);
+});
+
+test("a failed conversion shows the error and the rejected output", async () => {
+  const failed = { id: "c3", status: "failed", agent: "a", model: "m", fallback: false,
+    prompt_bytes: 5, session: "", markdown: "prose only", requirements: [], error: "converted PRD rejected: PRD has no requirement IDs", duration_ms: 900, events: 1 };
+  const ui = dashboard("#/", async (url, options) => {
+    if (url === "/api/v1/prd/convert") return { ok: true, json: async () => ({ id: "c3", status: "running" }) };
+    if (url === "/api/v1/prd/convert/c3") return { ok: true, json: async () => failed };
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  vm.runInContext(`$("new-prd").value = "raw prd"`, ui.context);
+  await ui.elements.get("btn-adapt").listeners.click();
+  assert.match(ui.elements.get("adapt-meta").textContent, /adapt failed: converted PRD rejected/);
+  assert.equal(ui.elements.get("adapt-error-details").hidden, false);
+  assert.equal(ui.elements.get("adapt-error-raw").textContent, "prose only");
+  assert.equal(ui.elements.get("btn-adapt-approve").hidden, true);
 });
