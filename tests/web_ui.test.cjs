@@ -690,6 +690,13 @@ test("live surfaces live in the visible detail section", async () => {
   assert.equal(ui.elements.get("detail").hidden, false);
   vm.runInContext(`addEvent({id:1, type:"agent.tool", task_id:"", payload_json:'{"tool":"read","target":"a.md","status":"completed"}'})`, ui.context);
   assert.ok(ui.elements.get("events").children.length > 0);
+  vm.runInContext(`addEvent({id:2, type:"run.agent_finished", task_id:"t1", payload_json:'{}'})`, ui.context);
+  const badges = [];
+  const walk = (n) => { if (n.className === "timeline-task") badges.push(n); (n.children || []).forEach(walk); };
+  walk(ui.elements.get("timeline"));
+  assert.equal(badges.length, 1);
+  assert.equal(badges[0].textContent, "Task");
+  assert.match(badges[0].title, /t1/);
   for (const id of ["events", "timeline", "task-flow"]) {
     assert.ok(isVisible(ui.elements.get(id)), `${id} must have no hidden ancestors`);
   }
