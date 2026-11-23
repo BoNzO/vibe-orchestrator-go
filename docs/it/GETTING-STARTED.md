@@ -353,9 +353,13 @@ richiede l'header bearer più una richiesta same-origin.
   testo del modello aggregato per step, errori. Il testo del modello è
   redatto e troncato, il log arriva al massimo a 200 eventi per
   invocazione più un marcatore di troncamento (la tabella eventi è
-  append-only), e il DOM tiene le 500 righe più recenti. Artefatti
-  mancanti (es. output rifiutato su una run mai rifiutata) mostrano
-  una nota inline invece di un errore.
+  append-only), e il DOM tiene le 500 righe più recenti.
+- **Files** mostra cosa ha prodotto la run: i file attesi del piano
+  attivo che esistono nel worktree, con il contenuto (limitato, binari
+  segnalati, mai path fuori dal piano). **Rejected plan** mostra il testo
+  grezzo dell'architetto per un piano rifiutato dall'engine — esiste solo
+  in quel caso, quindi su una run riuscita lo dice inline. L'evidenza dei
+  requisiti registrata dai reviewer compare sotto **Evidence**.
 
 ## 10. L'umano nel loop
 

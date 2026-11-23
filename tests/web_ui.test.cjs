@@ -354,9 +354,9 @@ test("missing artifact shows an inline note instead of an alert", async () => {
   await ui.start();
   await ui.route();
   await vm.runInContext(`loadArtifact("result")`, ui.context);
-  assert.match(ui.elements.get("prompt-panel").textContent, /No result artifact for this run yet/);
+  assert.match(ui.elements.get("prompt-panel").textContent, /No rejected plan for this run\./);
   assert.equal(ui.elements.get("prompt-panel").hidden, false);
-  assert.equal(ui.elements.get("log-status").textContent, "result unavailable");
+  assert.equal(ui.elements.get("log-status").textContent, "rejected plan unavailable");
 });
 
 test("run button is enabled only for ready runs and posts to run", async () => {
@@ -388,4 +388,43 @@ test("run button is enabled only for ready runs and posts to run", async () => {
   await ui2.start();
   await ui2.route();
   assert.equal(ui2.elements.get("btn-run").disabled, true);
+});
+
+test("files view shows produced files and flags binaries", async () => {
+  const ui = dashboard("#/runs/r1", async (url) => {
+    if (url === "/api/v1/runs/r1") return { ok: true, json: async () => report("r1") };
+    if (url === "/api/v1/runs/r1/files") {
+      return { ok: true, json: async () => ({ run: "r1", truncated: false, files: [
+        { path: "greeting.txt", bytes: 6, content: "hello\n" },
+        { path: "bin.dat", bytes: 5, binary: true },
+      ] }) };
+    }
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  await ui.route();
+  await vm.runInContext(`loadFiles()`, ui.context);
+  const text = ui.elements.get("prompt-panel").textContent;
+  assert.match(text, /greeting\.txt \(6 bytes\)/);
+  assert.match(text, /hello/);
+  assert.match(text, /bin\.dat \(5 bytes\)/);
+  assert.match(text, /binary file, not shown/);
+  assert.equal(ui.elements.get("log-status").textContent, "2 file(s)");
+});
+
+test("run report renders requirement evidence", async () => {
+  const rep = report("r1");
+  rep.tasks = [{
+    id: "t1", status: "approved", attempts: 1, last_verdict: "approve", gate_green: true,
+    requirement_evidence: ["greeting.txt has one hello line", "gate green"],
+  }];
+  const ui = dashboard("#/runs/r1", async (url) => {
+    if (url === "/api/v1/runs/r1") return { ok: true, json: async () => rep };
+    return { ok: true, json: async () => [] };
+  });
+  await ui.start();
+  await ui.route();
+  const items = ui.elements.get("evidence").children.map((li) => li.textContent);
+  assert.ok(items.some((l) => l.startsWith("t1: ") && l.includes("greeting.txt has one hello line")));
+  assert.ok(items.some((l) => l.includes("gate green")));
 });

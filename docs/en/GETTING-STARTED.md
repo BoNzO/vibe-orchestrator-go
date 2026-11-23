@@ -342,8 +342,13 @@ header plus a same-origin request.
   text aggregated per step, errors. Model text is redacted and
   truncated, the log caps at 200 events per agent invocation plus one
   truncation marker (the events table is append-only), and the DOM keeps
-  the newest 500 rows. Missing artifacts (e.g. rejected output on a run
-  that was never rejected) show an inline note instead of an error.
+  the newest 500 rows.
+- **Files** shows what the run produced: the active plan's expected
+  files that exist in the worktree, with their content (bounded, binaries
+  flagged, never a path outside the plan). **Rejected plan** shows the
+  raw architect text of a plan the engine refused — it only exists for a
+  rejected plan, so a successful run says so inline. Requirement
+  evidence recorded by the reviewers appears under **Evidence**.
 
 ## 10. Human in the loop
 

@@ -124,6 +124,20 @@ function renderRun(rep) {
     li.textContent = r.id + ": " + (r.covered_by.length ? r.covered_by.join(", ") : "UNCOVERED");
     rq.appendChild(li);
   }
+  // Requirement evidence is what the reviewers recorded per task: the
+  // report carries it, but the table has no room for it.
+  const ev = $("evidence");
+  ev.textContent = "";
+  let anyEvidence = false;
+  for (const t of rep.tasks) {
+    for (const line of (t.requirement_evidence || [])) {
+      const li = document.createElement("li");
+      li.textContent = t.id + ": " + line;
+      ev.appendChild(li);
+      anyEvidence = true;
+    }
+  }
+  if (!anyEvidence) ev.textContent = "No requirement evidence recorded.";
   const ap = $("approvals");
   ap.textContent = "";
   for (const a of rep.pending_approvals) {
@@ -305,29 +319,70 @@ function addEvent(e) {
   }
 }
 
+// Artifact labels are what the buttons actually show: "result" is the
+// raw text of a REJECTED plan, not the outcome of a successful run.
+const artifactLabels = { plan: "plan prompt", prd: "PRD", result: "rejected plan" };
+
 async function loadArtifact(name) {
   const m = location.hash.match(/^#\/runs\/(.+)$/);
   const id = state.run ? state.run.run_id : (m ? decodeURIComponent(m[1]) : "");
   if (!id) { alert("open a run first"); return; }
+  const label = artifactLabels[name] || name;
   try {
     const a = await api("/api/v1/runs/" + encodeURIComponent(id) + "/artifact?name=" + encodeURIComponent(name));
     const panel = $("prompt-panel");
     panel.textContent = "--- " + a.path + " (" + a.bytes + " bytes" + (a.truncated ? ", truncated" : "") + ") ---\n" + a.content;
     panel.hidden = false;
-    $("log-status").textContent = name + " loaded";
+    $("log-status").textContent = label + " loaded";
   } catch (e) {
     // A missing artifact is a normal state (nothing produced it yet):
     // say so inline instead of raising an alert.
     if (e.status === 404) {
       const panel = $("prompt-panel");
-      panel.textContent = "No " + name + " artifact for this run yet.";
+      panel.textContent = "No " + label + " for this run.";
       panel.hidden = false;
-      $("log-status").textContent = name + " unavailable";
+      $("log-status").textContent = label + " unavailable";
       return;
     }
     alert("artifact failed: " + e.message);
   }
 }
+
+// loadFiles shows what the run actually produced: the active plan's
+// expected files that exist in the worktree, with their content.
+async function loadFiles() {
+  const m = location.hash.match(/^#\/runs\/(.+)$/);
+  const id = state.run ? state.run.run_id : (m ? decodeURIComponent(m[1]) : "");
+  if (!id) { alert("open a run first"); return; }
+  const panel = $("prompt-panel");
+  try {
+    const res = await api("/api/v1/runs/" + encodeURIComponent(id) + "/files");
+    if (!res.files || res.files.length === 0) {
+      panel.textContent = "No produced files for this run yet.";
+      panel.hidden = false;
+      $("log-status").textContent = "files: none";
+      return;
+    }
+    let text = "";
+    for (const f of res.files) {
+      text += "--- " + f.path + " (" + f.bytes + " bytes" + (f.truncated ? ", truncated" : "") + ") ---\n";
+      text += f.binary ? "(binary file, not shown)\n\n" : f.content + "\n";
+    }
+    if (res.truncated) text += "… file list truncated by the server.\n";
+    panel.textContent = text;
+    panel.hidden = false;
+    $("log-status").textContent = res.files.length + " file(s)";
+  } catch (e) {
+    if (e.status === 404) {
+      panel.textContent = "No produced files for this run yet.";
+      panel.hidden = false;
+      $("log-status").textContent = "files: unavailable";
+      return;
+    }
+    alert("files failed: " + e.message);
+  }
+}
+$("btn-files").addEventListener("click", () => { loadFiles(); });
 $("btn-prompt").addEventListener("click", () => { loadArtifact("plan"); });
 $("btn-prd-view").addEventListener("click", () => { loadArtifact("prd"); });
 $("btn-result").addEventListener("click", () => { loadArtifact("result"); });
@@ -371,7 +426,7 @@ function clearRun() {
   state.run = null;
   state.pendingId = null;
   state.lastEvent = 0;
-  for (const id of ["run-title", "run-meta", "tasks", "reqs", "approvals", "budget", "events", "settings", "skip-status", "prompt-panel"]) {
+  for (const id of ["run-title", "run-meta", "tasks", "reqs", "evidence", "approvals", "budget", "events", "settings", "skip-status", "prompt-panel"]) {
     $(id).textContent = "";
   }
   $("prompt-panel").hidden = true;
