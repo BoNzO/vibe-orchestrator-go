@@ -104,6 +104,9 @@ func ConvertPRD(ctx context.Context, runner AgentRunner, req ConvertPRDRequest) 
 	}
 	ids, err := contracts.CheckRequirementIDs(md)
 	if err != nil {
+		// Keep the rejected text on the result: the caller may persist it
+		// for inspection, but it must never be written as a PRD.
+		out.Markdown = md
 		return out, fmt.Errorf("orchestrator: converted PRD rejected: %w", err)
 	}
 	out.Markdown = md

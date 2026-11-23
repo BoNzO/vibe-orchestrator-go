@@ -24,6 +24,7 @@ renegotiated explicitly (ADR) before the code changes.
 | I13 | recovery | Resume never re-runs a recorded review: a verifying task reuses the persisted per-attempt reviews of each reviewer, and only missing reviewers spawn. | `orchestrator/reviewer.go` (`RunTaskReviews`) | `TestRunTaskReviewsReusesPersistedReviews`, `TestRunTaskReviewsReusesPersistedRework`, `TestRunTaskReviewsOnlyRunsMissingSupervisor` |
 | I14 | isolation | `prd check` is read-only and model-free by default: it validates requirement IDs without writing to the workspace and without invoking any model; only an explicit `--suggest` spends one architect call, executed in a temp dir outside the workspace. | `cli/prdcheck.go` (`cmdPRDCheck`) | `TestPRDCheckRejects`, `TestPRDCheckSuggest`, `TestPRDCheckSuggestSkippedWhenValid` |
 | I15 | state | The dashboard starts at most one engine loop per run: a second start while one is active is rejected, and `vibe serve` cancels and drains every loop before the state database closes. | `web/runloop.go` (`loopManager`), `web/server.go` (`Serve`) | `TestLoopManagerStartsOnce`, `TestLoopManagerDrainsOnStop`, `TestHandleStartRunRejectsSecondStart` |
+| I16 | isolation | PRD conversion never overwrites its input and never writes a PRD that fails the ID rule; the model call runs in a temp dir outside the workspace. | `orchestrator/prdconvert.go` (`ConvertPRD`), `cli/prdconvert.go` (`cmdPRDConvert`) | `TestPRDConvertRefusesInvalid`, `TestPRDConvertNeverOverwritesInput` |
 
 ## Coverage ratchet
 

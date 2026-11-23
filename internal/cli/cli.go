@@ -115,6 +115,7 @@ Commands:
   doctor               validate config, probe OpenCode, check repo and state
   plan    --prd F --run ID   snapshot PRD and generate the plan via X
   prd check --prd F [--suggest]   validate PRD requirement IDs before planning
+  prd convert --prd F [--out F]   rewrite an unoptimized PRD into the platform format
   run     --run ID     drive the serial loop to completion
   status  --run ID     run summary (tasks, approvals, budget)
   tasks   --run ID     list tasks of the active plan

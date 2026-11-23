@@ -26,15 +26,18 @@ type prdCheckResult struct {
 // cmdPRD dispatches the prd subcommands. Only check exists today.
 func (c *command) cmdPRD(args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(c.out, "usage: vibe prd check --prd FILE [--suggest] [--json]\n")
+		fmt.Fprint(c.out, "usage: vibe prd check --prd FILE [--suggest] [--json]\n       vibe prd convert --prd FILE [--out FILE] [--json]\n")
 		return ExitOK
 	}
-	if args[0] != "check" {
-		fmt.Fprintf(c.err, "vibe: unknown prd command %q\n\n", args[0])
-		fmt.Fprint(c.out, "usage: vibe prd check --prd FILE [--suggest] [--json]\n")
-		return ExitError
+	switch args[0] {
+	case "check":
+		return c.cmdPRDCheck(args[1:])
+	case "convert":
+		return c.cmdPRDConvert(args[1:])
 	}
-	return c.cmdPRDCheck(args[1:])
+	fmt.Fprintf(c.err, "vibe: unknown prd command %q\n\n", args[0])
+	fmt.Fprint(c.out, "usage: vibe prd check --prd FILE [--suggest] [--json]\n       vibe prd convert --prd FILE [--out FILE] [--json]\n")
+	return ExitError
 }
 
 // cmdPRDCheck validates the PRD requirement IDs with the same rule the

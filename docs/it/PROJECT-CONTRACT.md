@@ -11,9 +11,9 @@ rimanda contengono placeholder.
 |---|---|---|---|
 | S1 | Comando di gate obbligatorio, senza step saltabili | `make check` (format, build, vet, golangci-lint, staticcheck, deadcode, contract docs, test UI, `-race`, ratchet copertura, gitleaks, govulncheck) | `scripts/check`, la CI esegue lo stesso script |
 | S2 | Toolchain pinnata (identica in locale e CI) | Go 1.27 in CI (il modulo richiede 1.23), golangci-lint v2.15.0, staticcheck 2026.2.2 | `go.mod`, `Makefile` (`tools`), `.github/workflows/ci.yml` |
-| S3 | Invarianti, ognuno con categoria e almeno un test esistente | 15 invarianti, tutte le otto categorie coperte | `docs/it/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
+| S3 | Invarianti, ognuno con categoria e almeno un test esistente | 16 invarianti, tutte le otto categorie coperte | `docs/it/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
 | S4 | Soglia di copertura e politica di ratchet | soglia 79%, nessuna funzione di produzione a 0%, soglia mai decrescente | `.quality/coverage-floor`, `scripts/check`, CI |
-| S5 | Registro dei rischi accettati | 12 tradeoff documentati, chiusi per definizione | `docs/it/ACCEPTED-RISKS.md`, `TestQualityContract` |
+| S5 | Registro dei rischi accettati | 13 tradeoff documentati, chiusi per definizione | `docs/it/ACCEPTED-RISKS.md`, `TestQualityContract` |
 | S6 | Procedura smoke manuale per ciò che i test non coprono | procedura con agente reale a run singola con triage | `docs/it/SMOKE.md` |
 | S7 | Protocollo di review (cosa è un finding azionabile) | nomina un invariante violato e il test che dovrebbe coglierlo, oppure riproduce un comportamento | `docs/it/PROJECT-CONTRACT.md` |
 | S8 | Freeze e criteri di uscita | freeze delle feature finché gli invarianti restano verdi; la DoD richiede un test di regressione | `docs/it/DOD.md`, `docs/it/ACCEPTED-RISKS.md` |

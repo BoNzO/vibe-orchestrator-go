@@ -309,8 +309,10 @@ func TestInitAgentsRepair(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(bare, ".opencode", "agents", "architect.md")); err != nil {
 		t.Fatalf("repair must work without vibe.yaml: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(bare, ".opencode", "agents", "prd-converter.md")); !os.IsNotExist(err) {
-		t.Fatal("without a configured converter, init --agents must not write prd-converter.md")
+	// The converter definition ships even without a configured converter
+	// model: the fallback uses the architect model with these instructions.
+	if _, err := os.Stat(filepath.Join(bare, ".opencode", "agents", "prd-converter.md")); err != nil {
+		t.Fatalf("init --agents must always write prd-converter.md: %v", err)
 	}
 }
 
@@ -1014,5 +1016,132 @@ func TestDoctorReportsMissingConverter(t *testing.T) {
 		t.Fatal("doctor must fail when the configured converter is missing")
 	} else if !strings.Contains(out, "prd-converter.md") {
 		t.Fatalf("doctor must name the missing converter file:\n%s", out)
+	}
+}
+
+const convertedDoc = "# Greeter\n\n| ID | Priority | Requirement | Acceptance |\n|---|---|---|---|\n| FR-01 | P0 | Add greeting.txt with one line hello | greeting.txt exists with one line hello |\n"
+
+func TestPRDConvertWritesValid(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	t.Setenv("FAKECLI_TEXT", convertedDoc)
+	raw := filepath.Join(dir, "raw.md")
+	original := "# Raw\n\nWe need a greeter.\n"
+	if err := os.WriteFile(raw, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runCLI(t, "prd", "convert", "--prd", "raw.md")
+	if code != cli.ExitOK {
+		t.Fatalf("convert: exit %d\n%s%s", code, out, errOut)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "raw.vibe.md"))
+	if err != nil {
+		t.Fatalf("missing converted file: %v", err)
+	}
+	if !strings.Contains(string(got), "| FR-01 |") {
+		t.Fatalf("converted PRD must carry the requirement row:\n%s", got)
+	}
+	// The input is never touched.
+	again, err := os.ReadFile(raw)
+	if err != nil || string(again) != original {
+		t.Fatalf("input must stay untouched: %v", err)
+	}
+	if !strings.Contains(out, "fallback: architect") {
+		t.Fatalf("without a converter model the fallback must be declared:\n%s", out)
+	}
+}
+
+func TestPRDConvertRefusesInvalid(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	t.Setenv("FAKECLI_TEXT", "# Raw\n\nWe need a greeter, no table.\n")
+	if err := os.WriteFile(filepath.Join(dir, "raw.md"), []byte("# Raw\n\nWe need a greeter.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := runCLI(t, "prd", "convert", "--prd", "raw.md")
+	if code == cli.ExitOK {
+		t.Fatalf("an invalid conversion must fail:\n%s", errOut)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "raw.vibe.md")); !os.IsNotExist(err) {
+		t.Fatal("an invalid conversion must never be written as the PRD")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "raw.vibe.md.rejected.md")); err != nil {
+		t.Fatalf("the rejected raw output must be saved for inspection: %v", err)
+	}
+}
+
+func TestPRDConvertNeverOverwritesInput(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	original := "# Raw\n\nWe need a greeter.\n"
+	if err := os.WriteFile(filepath.Join(dir, "raw.md"), []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := runCLI(t, "prd", "convert", "--prd", "raw.md", "--out", "raw.md")
+	if code == cli.ExitOK {
+		t.Fatal("--out must not alias the input")
+	}
+	if !strings.Contains(errOut, "must differ") {
+		t.Fatalf("must explain the refusal:\n%s", errOut)
+	}
+	again, err := os.ReadFile(filepath.Join(dir, "raw.md"))
+	if err != nil || string(again) != original {
+		t.Fatalf("input must stay untouched: %v", err)
+	}
+}
+
+func TestPRDConvertJSON(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	t.Setenv("FAKECLI_TEXT", convertedDoc)
+	if err := os.WriteFile(filepath.Join(dir, "raw.md"), []byte("# Raw\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runCLI(t, "prd", "convert", "--prd", "raw.md", "--json")
+	if code != cli.ExitOK {
+		t.Fatalf("convert --json: exit %d\n%s", code, errOut)
+	}
+	var res struct {
+		OK           bool     `json:"ok"`
+		Output       string   `json:"output"`
+		Model        string   `json:"model"`
+		Fallback     bool     `json:"fallback"`
+		Requirements []string `json:"requirements"`
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("json: %v\n%s", err, out)
+	}
+	if !res.OK || len(res.Requirements) != 1 || res.Requirements[0] != "FR-01" || !res.Fallback || res.Output != "raw.vibe.md" {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+}
+
+func TestPRDConvertUsesConverterModel(t *testing.T) {
+	fake := buildFakeCLI(t)
+	dir := initWs(t, fake)
+	cfgPath := filepath.Join(dir, "vibe.yaml")
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withConv := strings.Replace(string(raw),
+		"  reviewer: {enabled: true, name: code-reviewer, model: m/r, read_only: true}\n",
+		"  reviewer: {enabled: true, name: code-reviewer, model: m/r, read_only: true}\n  converter: {name: prd-converter, model: m/c, read_only: true}\n", 1)
+	if withConv == string(raw) {
+		t.Fatal("reviewer fixture not found")
+	}
+	if err := os.WriteFile(cfgPath, []byte(withConv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKECLI_TEXT", convertedDoc)
+	if err := os.WriteFile(filepath.Join(dir, "raw.md"), []byte("# Raw\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runCLI(t, "prd", "convert", "--prd", "raw.md")
+	if code != cli.ExitOK {
+		t.Fatalf("convert: exit %d\n%s%s", code, out, errOut)
+	}
+	if !strings.Contains(out, "model m/c") || strings.Contains(out, "fallback") {
+		t.Fatalf("a configured converter must be used without fallback:\n%s", out)
 	}
 }

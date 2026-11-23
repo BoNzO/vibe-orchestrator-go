@@ -203,6 +203,23 @@ vibe prd check --prd prd.md --suggest  # niente ID? una chiamata architect propo
   mai un modello salvo `--suggest`.
 - Output `--json`: `prd`, `requirements`, `stray`, `ok`.
 
+Per riscrivere un PRD non ottimizzato invece di controllarlo soltanto:
+
+```bash
+vibe prd convert --prd raw.md            # scrive raw.vibe.md
+vibe prd convert --prd raw.md --out prd.md
+```
+
+- Una chiamata al converter (`agents.converter`; senza, il **modello**
+  dell'architetto con le istruzioni del converter, dichiarato in output).
+  Il PRD viaggia inline in una directory temporanea, quindi il modello
+  non tocca mai il workspace.
+- L'output viene scritto **solo** se passa la stessa regola degli ID; una
+  risposta rifiutata è salvata come `<out>.rejected.md` ed esce 1.
+- `--out` vale `<prd>.vibe.md` e non può essere un alias dell'input.
+- Output `--json`: `input`, `output`, `model`, `fallback`,
+  `requirements`, `ok`.
+
 ```bash
 vibe plan --prd prd.md --run r1
 ```

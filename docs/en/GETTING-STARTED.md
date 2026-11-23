@@ -199,6 +199,23 @@ vibe prd check --prd prd.md --suggest  # no IDs? one architect call proposes
   calls a model unless `--suggest` is passed.
 - `--json` output: `prd`, `requirements`, `stray`, `ok`.
 
+To rewrite an unoptimized PRD instead of only checking it:
+
+```bash
+vibe prd convert --prd raw.md            # writes raw.vibe.md
+vibe prd convert --prd raw.md --out prd.md
+```
+
+- One converter call (`agents.converter`; without it, the architect
+  **model** with the converter's instructions, declared in the output).
+  The PRD travels inline in a temp dir, so the model never touches the
+  workspace.
+- The output is written **only** if it passes the same ID rule; a
+  rejected answer is saved as `<out>.rejected.md` and exits 1.
+- `--out` defaults to `<prd>.vibe.md` and never aliases the input.
+- `--json` output: `input`, `output`, `model`, `fallback`,
+  `requirements`, `ok`.
+
 ```bash
 vibe plan --prd prd.md --run r1
 ```

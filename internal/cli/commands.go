@@ -260,7 +260,6 @@ func resolveAgentFiles(ws, configPath string) map[string][]byte {
 		configPath = filepath.Join(ws, configPath)
 	}
 	names := map[string]string{}
-	converterConfigured := false
 	if raw, err := os.ReadFile(configPath); err == nil {
 		var v struct {
 			Agents struct {
@@ -285,18 +284,10 @@ func resolveAgentFiles(ws, configPath string) map[string][]byte {
 				"developer":     v.Agents.Developer.Name,
 				"code-reviewer": v.Agents.Reviewer.Name,
 			}
-			// The converter is optional: write its definition only when
-			// the config actually asks for one.
-			if v.Agents.Converter.Name != "" || v.Agents.Converter.Model != "" {
-				converterConfigured = true
-				names["prd-converter"] = v.Agents.Converter.Name
-			}
+			names["prd-converter"] = v.Agents.Converter.Name
 		}
 	}
 	content := RoleContent()
-	if !converterConfigured {
-		delete(content, "prd-converter")
-	}
 	files := map[string][]byte{}
 	for role, body := range content {
 		name := names[role]
