@@ -3,3 +3,46 @@
 /* One clear primary path for the optional PRD review; keep the original
    adaptation trigger available for the scripted review flow. */
 #btn-adapt{display:none!important}
+/* Re-homed live surfaces: agent console, execution timeline, task flow. */
+.console-panel,.timeline-panel{margin-top:22px}
+.task-flow{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.section-overline{font-size:10px;font-weight:800;letter-spacing:1.6px;color:var(--soft);margin:0 0 6px}
+.console-status{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--good)}
+.pulse{width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 0 4px #4bd0a014;display:inline-block;flex:none;animation:pulse 2s infinite}
+@keyframes pulse{50%{opacity:.45}}
+.console-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}
+.autoscroll-label{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.autoscroll-label input{accent-color:var(--blue)}
+.console-filter-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 0}
+.console-tabs{display:flex;gap:5px;flex-wrap:wrap}
+.console-filter{border:0;border-radius:6px;padding:8px 12px;background:transparent;color:var(--muted);font-size:12px}
+.console-filter.is-active{color:var(--text);background:#343440}
+.console-controls{display:flex;gap:8px;align-items:center}
+.console-empty{font-size:12px;color:var(--muted)}
+.console-waiting{display:flex;flex-direction:column;gap:6px;padding:16px 0;color:var(--muted);font-size:12px}
+#events{list-style:none;margin:0;padding:14px 0;max-height:430px;overflow-y:auto;font:11px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;color:#aeb2c6}
+#events li{padding:3px 9px;border-left:2px solid #334154;margin-bottom:5px;overflow-wrap:anywhere}
+#events li.tool-ok{border-left-color:var(--good)}
+#events li.tool-fail,#events li.agent-err{border-left-color:var(--bad);color:#ffb3b8}
+.timeline-list{list-style:none;margin:0;padding:6px 0;max-height:300px;overflow-y:auto}
+.timeline-item{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:12px}
+.timeline-item:last-child{border-bottom:0}
+.timeline-marker{color:var(--blue);flex:none}
+.timeline-marker::before{content:"\25cf"}
+.timeline-item.timeline-danger .timeline-marker{color:var(--bad)}
+.timeline-item.timeline-success .timeline-marker{color:var(--good)}
+.timeline-content{min-width:0}
+.timeline-entry-top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.timeline-entry-top strong{font-size:12px}
+.timeline-entry-top .log-time{color:var(--soft);font-size:11px}
+.timeline-task{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:2px 6px}
+.timeline-count{font-size:11px;color:var(--muted);white-space:nowrap}
+.empty-timeline,.task-flow-empty{color:var(--muted);font-size:12px}
+.task-step{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--panel)}
+.task-step-index{font:11px ui-monospace,monospace;color:var(--soft)}
+.task-step-label strong{display:block;font-size:12px}
+.task-step-label small{color:var(--muted);font-size:11px}
+.task-step[data-tone=good]{border-color:#2b5947}
+.task-step[data-tone=running]{border-color:#34436f}
+.task-step[data-tone=bad]{border-color:#663535}
+.task-step[data-tone=warn]{border-color:#674a2e}

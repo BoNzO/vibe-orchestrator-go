@@ -880,25 +880,17 @@ window.addEventListener("hashchange", route);
 // Initial routing runs after all inspector and v5 state is initialized.
 
 // Presentation-only enhancements; API and orchestration behavior are unchanged.
-function updateNavigation() {
-  const inRun = /^#\/runs\//.test(location.hash);
-  const current = document.getElementById("current-page");
-  if (current) current.textContent = inRun ? "Run inspector" : "Overview";
-  document.querySelectorAll(".nav-link").forEach(link => link.classList.toggle("active", !inRun && link.id === "nav-runs"));
-}
-window.addEventListener("hashchange", updateNavigation);
-updateNavigation();
+// Navigation state needs no sync: the topbar brand links home and the
+// detail page carries its own back-link. (The old breadcrumb/nav-link
+// sync died with the compat block it addressed.)
 
 
 // Inspector presentation layer: derived only from the existing run report and event stream.
-let inspectorEventCount = 0;
 let inspectorTimelineCount = 0;
 let consoleFilter = "all";
 const INSPECTOR_TIMELINE_LIMIT = 80;
 function resetInspectorSummary() {
-  for (const id of ["inspector-completed", "inspector-active", "inspector-blocked", "inspector-events"]) $(id).textContent = "—";
   $("inspector-run-status").textContent = "Awaiting run";
-  $("inspector-task-total").textContent = "No tasks loaded";
   $("inspector-progress-label").textContent = "0%";
   $("inspector-progress").setAttribute("aria-valuenow", "0");
   $("inspector-progress-fill").style.width = "0%";
@@ -908,21 +900,14 @@ function resetInspectorSummary() {
 function renderInspectorSummary(rep) {
   const tasks = Array.isArray(rep.tasks) ? rep.tasks : [];
   const completed = tasks.filter(t => ["done", "completed", "passed", "success", "skipped"].includes(String(t.status).toLowerCase())).length;
-  const active = tasks.filter(t => ["running", "in_progress", "active", "executing"].includes(String(t.status).toLowerCase())).length;
-  const blocked = tasks.filter(t => ["blocked", "failed", "error"].includes(String(t.status).toLowerCase())).length;
   const percent = tasks.length ? Math.round(completed / tasks.length * 100) : 0;
   $("inspector-run-status").textContent = String(rep.status || "unknown").replaceAll("_", " ");
   $("inspector-run-status").dataset.tone = runStatusTone(rep.status);
-  $("inspector-completed").textContent = String(completed);
-  $("inspector-active").textContent = String(active);
-  $("inspector-blocked").textContent = String(blocked);
-  $("inspector-task-total").textContent = "of " + tasks.length + " total tasks";
   $("inspector-progress-label").textContent = percent + "%";
   $("inspector-progress").setAttribute("aria-valuenow", String(percent));
   $("inspector-progress-fill").style.width = percent + "%";
 }
 function resetInspectorEvents() {
-  inspectorEventCount = 0;
   inspectorTimelineCount = 0;
   if (!$("timeline")) return;
   $("timeline").textContent = "";
@@ -931,14 +916,11 @@ function resetInspectorEvents() {
   placeholder.textContent = "Waiting for execution events…";
   $("timeline").appendChild(placeholder);
   $("timeline-count").textContent = "0 events";
-  $("inspector-events").textContent = "0";
   $("console-empty").hidden = true;
   $("console-waiting").hidden = false;
 }
 function addInspectorTimelineEvent(e) {
   $("console-waiting").hidden = true;
-  inspectorEventCount += 1;
-  $("inspector-events").textContent = String(inspectorEventCount);
   // Agent text/tool logs belong to the console; milestones stay in the timeline.
   if (["agent.text", "agent.tool", "agent.truncated"].includes(e.type)) return;
   const timeline = $("timeline");
