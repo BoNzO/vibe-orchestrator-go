@@ -372,6 +372,12 @@ header plus a same-origin request.
   raw architect text of a plan the engine refused — it only exists for a
   rejected plan, so a successful run says so inline. Requirement
   evidence recorded by the reviewers appears under **Evidence**.
+- The run detail shows an **Execution** table with one row per task:
+  full summary, status and actions (approve/reject on the mapped
+  requirement approvals, skip for pending ones). Creating a run goes
+  through the **Review PRD** gate by default: `Create run` opens Adapt
+  first and only **Approve & run** creates the run; uncheck the gate to
+  create directly.
 - **Adapt PRD** (on the overview) runs the converter as a background
   job: the click returns at once, the panel streams the live log
   (tool calls, text, errors) with model, duration and event count, and

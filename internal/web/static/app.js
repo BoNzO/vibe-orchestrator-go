@@ -459,7 +459,7 @@ function addEvent(e) {
   appendLogLine($("events"), e);
   addInspectorTimelineEvent(e);
   filterConsoleEvents();
-  renderInlineLog();
+  scheduleInlineLog();
   state.lastEvent = Number(e.id);
   if ($("log-autoscroll").checked) {
     $("events").scrollTop = $("events").scrollHeight;
@@ -1074,7 +1074,7 @@ function renderExecutionTasks(rep) {
       head.append(v5El("strong", "", "Recent activity"), v5El("span", "live-pill", "● LIVE"));
       const toolbar = v5El("div", "inline-console-toolbar");
       for (const [value, label] of [["all", "All events"], ["agent", "Agent"], ["tools", "Tools"], ["errors", "Errors"]]) {
-        const b = v5Button(label, () => { v5InlineFilter = value; renderInlineLog(); }, "inline-filter");
+        const b = v5Button(label, () => { v5InlineFilter = value; scheduleInlineLog(); }, "inline-filter");
         b.dataset.inlineFilter = value; b.setAttribute("aria-pressed", String(v5InlineFilter === value)); toolbar.append(b);
       }
       const auto = v5El("label", "inline-autoscroll");
@@ -1095,6 +1095,16 @@ function v5MatchesInline(e) {
   if (v5InlineFilter === "tools") return e.type === "agent.tool";
   if (v5InlineFilter === "errors") return /error|fail|blocked|reject/i.test(e.type) || logClass(e) === "tool-fail";
   return true;
+}
+// The inline log rebuilds up to a hundred rows per call; agent text
+// arrives in bursts, so coalesce rebuilds to one per animation frame.
+// Without rAF (tests, old WebViews) it renders synchronously.
+let inlineLogQueued = false;
+function scheduleInlineLog() {
+  if (typeof requestAnimationFrame === "undefined") { renderInlineLog(); return; }
+  if (inlineLogQueued) return;
+  inlineLogQueued = true;
+  requestAnimationFrame(() => { inlineLogQueued = false; renderInlineLog(); });
 }
 function renderInlineLog() {
   const list = $("inline-events"); if (!list) return;

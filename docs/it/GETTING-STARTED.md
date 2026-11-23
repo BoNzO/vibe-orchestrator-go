@@ -384,6 +384,11 @@ richiede l'header bearer più una richiesta same-origin.
   grezzo dell'architetto per un piano rifiutato dall'engine — esiste solo
   in quel caso, quindi su una run riuscita lo dice inline. L'evidenza dei
   requisiti registrata dai reviewer compare sotto **Evidence**.
+- Il dettaglio run mostra una tabella **Execution** con una riga per task:
+  riepilogo completo, stato e azioni (approve/reject sulle approval dei
+  requisiti mappati, skip per quelli pending). Creare una run passa dal
+  gate **Review PRD** di default: `Create run` apre prima Adapt e solo
+  **Approve & run** crea la run; togli la spunta per creare subito.
 - **Adapt PRD** (nella pagina iniziale) esegue il converter come job in
   background: il click ritorna subito, il pannello mostra il log live
   (tool call, testo, errori) con modello, durata e conteggio eventi, e
