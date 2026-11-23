@@ -183,7 +183,7 @@ function renderRuns() {
     td3.textContent = displayTimestamp(r.updated_at);
     if (r.updated_at) td3.title = String(r.updated_at);
     const del = document.createElement("button");
-    del.type = "button"; del.className = "btn-subtle"; del.textContent = "Delete";
+    del.type = "button"; del.className = "btn-subtle delete-run-inline"; del.textContent = "Delete";
     del.setAttribute("aria-label", "Delete run " + r.id);
     del.addEventListener("click", () => openDeleteDialog(r.id, r.status));
     const td4 = document.createElement("td"); td4.appendChild(del);
@@ -322,7 +322,7 @@ function renderRun(rep) {
       " · wall " + b.wall_secs + "s/" + b.max_wall_seconds + "s" +
       " · tokens in/out " + b.input_tokens + "/" + b.output_tokens +
       " · cost " + b.cost
-    : "No budget row yet.";
+    : "No budget row yet — budgets appear once the engine starts working this run.";
   $("settings").textContent = "Loopback-only dashboard. Mutations require the API token and a same-origin request. No data leaves this host.";
 }
 
@@ -368,15 +368,28 @@ $("btn-run").addEventListener("click", async () => {
     await refreshRun(); notify("Run started", "success");
   } catch (e) { notify("run failed: " + e.message, "error"); $("btn-run").disabled = false; }
 });
-$("btn-hold").addEventListener("click", async () => {
-  const runID = activeRunID();
-  if (!runID) return;
-  try {
-    await api("/api/v1/runs/" + encodeURIComponent(runID) + "/hold",
-      authed({ reason: $("reason").value || "dashboard hold" }));
-    await route(); notify("Run placed on hold", "success");
-  } catch (e) { notify("hold failed: " + e.message, "error"); }
+// A human review is an explicit, reasoned hold; do not silently send a default reason.
+$("btn-hold").addEventListener("click", () => {
+  if (!activeRunID()) return;
+  $("human-review-reason").value = $("reason").value || "";
+  $("human-review-dialog").showModal();
+  $("human-review-reason").focus();
 });
+for (const id of ["close-human-review", "cancel-human-review"]) {
+  $(id).addEventListener("click", () => $("human-review-dialog").close());
+}
+$("confirm-human-review").addEventListener("click", () => withPending($("confirm-human-review"), async () => {
+  const runID = activeRunID();
+  const reason = $("human-review-reason").value.trim();
+  if (!runID) return;
+  if (!reason) { notify("Add a reason so the reviewer knows what to check.", "error"); $("human-review-reason").focus(); return; }
+  try {
+    await api("/api/v1/runs/" + encodeURIComponent(runID) + "/hold", authed({ reason }));
+    $("reason").value = reason;
+    $("human-review-dialog").close();
+    await route(); notify("Run paused for human review", "success");
+  } catch (e) { notify("Could not request review: " + e.message, "error"); }
+}, "Requesting…"));
 
 $("btn-skip").addEventListener("click", async () => {
   const runID = activeRunID();
@@ -1087,17 +1100,27 @@ function renderExecutionTasks(rep) {
     }
     summaryCell.append(tags);
     const status = v5El("td", "task-status-cell");
-    status.append(v5El("span", "task-status " + v5TaskStatusClass(task.status), String(task.status || "unknown").replaceAll("_", " ")));
+    const rawStatus = String(task.status || "unknown").toLowerCase();
+    const statusTone = v5TaskStatusClass(rawStatus);
+    const statusLabel = String(task.status || "unknown").replaceAll("_", " ");
+    const stateIcon = {good: "✓", running: "◉", bad: "!", warn: "!", pending: "○"}[statusTone];
+    const stateBadge = v5El("span", "execution-state execution-state--" + statusTone);
+    stateBadge.dataset.status = rawStatus;
+    stateBadge.append(v5El("span", "execution-state-icon", stateIcon), v5El("span", "execution-state-label", statusLabel));
+    status.append(stateBadge);
     const actions = v5El("td", "task-actions-cell");
     const group = v5El("div", "task-action-group");
     const approvals = v5ApprovalFor(rep, task.id);
     for (const a of approvals) {
-      group.append(v5Button("Approve", () => v5ConfirmApproval(a, "approve", rep.run_id), "btn-primary"));
-      group.append(v5Button("Reject", () => v5ConfirmApproval(a, "reject", rep.run_id), "btn-danger"));
+      group.append(v5Button("✓ Approve", () => v5ConfirmApproval(a, "approve", rep.run_id), "execution-action execution-action--approve"));
+      group.append(v5Button("Reject", () => v5ConfirmApproval(a, "reject", rep.run_id), "execution-action execution-action--reject"));
     }
-    if (!approvals.length) group.append(v5Button(["good", "bad"].includes(v5TaskStatusClass(task.status)) ? "View results" : "Details", () => openV5TaskDrawer(task.id), "btn-secondary"));
+    if (!approvals.length) group.append(v5Button(["good", "bad"].includes(v5TaskStatusClass(task.status)) ? "View results ↗" : "Details ↗", () => openV5TaskDrawer(task.id), "execution-action execution-action--details"));
     if (["pending", "ready", "blocked"].includes(String(task.status || "").toLowerCase())) {
-      group.append(v5Button("···", () => openV5TaskSkip(task.id), "btn-subtle"));
+      const moreAction = v5Button("···", () => openV5TaskSkip(task.id), "execution-action execution-action--more");
+      moreAction.setAttribute("aria-label", "More actions for task " + task.id);
+      moreAction.title = "More task actions";
+      group.append(moreAction);
     }
     actions.append(group); tr.append(summaryCell, status, actions); tb.append(tr);
     if (task.id === v5CurrentTask) {
@@ -1200,7 +1223,9 @@ function closeV5Drawers() {
 }
 $("open-summary").addEventListener("click", () => openAdvanced("summary"));
 $("open-artifacts").addEventListener("click", () => openAdvanced("artifacts"));
-$("open-technical").addEventListener("click", () => openAdvanced("technical"));
+// NOTE: the technical view opens from topbar Settings (open-settings);
+// do not re-add a run-menu shortcut without removing that one first,
+// or the two entries will drift again.
 $("open-settings").addEventListener("click", () => openAdvanced("technical"));
 $("close-task-drawer").addEventListener("click", () => $("task-drawer").close());
 $("close-advanced-drawer").addEventListener("click", () => $("advanced-drawer").close());
