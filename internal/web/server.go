@@ -87,7 +87,9 @@ func NewServer(db *storage.DB, cfg contracts.Config, workspace, token string, lo
 // header reads; streaming endpoints manage their own deadlines, so no
 // write timeout is set.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
-	s.loops.bind(ctx)
+	serveCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s.loops.bind(serveCtx)
 	srv := &http.Server{
 		Handler: s.mux,
 		// Surface listener failures and recovered panics on stderr:
@@ -96,17 +98,22 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		ErrorLog:          stdlog.New(os.Stderr, "vibe: ", stdlog.LstdFlags),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	shutdownDone := make(chan struct{})
 	go func() {
-		<-ctx.Done()
+		defer close(shutdownDone)
+		<-serveCtx.Done()
 		// Loops first: cmdServe closes the state database after Serve
 		// returns, so every dashboard-started engine must be cancelled
 		// and drained before the listener shuts down.
-		s.loops.stopAll(loopDrainTimeout)
+		s.loops.stopAll()
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shut)
 	}()
-	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+	err := srv.Serve(ln)
+	cancel()
+	<-shutdownDone
+	if err != nil && err != http.ErrServerClosed {
 		return fmt.Errorf("web: serve: %w", err)
 	}
 	return nil

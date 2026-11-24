@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -115,7 +116,7 @@ func TestLoopManagerDrainsOnStop(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		m.stopAll(5 * time.Second)
+		m.stopAll()
 	}()
 	select {
 	case <-done:
@@ -133,6 +134,64 @@ func TestLoopManagerDrainsOnStop(t *testing.T) {
 	}
 	if err := m.start("r3", block); err != errServerStopping {
 		t.Fatalf("start after stop: got %v, want stopping", err)
+	}
+}
+
+func TestServeDrainsLoopWhenListenerCloses(t *testing.T) {
+	db := testDB(t)
+	srv, _ := testServer(t, db)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ctx, ln) }()
+
+	release := make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	if err := srv.loops.start("r1", func(ctx context.Context) error {
+		close(started)
+		<-ctx.Done()
+		close(cancelled)
+		<-release
+		return ctx.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-served:
+		t.Fatalf("Serve returned while an engine loop was still active: %v", err)
+	case <-cancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("listener closure did not cancel the engine loop")
+	}
+	select {
+	case err := <-served:
+		t.Fatalf("Serve returned before the cancelled loop drained: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case err := <-served:
+		if err == nil {
+			t.Fatal("expected a listener close error")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Serve did not return after the loop drained")
 	}
 }
 

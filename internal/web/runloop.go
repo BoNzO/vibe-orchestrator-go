@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sync"
-	"time"
 )
 
 var (
@@ -16,16 +15,12 @@ var (
 	errServerStopping = errors.New("web: server is stopping")
 )
 
-// loopDrainTimeout bounds how long Serve waits for running loops before
-// shutting the HTTP server down. Loops check their context between
-// tasks, so a healthy one drains well within it.
-const loopDrainTimeout = 30 * time.Second
-
 // loopManager tracks engine loops started from the dashboard. Exactly
 // one invocation per run id may be in flight; stopAll cancels every loop
-// and blocks until all slots are released or the timeout fires.
+// and blocks until all slots are released.
 type loopManager struct {
 	mu      sync.Mutex
+	wg      sync.WaitGroup
 	base    context.Context
 	running map[string]context.CancelFunc
 	stop    bool
@@ -57,6 +52,7 @@ func (m *loopManager) start(id string, fn func(context.Context) error) error {
 	}
 	ctx, cancel := context.WithCancel(m.base)
 	m.running[id] = cancel
+	m.wg.Add(1)
 	m.mu.Unlock()
 	go func() {
 		defer cancel()
@@ -64,6 +60,7 @@ func (m *loopManager) start(id string, fn func(context.Context) error) error {
 			m.mu.Lock()
 			delete(m.running, id)
 			m.mu.Unlock()
+			m.wg.Done()
 		}()
 		_ = fn(ctx)
 	}()
@@ -87,10 +84,10 @@ func (m *loopManager) isRunning(id string) bool {
 	return ok
 }
 
-// stopAll cancels every loop and blocks until all slots are released or
-// the timeout fires. Serve calls it before shutting the listener down,
-// so callers never race a closed state database.
-func (m *loopManager) stopAll(timeout time.Duration) {
+// stopAll cancels every loop and blocks until all slots are released.
+// Serve calls it before returning, so callers never close the state
+// database while a dashboard engine is using it.
+func (m *loopManager) stopAll() {
 	m.mu.Lock()
 	m.stop = true
 	cancels := make([]context.CancelFunc, 0, len(m.running))
@@ -101,14 +98,5 @@ func (m *loopManager) stopAll(timeout time.Duration) {
 	for _, cancel := range cancels {
 		cancel()
 	}
-	deadline := time.Now().Add(timeout)
-	for {
-		m.mu.Lock()
-		n := len(m.running)
-		m.mu.Unlock()
-		if n == 0 || time.Now().After(deadline) {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	m.wg.Wait()
 }
