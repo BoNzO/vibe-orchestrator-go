@@ -3,7 +3,8 @@
 # floor is a ratchet: it may rise, never fall. Lowering it needs an ADR.
 #
 # Usage: scripts/coverage-ratchet [base-ref]
-#   base-ref   commit to compare against (default: $BASE_REF, then HEAD~1)
+#   base-ref   commit to compare against (default: $BASE_REF, then HEAD
+#              for a dirty floor, otherwise HEAD~1)
 #
 # Exits 0 when the floor is unchanged, raised, or there is no baseline
 # (first commit / shallow clone). Exits 1 when the floor decreases or the
@@ -15,7 +16,9 @@ FLOOR_FILE=".quality/coverage-floor"
 base="${1:-${BASE_REF:-}}"
 
 if [ -z "$base" ]; then
-	if git rev-parse HEAD~1 >/dev/null 2>&1; then
+	if git rev-parse HEAD >/dev/null 2>&1 && ! git diff --quiet HEAD -- "$FLOOR_FILE"; then
+		base="HEAD"
+	elif git rev-parse HEAD~1 >/dev/null 2>&1; then
 		base="HEAD~1"
 	fi
 fi

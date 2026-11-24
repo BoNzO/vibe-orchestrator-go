@@ -129,6 +129,14 @@ else
   ko "coverage profile missing"
 fi
 
+step "coverage floor ratchet"
+if ./scripts/coverage-ratchet >"$LOGDIR/ratchet.log" 2>&1; then
+  ok "coverage floor ratchet"
+else
+  ko "coverage floor ratchet"
+  cat "$LOGDIR/ratchet.log"
+fi
+
 step "gitleaks"
 if ! command -v gitleaks >/dev/null 2>&1; then
   ko "gitleaks missing: run make tools"

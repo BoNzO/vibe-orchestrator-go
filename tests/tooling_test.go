@@ -90,6 +90,13 @@ func TestCoverageRatchet(t *testing.T) {
 	run("add", ".")
 	run("commit", "-q", "-m", "floor 85")
 
+	// Before committing a lower floor, the local gate must compare with
+	// HEAD. HEAD~1 may contain the same lower value and hide the regression.
+	writeFloor("80")
+	if out, code := ratchet(""); code != 1 || !strings.Contains(out, "decreased") {
+		t.Fatalf("uncommitted decrease: code=%d out=%q", code, out)
+	}
+
 	// A decrease is the thing the ratchet exists to catch.
 	writeFloor("79")
 	if out, code := ratchet("HEAD"); code != 1 || !strings.Contains(out, "decreased") {
@@ -105,6 +112,82 @@ func TestCoverageRatchet(t *testing.T) {
 	writeFloor("seventy")
 	if out, code := ratchet("HEAD"); code != 1 || !strings.Contains(out, "not an integer") {
 		t.Fatalf("garbage floor: code=%d out=%q", code, out)
+	}
+}
+
+// The full local gate must enforce the floor against repository history,
+// not merely check that coverage is above the current (possibly lowered)
+// floor. A fake toolchain keeps this integration test hermetic and fast.
+func TestCheckRejectsLoweredCoverageFloor(t *testing.T) {
+	repo := t.TempDir()
+	for _, name := range []string{"check", "coverage-ratchet"} {
+		body, err := os.ReadFile(filepath.Join("..", "scripts", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(repo, "scripts", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, body, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	floor := filepath.Join(repo, ".quality", "coverage-floor")
+	if err := os.MkdirAll(filepath.Dir(floor), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(floor, []byte("85\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("config", "user.email", "test@example.invalid")
+	git("config", "user.name", "Test")
+	git("add", ".quality/coverage-floor")
+	git("commit", "-q", "-m", "floor 85")
+	if err := os.WriteFile(floor, []byte("79\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(repo, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goStub := `#!/bin/sh
+case "$1" in
+  env) printf '%s\n' "$VIBE_TEST_BIN" ;;
+  tool) printf 'total: (statements) 80.4%%\n' ;;
+  test)
+    for arg do
+      case "$arg" in -coverprofile=*) printf 'mode: set\n' > "${arg#*=}" ;; esac
+    done ;;
+esac
+exit 0
+`
+	for name, body := range map[string]string{
+		"go":    goStub,
+		"gofmt": "#!/bin/sh\nexit 0\n", "node": "#!/bin/sh\nexit 0\n",
+		"golangci-lint": "#!/bin/sh\nexit 0\n", "staticcheck": "#!/bin/sh\nexit 0\n",
+		"deadcode": "#!/bin/sh\nexit 0\n", "gitleaks": "#!/bin/sh\nexit 0\n",
+		"govulncheck": "#!/bin/sh\nexit 0\n",
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(filepath.Join(repo, "scripts", "check"))
+	cmd.Dir = repo
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "VIBE_TEST_BIN="+bin)
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "coverage floor decreased") {
+		t.Fatalf("local gate accepted a lowered floor: err=%v\n%s", err, out)
 	}
 }
 

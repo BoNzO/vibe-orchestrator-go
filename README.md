@@ -73,10 +73,10 @@ blocks while it still contains placeholders.
 
 `make check` is mandatory, not advisory: format, build, vet,
 `golangci-lint`, `staticcheck`, `deadcode`, docs contract, dashboard UI,
-`go test -race`, `gitleaks` and `govulncheck`. A missing tool fails the
+`go test -race`, the coverage floor ratchet, `gitleaks` and `govulncheck`. A missing tool fails the
 gate instead of being skipped; `make tools` installs the exact pinned
 versions, and CI runs the same script. The quality contract lives in
-[docs/en/INVARIANTS.md](docs/en/INVARIANTS.md) (twelve invariants, each
+[docs/en/INVARIANTS.md](docs/en/INVARIANTS.md) (19 invariants, each
 pinned by tests), [docs/en/ACCEPTED-RISKS.md](docs/en/ACCEPTED-RISKS.md)
 (closed tradeoffs, not bugs) and
 [docs/en/SMOKE.md](docs/en/SMOKE.md) (the manual real-agent check the
