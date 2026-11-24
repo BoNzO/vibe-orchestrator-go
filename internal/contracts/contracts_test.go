@@ -338,6 +338,7 @@ func TestLoadConfigRejects(t *testing.T) {
 		"missing gate cmd":   mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: []"),
 		"gate without check": mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\"]"),
 		"gate via extra arg": mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"true\", \"./scripts/check\"]"),
+		"gate fast mode":     mutate("quality_gate_command: [\"./scripts/check\"]", "quality_gate_command: [\"./scripts/check\", \"--fast\"]"),
 		"gate disabled":      mutate("require_quality_gate: true", "require_quality_gate: false"),
 		"auth disabled":      mutate("require_auth_for_mutations: true", "require_auth_for_mutations: false"),
 		"empty env allow":    mutate("env_allowlist: [\"PATH\", \"HOME\", \"TMPDIR\", \"LANG\", \"OPENCODE_*\"]", "env_allowlist: []"),

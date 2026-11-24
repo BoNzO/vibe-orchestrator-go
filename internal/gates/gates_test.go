@@ -27,12 +27,12 @@ func TestValidateGateCommand(t *testing.T) {
 
 func TestValidateMandatoryGateCommand(t *testing.T) {
 	t.Parallel()
-	for _, cmd := range [][]string{{"./scripts/check"}, {"scripts/check", "--fast"}} {
+	for _, cmd := range [][]string{{"./scripts/check"}, {"scripts/check"}} {
 		if err := gates.ValidateMandatoryGateCommand(cmd); err != nil {
 			t.Fatalf("valid mandatory gate rejected: %v", err)
 		}
 	}
-	for _, cmd := range [][]string{nil, {"go", "version"}, {"sh", "-c", "./scripts/check"}} {
+	for _, cmd := range [][]string{nil, {"go", "version"}, {"sh", "-c", "./scripts/check"}, {"./scripts/check", "--fast"}, {"./scripts/check", "unexpected"}} {
 		if err := gates.ValidateMandatoryGateCommand(cmd); err == nil {
 			t.Fatalf("accepted bypass: %q", cmd)
 		}

@@ -305,7 +305,7 @@ func TestLoopBlocksWhenFinalGateFails(t *testing.T) {
 	workDir := initTaskRepo(t)
 	db, ctx := setupEngineRun(t, "verifying", "approved")
 	cfg := loopCfg("run-1", t.TempDir(), workDir)
-	cfg.GateCommand = []string{"./scripts/check", "fail"}
+	cfg.Env = append(cfg.Env, "VIBE_TEST_GATE_MODE=fail")
 	out, err := orchestrator.Loop(ctx, db, &queueStub{}, cfg)
 	if err != nil {
 		t.Fatalf("loop: %v", err)

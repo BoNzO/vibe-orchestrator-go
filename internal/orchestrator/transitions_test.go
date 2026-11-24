@@ -274,22 +274,22 @@ func TestApplyRunCompletion(t *testing.T) {
 	t.Parallel()
 	requireSh(t)
 	ctx := context.Background()
-	finalGate := func(t *testing.T, args ...string) orchestrator.FinalGate {
+	finalGate := func(t *testing.T, mode string) orchestrator.FinalGate {
 		t.Helper()
 		workDir := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(workDir, "scripts"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(workDir, "scripts", "check"), []byte("#!/bin/sh\n[ \"$1\" = fail ] && exit 1\nexit 0\n"), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(workDir, "scripts", "check"), []byte("#!/bin/sh\n[ \"${VIBE_TEST_GATE_MODE:-}\" = fail ] && exit 1\nexit 0\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		return orchestrator.FinalGate{
-			Command: append([]string{"./scripts/check"}, args...), WorkDir: workDir, Env: []string{"PATH=" + os.Getenv("PATH")},
+			Command: []string{"./scripts/check"}, WorkDir: workDir, Env: []string{"PATH=" + os.Getenv("PATH"), "VIBE_TEST_GATE_MODE=" + mode},
 		}
 	}
 	t.Run("nonmandatory command rejected", func(t *testing.T) {
 		t.Parallel()
-		gate := finalGate(t)
+		gate := finalGate(t, "")
 		gate.Command = []string{"go", "version"}
 		if err := orchestrator.ApplyRunCompletion(ctx, plannerDB(t), "run-1", gate, "owner", "corr"); err == nil || !strings.Contains(err.Error(), "mandatory gate") {
 			t.Fatalf("expected mandatory gate rejection, got %v", err)
@@ -313,7 +313,7 @@ func TestApplyRunCompletion(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", finalGate(t), "owner", "corr"); err != nil {
+		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", finalGate(t, ""), "owner", "corr"); err != nil {
 			t.Fatalf("completion failed: %v", err)
 		}
 		run, err := db.GetRun(ctx, db, "run-1")
@@ -343,7 +343,7 @@ func TestApplyRunCompletion(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", finalGate(t), "owner", "corr"); err == nil {
+		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", finalGate(t, ""), "owner", "corr"); err == nil {
 			t.Fatal("expected refusal with open tasks")
 		}
 	})
@@ -397,7 +397,7 @@ func TestApplyRunCompletion(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", finalGate(t), "owner", "corr"); err != nil {
+		if err := orchestrator.ApplyRunCompletion(ctx, db, "run-1", finalGate(t, ""), "owner", "corr"); err != nil {
 			t.Fatalf("active plan should be completable: %v", err)
 		}
 	})

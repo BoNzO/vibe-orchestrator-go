@@ -81,8 +81,8 @@ func ValidateMandatoryGateCommand(cmd []string) error {
 	if err := ValidateGateCommand(cmd); err != nil {
 		return err
 	}
-	if cmd[0] != "./scripts/check" && cmd[0] != "scripts/check" {
-		return fmt.Errorf("gates: mandatory gate must execute scripts/check")
+	if len(cmd) != 1 || (cmd[0] != "./scripts/check" && cmd[0] != "scripts/check") {
+		return fmt.Errorf("gates: mandatory gate must execute scripts/check without arguments")
 	}
 	return nil
 }

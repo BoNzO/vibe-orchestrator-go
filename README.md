@@ -4,7 +4,7 @@ Go project boilerplate for AI-assisted development with OpenCode.
 Opinionated defaults: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 hermetic tests, bilingual docs (EN/IT).
 
-[Italiano](README.it.md) · Last updated: 2026-11-22
+[Italiano](README.it.md) · Last updated: 2026-11-24
 
 ## Vibe Development Platform — design PRD
 

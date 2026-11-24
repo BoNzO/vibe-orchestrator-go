@@ -64,7 +64,7 @@ func initTaskRepo(t *testing.T) string {
 	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	check := "#!/bin/sh\ncase \"$1\" in\n fail) exit 1;;\n touch) touch postgate.txt;;\n rewrite) printf 'rewritten\\n' > y.txt;;\nesac\nexit 0\n"
+	check := "#!/bin/sh\ncase \"${VIBE_TEST_GATE_MODE:-}\" in\n fail) exit 1;;\n touch) touch postgate.txt;;\n rewrite) printf 'rewritten\\n' > y.txt;;\nesac\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(dir, "scripts", "check"), []byte(check), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestExecuteTaskAttemptReworkPaths(t *testing.T) {
 		"failing gate": {
 			text: `{"schema_version":1,"task_id":"t1","summary":"x","changed_files":["y.txt"],"tests_claimed":[],"open_issues":[],"session_id":"s"}`,
 			env:  []string{"FAKECLI_MODE=write", "FAKECLI_TASK=t1"},
-			gate: []string{"./scripts/check", "fail"},
+			gate: []string{"./scripts/check"},
 		},
 	}
 	for name, c := range cases {
@@ -332,6 +332,7 @@ func TestExecuteTaskAttemptReworkPaths(t *testing.T) {
 		req.Env = env
 		if c.gate != nil {
 			req.GateCommand = c.gate
+			req.Env = append(req.Env, "VIBE_TEST_GATE_MODE=fail")
 		}
 		res, err := orchestrator.ExecuteTaskAttempt(ctx, db, opencode.FuncRunner(opencode.Run), req)
 		if err != nil {
@@ -414,7 +415,7 @@ func TestExecuteTaskAttemptHonorsRetryBudget(t *testing.T) {
 	})
 	failReq := func() orchestrator.TaskAttemptRequest {
 		r := devReq(t.TempDir(), workDir, "stub")
-		r.GateCommand = []string{"./scripts/check", "fail"}
+		r.Env = append(r.Env, "VIBE_TEST_GATE_MODE=fail")
 		return r
 	}
 	res, err := orchestrator.ExecuteTaskAttempt(ctx, db, runner, failReq())
@@ -517,7 +518,7 @@ func TestExecuteTaskAttemptPostGateRevalidation(t *testing.T) {
 	setupDevRun(t, db, devTask(), "ready")
 	runner := opencode.FuncRunner(opencode.Run)
 	req := devReq(t.TempDir(), workDir, buildFakeCLI(t))
-	req.GateCommand = []string{"./scripts/check", "touch"}
+	req.Env = append(req.Env, "VIBE_TEST_GATE_MODE=touch")
 	res, err := orchestrator.ExecuteTaskAttempt(ctx, db, runner, req)
 	if err != nil {
 		t.Fatal(err)
@@ -540,7 +541,7 @@ func TestExecuteTaskAttemptRejectsGateRewriteOfExpectedFile(t *testing.T) {
 	workDir := initTaskRepo(t)
 	setupDevRun(t, db, devTask(), "ready")
 	req := devReq(t.TempDir(), workDir, buildFakeCLI(t))
-	req.GateCommand = []string{"./scripts/check", "rewrite"}
+	req.Env = append(req.Env, "VIBE_TEST_GATE_MODE=rewrite")
 	res, err := orchestrator.ExecuteTaskAttempt(context.Background(), db, opencode.FuncRunner(opencode.Run), req)
 	if err != nil || res.TaskStatus != orchestrator.TaskRework {
 		t.Fatalf("gate rewrite of claimed path must fail: %+v %v", res, err)

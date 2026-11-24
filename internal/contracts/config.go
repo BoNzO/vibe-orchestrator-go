@@ -243,7 +243,7 @@ func (c Config) Validate() error {
 	if len(c.Execution.QualityGateCommand) == 0 {
 		add("execution.quality_gate_command", "required: the mandatory gate command")
 	} else if !hasScriptsCheck(c.Execution.QualityGateCommand) {
-		add("execution.quality_gate_command", "must include ./scripts/check, the mandatory gate")
+		add("execution.quality_gate_command", "must be ./scripts/check without arguments, the mandatory gate")
 	}
 	if !c.Web.RequireAuthForMutations {
 		add("web.require_auth_for_mutations", "authentication for mutating API calls is mandatory in v1")
@@ -269,7 +269,7 @@ func (c Config) Validate() error {
 // hasScriptsCheck requires the mandatory gate as the command itself:
 // an extra argument mentioning ./scripts/check must not satisfy it.
 func hasScriptsCheck(cmd []string) bool {
-	if len(cmd) == 0 {
+	if len(cmd) != 1 {
 		return false
 	}
 	return cmd[0] == "./scripts/check" || cmd[0] == "scripts/check"
