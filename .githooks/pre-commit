@@ -8,4 +8,7 @@ if git rev-parse --verify HEAD >/dev/null 2>&1 \
   echo "pre-commit: identical index and HEAD, gate skipped."
   exit 0
 fi
+# Git may pass a relative index path to hooks. Nested temporary Git repos in
+# the full gate must use their own indexes, including linked worktrees.
+unset GIT_INDEX_FILE
 ./scripts/check

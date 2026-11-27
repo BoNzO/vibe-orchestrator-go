@@ -16,6 +16,7 @@ import (
 // against the workspace; schemas are the agent-readable files the CLI
 // materializes from the embedded contracts.
 type LoopConfig struct {
+	Offline         *OfflineExecution
 	RunID           string
 	RunDir          string
 	WorkspaceRoot   string
@@ -72,10 +73,13 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 	if cfg.RunID == "" {
 		return out, fmt.Errorf("orchestrator: run id is required")
 	}
-	if cfg.Executable == "" || cfg.DeveloperAgent == "" || cfg.ArchitectAgent == "" {
+	if cfg.Offline == nil && (cfg.Executable == "" || cfg.DeveloperAgent == "" || cfg.ArchitectAgent == "") {
 		return out, fmt.Errorf("orchestrator: opencode executable and X/Y agents are required")
 	}
-	if cfg.ReviewerEnabled && cfg.ReviewerAgent == "" {
+	if cfg.Offline != nil && cfg.Offline.Pipeline == nil {
+		return out, fmt.Errorf("orchestrator: missing trusted offline pipeline")
+	}
+	if cfg.Offline == nil && cfg.ReviewerEnabled && cfg.ReviewerAgent == "" {
 		return out, fmt.Errorf("orchestrator: reviewer enabled but no reviewer agent named")
 	}
 	if cfg.MaxAttempts < 1 {
@@ -123,6 +127,9 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 		out.ApprovalPending = RunStatus(run.Status) == RunAwaitingHuman
 		return out, nil
 	case RunVerifying:
+		if cfg.Offline != nil {
+			return out, fmt.Errorf("orchestrator: isolated final gate requires M2")
+		}
 		// A crash between verification and completion leaves a
 		// verifying run behind: re-attempt the final gate instead of
 		// stranding it, since resume refuses verifying runs.
@@ -194,6 +201,16 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 	if err != nil {
 		return false, err
 	}
+	if cfg.Offline != nil {
+		for _, task := range tasks {
+			if task.PlanVersionID == run.PlanVersionID && task.Status == string(TaskRunning) {
+				if err := recoverOfflineTask(ctx, db, cfg, task); err != nil {
+					return false, err
+				}
+				return stopOfflineReview(out)
+			}
+		}
+	}
 	statuses := map[string]TaskStatus{}
 	for _, t := range tasks {
 		statuses[t.ID] = TaskStatus(t.Status)
@@ -233,11 +250,20 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 			if att.Status != "succeeded" {
 				return stopBlocked(ctx, db, cfg, "task "+t.ID+" verifying with "+att.Status+" attempt", out)
 			}
+			if cfg.Offline != nil {
+				if err := recoverOfflineTask(ctx, db, cfg, t); err != nil {
+					return false, err
+				}
+				return stopOfflineReview(out)
+			}
 			return reviewStep(ctx, db, runner, cfg, t.ID, att.ID, out)
 		}
 	}
 	eligible := Eligible(nodes, deps, satisfied)
 	if len(eligible) == 0 {
+		if cfg.Offline != nil {
+			return stopOfflineReview(out)
+		}
 		return finishOrBlock(ctx, db, cfg, out)
 	}
 	// A task waiting for a skip decision must not start: the engine would
@@ -315,6 +341,12 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 		return false, fmt.Errorf("orchestrator: task %s is %s, scheduler error", next.ID, stored.Status)
 	}
 
+	if cfg.Offline != nil {
+		if err := executeOfflineTask(ctx, db, cfg, next.ID); err != nil {
+			return false, err
+		}
+		return stopOfflineReview(out)
+	}
 	attempt, err := ExecuteTaskAttempt(ctx, db, runner, TaskAttemptRequest{
 		RunID: cfg.RunID, TaskID: next.ID, RunDir: cfg.RunDir,
 		WorkspaceRoot: cfg.WorkspaceRoot, WorkDir: cfg.WorkDir,

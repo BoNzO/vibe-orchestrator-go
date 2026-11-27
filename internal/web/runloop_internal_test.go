@@ -46,6 +46,7 @@ func testServer(t *testing.T, db *storage.DB) (*Server, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	srv.legacyTest = true
 	return srv, ws
 }
 

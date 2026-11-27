@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -89,7 +90,7 @@ func startServer(t *testing.T, db *storage.DB, token string) string {
 
 func startServerAt(t *testing.T, db *storage.DB, token, workspace string) string {
 	t.Helper()
-	srv, err := web.NewServer(db, testConfig(), workspace, token, nil)
+	srv, err := web.NewServerLegacyForTest(db, testConfig(), workspace, token, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +102,40 @@ func startServerAt(t *testing.T, db *storage.DB, token, workspace string) string
 	t.Cleanup(cancel)
 	go func() { _ = srv.Serve(ctx, ln) }()
 	return "http://" + ln.Addr().String()
+}
+
+func TestWebRejectsUnisolatedAgentEntrypoints(t *testing.T) {
+	ws := t.TempDir()
+	db := seedDB(t)
+	srv, err := web.NewServer(db, testConfig(), ws, testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() { _ = srv.Serve(ctx, ln) }()
+	base := "http://" + ln.Addr().String()
+	for _, tc := range []struct {
+		path string
+		body map[string]string
+	}{
+		{"/api/v1/runs", map[string]string{"run_id": "r", "prd_markdown": "# PRD"}},
+		{"/api/v1/runs/r1/run", nil},
+		{"/api/v1/runs/r1/resume", map[string]string{"actor": "owner"}},
+		{"/api/v1/prd/convert", map[string]string{"prd_markdown": "# PRD"}},
+	} {
+		code, body := do(t, "POST", base+tc.path, testToken, "", tc.body)
+		if code != http.StatusServiceUnavailable || !strings.Contains(string(body), "isolation unavailable") {
+			t.Fatalf("route %s: %d %s", tc.path, code, body)
+		}
+	}
+	if _, err := db.GetRun(context.Background(), db, "r"); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("rejected planner mutated durable state: %v", err)
+	}
 }
 
 func TestCreateRunRejectsUnsafeID(t *testing.T) {
@@ -525,7 +560,7 @@ func TestCreateRunRejectsEmptyPRDAndBrokenCLI(t *testing.T) {
 	}
 	broken := testConfig()
 	broken.OpenCode.Executable = "definitely-not-a-binary"
-	srv, err := web.NewServer(seedDB(t), broken, workspace, testToken, nil)
+	srv, err := web.NewServerLegacyForTest(seedDB(t), broken, workspace, testToken, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,7 +626,7 @@ func TestDoctorEndpoint(t *testing.T) {
 	}
 	cfg := testConfig()
 	cfg.OpenCode.Executable = stub
-	srv, err := web.NewServer(seedDB(t), cfg, workspace, testToken, nil)
+	srv, err := web.NewServerLegacyForTest(seedDB(t), cfg, workspace, testToken, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -707,7 +742,7 @@ func convertConfig(fake string) contracts.Config {
 
 func startConvertServer(t *testing.T, cfg contracts.Config, workspace string) string {
 	t.Helper()
-	srv, err := web.NewServer(seedDB(t), cfg, workspace, testToken, nil)
+	srv, err := web.NewServerLegacyForTest(seedDB(t), cfg, workspace, testToken, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

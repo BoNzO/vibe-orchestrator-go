@@ -1,0 +1,355 @@
+package podmanruntime_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/enginebridge"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/sqlitejournal"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
+)
+
+type testLedger struct{ expected map[string]string }
+
+func (l *testLedger) ExpectEffect(_ context.Context, _, kind, resource, expected string) error {
+	if l.expected == nil {
+		l.expected = make(map[string]string)
+	}
+	key := kind + ":" + resource
+	if old, ok := l.expected[key]; ok && old != expected {
+		return errors.New("expected identity changed")
+	}
+	l.expected[key] = expected
+	return nil
+}
+func (l *testLedger) ObserveEffect(_ context.Context, _, kind, resource, identity string) error {
+	if l.expected[kind+":"+resource] == "" || identity == "" {
+		return errors.New("effect observed before expectation")
+	}
+	return nil
+}
+func (l *testLedger) QuarantineEffect(context.Context, string, string) error { return nil }
+
+func launchFixture(t *testing.T, r *podmanruntime.Runtime, image string) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease) {
+	t.Helper()
+	return launchFixtureAt(t, r, image, t.TempDir())
+}
+
+func launchFixtureAt(t *testing.T, r *podmanruntime.Runtime, image, dir string) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(root, "source")
+	stage := filepath.Join(root, "stage")
+	for _, p := range []string{src, stage, filepath.Join(stage, ".outputs")} {
+		if err := os.Mkdir(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-C", src}, args...)...)
+		b, e := c.CombinedOutput()
+		if e != nil {
+			t.Fatalf("git: %v %s", e, b)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	git("init", "-q")
+	git("config", "user.name", "Fixture")
+	git("config", "user.email", "fixture@example.invalid")
+	write(t, filepath.Join(src, "app.txt"), "baseline\n")
+	git("add", "app.txt")
+	git("commit", "-qm", "baseline")
+	lease, err := workspace.Acquire(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := lease.Release(); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx := context.Background()
+	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run", "created", "hash", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	i, err := db.PrepareExecutionIntent(ctx, "intent", "run", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline := git("rev-parse", "HEAD")
+	ref, err := workspace.ExpectedCheckpointRef("run", "intent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := sqlitejournal.Journal{DB: db}
+	if err := j.ExpectEffect(ctx, i.ID, "checkpoint", ref, baseline); err != nil {
+		t.Fatal(err)
+	}
+	cp, err := workspace.CreateCheckpoint(ctx, lease, "run", "intent", baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := j.ObserveEffect(ctx, i.ID, "checkpoint", ref, cp.Commit); err != nil {
+		t.Fatal(err)
+	}
+	i, err = db.RecordIntentCheckpoint(ctx, i.ID, i.Revision, cp.Ref, cp.Commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = db.AuthorizeExecutionIntent(ctx, i.ID, i.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := podmanruntime.NewOfflineLauncher(r, j, stage, image, workspace.BaselineLimits{MaxFiles: 10, MaxFileBytes: 1024, MaxTotalBytes: 10240})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l, recovery.Intent{ID: i.ID, RunID: i.RunID, Workspace: i.Workspace, Phase: i.Phase, Revision: i.Revision, CheckpointRef: i.CheckpointRef, CheckpointCommit: i.CheckpointCommit}, lease
+}
+
+func launchConfig() opencode.RunConfig {
+	return opencode.RunConfig{Agent: "build", Model: "offline/fixture", Message: "synthetic", Timeout: 10 * time.Second, MaxOutputBytes: 4096}
+}
+
+func fakeLauncher(t *testing.T) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease, string) {
+	t.Helper()
+	d := t.TempDir()
+	bin := filepath.Join(d, "podman")
+	script := `#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+shift 2
+printf '%s\n' "$*" >> calls
+case "$1" in
+info) echo true ;;
+ps) if [ -e created ]; then echo ` + id + `; fi ;;
+create) touch create-entered; if [ -e delay-create ]; then sleep 5; fi; touch created; echo ` + id + ` ;;
+container) if [ -e exited ]; then cat stopped; else cat created-state; fi ;;
+start) touch exited; if [ -e fail ]; then exit 42; fi; if [ -e malformed ]; then echo bad; fi; if [ -e mixed ]; then printf '%s\n' '{"type":"text","sessionID":"other","part":{"text":"x"}}'; fi; if [ -e overflow ]; then head -c 8192 /dev/zero; fi; printf '%s\n' '{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}' ;;
+inspect) if [ -e badexit ]; then echo 1; else echo 0; fi ;;
+*) exit 9 ;;
+esac
+`
+	write(t, bin, script)
+	if err := os.Chmod(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	r, err := podmanruntime.New(bin, "dedicated", 15*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, i, lease := launchFixture(t, r, "sha256:"+id)
+	for _, s := range []string{"created", "exited"} {
+		obj := []any{map[string]any{"Id": id, "Image": id, "Mounts": []any{map[string]any{"Type": "bind", "Source": l.StagePath(i.ID), "Destination": "/workspace", "RW": true}}, "Pod": "", "State": map[string]any{"Status": s, "Running": false, "Paused": false, "Restarting": false, "Pid": 0}, "Config": map[string]any{"Labels": map[string]string{"io.vibe.managed": "1", "io.vibe.intent": i.ID, "io.vibe.run": i.RunID, "io.vibe.workspace": i.Workspace, "io.vibe.stage": l.StagePath(i.ID)}}, "HostConfig": map[string]any{"NetworkMode": "none", "ReadonlyRootfs": true, "Privileged": false, "RestartPolicy": map[string]string{"Name": "no"}}}}
+		b, e := json.Marshal(obj)
+		if e != nil {
+			t.Fatal(e)
+		}
+		name := "created-state"
+		if s == "exited" {
+			name = "stopped"
+		}
+		write(t, filepath.Join(d, name), string(b))
+	}
+	return l, i, lease, d
+}
+
+func TestOfflineLauncher(t *testing.T) {
+	l, i, lease, d := fakeLauncher(t)
+	var launch enginebridge.Launcher = l.Launch
+	out, err := launch(context.Background(), i, lease, launchConfig())
+	if err != nil || out.SessionID != "fixture" || len(out.OutputHash) != 64 {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	outputPath := l.OutputPath(i.ID)
+	if strings.HasPrefix(outputPath, l.StagePath(i.ID)+string(filepath.Separator)) {
+		t.Fatal("trusted output stored inside agent mount")
+	}
+	output, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(output)
+	if hex.EncodeToString(digest[:]) != out.OutputHash {
+		t.Fatal("durable output differs from launch hash")
+	}
+	db, err := storage.Open(filepath.Join(filepath.Dir(i.Workspace), "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	effects, err := db.ListExecutionEffects(context.Background(), i.ID)
+	if err != nil || len(effects) != 6 || effects[0].Kind != "checkpoint" || effects[1].Kind != "container" || effects[1].Identity != id || effects[2].Kind != "output" || effects[2].Identity != out.OutputHash || effects[3].Kind != "runtime" || effects[3].State != "observed" || effects[3].Identity != id || effects[4].Kind != "runtime" || effects[4].State != "observed" || effects[4].Resource != "start:"+id || effects[4].Identity != id || effects[5].Kind != "staging" || effects[5].Identity != i.CheckpointCommit {
+		t.Fatalf("durable effect identities: %+v %v", effects, err)
+	}
+	b, err := os.ReadFile(filepath.Join(l.StagePath(i.ID), "app.txt"))
+	if err != nil || string(b) != "baseline\n" {
+		t.Fatal(err, string(b))
+	}
+	if _, err := os.Stat(filepath.Join(l.StagePath(i.ID), ".git")); !os.IsNotExist(err) {
+		t.Fatal("Git metadata present")
+	}
+	calls, err := os.ReadFile(filepath.Join(d, "calls"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--network=none", "--pull=never", "--restart=no", "--read-only", "--http-proxy=false", "--image-volume=ignore", "--cap-drop=ALL", "--timeout=10", "start --attach " + id} {
+		if !strings.Contains(string(calls), flag) {
+			t.Fatal(flag)
+		}
+	}
+	if _, err := launch(context.Background(), i, lease, launchConfig()); err == nil {
+		t.Fatal("replay allowed")
+	}
+}
+
+func TestOfflineLauncherRejectsQuarantineBeforeStage(t *testing.T) {
+	l, i, lease, d := fakeLauncher(t)
+	db, err := storage.Open(filepath.Join(filepath.Dir(i.Workspace), "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.QuarantineExecution(context.Background(), i.ID, "uncertain_remote_create"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Launch(context.Background(), i, lease, launchConfig()); err == nil {
+		t.Fatal("launch admitted under persistent quarantine")
+	}
+	if _, err := os.Lstat(l.StagePath(i.ID)); !os.IsNotExist(err) {
+		t.Fatalf("stage created under quarantine: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(d, "created")); !os.IsNotExist(err) {
+		t.Fatalf("container created under quarantine: %v", err)
+	}
+}
+
+func TestOfflineLauncherRemoteCreateCancellationQuarantines(t *testing.T) {
+	l, i, lease, d := fakeLauncher(t)
+	write(t, filepath.Join(d, "delay-create"), "1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := l.Launch(ctx, i, lease, launchConfig())
+		done <- err
+	}()
+	deadline := time.After(30 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(d, "create-entered")); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("launcher returned before remote create: %v", err)
+		case <-deadline:
+			t.Fatal("remote create not reached")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("delayed remote create accepted")
+	}
+	db, err := storage.Open(filepath.Join(filepath.Dir(i.Workspace), "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	incidents, err := db.UnresolvedExecutionIncidents(context.Background())
+	if err != nil || len(incidents) != 1 || incidents[0].IntentID != i.ID {
+		t.Fatalf("uncertain remote effect not quarantined: %+v %v", incidents, err)
+	}
+	if _, err := db.PrepareExecutionIntent(context.Background(), "next", "run", i.Workspace); !errors.Is(err, storage.ErrExecutionQuarantined) {
+		t.Fatalf("new admission after uncertain create: %v", err)
+	}
+}
+
+func TestOfflineLauncherFailures(t *testing.T) {
+	for _, scenario := range []string{"fail", "malformed", "mixed", "overflow", "badexit", "unauthorized", "environment", "checkpoint", "output-limit"} {
+		t.Run(scenario, func(t *testing.T) {
+			l, i, lease, d := fakeLauncher(t)
+			cfg := launchConfig()
+			switch scenario {
+			case "unauthorized":
+				i.Phase = "prepared"
+			case "environment":
+				cfg.Env = []string{"SECRET=synthetic"}
+			case "checkpoint":
+				i.CheckpointRef = "wrong"
+			case "output-limit":
+				cfg.MaxOutputBytes = -1
+			default:
+				write(t, filepath.Join(d, scenario), "")
+			}
+			out, err := l.Launch(context.Background(), i, lease, cfg)
+			if err == nil || out.SessionID != "" {
+				t.Fatalf("out=%+v err=%v", out, err)
+			}
+		})
+	}
+}
+
+func TestOfflineLauncherConfiguration(t *testing.T) {
+	r, err := podmanruntime.New("/bin/false", "dedicated", 15*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := podmanruntime.NewOfflineLauncher(r, &testLedger{}, t.TempDir(), "alpine:latest", workspace.BaselineLimits{}); err == nil {
+		t.Fatal("mutable image accepted")
+	}
+}
+
+func TestOfflineLauncherRejectsUnexpectedMount(t *testing.T) {
+	l, i, lease, d := fakeLauncher(t)
+	p := filepath.Join(d, "created-state")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, p, strings.Replace(string(b), `"Destination":"/workspace"`, `"Destination":"/unsafe"`, 1))
+	if _, err := l.Launch(context.Background(), i, lease, launchConfig()); err == nil {
+		t.Fatal("unexpected mount accepted")
+	}
+	b, err = os.ReadFile(filepath.Join(d, "calls"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "start --attach") {
+		t.Fatal("started unsafe container")
+	}
+}

@@ -35,16 +35,17 @@ const MaxBodyBytes = 8 << 20
 // Server is the configured HTTP dashboard. Use NewServer, then Serve on
 // a loopback listener (the CLI builds it from validated config).
 type Server struct {
-	db        *storage.DB
-	cfg       contracts.Config
-	workspace string
-	token     string
-	env       []string
-	schemas   map[string]string
-	mux       *http.ServeMux
-	log       *logging.Logger
-	loops     *loopManager
-	jobs      *prdJobs
+	db         *storage.DB
+	cfg        contracts.Config
+	workspace  string
+	token      string
+	env        []string
+	schemas    map[string]string
+	mux        *http.ServeMux
+	log        *logging.Logger
+	loops      *loopManager
+	jobs       *prdJobs
+	legacyTest bool
 	// runLoop executes one run to completion. It is a field (defaulting
 	// to executeLoop) so tests can substitute a blocking stub; the
 	// production path always runs the real orchestrator.

@@ -43,7 +43,17 @@ func ExampleConfig() []byte {
 // Run dispatches argv and returns the process exit code. stdio is
 // injected so tests capture output without subprocesses.
 func Run(args []string, stdout, stderr io.Writer) int {
-	c := &command{out: stdout, err: stderr}
+	if needsIsolatedAgent(args) {
+		fmt.Fprintln(stderr, "vibe: isolation unavailable: agent execution requires the admitted container path")
+		return ExitError
+	}
+	return runLegacy(args, stdout, stderr, false)
+}
+
+// The legacy dispatcher is reachable only within this package. Product
+// entrypoints use Run; test fixtures can exercise old behavior separately.
+func runLegacy(args []string, stdout, stderr io.Writer, legacyTest bool) int {
+	c := &command{out: stdout, err: stderr, legacyTest: legacyTest}
 	if len(args) == 0 {
 		c.usage()
 		return ExitError
@@ -64,6 +74,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return c.cmdPRD(rest)
 	case "run":
 		return c.cmdRunLoop(rest)
+	case "offline":
+		return c.cmdOffline(rest)
 	case "status":
 		return c.cmdStatus(rest)
 	case "tasks":
@@ -101,9 +113,36 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
+func needsIsolatedAgent(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if len(args) == 2 && (args[1] == "-h" || args[1] == "--help") {
+		return false
+	}
+	if len(args) == 3 && args[0] == "prd" && (args[2] == "-h" || args[2] == "--help") {
+		return false
+	}
+	switch args[0] {
+	case "plan", "run", "resume", "recover":
+		return true
+	case "prd":
+		if len(args) < 2 {
+			return false
+		}
+		if args[1] == "convert" {
+			return true
+		}
+	}
+	return false
+}
+
 type command struct {
-	out io.Writer
-	err io.Writer
+	offlineContext    context.Context // test-injected transition observer; not a product flag
+	offlineDomainRoot string          // injected only by package tests; no product flag or environment override
+	out               io.Writer
+	err               io.Writer
+	legacyTest        bool
 }
 
 func (c *command) usage() {
@@ -119,6 +158,10 @@ Commands:
   prd check --prd F [--suggest]   validate PRD requirement IDs before planning
   prd convert --prd F [--out F]   rewrite an unoptimized PRD into the platform format
   run     --run ID     drive the serial loop to completion
+  offline run-plan      schedule an owner-approved deterministic plan in the isolated M1 pipeline
+  offline execute       retired: use the authorized run-plan/resume lifecycle
+  offline resume        recover an authorized offline run without overriding scope or invocation
+  offline recover-result   verify a settled offline attempt after controller restart
   status  --run ID     run summary (tasks, approvals, budget)
   tasks   --run ID     list tasks of the active plan
   logs    --run ID     show the audit event trail

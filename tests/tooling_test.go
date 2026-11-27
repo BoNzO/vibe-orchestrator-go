@@ -497,7 +497,7 @@ func TestNewProject(t *testing.T) {
 		return dir
 	}
 
-	t.Run("PRD without IDs gets architect advice", func(t *testing.T) {
+	t.Run("PRD without IDs cannot launch unisolated advice", func(t *testing.T) {
 		calls := isolateCalls(t)
 		cwd := t.TempDir()
 		src := prdWithoutIDs(t, cwd)
@@ -506,12 +506,11 @@ func TestNewProject(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("new-project exit=%d:\n%s", code, out)
 		}
-		if !strings.Contains(out, "--- suggested requirements (opencode/alpha) ---") ||
-			!strings.Contains(out, "| FR-01 | P0 |") {
-			t.Fatalf("new-project: missing-ID PRD must print architect advice:\n%s", out)
+		if !strings.Contains(out, "isolation unavailable") || strings.Contains(out, "--- suggested requirements") {
+			t.Fatalf("new-project: unisolated advice must fail closed:\n%s", out)
 		}
-		if len(stubRuns(t, calls)) != 1 {
-			t.Fatalf("new-project: advice must cost exactly one model call:\n%s", out)
+		if len(stubRuns(t, calls)) != 0 {
+			t.Fatalf("new-project: host model call escaped isolation gate:\n%s", out)
 		}
 		if !strings.Contains(out, "write the requirements in prd.md") {
 			t.Fatalf("new-project: must point at the fix before the plan command:\n%s", out)
@@ -697,7 +696,8 @@ func TestNewProject(t *testing.T) {
 		}
 	})
 
-	t.Run("prd is converted when asked", func(t *testing.T) {
+	t.Run("PRD conversion fails closed and preserves input", func(t *testing.T) {
+		calls := isolateCalls(t)
 		cwd := t.TempDir()
 		src := filepath.Join(cwd, "raw.md")
 		if err := os.WriteFile(src, []byte("# Raw\n\nWe need a greeter.\n"), 0o600); err != nil {
@@ -708,16 +708,18 @@ func TestNewProject(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("new-project exit=%d:\n%s", code, out)
 		}
-		mustContain(filepath.Join(target, "prd.md"), "| FR-01 | P0 |")
 		raw, err := os.ReadFile(filepath.Join(target, "prd.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(raw), "We need a greeter") {
-			t.Fatalf("the converted PRD must replace the raw prose:\n%s", raw)
+		if string(raw) != "# Raw\n\nWe need a greeter.\n" {
+			t.Fatalf("failed conversion did not preserve original PRD:\n%s", raw)
 		}
-		if !strings.Contains(out, "prd: converted from") {
-			t.Fatalf("new-project must say the PRD was converted:\n%s", out)
+		if !strings.Contains(out, "isolation unavailable") || !strings.Contains(out, "conversion failed; copying the PRD as-is") {
+			t.Fatalf("new-project must explain fail-closed conversion:\n%s", out)
+		}
+		if len(stubRuns(t, calls)) != 0 {
+			t.Fatalf("new-project: host converter call escaped isolation gate:\n%s", out)
 		}
 	})
 

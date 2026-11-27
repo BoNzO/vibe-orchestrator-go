@@ -4,7 +4,14 @@ Boilerplate Go per sviluppo assistito da AI con OpenCode.
 Default: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 test ermetici, docs bilingui (EN/IT).
 
-[English](README.md) · Ultimo aggiornamento: 2026-11-24
+[English](README.md) · Ultimo aggiornamento: 2026-11-28
+
+M1 Execution Integrity è stata accettata tecnicamente il 2026-11-28 nel perimetro offline personal-first verificato. Il [report finale M1](M1-FINAL-REPORT.md) registra evidenze e limiti; [STATUS.md](docs/it/grill/STATUS.md) segue le milestone successive. Non è l'accettazione della release hardened v1: fencing remoto e M2–M5 restano aperti.
+
+Il prodotto espone `vibe offline run-plan`, `vibe offline resume` e `vibe offline recover-result` senza replay. `offline execute` diretto è dismesso: un attempt preregistrato non autorizza lo scope. Planner/Reviewer/PRD Convert ed esecuzione agentica generale CLI/Web restano fail-closed fino a M2; le utility model-free restano disponibili.
+
+`vibe offline run-plan` usa ora lifecycle del planner e scheduler seriale esistenti: richiede `--plan` (JSON deterministico), `--prd`, una nuova `--run`, `--run-dir` privata esistente, `--workspace`, `--baseline`, `--approve-plan` esplicito e gli stessi flag attendibili di runtime/stato e agent/model/message offline. Non fornire `--attempt`, `--intent` o `--change`: lo scheduler crea l'attempt e deriva i percorsi candidati dagli `expected_files` persistiti del task (percorsi di file espliciti). La migrazione SQLite 0009 conserva lo scope immutabile della run. Il comando si ferma a `verifying`; review, gate e accettazione restano indisponibili fino a M2. Il successo esecutivo non completa la run. Il recupero della registrazione nello scheduler rivalida il risultato senza rilanciare il container. L’autorità locale dell’account OS è indipendente dai flag dei percorsi. La suite termina controller reali prima/dopo 14 confini del protocollo, distinguendo recovery e contenimento.
+
 
 ## Vibe Development Platform — PRD (progettazione)
 
@@ -91,3 +98,17 @@ Con OpenCode: `/menu` elenca i comandi, `/review` revisiona il diff,
 - I docs viaggiano col codice (`README.md`, `docs/`, `description` dei comandi).
 - Test ermetici: temp dir, fake, niente rete, niente dati reali.
 - Mai segreti nel repo. Vedi `docs/it/SECURITY.md`.
+
+### Resume offline e autorità del dominio (M1)
+
+Usare `vibe offline resume --run RUN` con gli stessi flag `--db`, `--control`, `--stages`, `--records`, `--proofs`, `--podman`, `--connection`, `--image-id` della run originale. Workspace, baseline, directory run, agent, model, message e percorsi candidati non sono accettati come override: la migrazione 0010 conserva l’invocazione approvata alla creazione della run. Le run storiche senza questi metadati vengono rifiutate.
+
+Il prodotto vincola un dominio offline per account OS locale in `.vibe-execution-domain` nella home dell’account, senza override da `$HOME` o CLI. Un manifest privato durevole vincola percorsi dello stato, binario runtime, selettore della connessione e immagine; il lock copre tutta l’operazione. Ogni modifica, anche verso un alias equivalente, è rifiutata. È una politica locale conservativa, non attestazione del server o fencing distribuito. Solo il codice compilato nei test può iniettare autorità temporanee. Il bootstrap vincola la prima configurazione attendibile; la recovery non cancella né modifica questo vincolo. Journal storici esterni richiedono riconciliazione attendibile esplicita prima dell’adozione; non viene dichiarata discovery di qualunque vecchio journal configurato.
+
+La migrazione 0011 registra le operazioni remote come effetti durevoli monouso. Kill o risposta ambigua prima della registrazione dell’esito impediscono nuovi writer anche con inventari vuoti o errore nella scrittura della quarantena esplicita. ADR 0026 vieta lo sblocco senza fencing verificato. Il resume completa evidenze, settlement, binding, completion e bookkeeping quando candidato/output sono già durevoli; le esecuzioni precedenti incomplete conservano gli artefatti e restano bloccate. Resume riuscito non significa approvazione del task, completamento della run o release acceptance.
+
+Il bootstrap crea esclusivamente un journal nuovo. L’autorità conserva un testimone dell’identità del file tramite hard link (`journal.anchor`), mai aperto come database SQLite; la riapertura richiede la stessa identità. Journal mancanti o sostituiti e manifest mancanti/parziali bloccano senza riparazione automatica. Autorità e journal devono risiedere sullo stesso filesystem. Non vengono adottati automaticamente journal esistenti. Conservare gli artefatti per la riconciliazione attendibile; cancellare l’autorità non è una procedura di recovery. L'hard link rileva la sostituzione del file; il watermark separato degli eventi audit rileva il rollback del contenuto SQLite confermato nello stesso file. Nessuno dei due protegge da un amministratore ostile o dal rollback simultaneo di tutte le risorse attendibili. Resta necessaria la verifica rispetto alle evidenze conservate.
+
+Il percorso di recovery registra un abort con evidenza di preservazione verificata per i crash precoci e marca attempt unknown e task blocked; non inventa candidato né approvazione del task. Un prefisso durevole degli eventi audit nell’autorità privata rileva rollback di eventi SQLite confermati anche se l’inode è invariato. Gli eventi committati dopo l’ultimo sigillo durante un crash richiedono ancora discovery diretta degli effetti; il watermark da solo non ne prova la storia. Operazioni remote senza acknowledgment durevole restano in quarantena secondo ADR 0026.
+
+Un effetto candidato atteso in un abort verificato resta controllato nelle run successive. L’admission offline verifica receipt di abort, archivio di preservazione e assenza del ref Git atteso mentre inventaria tutti gli effetti conservati. Una nuova run può usare lo stesso dominio e workspace dopo l’abort verificato; una prova storica mancante o alterata la blocca.

@@ -1,0 +1,17 @@
+# Hardening status ledger
+
+**M1 technical acceptance:** 2026-11-28, approved by the Architect for the verified personal-first offline scope. This is milestone acceptance, not hardened v1 release or product acceptance. The [M1 final report](../../../M1-FINAL-REPORT.md) contains the requirement/test/evidence matrix and full final `make check` output: **GATE GREEN, 80.8% coverage, 79% floor**.
+
+All D1–D52 decisions and ADR 0020–0026 remain binding. [HARDENING-SPEC](HARDENING-SPEC.md) and [RELEASE-ACCEPTANCE](RELEASE-ACCEPTANCE.md) remain unchanged normative targets.
+
+| Requirement | Current status | Accepted M1 evidence | Remaining work |
+|---|---|---|---|
+| H01 — authority and plan lifecycle | Offline slice technically accepted | Existing scheduler creates run, authorized plan, task and attempt; resume uses durable scope and keeps task acceptance separate | Full agentic lifecycle and owner verification in later milestones |
+| H02 — workspace and checkpoint integrity | **M1 technically accepted in offline scope** | Canonical ownership, isolated workspace, private checkpoint, durable intent/ledger, 11 result recoveries, 11 verified aborts with fresh admission, six ambiguous cases blocked, tampered history refused | Remote fencing is not demonstrated; uncertain remote operations stay quarantined |
+| H03 — execution isolation | Offline Podman fixture verified; full requirement pending M2 | Rootless live execution and post-abort second run; no host-runner fallback | Gateway and isolated Planner/Reviewer/gates require M2–M3 |
+| H04 — verification and outcome | Pending M3 | Execution outcome is durable and distinct from task approval | Trusted verification and functional acceptance |
+| H05 — resources and failure handling | M1 uncertainty containment verified; full requirement pending M4 | Persistent admission block survives crash/restart for unacknowledged runtime operations | Budget controls and any mandatory recovery of remote uncertainty remain open |
+| H06 — delivery, integration and deletion | Pending M4 | No automatic merge, push or destructive recovery in M1 | Delivery and integration lifecycle |
+| H07 — release policy | Pending M5 | M1 gate and milestone tests accepted | Release benchmark and independent acceptance criteria remain mandatory |
+
+**Boundaries retained:** no verified remote fencing; no automatic adoption of unregistered legacy journals; local authority covers cooperating controllers under one OS account; no guarantee against simultaneous rollback of all trusted resources. Remote uncertainty remains quarantined indefinitely without verified fencing under ADR 0026 and is a release blocker wherever recovery is mandatory. M2–M5 are neither implemented nor validated by this M1 acceptance. No release criteria were changed.

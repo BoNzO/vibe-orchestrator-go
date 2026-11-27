@@ -1,0 +1,279 @@
+// Package podmanruntime inventories a dedicated, trusted Podman connection.
+package podmanruntime
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
+)
+
+// Runtime requires an exclusive rootless Podman domain with all launchers and
+// external restart mechanisms disabled. It never removes containers or volumes.
+type Runtime struct {
+	effects            EffectLedger
+	binary, connection string
+	timeout            time.Duration
+}
+
+var _ recovery.Runtime = (*Runtime)(nil)
+var fullID = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// New pins an absolute trusted CLI and a named connection (empty for local Linux).
+func New(binary, connection string, timeout time.Duration) (*Runtime, error) {
+	if !filepath.IsAbs(binary) || filepath.Clean(binary) != binary || strings.HasPrefix(connection, "-") || strings.TrimSpace(connection) != connection || timeout < 3*time.Second || timeout > 5*time.Minute {
+		return nil, errors.New("podman recovery: invalid configuration")
+	}
+	return &Runtime{binary: binary, connection: connection, timeout: timeout}, nil
+}
+
+// limitedBuffer bounds command output without exposing inspect data or stderr.
+type limitedBuffer struct{ buf bytes.Buffer }
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if len(p) > (8<<20)-b.buf.Len() {
+		return 0, errors.New("podman recovery: output limit")
+	}
+	return b.buf.Write(p)
+}
+
+func (r *Runtime) command(ctx context.Context, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	prefix := []string{"--remote=false"}
+	if r.connection != "" {
+		prefix = []string{"--connection", r.connection}
+	}
+	cmd := exec.CommandContext(ctx, r.binary, append(prefix, args...)...)
+	cmd.WaitDelay = time.Second
+	var out, stderr limitedBuffer
+	cmd.Stdout = &out
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("podman recovery: %s command failed: %w", args[0], err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(stderr.buf.String()) != "" {
+		return nil, errors.New("podman recovery: unexpected diagnostic output")
+	}
+	return out.buf.Bytes(), nil
+}
+
+type inspection struct {
+	ID    string `json:"Id"`
+	Pod   *string
+	State *struct {
+		Status                      string
+		Running, Paused, Restarting *bool
+		Pid                         *int
+	}
+	Config     *struct{ Labels map[string]string }
+	HostConfig *struct{ RestartPolicy *struct{ Name *string } }
+}
+
+func (r *Runtime) inspect(ctx context.Context, id string) (inspection, error) {
+	var c inspection
+	if !fullID.MatchString(id) {
+		return c, errors.New("podman recovery: invalid container ID")
+	}
+	raw, err := r.command(ctx, "container", "inspect", id)
+	if err != nil {
+		return c, err
+	}
+	var list []inspection
+	if err := json.Unmarshal(raw, &list); err != nil || len(list) != 1 {
+		return c, errors.New("podman recovery: invalid inspect response")
+	}
+	c = list[0]
+	if c.ID != id || c.Pod == nil || *c.Pod != "" || c.State == nil || c.State.Running == nil || c.State.Paused == nil || c.State.Restarting == nil || c.State.Pid == nil || c.Config == nil || c.HostConfig == nil || c.HostConfig.RestartPolicy == nil || c.HostConfig.RestartPolicy.Name == nil {
+		return c, errors.New("podman recovery: incomplete identity or unsupported pod")
+	}
+	return c, nil
+}
+
+func (c inspection) worker() (recovery.Worker, error) {
+	l := c.Config.Labels
+	w := recovery.Worker{ID: c.ID, IntentID: l["io.vibe.intent"], RunID: l["io.vibe.run"], Workspace: l["io.vibe.workspace"]}
+	if l["io.vibe.managed"] != "1" || strings.TrimSpace(w.IntentID) == "" || strings.TrimSpace(w.RunID) == "" || !filepath.IsAbs(w.Workspace) || filepath.Clean(w.Workspace) != w.Workspace {
+		return w, errors.New("podman recovery: unknown container in dedicated domain")
+	}
+	return w, nil
+}
+
+func (c inspection) active() (bool, error) {
+	s := c.State
+	policy := *c.HostConfig.RestartPolicy.Name
+	switch policy {
+	case "no", "", "always", "unless-stopped", "on-failure":
+	default:
+		return false, errors.New("podman recovery: unknown restart policy")
+	}
+	switch s.Status {
+	case "running":
+		if !*s.Running || *s.Paused || *s.Restarting || *s.Pid <= 0 {
+			break
+		}
+		return true, nil
+	case "paused":
+		if !*s.Paused || *s.Restarting || *s.Pid <= 0 {
+			break
+		}
+		return true, nil
+	case "created", "configured", "exited", "stopped":
+		if *s.Running || *s.Paused || *s.Restarting || *s.Pid != 0 {
+			break
+		}
+		return policy != "no" && policy != "", nil
+	}
+	return false, errors.New("podman recovery: uncertain container state")
+}
+
+func (r *Runtime) requireRootless(ctx context.Context) error {
+	raw, err := r.command(ctx, "info", "--format", "{{.Host.Security.Rootless}}")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(raw)) != "true" {
+		return errors.New("podman recovery: rootless runtime not confirmed")
+	}
+	return nil
+}
+
+// Inventory lists all containers, not just running or labeled ones. Unknown
+// containers block recovery rather than being ignored in this dedicated domain.
+func (r *Runtime) Inventory(ctx context.Context) ([]recovery.Worker, error) {
+	if err := r.requireRootless(ctx); err != nil {
+		return nil, err
+	}
+	raw, err := r.command(ctx, "ps", "--all", "--quiet", "--no-trunc", "--sync")
+	if err != nil {
+		return nil, err
+	}
+	ids := strings.Fields(string(raw))
+	seen := make(map[string]bool, len(ids))
+	workers := make([]recovery.Worker, 0, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			return nil, errors.New("podman recovery: duplicate container")
+		}
+		seen[id] = true
+		c, err := r.inspect(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		w, err := c.worker()
+		if err != nil {
+			return nil, err
+		}
+		active, err := c.active()
+		if err != nil {
+			return nil, err
+		}
+		if active {
+			workers = append(workers, w)
+		}
+	}
+	return workers, nil
+}
+
+// Stop rechecks immutable identity, disables automatic restart, and stops a
+// live container. Stop's grace timeout is followed by Podman's forced kill.
+// A fresh inspect must confirm inactivity; callers must inventory again.
+func (r *Runtime) Stop(ctx context.Context, w recovery.Worker) error {
+	if err := r.requireRootless(ctx); err != nil {
+		return err
+	}
+	c, err := r.inspect(ctx, w.ID)
+	if err != nil {
+		return err
+	}
+	actual, err := c.worker()
+	if err != nil {
+		return err
+	}
+	if actual != w {
+		return errors.New("podman recovery: worker identity mismatch")
+	}
+	if _, err := c.active(); err != nil {
+		return err
+	}
+	if p := *c.HostConfig.RestartPolicy.Name; p != "no" && p != "" {
+		if _, err := r.mutate(ctx, w, "update", "update", "--restart=no", w.ID); err != nil {
+			return err
+		}
+	}
+	if c.State.Status == "paused" {
+		if _, err := r.mutate(ctx, w, "unpause", "unpause", w.ID); err != nil {
+			return err
+		}
+	}
+	if c.State.Status == "running" || c.State.Status == "paused" {
+		if _, err := r.mutate(ctx, w, "stop", "stop", "--time", "2", w.ID); err != nil {
+			return err
+		}
+	}
+	c, err = r.inspect(ctx, w.ID)
+	if err != nil {
+		return err
+	}
+	actual, err = c.worker()
+	if err != nil {
+		return err
+	}
+	if actual != w {
+		return errors.New("podman recovery: worker identity changed")
+	}
+	active, err := c.active()
+	if err != nil {
+		return err
+	}
+	if active {
+		return errors.New("podman recovery: writer still active or restartable")
+	}
+	return nil
+}
+
+// WithLedger binds mutating runtime operations to a durable execution journal.
+// Unbound runtimes remain usable for inspection, but cannot mutate containers.
+func (r *Runtime) WithLedger(e EffectLedger) *Runtime {
+	bound := *r
+	bound.effects = e
+	return &bound
+}
+
+func (r *Runtime) mutate(ctx context.Context, w recovery.Worker, operation string, args ...string) (out []byte, err error) {
+	if r.effects == nil {
+		return nil, errors.New("podman: mutating operation requires durable ledger")
+	}
+	resource := operation + ":" + w.ID
+	if err := r.effects.ExpectEffect(ctx, w.IntentID, "runtime", resource, w.ID); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			err = errors.Join(err, r.effects.QuarantineEffect(qctx, w.IntentID, "runtime_uncertain"))
+		}
+	}()
+	recovery.Transition(ctx, "before.runtime."+operation)
+	out, err = r.command(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	recovery.Transition(ctx, "after.runtime."+operation)
+	if err = r.effects.ObserveEffect(ctx, w.IntentID, "runtime", resource, w.ID); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

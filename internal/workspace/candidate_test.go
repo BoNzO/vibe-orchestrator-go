@@ -1,0 +1,198 @@
+//go:build linux || darwin
+
+package workspace_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
+)
+
+func candidateFixture(t *testing.T) (*workspace.Lease, *workspace.Lease, string) {
+	t.Helper()
+	parent, source, base := wtRepo(t)
+	dir := filepath.Join(parent, "agent")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return source, wtLease(t, dir), base
+}
+
+func candidateLimits() workspace.CandidateLimits {
+	return workspace.CandidateLimits{MaxChanges: 10, MaxFileBytes: 100, MaxTotalBytes: 200}
+}
+
+func TestCandidateImport(t *testing.T) {
+	source, agent, _ := candidateFixture(t)
+	root := source.Root()
+	// Configure a clean filter that would corrupt bytes if ordinary git add ran.
+	wtWrite(t, filepath.Join(root, ".gitattributes"), "*.txt filter=example\n")
+	wtGit(t, root, "add", ".gitattributes")
+	wtGit(t, root, "commit", "-qm", "attributes")
+	base := wtGit(t, root, "rev-parse", "HEAD")
+	wtGit(t, root, "config", "filter.example.clean", "sed s/raw/filtered/g")
+	indexBefore, err := os.ReadFile(filepath.Join(root, ".git", "index"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wtWrite(t, filepath.Join(agent.Root(), "app.txt"), "raw\n")
+	if err := os.Mkdir(filepath.Join(agent.Root(), "bin"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(agent.Root(), "bin", "run script")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	wtWrite(t, filepath.Join(agent.Root(), "unapproved.txt"), "not selected")
+	changes := []workspace.CandidateChange{{Path: "app.txt"}, {Path: "bin/run script"}, {Path: ".gitignore", Delete: true}}
+	ctx := context.Background()
+	cp, err := workspace.ImportCandidate(ctx, source, agent, "run", "candidate", base, changes, candidateLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := wtGit(t, root, "show", cp.Commit+":app.txt"); got != "raw" {
+		t.Fatal(got)
+	}
+	if got := wtGit(t, root, "rev-parse", cp.Commit+"^"); got != base {
+		t.Fatal(got)
+	}
+	if err := workspace.VerifyCandidateScope(ctx, root, base, cp.Commit, []string{"app.txt", "bin/run script", ".gitignore"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := workspace.VerifyCandidateScope(ctx, root, base, cp.Commit, []string{"app.txt"}); err == nil {
+		t.Fatal("candidate outside persisted task scope accepted")
+	}
+	listing := wtGit(t, root, "ls-tree", "-r", cp.Commit)
+	if !strings.Contains(listing, "100755 blob") || strings.Contains(listing, ".gitignore") || strings.Contains(listing, "unapproved") || !strings.Contains(listing, ".gitattributes") {
+		t.Fatal(listing)
+	}
+	if got := wtGit(t, root, "rev-parse", "HEAD"); got != base {
+		t.Fatal(got)
+	}
+	indexAfter, err := os.ReadFile(filepath.Join(root, ".git", "index"))
+	if err != nil || string(indexAfter) != string(indexBefore) {
+		t.Fatalf("original index changed: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "app.txt"))
+	if err != nil || string(raw) != "baseline\n" {
+		t.Fatalf("source changed: %q %v", raw, err)
+	}
+	if _, err := workspace.VerifyCheckpoint(ctx, source, "run", "candidate", cp.Commit); err != nil {
+		t.Fatal(err)
+	}
+	again, err := workspace.ImportCandidate(ctx, source, agent, "run", "candidate", base, changes, candidateLimits())
+	if err != nil || again != cp {
+		t.Fatalf("retry %+v %v", again, err)
+	}
+	wtWrite(t, filepath.Join(agent.Root(), "app.txt"), "different")
+	if _, err := workspace.ImportCandidate(ctx, source, agent, "run", "candidate", base, changes, candidateLimits()); !errors.Is(err, workspace.ErrCheckpointConflict) {
+		t.Fatalf("overwrite: %v", err)
+	}
+}
+
+func TestCandidateRejectsPathsAndLayout(t *testing.T) {
+	source, agent, base := candidateFixture(t)
+	ctx := context.Background()
+	for _, path := range []string{"", "../outside", "/abs", "a//b", "a/./b", ".GiT/config", "a/.git/file", "git~1", "a\\b", "x:y", "é.txt", "CON.txt", "end.", " leading", "trailing ", strings.Repeat("x", 256)} {
+		if _, err := workspace.ImportCandidate(ctx, source, agent, "run", "reject", base, []workspace.CandidateChange{{Path: path}}, candidateLimits()); err == nil {
+			t.Fatalf("accepted path %q", path)
+		}
+	}
+	for _, changes := range [][]workspace.CandidateChange{
+		{{Path: "APP.txt"}}, {{Path: "app.txt/sub"}}, {{Path: "a/b"}, {Path: "A/c"}}, {{Path: "a"}, {Path: "a"}}, {{Path: "a"}, {Path: "A"}}, {{Path: "missing", Delete: true}},
+	} {
+		if _, err := workspace.ImportCandidate(ctx, source, agent, "run", "reject", base, changes, candidateLimits()); err == nil {
+			t.Fatalf("accepted %+v", changes)
+		}
+	}
+	if _, err := workspace.ImportCandidate(ctx, source, agent, "../bad", "reject", base, nil, candidateLimits()); err == nil {
+		t.Fatal("accepted bad id")
+	}
+	if _, err := workspace.ImportCandidate(ctx, source, agent, "run", "reject", "HEAD", nil, candidateLimits()); err == nil {
+		t.Fatal("accepted non-full commit")
+	}
+	if _, err := workspace.ImportCandidate(ctx, source, nil, "run", "reject", base, nil, candidateLimits()); err == nil {
+		t.Fatal("accepted nil agent")
+	}
+	if _, err := workspace.ImportCandidate(ctx, source, source, "run", "reject", base, nil, candidateLimits()); err == nil {
+		t.Fatal("accepted overlapping root")
+	}
+	if _, err := workspace.ImportCandidate(ctx, nil, agent, "run", "reject", base, nil, candidateLimits()); err == nil {
+		t.Fatal("accepted nil source")
+	}
+	dest := filepath.Join(filepath.Dir(source.Root()), "registered")
+	if _, err := workspace.CreateWorktree(ctx, source, dest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := workspace.ImportCandidate(ctx, source, wtLease(t, dest), "run", "reject", base, nil, candidateLimits()); err == nil {
+		t.Fatal("accepted registered worktree")
+	}
+	wtWrite(t, filepath.Join(agent.Root(), ".git"), "fake")
+	if _, err := workspace.ImportCandidate(ctx, source, agent, "run", "reject", base, nil, candidateLimits()); err == nil {
+		t.Fatal("accepted Git metadata")
+	}
+	if _, err := workspace.VerifyCheckpoint(ctx, source, "run", "reject", base); !errors.Is(err, workspace.ErrCheckpointConflict) {
+		t.Fatal(err)
+	}
+}
+
+func TestCandidateRejectsUnsafeFiles(t *testing.T) {
+	source, agent, base := candidateFixture(t)
+	root := agent.Root()
+	outside := filepath.Join(source.Root(), "app.txt")
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(source.Root(), filepath.Join(root, "dirlink")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(outside, filepath.Join(root, "hard")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(root, "fifo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "dir"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	wtWrite(t, filepath.Join(root, "large"), strings.Repeat("x", 101))
+	wtWrite(t, filepath.Join(root, "one"), strings.Repeat("x", 80))
+	wtWrite(t, filepath.Join(root, "two"), strings.Repeat("x", 80))
+	for _, path := range []string{"link", "dirlink/app.txt", "hard", "fifo", "dir", "large", "missing", "one/sub"} {
+		if _, err := workspace.ImportCandidate(context.Background(), source, agent, "run", "reject", base, []workspace.CandidateChange{{Path: path}}, candidateLimits()); err == nil {
+			t.Fatalf("accepted unsafe file %q", path)
+		}
+	}
+	for _, limits := range []workspace.CandidateLimits{{}, {MaxChanges: 1, MaxFileBytes: 100, MaxTotalBytes: 200}, {MaxChanges: 2, MaxFileBytes: 100, MaxTotalBytes: 100}} {
+		if _, err := workspace.ImportCandidate(context.Background(), source, agent, "run", "reject", base, []workspace.CandidateChange{{Path: "one"}, {Path: "two"}}, limits); err == nil {
+			t.Fatalf("accepted limit %+v", limits)
+		}
+	}
+	if _, err := workspace.VerifyCheckpoint(context.Background(), source, "run", "reject", base); !errors.Is(err, workspace.ErrCheckpointConflict) {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := workspace.ImportCandidate(ctx, source, agent, "run", "reject", base, nil, candidateLimits()); err == nil {
+		t.Fatal("accepted canceled context")
+	}
+}
+
+func TestCandidateRejectsUnsupportedBaseline(t *testing.T) {
+	source, agent, _ := candidateFixture(t)
+	if err := os.Symlink("app.txt", filepath.Join(source.Root(), "symlink")); err != nil {
+		t.Fatal(err)
+	}
+	wtGit(t, source.Root(), "add", "symlink")
+	wtGit(t, source.Root(), "commit", "-qm", "symlink")
+	base := wtGit(t, source.Root(), "rev-parse", "HEAD")
+	if _, err := workspace.ImportCandidate(context.Background(), source, agent, "run", "reject", base, nil, candidateLimits()); err == nil {
+		t.Fatal("accepted symlink baseline")
+	}
+}

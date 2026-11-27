@@ -1,0 +1,3 @@
+FROM docker.io/library/alpine:latest
+COPY fixture.sh /fixture.sh
+ENTRYPOINT ["/bin/sh", "/fixture.sh"]

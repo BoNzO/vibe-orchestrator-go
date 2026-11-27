@@ -333,6 +333,10 @@ type convertPRDRequest struct {
 // job. The 202 carries the id; the log and the verdict follow over the
 // job endpoints, so no HTTP request is ever held for model minutes.
 func (s *Server) handleConvertPRD(w http.ResponseWriter, r *http.Request) {
+	if !s.legacyTest {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "isolation unavailable: PRD conversion requires admitted container execution"})
+		return
+	}
 	var req convertPRDRequest
 	if !decodeBody(w, r, &req) {
 		return

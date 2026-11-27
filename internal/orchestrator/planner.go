@@ -54,21 +54,26 @@ type AgentRunner interface {
 // resolved to an absolute path; a relative SchemaRef resolves against
 // WorkspaceRoot so the agent always receives usable paths.
 type PlanRequest struct {
-	RunID           string
-	PRDMarkdown     string
-	RunDir          string
-	WorkspaceRoot   string
-	Agent           string
-	Model           string
-	Executable      string
-	CLIVersion      string
-	SchemaRef       string
-	Timeout         time.Duration
-	MaxOutputBytes  int64
-	MaxAttempts     int
-	Env             []string
-	RequireApproval bool
-	CorrelationID   string
+	// DeterministicPlan supplies owner-provided offline input, never an agent verdict.
+	// It always requires the existing explicit plan approval.
+	DeterministicPlan *contracts.Plan
+	OfflineScope      *OfflineScope
+	OfflineInvocation *opencode.RunConfig
+	RunID             string
+	PRDMarkdown       string
+	RunDir            string
+	WorkspaceRoot     string
+	Agent             string
+	Model             string
+	Executable        string
+	CLIVersion        string
+	SchemaRef         string
+	Timeout           time.Duration
+	MaxOutputBytes    int64
+	MaxAttempts       int
+	Env               []string
+	RequireApproval   bool
+	CorrelationID     string
 	// Log receives operational lines; nil writes nowhere. Events remain
 	// the audit trail; logs are for operators.
 	Log *logging.Logger
@@ -96,10 +101,10 @@ func (r PlanRequest) resolvePaths() (runDir, schemaRef string, err error) {
 		return "", "", fmt.Errorf("orchestrator: resolve run dir: %w", err)
 	}
 	schemaRef = r.SchemaRef
-	if schemaRef == "" {
+	if schemaRef == "" && r.DeterministicPlan == nil {
 		return "", "", fmt.Errorf("orchestrator: empty schema reference")
 	}
-	if !filepath.IsAbs(schemaRef) {
+	if r.DeterministicPlan == nil && !filepath.IsAbs(schemaRef) {
 		if r.WorkspaceRoot == "" {
 			return "", "", fmt.Errorf("orchestrator: relative schema %q needs a workspace root", schemaRef)
 		}
@@ -126,7 +131,7 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 	}
 	log := loggerOrDiscard(req.Log).WithCorrelation(req.CorrelationID)
 	log.Info("plan start", map[string]any{"run": req.RunID, "requirements": len(reqIDs)})
-	if req.Executable == "" || req.Agent == "" {
+	if req.DeterministicPlan == nil && (req.Executable == "" || req.Agent == "") {
 		return out, fmt.Errorf("orchestrator: opencode executable and agent are required")
 	}
 	timeout := req.Timeout
@@ -155,6 +160,26 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 		if err == storage.ErrNotFound {
 			if err := db.CreateRun(ctx, conn, req.RunID, string(RunCreated), prdHash, "prd.md"); err != nil {
 				return err
+			}
+			if req.OfflineScope != nil {
+				if req.DeterministicPlan == nil {
+					return fmt.Errorf("offline scope requires deterministic plan")
+				}
+				if err := req.OfflineScope.validate(); err != nil {
+					return err
+				}
+				if _, err := conn.ExecContext(ctx, `INSERT INTO offline_run_scopes(run_id,workspace,baseline) VALUES(?,?,?)`, req.RunID, req.OfflineScope.Workspace, req.OfflineScope.Baseline); err != nil {
+					return err
+				}
+			}
+			if req.OfflineInvocation != nil {
+				if req.OfflineScope == nil || req.DeterministicPlan == nil {
+					return fmt.Errorf("offline invocation requires deterministic scope")
+				}
+				v := req.OfflineInvocation
+				if _, err := conn.ExecContext(ctx, `INSERT INTO offline_run_invocations(run_id,run_dir,agent,model,message,timeout_ns,output_limit) VALUES(?,?,?,?,?,?,?)`, req.RunID, runDir, v.Agent, v.Model, v.Message, int64(v.Timeout), v.MaxOutputBytes); err != nil {
+					return err
+				}
 			}
 			return db.AppendEvent(ctx, conn, req.RunID, "", EventRunCreated, ActorOrchestrator, `{}`, req.CorrelationID)
 		}
@@ -187,7 +212,7 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 		return PlanResult{}, err
 	}
 
-	return runPlanningPipeline(ctx, db, runner, planningParams{
+	params := planningParams{
 		runID: req.RunID, runDir: runDir, schemaRef: schemaRef,
 		reqIDs: reqIDs, canonical: canonical,
 		agent: req.Agent, model: req.Model, executable: req.Executable,
@@ -196,7 +221,13 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 		requireApproval: req.RequireApproval, corrID: req.CorrelationID,
 		log:        log,
 		promptName: "prompts/plan.md",
-	})
+	}
+	if req.DeterministicPlan != nil {
+		params.requireApproval = true
+		params.agent, params.model = "", ""
+		return acceptPlannedTasks(ctx, db, params, *req.DeterministicPlan, "", "")
+	}
+	return runPlanningPipeline(ctx, db, runner, params)
 }
 
 // planningParams carries everything the shared planning pipeline needs,
@@ -223,6 +254,7 @@ type planningParams struct {
 	log           *logging.Logger
 	promptName    string
 	promptNote    string
+	rejectedText  string
 }
 
 // containSchema stages the JSON schema the agent must validate against
@@ -305,12 +337,28 @@ func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner
 	if err != nil {
 		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "plan rejected: "+redactErr(err)+rejectedArtifact(p.runDir, outcome.Result.Text()))
 	}
+	p.rejectedText = outcome.Result.Text()
+	return acceptPlannedTasks(ctx, db, p, plan, outcome.SessionID, promptHash)
+}
+
+// acceptPlannedTasks shares validation, versioning, authorization and audit for
+// agent proposals and deterministic offline input. No execution is authorized here.
+func acceptPlannedTasks(ctx context.Context, db *storage.DB, p planningParams, plan contracts.Plan, sessionID, promptHash string) (PlanResult, error) {
+	var out PlanResult
 	if err := contracts.CheckCoverage(p.reqIDs, plan.Requirements); err != nil {
-		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "coverage rejected: "+redactErr(err)+rejectedArtifact(p.runDir, outcome.Result.Text()))
+		rejected := ""
+		if p.rejectedText != "" {
+			rejected = rejectedArtifact(p.runDir, p.rejectedText)
+		}
+		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "coverage rejected: "+redactErr(err)+rejected)
 	}
 	order, err := ValidatePlanForRun(plan)
 	if err != nil {
-		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "DAG rejected: "+redactErr(err)+rejectedArtifact(p.runDir, outcome.Result.Text()))
+		rejected := ""
+		if p.rejectedText != "" {
+			rejected = rejectedArtifact(p.runDir, p.rejectedText)
+		}
+		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "DAG rejected: "+redactErr(err)+rejected)
 	}
 	// Canonical PRD text wins over plan prose for the stored requirements:
 	// traceability needs the snapshot wording, not a paraphrase.
@@ -371,13 +419,15 @@ func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner
 				return err
 			}
 		}
-		sessionID, err := ids.New("sess")
-		if err != nil {
-			return err
-		}
-		if err := db.CreateSession(ctx, conn, sessionID, p.runID, "",
-			outcome.SessionID, p.agent, p.model); err != nil {
-			return err
+		if p.agent != "" {
+			localSessionID, err := ids.New("sess")
+			if err != nil {
+				return err
+			}
+			if err := db.CreateSession(ctx, conn, localSessionID, p.runID, "",
+				sessionID, p.agent, p.model); err != nil {
+				return err
+			}
 		}
 		next := RunReady
 		var approvalID string
@@ -413,7 +463,7 @@ func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner
 		res.Version = version
 		res.ApprovalID = approvalID
 		payload := `{"plan_version_id":"` + planID + `","prompt_hash":"` + promptHash +
-			`","session_id":"` + jsonEscape(outcome.SessionID) + `","cli_version":"` + jsonEscape(p.cliVersion) + `"}`
+			`","session_id":"` + jsonEscape(sessionID) + `","cli_version":"` + jsonEscape(p.cliVersion) + `"}`
 		return db.AppendEvent(ctx, conn, p.runID, "", EventPlanReady, ActorOrchestrator,
 			payload, p.corrID)
 	})
@@ -422,7 +472,7 @@ func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner
 	}
 	p.log.Info("plan accepted", map[string]any{
 		"run": p.runID, "version": res.Version, "tasks": len(res.Order),
-		"approval": res.ApprovalID, "session": outcome.SessionID,
+		"approval": res.ApprovalID, "session": sessionID,
 	})
 	return res, nil
 }

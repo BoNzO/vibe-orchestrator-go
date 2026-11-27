@@ -36,8 +36,44 @@ func openRun(t *testing.T, fn func(db *storage.DB, ctx context.Context)) {
 func runCLI(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	code := cli.Run(args, &stdout, &stderr)
+	code := cli.RunLegacyForTest(args, &stdout, &stderr)
 	return code, stdout.String(), stderr.String()
+}
+
+func TestCLIRejectsUnisolatedAgentEntrypoints(t *testing.T) {
+	prd := filepath.Join(t.TempDir(), "prd.md")
+	if err := os.WriteFile(prd, []byte("# PRD without IDs\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"plan", "--run", "r"},
+		{"plan", "--prd", "help", "--run", "r"},
+		{"run", "--run", "r"},
+		{"resume", "--run", "r"},
+		{"recover", "--run", "r"},
+		{"prd", "convert", "--prd", "input.md"},
+		{"prd", "check", "--suggest", "--prd", prd},
+	} {
+		t.Run(strings.Join(args, "-"), func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if code := cli.Run(args, &stdout, &stderr); code != cli.ExitError || !strings.Contains(stderr.String(), "isolation unavailable") {
+				t.Fatalf("unisolated route accepted: %d %q %q", code, stdout.String(), stderr.String())
+			}
+		})
+	}
+	var stdout, stderr bytes.Buffer
+	if code := cli.Run([]string{"prd", "check", "--help"}, &stdout, &stderr); code != cli.ExitError || strings.Contains(stderr.String(), "isolation unavailable") || !strings.Contains(stderr.String(), "Usage of prd check") {
+		t.Fatalf("model-free PRD help unavailable: %d %q %q", code, stdout.String(), stderr.String())
+	}
+	valid := filepath.Join(t.TempDir(), "valid.md")
+	if err := os.WriteFile(valid, []byte("| FR-01 | P0 | Add file | file exists |\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := cli.Run([]string{"prd", "check", "--prd", valid, "--suggest"}, &stdout, &stderr); code != cli.ExitOK || !strings.Contains(stdout.String(), "ok prd") {
+		t.Fatalf("model-free PRD check unavailable: %d %q %q", code, stdout.String(), stderr.String())
+	}
 }
 
 // requireShGate skips end-to-end run tests on Windows: the mandatory

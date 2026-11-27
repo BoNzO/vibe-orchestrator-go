@@ -4,7 +4,14 @@ Go project boilerplate for AI-assisted development with OpenCode.
 Opinionated defaults: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 hermetic tests, bilingual docs (EN/IT).
 
-[Italiano](README.it.md) · Last updated: 2026-11-24
+[Italiano](README.it.md) · Last updated: 2026-11-28
+
+M1 Execution Integrity was technically accepted on 2026-11-28 for the verified personal-first offline scope. The [M1 final report](M1-FINAL-REPORT.md) records the evidence and limits; [STATUS.md](docs/en/grill/STATUS.md) tracks later milestones. This is not hardened v1 release acceptance: remote fencing and M2–M5 remain open.
+
+The product exposes `vibe offline run-plan`, `vibe offline resume`, and no-replay `vibe offline recover-result`. Direct `offline execute` is retired: a preregistered attempt is not scope authorization. Planner/Reviewer/PRD Convert and general CLI/Web agent execution remain fail-closed pending M2; model-free inspection stays available.
+
+`vibe offline run-plan` now uses the existing planner lifecycle and serial scheduler: supply `--plan` (deterministic JSON), `--prd`, a new `--run`, existing private `--run-dir`, `--workspace`, `--baseline`, and explicit `--approve-plan`, together with the same trusted runtime/state flags and offline agent/model/message. Do not supply `--attempt`, `--intent` or `--change`: the scheduler creates the attempt and derives candidate paths from persisted task `expected_files` (explicit file paths). Run scope is immutable in SQLite migration 0009. The command stops at `verifying`; review, gates and task acceptance remain unavailable pending M2. Execution success is not run completion. Recovery of scheduler bookkeeping revalidates the existing result and never launches again. The local OS-account domain authority is independent of CLI path flags. The crash suite kills actual controllers before/after 14 protocol boundaries and distinguishes recovery from containment.
+
 
 ## Vibe Development Platform — design PRD
 
@@ -91,3 +98,17 @@ With OpenCode: `/menu` lists available commands, `/review` reviews the diff,
 - Docs ship with code changes (`README.md`, `docs/`, command `description`s).
 - Tests are hermetic: temp dirs, fakes, no network, no real user data.
 - No secrets in the repo, ever. See `docs/en/SECURITY.md`.
+
+### Offline resume and domain authority (M1)
+
+Use `vibe offline resume --run RUN` with the same `--db`, `--control`, `--stages`, `--records`, `--proofs`, `--podman`, `--connection`, and `--image-id` flags as the original run. Do not supply workspace, baseline, run directory, agent, model, message or candidate paths: migration 0010 persists the approved invocation with run creation. Older runs without this metadata are refused; missing scope is never reconstructed from caller input.
+
+The product pins one offline domain per local OS account under `.vibe-execution-domain` in the OS-account home (not `$HOME` or a CLI override). A private durable manifest binds all state roots, runtime binary, connection selector and image, and its directory lock spans the whole operation. Changing any binding, including an equivalent connection alias, is refused. This is conservative local ownership, not remote identity attestation or distributed fencing. Tests inject temporary authority roots only in test-compiled code. Bootstrap pins the first trusted configuration; recovery never removes or rebinds it. Historical journals outside that configuration require explicit trusted reconciliation before adoption; this change does not discover arbitrary previously configured journals.
+
+Migration 0011 records remote operations as one-shot durable effects. A kill or ambiguous response before acknowledgement blocks future writers regardless of empty inventories or failure to write an explicit quarantine row. ADR 0026 forbids automatic resolution without verified fencing. `resume` can finish evidence, settlement, binding, completion and task bookkeeping when candidate/output are already durable; earlier incomplete executions retain their artifacts and fail closed. A successful resume is not task approval, run completion, or release acceptance.
+
+Bootstrap exclusively creates a new journal. The authority retains a hard-link identity witness (`journal.anchor`), never opened as a SQLite database; reopening requires the same file identity. Missing or replaced journals and lost/partial manifests block without automatic repair. Authority and journal must reside on the same filesystem. Existing journals are not automatically adopted. Retain all artifacts for trusted reconciliation; deleting the authority is not a recovery procedure. The hard link detects file replacement; the separate audit-event watermark detects rollback of confirmed SQLite content within the same file. Neither protects against a hostile administrator or simultaneous rollback of all trusted resources. Verification against retained execution evidence remains required.
+
+The closure recovery path records a verified preservation abort for early crashes and marks the attempt unknown and task blocked; it never fabricates a candidate or task approval. A durable audit-event prefix in the private authority detects rollback of confirmed SQLite events even if the database inode is unchanged. Events committed after the last seal during a crash remain subject to direct effect discovery; the watermark alone does not prove their history. Remote operations without durable acknowledgment remain quarantined under ADR 0026.
+
+A verified aborted candidate expectation remains auditable across later runs. Offline admission checks the aborted receipt, preservation archive and the absence of its expected Git ref while inventorying all retained effects. A fresh run can use the same domain and workspace after a verified abort; missing or altered historical proof blocks it.

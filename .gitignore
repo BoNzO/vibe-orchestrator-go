@@ -31,6 +31,11 @@ Thumbs.db
 .local/
 *.sqlite
 *.db
+*.sqlite-wal
+*.sqlite-shm
+*.db-wal
+*.db-shm
+.vibe-execution-domain/
 
 .bench/
 

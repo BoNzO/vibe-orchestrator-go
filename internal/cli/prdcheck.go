@@ -135,6 +135,9 @@ func joinIDs(ids []string) string {
 // workspace and the PRD inline, so even a misconfigured agent cannot
 // touch project files; the workspace keeps whatever it had.
 func (c *command) suggestPRDIDs(configPath, markdown string) int {
+	if !c.legacyTest {
+		return c.fail("isolation unavailable: PRD suggestions require admitted container execution")
+	}
 	_, cfg, _, err := loadConfig(configPath)
 	if err != nil {
 		return c.fail("suggest needs a workspace config: %v (run vibe init first)", err)

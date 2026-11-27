@@ -211,6 +211,10 @@ type createRunRequest struct {
 }
 
 func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
+	if !s.legacyTest {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "isolation unavailable: planner requires admitted container execution"})
+		return
+	}
 	ctx := r.Context()
 	var req createRunRequest
 	if !decodeBody(w, r, &req) {
@@ -673,6 +677,10 @@ func (a actorReason) who() string {
 // engine per run. Only `ready` runs start here; paused ones use resume,
 // blocked ones need recover or a replan.
 func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
+	if !s.legacyTest {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "isolation unavailable: engine requires admitted container execution"})
+		return
+	}
 	id := r.PathValue("id")
 	if id == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "run id is required"})
@@ -800,6 +808,10 @@ func (s *Server) handleHold(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
+	if !s.legacyTest {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "isolation unavailable: resume requires trusted recovery and admission"})
+		return
+	}
 	var req actorReason
 	if r.ContentLength != 0 && !decodeBody(w, r, &req) {
 		return

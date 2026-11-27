@@ -571,8 +571,8 @@ fi
 
 # Validate the PRD with the same rule the plan enforces, right after
 # the models are wired. A user PRD never blocks the scaffold: when IDs
-# are missing it prints guidance (and, unless --no-suggest, one
-# architect call proposes the table to add), then the project ships and
+# are missing it prints guidance. Model suggestions fail closed until the
+# admitted isolation path is available; the project still ships and
 # the user fixes prd.md before the first plan. The shipped demo must be
 # plan-ready instead, so it is always checked (never with --suggest):
 # a failure there is a scaffold bug and stops the run.
