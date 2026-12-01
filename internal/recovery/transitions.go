@@ -17,3 +17,20 @@ func Transition(ctx context.Context, name string) {
 		observer(name)
 	}
 }
+
+// RequestContext derives a request context that keeps the client lifecycle
+// (cancellation, deadline and values) while carrying the trusted transition
+// observer from controller. A controller shutdown also cancels the request, so
+// in-flight provider calls stop when the offline run ends. The returned cancel
+// function must be called by the HTTP handler.
+func RequestContext(client, controller context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(client)
+	if observer, ok := controller.Value(transitionObserverKey{}).(func(string)); ok && observer != nil {
+		ctx = context.WithValue(ctx, transitionObserverKey{}, observer)
+	}
+	stop := context.AfterFunc(controller, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
+}

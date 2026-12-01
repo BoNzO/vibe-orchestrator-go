@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
@@ -278,6 +279,26 @@ func (p *Pipeline) quarantineResult(intentID string, cause error) error {
 	return errors.Join(cause, err)
 }
 
+// m2Scope reports whether the intent owns M2 resources: a network or relay
+// effect, or a gateway grant in any state. Only then does resume run the M2
+// auto-reconciliation before the existing abort-or-recover path.
+func (p *Pipeline) m2Scope(ctx context.Context, id string) (bool, error) {
+	effects, err := p.db.ListExecutionEffects(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	for _, e := range effects {
+		if (e.Kind == "runtime" || e.Kind == "network" || e.Kind == "relay") && (strings.HasPrefix(e.Resource, "network:") || strings.HasPrefix(e.Resource, "relay:")) {
+			return true, nil
+		}
+	}
+	var grant bool
+	if err := p.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=?)`, id).Scan(&grant); err != nil {
+		return false, err
+	}
+	return grant, nil
+}
+
 // reconcileResult resumes only an already imported candidate with durable
 // output. Missing or ambiguous effects never cause an agent/import replay.
 func (p *Pipeline) reconcileResult(ctx context.Context, id string) error {
@@ -287,6 +308,28 @@ func (p *Pipeline) reconcileResult(ctx context.Context, id string) error {
 	}
 	if i.Phase == "settled" {
 		return nil
+	}
+	// P0.2b: auto-reconcile interrupted M2 resources before the existing
+	// path. Recovered, retained and no-op verdicts continue below;
+	// quarantined verdicts stop here with the persistent quarantine already
+	// recorded, so the intent stays unsettled, admission stays blocked and a
+	// later resume reruns the same reconciliation.
+	if scoped, err := p.m2Scope(ctx, id); err != nil {
+		return err
+	} else if scoped {
+		r, ok := p.launcher.(interface {
+			M2Reconcile(context.Context, recovery.Intent) (string, error)
+		})
+		if !ok {
+			return errors.New("offline recovery: M2 effects without reconciler")
+		}
+		verdict, err := r.M2Reconcile(ctx, recovery.Intent{ID: i.ID, RunID: i.RunID, Workspace: i.Workspace, Phase: i.Phase, Revision: i.Revision, CheckpointRef: i.CheckpointRef, CheckpointCommit: i.CheckpointCommit})
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(verdict, "quarantined-") {
+			return nil
+		}
 	}
 	effects, err := p.db.ListExecutionEffects(ctx, id)
 	if err != nil {

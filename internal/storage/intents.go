@@ -108,7 +108,7 @@ func (db *DB) prepareExecutionIntent(ctx context.Context, id, runID, workspace, 
 	var i ExecutionIntent
 	err := db.Transact(ctx, func(ctx context.Context, c Conn) error {
 		var blocked int
-		if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_effects WHERE kind='runtime' AND state='expected' UNION ALL SELECT 1 FROM execution_intents i WHERE i.phase='settled' AND i.outcome='reconciled')`).Scan(&blocked); err != nil {
+		if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_effects WHERE kind='runtime' AND state='expected' UNION ALL SELECT 1 FROM gateway_requests WHERE state IN ('expected','uncertain') UNION ALL SELECT 1 FROM gateway_authorizations WHERE state='uncertain' UNION ALL SELECT 1 FROM execution_intents i WHERE i.phase='settled' AND i.outcome='reconciled')`).Scan(&blocked); err != nil {
 			return err
 		}
 		if blocked != 0 {
@@ -201,6 +201,8 @@ func (db *DB) advanceIntent(ctx context.Context, id string, revision int64, from
 		query := `UPDATE execution_intents SET phase=?, revision=revision+1, checkpoint_ref=CASE WHEN ?<>'' THEN ? ELSE checkpoint_ref END, checkpoint_commit=CASE WHEN ?<>'' THEN ? ELSE checkpoint_commit END, outcome=?, evidence=?, updated_at=? WHERE id=? AND revision=? AND phase=?`
 		if to != "settled" {
 			query += ` AND NOT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_effects WHERE kind='runtime' AND state='expected')`
+		} else {
+			query += ` AND NOT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=execution_intents.id AND state<>'revoked') AND NOT EXISTS(SELECT 1 FROM gateway_requests WHERE intent_id=execution_intents.id AND state<>'observed')`
 		}
 		res, err := c.ExecContext(ctx, query, to, ref, ref, commit, commit, outcome, evidence, db.now(), id, revision, from)
 		if err != nil {
@@ -211,6 +213,15 @@ func (db *DB) advanceIntent(ctx context.Context, id string, revision int64, from
 			return err
 		}
 		if n != 1 {
+			if to == "settled" {
+				var blocked int
+				if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=? AND state<>'revoked' UNION ALL SELECT 1 FROM gateway_requests WHERE intent_id=? AND state<>'observed')`, id, id).Scan(&blocked); err != nil {
+					return err
+				}
+				if blocked != 0 {
+					return ErrGatewayConflict
+				}
+			}
 			if to != "settled" {
 				var blocked int
 				if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_effects WHERE kind='runtime' AND state='expected')`).Scan(&blocked); err != nil {

@@ -137,6 +137,10 @@ func launchConfig() opencode.RunConfig {
 }
 
 func fakeLauncher(t *testing.T) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease, string) {
+	return fakeLauncherForImage(t, "sha256:"+id)
+}
+
+func fakeLauncherForImage(t *testing.T, image string) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease, string) {
 	t.Helper()
 	d := t.TempDir()
 	bin := filepath.Join(d, "podman")
@@ -163,9 +167,9 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, i, lease := launchFixture(t, r, "sha256:"+id)
+	l, i, lease := launchFixture(t, r, image)
 	for _, s := range []string{"created", "exited"} {
-		obj := []any{map[string]any{"Id": id, "Image": id, "Mounts": []any{map[string]any{"Type": "bind", "Source": l.StagePath(i.ID), "Destination": "/workspace", "RW": true}}, "Pod": "", "State": map[string]any{"Status": s, "Running": false, "Paused": false, "Restarting": false, "Pid": 0}, "Config": map[string]any{"Labels": map[string]string{"io.vibe.managed": "1", "io.vibe.intent": i.ID, "io.vibe.run": i.RunID, "io.vibe.workspace": i.Workspace, "io.vibe.stage": l.StagePath(i.ID)}}, "HostConfig": map[string]any{"NetworkMode": "none", "ReadonlyRootfs": true, "Privileged": false, "RestartPolicy": map[string]string{"Name": "no"}}}}
+		obj := []any{map[string]any{"Id": id, "Image": id, "Mounts": []any{map[string]any{"Type": "bind", "Source": l.StagePath(i.ID), "Destination": "/workspace", "RW": true}, map[string]any{"Type": "tmpfs", "Source": "tmpfs", "Destination": "/tmp", "RW": true}}, "Pod": "", "State": map[string]any{"Status": s, "Running": false, "Paused": false, "Restarting": false, "Pid": 0}, "Config": map[string]any{"Entrypoint": []string{}, "Cmd": []string{"--pure", "run", "--format", "json", "--agent", "build", "--model", "offline/fixture", "--dir", "/workspace", "--", "synthetic"}, "Labels": map[string]string{"io.vibe.managed": "1", "io.vibe.intent": i.ID, "io.vibe.run": i.RunID, "io.vibe.workspace": i.Workspace, "io.vibe.stage": l.StagePath(i.ID)}}, "HostConfig": map[string]any{"NetworkMode": "none", "ReadonlyRootfs": true, "Privileged": false, "RestartPolicy": map[string]string{"Name": "no"}, "CapAdd": []string{}, "CapDrop": []string{"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID", "CAP_KILL", "CAP_NET_BIND_SERVICE", "CAP_SETFCAP", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_CHROOT"}, "SecurityOpt": []string{"no-new-privileges"}, "PidMode": "private", "IpcMode": "shareable", "UtsMode": "private", "PublishAllPorts": false, "PortBindings": map[string]any{}}, "NetworkSettings": map[string]any{"Networks": map[string]any{"none": map[string]any{}}}}}
 		b, e := json.Marshal(obj)
 		if e != nil {
 			t.Fatal(e)
@@ -177,6 +181,26 @@ esac
 		write(t, filepath.Join(d, name), string(b))
 	}
 	return l, i, lease, d
+}
+
+func TestPinnedOpenCodeStageRejectedBeforeContainerCreate(t *testing.T) {
+	l, i, lease, root := fakeLauncherForImage(t, podmanruntime.OpenCodeM2ImageID)
+	ctx := recovery.ObserveTransitions(context.Background(), func(name string) {
+		if name == "after.export" {
+			if err := os.Mkdir(filepath.Join(l.StagePath(i.ID), ".opencode"), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	if _, err := l.Launch(ctx, i, lease, launchConfig()); err == nil {
+		t.Fatal("hostile project plugin stage launched")
+	}
+	if _, err := os.Stat(filepath.Join(root, "create-entered")); !os.IsNotExist(err) {
+		t.Fatalf("Podman create was submitted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(l.StagePath(i.ID), ".opencode")); err != nil {
+		t.Fatalf("rejected project files were not preserved: %v", err)
+	}
 }
 
 func TestOfflineLauncher(t *testing.T) {

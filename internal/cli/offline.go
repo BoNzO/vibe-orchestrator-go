@@ -2,26 +2,39 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"io"
+	"math"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
-	"os/user"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/BoNzO/vibe-boilerplate-go/internal/gateway"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/offline"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/sqlitejournal"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 )
+
+// M2RealAck is the literal owner acknowledgement that enables the production
+// profile. It cannot be supplied implicitly by configuration or environment.
+const M2RealAck = "owner-authorized-real-provider"
 
 type offlineChanges []string
 
@@ -34,13 +47,18 @@ func (c *offlineChanges) Set(s string) error {
 // cmdOffline exposes deterministic scheduling, isolated execution and result
 // recovery. It never grants task approval or invokes M2 reviews and gates.
 func (c *command) cmdOffline(args []string) (code int) {
-	if len(args) == 0 || (args[0] != "execute" && args[0] != "recover-result" && args[0] != "run-plan" && args[0] != "resume") {
-		return c.fail("offline: expected execute, recover-result, run-plan or resume")
+	if len(args) == 0 || (args[0] != "execute" && args[0] != "recover-result" && args[0] != "run-plan" && args[0] != "resume" && args[0] != "contain") {
+		return c.fail("offline: expected execute, recover-result, run-plan, resume or contain")
 	}
 	action := args[0]
 	fs := flag.NewFlagSet("offline "+action, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var dbPath, control, stages, records, proofs, connection, podman, imageID string
+	var mockProviderURL, relayBinary, relayHash string
+	var realProvider bool
+	var providerKeyFile, providerUpstream, realAck string
+	var realMaxRequests int
+	var realMaxCost float64
 	var runID, intentID, attemptID, source, baseline, agent, model, message string
 	var planPath, prdPath, runDir string
 	var approvePlan bool
@@ -57,6 +75,15 @@ func (c *command) cmdOffline(args []string) (code int) {
 	fs.StringVar(&connection, "connection", "", "dedicated rootless Podman connection")
 	fs.StringVar(&podman, "podman", "", "absolute trusted Podman binary")
 	fs.StringVar(&imageID, "image-id", "", "immutable locally available image ID")
+	fs.StringVar(&mockProviderURL, "m2-mock-provider", "", "loopback synthetic provider for admitted M2 test runs")
+	fs.BoolVar(&realProvider, "m2-real-provider", false, "enable the OpenCode Go production profile (disabled by default)")
+	fs.StringVar(&providerKeyFile, "m2-provider-key-file", "", "owner-supplied provider credential file (0600, outside execution resources)")
+	fs.StringVar(&providerUpstream, "m2-provider-upstream", "", "loopback synthetic upstream that exercises the production profile")
+	fs.StringVar(&realAck, "m2-real-ack", "", "explicit owner acknowledgement required by the production profile")
+	fs.IntVar(&realMaxRequests, "m2-max-requests", 0, "hard request cap for the production profile (1-4, default 4)")
+	fs.Float64Var(&realMaxCost, "m2-max-cost-usd", 0, "local monetary stop for the production profile in USD (default 0.50, hard cap 1.00)")
+	fs.StringVar(&relayBinary, "m2-relay-binary", "", "trusted prebuilt Linux ARM64 relay binary")
+	fs.StringVar(&relayHash, "m2-relay-sha256", "", "immutable SHA-256 of trusted relay binary")
 	fs.StringVar(&runID, "run", "", "existing run ID")
 	fs.StringVar(&intentID, "intent", "", "new or settled intent ID")
 	fs.StringVar(&attemptID, "attempt", "", "existing running attempt ID")
@@ -69,8 +96,79 @@ func (c *command) cmdOffline(args []string) (code int) {
 	if err := fs.Parse(args[1:]); err != nil || len(fs.Args()) != 0 {
 		return c.fail("offline: invalid arguments")
 	}
+	if action == "contain" {
+		root, rootErr := c.executionDomainRoot()
+		if rootErr != nil {
+			return c.fail("offline: %v", rootErr)
+		}
+		return c.runOfflineContain(dbPath, root)
+	}
 	if dbPath == "" || control == "" || stages == "" || records == "" || proofs == "" || connection == "" || podman == "" || imageID == "" {
 		return c.fail("offline: missing explicit trusted input")
+	}
+	if mockProviderURL == "" && !realProvider && (relayBinary != "" || relayHash != "") {
+		return c.fail("offline: M2 relay requires an admitted provider profile")
+	}
+	if mockProviderURL != "" && realProvider {
+		return c.fail("offline: mock and real provider profiles are mutually exclusive")
+	}
+	if !realProvider && (providerKeyFile != "" || providerUpstream != "" || realAck != "" || realMaxRequests != 0 || realMaxCost != 0) {
+		return c.fail("offline: real-provider options require --m2-real-provider")
+	}
+	if mockProviderURL != "" {
+		u, err := url.Parse(mockProviderURL)
+		if err != nil || u.Scheme != "http" || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") || u.Port() == "" || u.Path != "" || u.RawQuery != "" || u.User != nil || relayBinary == "" || relayHash == "" || imageID != podmanruntime.OpenCodeM2ImageID || (action != "run-plan" && action != "resume" && action != "recover-result") {
+			return c.fail("offline: invalid M2 mock profile")
+		}
+		if !filepath.IsAbs(relayBinary) || filepath.Clean(relayBinary) != relayBinary {
+			return c.fail("offline: M2 relay binary path must be absolute and clean")
+		}
+		for _, p := range []string{dbPath, control, stages, records, proofs, source, runDir} {
+			if p != "" && offlinePathsOverlap(relayBinary, p) {
+				return c.fail("offline: M2 relay binary overlaps execution resources")
+			}
+		}
+	}
+	if realProvider {
+		if realAck != M2RealAck {
+			return c.fail("offline: real provider requires the owner acknowledgement flag")
+		}
+		if relayBinary == "" || relayHash == "" || imageID != podmanruntime.OpenCodeM2ImageID {
+			return c.fail("offline: real provider requires the pinned image and trusted relay")
+		}
+		if action == "run-plan" {
+			if !strings.HasPrefix(model, podmanruntime.M2RealProviderID+"/") {
+				return c.fail("offline: real provider requires a %s/<model> selection", podmanruntime.M2RealProviderID)
+			}
+			if _, _, ok := podmanruntime.M2RealModel(strings.TrimPrefix(model, podmanruntime.M2RealProviderID+"/")); !ok {
+				return c.fail("offline: real provider model is not allowlisted")
+			}
+		}
+		if !filepath.IsAbs(relayBinary) || filepath.Clean(relayBinary) != relayBinary {
+			return c.fail("offline: M2 relay binary path must be absolute and clean")
+		}
+		for _, p := range []string{dbPath, control, stages, records, proofs, source, runDir} {
+			if p != "" && offlinePathsOverlap(relayBinary, p) {
+				return c.fail("offline: M2 relay binary overlaps execution resources")
+			}
+		}
+		if realMaxRequests < 0 || realMaxRequests > podmanruntime.M2RealMaxRequests || math.IsNaN(realMaxCost) || math.IsInf(realMaxCost, 0) || realMaxCost < 0 || realMaxCost > podmanruntime.M2RealMaxCostUSD {
+			return c.fail("offline: real-provider budget outside the permitted range")
+		}
+		if providerKeyFile == "" || !filepath.IsAbs(providerKeyFile) || filepath.Clean(providerKeyFile) != providerKeyFile {
+			return c.fail("offline: real provider requires an absolute clean credential file")
+		}
+		for _, p := range []string{dbPath, control, stages, records, proofs, source, runDir, relayBinary} {
+			if p != "" && offlinePathsOverlap(providerKeyFile, p) {
+				return c.fail("offline: provider credential overlaps execution resources")
+			}
+		}
+		if providerUpstream != "" {
+			u, err := url.Parse(providerUpstream)
+			if err != nil || u.Scheme != "http" || (u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") || u.Port() == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
+				return c.fail("offline: real-provider diagnostic upstream must be loopback")
+			}
+		}
 	}
 	if action != "run-plan" && action != "resume" && (intentID == "" || attemptID == "" || (action == "execute" && (runID == "" || source == "" || baseline == "" || agent == "" || model == "" || message == "" || len(changes) == 0))) {
 		return c.fail("offline: missing execution identity or candidate paths")
@@ -130,20 +228,31 @@ func (c *command) cmdOffline(args []string) (code int) {
 	}
 	ctx, cancel := context.WithTimeout(parent, 35*time.Minute)
 	defer cancel()
-	domainRoot := c.offlineDomainRoot
-	if domainRoot == "" {
-		account, err := user.Current()
-		if err != nil || !filepath.IsAbs(account.HomeDir) {
-			return c.fail("offline: cannot establish OS account authority")
-		}
-		domainRoot = filepath.Join(account.HomeDir, ".vibe-execution-domain")
+	domainRoot, rootErr := c.executionDomainRoot()
+	if rootErr != nil {
+		return c.fail("offline: %v", rootErr)
 	}
+	regPath := continuityPath(domainRoot)
 	for _, resource := range []string{source, stages, dbPath, control, records, proofs, runDir} {
 		if resource != "" && offlinePathsOverlap(resource, domainRoot) {
 			return c.fail("offline: execution resource overlaps domain authority")
 		}
 	}
-	domain, err := bindOfflineDomain(domainRoot, offlineDomainConfig{DB: dbPath, Control: control, Stages: stages, Records: records, Proofs: proofs, Binary: podman, Connection: connection, Image: imageID})
+	for _, resource := range []string{source, stages, dbPath, control, records, proofs, runDir, relayBinary, providerKeyFile, domainRoot} {
+		if resource != "" && offlinePathsOverlap(resource, regPath) {
+			return c.fail("offline: execution resource overlaps continuity registry")
+		}
+	}
+	if action == "run-plan" {
+		reg, regErr := loadContinuity(regPath)
+		if regErr != nil {
+			return c.fail("offline: continuity: %v", regErr)
+		}
+		if blocked, journal := blocksRunPlan(reg); blocked {
+			return c.fail("offline: execution domain is quarantined: unreconciled journal %s; a reset or new authority is not fencing", journal)
+		}
+	}
+	domain, err := bindOfflineDomain(domainRoot, offlineDomainConfig{DB: dbPath, Control: control, Stages: stages, Records: records, Proofs: proofs, Binary: podman, Connection: connection, Image: imageID, MockProviderURL: mockProviderURL, RelayBinary: relayBinary, RelayHash: relayHash})
 	if err != nil {
 		return c.fail("offline: domain: %v", err)
 	}
@@ -159,6 +268,23 @@ func (c *command) cmdOffline(args []string) (code int) {
 	if err := verifyJournalWatermark(ctx, db, domain.Root()); err != nil {
 		return c.fail("offline: journal authority: %v", err)
 	}
+	// Mark the account domain active before any admission. A crash leaves this
+	// state durable, so a later invocation cannot treat a reset as fencing.
+	if err := updateContinuity(regPath, dbPath, "active"); err != nil {
+		return c.fail("offline: continuity registry: %v", err)
+	}
+	defer func() {
+		fctx, fcancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer fcancel()
+		unresolved, uerr := journalUnresolved(fctx, db)
+		status := "clean"
+		if uerr != nil || unresolved {
+			status = "unresolved"
+		}
+		if werr := updateContinuity(regPath, dbPath, status); werr != nil {
+			code = c.fail("offline: continuity registry: %v", werr)
+		}
+	}()
 	defer func() {
 		sealCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -192,7 +318,93 @@ func (c *command) cmdOffline(args []string) (code int) {
 	}
 	journal := sqlitejournal.Journal{DB: db}
 	runtime = runtime.WithLedger(journal)
-	launcher, err := podmanruntime.NewOfflineLauncher(runtime, journal, stages, imageID, workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20})
+	var launcher offline.Launcher
+	baselineLimits := workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20}
+	if mockProviderURL != "" || realProvider {
+		var providerKey []byte
+		var upstream string
+		var transport http.RoundTripper
+		if realProvider {
+			key, readErr := readProviderKeyFile(providerKeyFile)
+			if readErr != nil {
+				return c.fail("offline: provider credential: %v", readErr)
+			}
+			providerKey = key
+			defer func() {
+				for i := range providerKey {
+					providerKey[i] = 0
+				}
+			}()
+			upstream = "https://opencode.ai/inference/go"
+			if providerUpstream != "" {
+				// Diagnostic only: exercise the identical production profile
+				// against a loopback synthetic upstream, never the real service.
+				upstream = providerUpstream
+				transport = &http.Transport{Proxy: nil}
+			}
+		} else {
+			var syntheticKey [32]byte
+			if _, err := rand.Read(syntheticKey[:]); err != nil {
+				return c.fail("offline: M2 mock gateway key generation failed")
+			}
+			providerKey = []byte(hex.EncodeToString(syntheticKey[:]))
+			upstream = mockProviderURL
+			transport = &http.Transport{Proxy: nil}
+		}
+		g, err := gateway.NewDurable(upstream, providerKey, transport, db)
+		if err != nil {
+			return c.fail("offline: M2 gateway: %v", err)
+		}
+		if realProvider && action == "run-plan" {
+			// Preventive allowance check against the official usage endpoint.
+			// A rate-limited or unreadable meter refuses the run before any
+			// prompt is submitted.
+			status, probeErr := g.ProbeUsage(ctx)
+			if probeErr != nil || !status.Ready() {
+				return c.fail("offline: provider usage preflight refused the run")
+			}
+		}
+		// The rootless VM reaches the controller through host.containers.internal,
+		// proven to be a libkrun NAT alias for the controller's own loopback
+		// interface. A listener bound only to 127.0.0.1 is reachable from the
+		// VM/relay path and unreachable from every other host interface; the
+		// foreign-container negative probe in the live suite asserts that the
+		// restricted bind (not the bearer) is the isolation boundary. Both the
+		// synthetic and real profiles use this bind. A host firewall is not
+		// claimed and must not be assumed.
+		server, listener, serveErr := serveM2Gateway(g, ctx)
+		if serveErr != nil {
+			return c.fail("offline: M2 gateway listener: %v", serveErr)
+		}
+		defer func() { _ = server.Close() }()
+		if realProvider {
+			defer g.Close()
+		}
+		port := listener.Addr().(*net.TCPAddr).Port
+		if realProvider {
+			requests := realMaxRequests
+			if requests == 0 {
+				requests = podmanruntime.M2RealMaxRequests
+			}
+			cost := realMaxCost
+			if cost == 0 {
+				cost = 0.50
+			}
+			realLauncher, buildErr := podmanruntime.NewRealProviderLauncher(runtime, journal, stages, imageID, baselineLimits, db, g, port, relayBinary, relayHash, requests, cost)
+			if buildErr != nil {
+				return c.fail("offline: M2 launcher: %v", buildErr)
+			}
+			launcher = realLauncher
+		} else {
+			mockLauncher, buildErr := podmanruntime.NewMockOpenCodeLauncher(runtime, journal, stages, imageID, baselineLimits, db, g, port, relayBinary, relayHash)
+			if buildErr != nil {
+				return c.fail("offline: M2 launcher: %v", buildErr)
+			}
+			launcher = mockLauncher
+		}
+	} else {
+		launcher, err = podmanruntime.NewOfflineLauncher(runtime, journal, stages, imageID, baselineLimits)
+	}
 	if err != nil {
 		return c.fail("offline: launcher: %v", err)
 	}
@@ -214,6 +426,97 @@ func (c *command) cmdOffline(args []string) (code int) {
 		return c.fail("offline: write result: %v", err)
 	}
 	return ExitOK
+}
+
+// readProviderKeyFile loads the owner credential from a canonical, private,
+// regular file. It checks the OS owner and permissions on both the path and
+// the opened descriptor, refuses a replaced file (same-file identity), symlinks,
+// executable bits, group/world access and non-printable bytes. The caller
+// zeroes the returned slice; Go runtime copies cannot be zeroed absolutely.
+func readProviderKeyFile(path string) ([]byte, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return nil, errors.New("credential path must be absolute and clean")
+	}
+	before, err := os.Lstat(path)
+	if err != nil || !before.Mode().IsRegular() || before.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("credential must be a private regular file")
+	}
+	if err := privateCredentialMode(before); err != nil {
+		return nil, err
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || resolved != path {
+		return nil, errors.New("credential must be canonical")
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	after, err := f.Stat()
+	if err != nil || !os.SameFile(before, after) {
+		return nil, errors.New("credential file changed between stat and open")
+	}
+	if err := privateCredentialMode(after); err != nil {
+		return nil, err
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, 4097))
+	if err != nil || len(raw) > 4096 {
+		return nil, errors.New("credential must be 1..4096 bytes")
+	}
+	for len(raw) > 0 && (raw[len(raw)-1] == '\n' || raw[len(raw)-1] == '\r') {
+		raw = raw[:len(raw)-1]
+	}
+	if len(raw) == 0 {
+		return nil, errors.New("credential is empty")
+	}
+	for _, b := range raw {
+		if b < '!' || b > '~' {
+			return nil, errors.New("credential cannot be encoded as an HTTP bearer")
+		}
+	}
+	return raw, nil
+}
+
+// privateCredentialMode enforces a regular, owner-only, non-executable file
+// owned by the current OS account.
+func privateCredentialMode(info os.FileInfo) error {
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Mode().Perm()&0111 != 0 || info.Mode().Perm()&0400 == 0 {
+		return errors.New("credential must be a private regular file")
+	}
+	if info.Size() < 1 || info.Size() > 4096 {
+		return errors.New("credential must be 1..4096 bytes")
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(owner.Uid) != os.Getuid() {
+		return errors.New("credential must be owned by the current account")
+	}
+	return nil
+}
+
+// serveM2Gateway binds the trusted gateway to host loopback and serves it with
+// the cancellation-preserving handler. It is the single listener produced by
+// the offline command, so tests exercise exactly this wiring.
+func serveM2Gateway(g *gateway.Gateway, ctx context.Context) (*http.Server, net.Listener, error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, nil, err
+	}
+	server := &http.Server{Handler: gatewayHandler(g, ctx), ReadHeaderTimeout: 5 * time.Second}
+	go func() { _ = server.Serve(listener) }()
+	return server, listener, nil
+}
+
+// gatewayHandler is the only wiring between the trusted gateway and the
+// loopback listener. It derives from the client request context so a worker or
+// relay disconnect cancels the provider call, and copies the controller's
+// transition observer without letting either side drop the other.
+func gatewayHandler(g *gateway.Gateway, ctx context.Context) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rctx, cancel := recovery.RequestContext(r.Context(), ctx)
+		defer cancel()
+		g.ServeHTTP(w, r.WithContext(rctx))
+	})
 }
 
 func offlinePathsOverlap(a, b string) bool {

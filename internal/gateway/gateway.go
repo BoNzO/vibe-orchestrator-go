@@ -1,0 +1,858 @@
+// Package gateway authorizes one bounded provider route for each admitted
+// execution intent. It is trusted infrastructure and must run outside workers.
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"math"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+)
+
+var ErrAccountingUnavailable = errors.New("gateway: accounting unavailable")
+var ErrUpstreamUncertain = errors.New("gateway: upstream request outcome uncertain")
+
+var safeID = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+
+// Route is selected by trusted run policy, never by a worker request.
+type Route struct {
+	Provider string
+	Model    string
+	Path     string
+}
+
+// Limits bound one intent independently of later M4 owner budgets.
+// MaxCostUSD is a local stop on already observed provider cost: once the
+// accumulated monetary cost reaches it, further requests are refused. It
+// cannot undo an in-flight request, so it is a local guard, not a
+// provider-side cap. Zero disables it (mock profile).
+type Limits struct {
+	MaxRequests      int
+	MaxRequestBytes  int64
+	MaxResponseBytes int64
+	MaxOutputTokens  int64
+	MaxCostUSD       float64
+	Timeout          time.Duration
+	// StrictRequest rejects request fields that can multiply billable work
+	// (multiple generations, reasoning, best-of). Used by the real profile.
+	StrictRequest bool
+	// RequireIncludedAllowance refuses a run whose observed billing source is
+	// not the included Go subscription allowance.
+	RequireIncludedAllowance bool
+	// RequireSession injects a stable intent-scoped provider session header
+	// when the worker does not send one. OpenCode Go documents this header as
+	// mandatory for Go models.
+	RequireSession bool
+}
+
+// Usage contains only observed counters and billing classification.
+type Usage struct {
+	Requests        int
+	InputTokens     int64
+	OutputTokens    int64
+	MonetaryCostUSD float64
+	AllowanceUSD    float64
+	BillingSource   string
+}
+
+type grant struct {
+	intent  string
+	token   [32]byte
+	expires time.Time
+	route   Route
+	limits  Limits
+	usage   Usage
+	failed  bool
+	active  bool
+	cancel  context.CancelFunc
+}
+
+// Gateway owns the real provider credential. It never forwards a worker's
+// Authorization header to the provider or copies upstream secret headers back.
+type Gateway struct {
+	mu       sync.Mutex
+	ledger   *storage.DB
+	upstream *url.URL
+	secret   []byte
+	client   *http.Client
+	byToken  map[[32]byte]*grant
+	byIntent map[string]*grant
+}
+
+// BoundToJournal proves this handler reserves requests in the same M1 journal
+// as the scheduler that owns the attempt.
+func (g *Gateway) BoundToJournal(db *storage.DB) bool {
+	return g != nil && db != nil && g.ledger == db
+}
+
+// New is restricted to loopback fixture transports. Production must use
+// NewDurable so an upstream request cannot escape the SQLite request counter.
+func New(rawURL string, providerKey []byte, transport http.RoundTripper) (*Gateway, error) {
+	if transport == nil {
+		return nil, errors.New("gateway: durable ledger required")
+	}
+	return newGateway(rawURL, providerKey, transport, nil)
+}
+
+// NewDurable requires an existing migrated M1 journal. The gateway does not
+// create a second authority for intent or admission.
+func NewDurable(rawURL string, providerKey []byte, transport http.RoundTripper, ledger *storage.DB) (*Gateway, error) {
+	if ledger == nil {
+		return nil, errors.New("gateway: durable ledger required")
+	}
+	return newGateway(rawURL, providerKey, transport, ledger)
+}
+
+func newGateway(rawURL string, providerKey []byte, transport http.RoundTripper, ledger *storage.DB) (*Gateway, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || len(providerKey) == 0 {
+		return nil, errors.New("gateway: invalid trusted upstream")
+	}
+	for _, b := range providerKey {
+		if b < '!' || b > '~' {
+			return nil, errors.New("gateway: provider key cannot be encoded as an HTTP bearer")
+		}
+	}
+	production := u.Scheme == "https" && u.Host == "opencode.ai" && u.Path == "/inference/go"
+	fixture := transport != nil && u.Scheme == "http" && u.Path == "" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1" || u.Hostname() == "localhost")
+	if (!production && !fixture) || (production && transport != nil) {
+		return nil, errors.New("gateway: unsupported upstream")
+	}
+	if transport == nil {
+		transport = &http.Transport{Proxy: nil, DialContext: dialPublic, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ForceAttemptHTTP2: true}
+	}
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &Gateway{ledger: ledger, upstream: u, secret: bytes.Clone(providerKey), client: client, byToken: make(map[[32]byte]*grant), byIntent: make(map[string]*grant)}, nil
+}
+
+// Authorize mints a single opaque bearer credential bound to one intent.
+func (g *Gateway) Authorize(intent string, route Route, limits Limits, expires time.Time) (string, error) {
+	if !safeID.MatchString(intent) || route.Provider != "opencode-go" || !safeID.MatchString(route.Model) || (route.Path != "/openai/v1/responses" && route.Path != "/openai/v1/chat/completions" && route.Path != "/v1/chat/completions") || limits.MaxRequests < 1 || limits.MaxRequests > 100 || limits.MaxRequestBytes < 1 || limits.MaxRequestBytes > 1<<20 || limits.MaxResponseBytes < 1 || limits.MaxResponseBytes > 8<<20 || limits.MaxOutputTokens < 0 || limits.MaxOutputTokens > 4096 || (g.ledger != nil && limits.MaxOutputTokens == 0) || math.IsNaN(limits.MaxCostUSD) || math.IsInf(limits.MaxCostUSD, 0) || limits.MaxCostUSD < 0 || limits.MaxCostUSD > 1 || limits.Timeout < time.Second || limits.Timeout > 30*time.Minute {
+		return "", errors.New("gateway: invalid authorization policy")
+	}
+	var random [32]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "", errors.New("gateway: token generation failed")
+	}
+	token := hex.EncodeToString(random[:])
+	hash := sha256.Sum256([]byte(token))
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.byIntent[intent] != nil {
+		return "", errors.New("gateway: intent already authorized")
+	}
+	if g.ledger != nil {
+		if err := g.ledger.AuthorizeGateway(context.Background(), storage.GatewayAuthorization{IntentID: intent, TokenHash: hex.EncodeToString(hash[:]), Provider: route.Provider, Model: route.Model, Path: route.Path, ExpiresAt: expires, MaxRequests: limits.MaxRequests, MaxRequestBytes: limits.MaxRequestBytes, MaxResponseBytes: limits.MaxResponseBytes, MaxOutputTokens: limits.MaxOutputTokens, Timeout: limits.Timeout}); err != nil {
+			return "", err
+		}
+	}
+	state := &grant{intent: intent, token: hash, expires: expires, route: route, limits: limits}
+	g.byToken[hash] = state
+	g.byIntent[intent] = state
+	return token, nil
+}
+
+// Revoke invalidates the bearer credential and cancels an active request.
+//
+// The revoke crash boundary (before/after.m2.gateway.revoke) belongs to the
+// controller context in completeM2, not to this method: Revoke carries no
+// request context, so it cannot observe transitions. The relay teardown in
+// finishM2 (relay-stop, relay-remove) already runs through runtime.mutate,
+// which emits before/after.runtime.relay-stop and before/after.runtime.relay-remove
+// around each operation (see runtime.go mutate); no duplicate transitions are
+// emitted here.
+func (g *Gateway) Revoke(intent string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	state := g.byIntent[intent]
+	if state == nil {
+		return errors.New("gateway: unknown intent")
+	}
+	active := state.active
+	var ledgerErr error
+	if g.ledger != nil {
+		if active {
+			ledgerErr = g.ledger.RevokeGatewayActive(context.Background(), intent)
+		} else {
+			ledgerErr = g.ledger.RevokeGateway(context.Background(), intent)
+		}
+	}
+	if state.cancel != nil {
+		state.cancel()
+	}
+	delete(g.byToken, state.token)
+	delete(g.byIntent, intent)
+	if active || errors.Is(ledgerErr, storage.ErrGatewayUncertain) {
+		return errors.Join(ErrUpstreamUncertain, ledgerErr)
+	}
+	return ledgerErr
+}
+
+// Summary returns an error until every accepted request has observed usage.
+func (g *Gateway) Summary(intent string) (Usage, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	state := g.byIntent[intent]
+	if state == nil || state.active || state.failed || state.usage.Requests == 0 {
+		return Usage{}, ErrAccountingUnavailable
+	}
+	if g.ledger != nil {
+		if _, err := g.ledger.GatewayUsage(context.Background(), intent); err != nil {
+			return Usage{}, ErrAccountingUnavailable
+		}
+	}
+	return state.usage, nil
+}
+
+// includedBillingSource reports whether usage was drawn from the included Go
+// subscription allowance rather than the fallback credit balance.
+func includedBillingSource(source string) bool {
+	return source == "go" || source == "go-plus"
+}
+
+// billingPolicyViolation reports a billing source outside the included
+// allowance. Callers persist the observed usage first, then block the grant
+// and open a durable incident.
+func (g *Gateway) billingPolicyViolation(intent string, usage Usage) bool {
+	if includedBillingSource(usage.BillingSource) {
+		return false
+	}
+	if g.ledger != nil {
+		_, _ = g.ledger.QuarantineExecution(context.Background(), intent, "billing_source_incompatible")
+	}
+	return true
+}
+
+// Close wipes the in-memory provider credential and grant maps. It cannot
+// promise absolute zeroization of Go strings or runtime copies, only of the
+// slices and maps this gateway controls.
+func (g *Gateway) Close() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for i := range g.secret {
+		g.secret[i] = 0
+	}
+	g.secret = nil
+	g.byToken = make(map[[32]byte]*grant)
+	g.byIntent = make(map[string]*grant)
+}
+
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	state, ctx, cancel, status := g.admit(r)
+	if status != 0 {
+		http.Error(w, "gateway: request denied", status)
+		return
+	}
+	defer cancel()
+	defer g.finish(state)
+	raw, err := io.ReadAll(io.LimitReader(r.Body, state.limits.MaxRequestBytes+1))
+	if err != nil || int64(len(raw)) > state.limits.MaxRequestBytes || !validBody(raw, state.route.Model, state.route.Path, state.limits.MaxOutputTokens, state.limits.StrictRequest) {
+		log.Printf("gateway: invalid request %s", requestStructure(raw))
+		g.fail(state)
+		http.Error(w, "gateway: invalid request", http.StatusBadRequest)
+		return
+	}
+	ordinal := 0
+	if g.ledger != nil {
+		recovery.Transition(ctx, "before.m2.gateway.reserve")
+		ordinal, err = g.ledger.ReserveGatewayRequest(ctx, state.intent, hex.EncodeToString(state.token[:]))
+		if err != nil {
+			log.Printf("gateway: reserve denied: %v", err)
+			g.fail(state)
+			http.Error(w, "gateway: request denied", http.StatusForbidden)
+			return
+		}
+		recovery.Transition(ctx, "after.m2.gateway.reserve")
+	}
+	upstream := *g.upstream
+	upstream.Path = strings.TrimSuffix(upstream.Path, "/") + state.route.Path
+	upReq, err := http.NewRequestWithContext(ctx, http.MethodPost, upstream.String(), bytes.NewReader(raw))
+	if err != nil {
+		g.fail(state)
+		http.Error(w, "gateway: request denied", http.StatusBadGateway)
+		return
+	}
+	upReq.Header.Set("Content-Type", "application/json")
+	streaming := requestStreams(raw)
+	if streaming {
+		upReq.Header.Set("Accept", "text/event-stream")
+	} else {
+		upReq.Header.Set("Accept", "application/json")
+	}
+	upReq.Header.Set("Authorization", "Bearer "+string(g.secret))
+	upReq.Header.Set("User-Agent", "vibe-orchestrator-m0/0.1")
+	session := ""
+	if state.limits.RequireSession {
+		// The real profile binds the provider session exclusively to the
+		// trusted intent. A worker value is never forwarded, even if formally
+		// valid: the worker cannot choose or substitute the provider identity.
+		sum := sha256.Sum256([]byte("vibe-provider-session:" + state.intent))
+		session = hex.EncodeToString(sum[:16])
+	} else if worker := r.Header.Get("X-Opencode-Session"); safeID.MatchString(worker) {
+		session = worker
+	}
+	if session != "" {
+		upReq.Header.Set("X-Opencode-Session", session)
+	}
+	recovery.Transition(ctx, "before.m2.gateway.upstream")
+	response, err := g.client.Do(upReq)
+	if err != nil || response == nil {
+		log.Printf("gateway: upstream transport unavailable: %v", err)
+		g.fail(state)
+		http.Error(w, "gateway: upstream unavailable", http.StatusBadGateway)
+		return
+	}
+	recovery.Transition(ctx, "after.m2.gateway.upstream")
+	defer func() { _ = response.Body.Close() }()
+	wantType := "text/event-stream"
+	if !streaming {
+		wantType = "application/json"
+	}
+	if response.StatusCode != http.StatusOK || !strings.HasPrefix(response.Header.Get("Content-Type"), wantType) {
+		// Bounded provider diagnostics: only the error metadata, never the
+		// prompt, request body or credential. Helps the owner diagnose a
+		// rejected real-profile request without exposing content.
+		detail, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+		log.Printf("gateway: upstream response rejected: status=%d %s request={%s}", response.StatusCode, upstreamErrorSummary(detail), requestStructure(raw))
+		g.fail(state)
+		http.Error(w, "gateway: upstream refused request", http.StatusBadGateway)
+		return
+	}
+	if !streaming {
+		body, readErr := io.ReadAll(io.LimitReader(response.Body, state.limits.MaxResponseBytes+1))
+		if readErr != nil || int64(len(body)) > state.limits.MaxResponseBytes {
+			g.fail(state)
+			http.Error(w, "gateway: upstream response invalid", http.StatusBadGateway)
+			return
+		}
+		usage, usageErr := parseJSONUsage(body)
+		if usageErr != nil {
+			log.Printf("gateway: json usage unavailable object=%q has_usage=%v", jsonObject(body), jsonHasUsage(body))
+			g.fail(state)
+			http.Error(w, "gateway: accounting unavailable", http.StatusBadGateway)
+			return
+		}
+		if g.ledger != nil {
+			recovery.Transition(ctx, "before.m2.gateway.observe")
+			if err := g.ledger.ObserveGatewayRequest(ctx, state.intent, ordinal, storage.GatewayUsage{InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, MonetaryCostUSD: usage.MonetaryCostUSD, AllowanceUSD: usage.AllowanceUSD, BillingSource: usage.BillingSource}); err != nil {
+				g.fail(state)
+				http.Error(w, "gateway: accounting unavailable", http.StatusBadGateway)
+				return
+			}
+			recovery.Transition(ctx, "after.m2.gateway.observe")
+		}
+		g.recordUsage(state, usage)
+		if state.limits.RequireIncludedAllowance && g.billingPolicyViolation(state.intent, usage) {
+			g.fail(state)
+			http.Error(w, "gateway: billing source outside the authorized allowance", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(body)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	stream, err := copyBounded(w, response.Body, state.limits.MaxResponseBytes)
+	if err != nil {
+		log.Printf("gateway: stream copy failed: %v", err)
+		g.fail(state)
+		return
+	}
+	usage, err := parseUsage(stream, state.route.Path)
+	if err != nil {
+		log.Printf("gateway: stream usage unavailable %s", streamDiag(stream, state.route.Path))
+		g.fail(state)
+		return
+	}
+	if g.ledger != nil {
+		recovery.Transition(ctx, "before.m2.gateway.observe")
+		if err := g.ledger.ObserveGatewayRequest(ctx, state.intent, ordinal, storage.GatewayUsage{InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, MonetaryCostUSD: usage.MonetaryCostUSD, AllowanceUSD: usage.AllowanceUSD, BillingSource: usage.BillingSource}); err != nil {
+			g.fail(state)
+			return
+		}
+		recovery.Transition(ctx, "after.m2.gateway.observe")
+	}
+	g.recordUsage(state, usage)
+	if state.limits.RequireIncludedAllowance && g.billingPolicyViolation(state.intent, usage) {
+		g.fail(state)
+		return
+	}
+}
+
+func (g *Gateway) recordUsage(state *grant, usage Usage) {
+	g.mu.Lock()
+	state.usage.Requests++
+	state.usage.InputTokens += usage.InputTokens
+	state.usage.OutputTokens += usage.OutputTokens
+	state.usage.MonetaryCostUSD += usage.MonetaryCostUSD
+	state.usage.AllowanceUSD += usage.AllowanceUSD
+	state.usage.BillingSource = usage.BillingSource
+	g.mu.Unlock()
+}
+
+func (g *Gateway) admit(r *http.Request) (*grant, context.Context, context.CancelFunc, int) {
+	parts := strings.Split(r.Header.Get("Authorization"), " ")
+	if len(parts) != 2 || parts[0] != "Bearer" || len(parts[1]) != 64 {
+		return nil, nil, nil, http.StatusUnauthorized
+	}
+	hash := sha256.Sum256([]byte(parts[1]))
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	state := g.byToken[hash]
+	if state == nil || state.intent != r.Header.Get("X-Vibe-Intent") || !time.Now().Before(state.expires) {
+		return nil, nil, nil, http.StatusUnauthorized
+	}
+	costExhausted := state.limits.MaxCostUSD > 0 && state.usage.MonetaryCostUSD >= state.limits.MaxCostUSD
+	if state.failed || state.active || state.usage.Requests >= state.limits.MaxRequests || costExhausted || r.Method != http.MethodPost || r.URL.Path != state.route.Path || r.URL.RawQuery != "" || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Content-Encoding") != "" {
+		return nil, nil, nil, http.StatusForbidden
+	}
+	deadline := time.Now().Add(state.limits.Timeout)
+	if state.expires.Before(deadline) {
+		deadline = state.expires
+	}
+	ctx, cancel := context.WithDeadline(r.Context(), deadline)
+	state.active = true
+	state.cancel = cancel
+	return state, ctx, cancel, 0
+}
+
+func (g *Gateway) fail(state *grant) {
+	g.mu.Lock()
+	state.failed = true
+	g.mu.Unlock()
+}
+
+func (g *Gateway) finish(state *grant) {
+	g.mu.Lock()
+	state.active = false
+	state.cancel = nil
+	g.mu.Unlock()
+}
+
+func validBody(raw []byte, model, path string, maxOutput int64, strict bool) bool {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	first, err := decoder.Token()
+	if err != nil || first != json.Delim('{') {
+		return false
+	}
+	seen := make(map[string]bool)
+	var requestedModel string
+	var stream bool
+	var requestedOutput int64
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return false
+		}
+		name, ok := key.(string)
+		if !ok || seen[name] {
+			return false
+		}
+		seen[name] = true
+		var value json.RawMessage
+		if decoder.Decode(&value) != nil {
+			return false
+		}
+		if strict && (!realAllowedFields[name] || strictCostField(name, value)) {
+			return false
+		}
+		switch name {
+		case "model":
+			if json.Unmarshal(value, &requestedModel) != nil {
+				return false
+			}
+		case "stream":
+			if json.Unmarshal(value, &stream) != nil {
+				return false
+			}
+		case "max_tokens", "max_completion_tokens", "max_output_tokens":
+			if requestedOutput != 0 || json.Unmarshal(value, &requestedOutput) != nil || requestedOutput < 1 {
+				return false
+			}
+		}
+	}
+	last, err := decoder.Token()
+	if err != nil || last != json.Delim('}') {
+		return false
+	}
+	var trailing json.RawMessage
+	if decoder.Decode(&trailing) != io.EOF || requestedModel != model || !seen["stream"] || (path == "/openai/v1/responses" && !stream) {
+		return false
+	}
+	if maxOutput > 0 && (requestedOutput < 1 || requestedOutput > maxOutput) {
+		return false
+	}
+	if path == "/openai/v1/responses" && requestedOutput > 0 && !seen["max_output_tokens"] {
+		return false
+	}
+	return true
+}
+
+// realAllowedFields is the closed allowlist for the real profile, derived from
+// the keys OpenCode 1.18.34 actually sends (max_tokens, messages, model,
+// stream, stream_options, tool_choice, tools) plus the numeric alternates the
+// gateway validates. Any other field is refused rather than silently bounded:
+// unknown fields fail closed instead of relying on a partial denylist.
+var realAllowedFields = map[string]bool{
+	"max_tokens":            true,
+	"max_completion_tokens": true,
+	"max_output_tokens":     true,
+	"messages":              true,
+	"model":                 true,
+	"stream":                true,
+	"stream_options":        true,
+	"tool_choice":           true,
+	"tools":                 true,
+}
+
+// strictCostField rejects fields that can multiply billable work or bypass
+// the output cap in the real profile: multiple generations, best-of sampling
+// and reasoning controls. Fields absent from the body are fine; any
+// non-default value is refused rather than silently bounded.
+func strictCostField(name string, value json.RawMessage) bool {
+	switch name {
+	case "n", "best_of", "num_choices":
+		var n int
+		if json.Unmarshal(value, &n) != nil || (n != 0 && n != 1) {
+			return true
+		}
+	case "reasoning", "reasoning_effort", "thinking", "enable_thinking":
+		return true
+	}
+	return false
+}
+
+// jsonObject returns only the top-level object field of a JSON response.
+func jsonObject(body []byte) string {
+	var obj struct {
+		Object string `json:"object"`
+	}
+	_ = json.Unmarshal(body, &obj)
+	return obj.Object
+}
+
+// jsonHasUsage reports whether a JSON response carries a usage object.
+func jsonHasUsage(body []byte) bool {
+	var obj struct {
+		Usage json.RawMessage `json:"usage"`
+	}
+	return json.Unmarshal(body, &obj) == nil && len(obj.Usage) > 0 && string(obj.Usage) != "null"
+}
+
+// streamDiag reports bounded markers of a provider stream, never its content.
+func streamDiag(stream []byte, path string) string {
+	done := bytes.Contains(stream, []byte("data: [DONE]"))
+	completed := bytes.Contains(stream, []byte("event: response.completed"))
+	usageChunk := bytes.Contains(stream, []byte(`"usage"`))
+	billing := bytes.Contains(stream, []byte(`"billing_source"`))
+	return fmt.Sprintf("path=%s bytes=%d done=%v completed=%v usage=%v billing=%v", path, len(stream), done, completed, usageChunk, billing)
+}
+
+// requestStructure reports schema-level fields of the outbound request for
+// diagnosis. It never logs message content, tool schemas or prompt text.
+func requestStructure(raw []byte) string {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return "body=unparsed"
+	}
+	keys := make([]string, 0, len(obj))
+	for k := range obj {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var model string
+	var stream bool
+	var maxTokens int64
+	var tools int
+	if v, ok := obj["model"]; ok {
+		_ = json.Unmarshal(v, &model)
+	}
+	if v, ok := obj["stream"]; ok {
+		_ = json.Unmarshal(v, &stream)
+	}
+	for _, k := range []string{"max_tokens", "max_completion_tokens", "max_output_tokens"} {
+		if v, ok := obj[k]; ok {
+			_ = json.Unmarshal(v, &maxTokens)
+		}
+	}
+	if v, ok := obj["tools"]; ok {
+		var arr []json.RawMessage
+		_ = json.Unmarshal(v, &arr)
+		tools = len(arr)
+	}
+	return fmt.Sprintf("bytes=%d keys=%v model=%q stream=%v max_tokens=%d tools=%d", len(raw), keys, model, stream, maxTokens, tools)
+}
+
+// upstreamErrorSummary extracts only bounded error metadata from a provider
+// rejection. Free-form bodies and request echoes are never logged.
+func upstreamErrorSummary(body []byte) string {
+	var payload struct {
+		Error struct {
+			Type    string `json:"type"`
+			Code    any    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &payload) != nil {
+		return "body=unparsed"
+	}
+	message := payload.Error.Message
+	if len(message) > 240 {
+		message = message[:240]
+	}
+	message = strings.NewReplacer("\n", " ", "\r", " ").Replace(message)
+	return fmt.Sprintf("type=%q code=%v message=%q", payload.Error.Type, payload.Error.Code, message)
+}
+
+func requestStreams(raw []byte) bool {
+	var body struct {
+		Stream bool `json:"stream"`
+	}
+	_ = json.Unmarshal(raw, &body)
+	return body.Stream
+}
+
+func parseJSONUsage(body []byte) (Usage, error) {
+	var response struct {
+		Object string       `json:"object"`
+		Usage  *usageRecord `json:"usage"`
+	}
+	if json.Unmarshal(body, &response) != nil || response.Object != "chat.completion" || response.Usage == nil {
+		return Usage{}, ErrAccountingUnavailable
+	}
+	return response.Usage.summary()
+}
+
+func copyBounded(dst http.ResponseWriter, src io.Reader, limit int64) ([]byte, error) {
+	var retained bytes.Buffer
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			if int64(retained.Len()+n) > limit {
+				return nil, errors.New("gateway: response limit")
+			}
+			_, _ = retained.Write(buf[:n])
+			if _, writeErr := dst.Write(buf[:n]); writeErr != nil {
+				return nil, writeErr
+			}
+			if flush, ok := dst.(http.Flusher); ok {
+				flush.Flush()
+			}
+		}
+		if err == io.EOF {
+			return retained.Bytes(), nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+}
+
+func parseUsage(stream []byte, path string) (Usage, error) {
+	var last Usage
+	complete := false
+	done := false
+	for _, block := range bytes.Split(stream, []byte("\n\n")) {
+		var payload []byte
+		final := false
+		for _, line := range bytes.Split(block, []byte{'\n'}) {
+			if bytes.Equal(line, []byte("event: response.completed")) {
+				final = true
+			}
+			if bytes.HasPrefix(line, []byte("data: ")) {
+				payload = append(payload, bytes.TrimPrefix(line, []byte("data: "))...)
+			}
+		}
+		if bytes.Equal(payload, []byte("[DONE]")) {
+			done = true
+			continue
+		}
+		var item struct {
+			Usage    *usageRecord    `json:"usage"`
+			Choices  json.RawMessage `json:"choices"`
+			Response struct {
+				Usage *usageRecord `json:"usage"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(payload, &item) != nil {
+			continue
+		}
+		if path == "/openai/v1/chat/completions" || path == "/v1/chat/completions" {
+			// Chat Completions puts usage on the final chunk. That chunk may
+			// carry finish_reason with a non-empty choices array (observed on
+			// the real Go stream), so presence of usage is the marker.
+			final = item.Usage != nil
+		}
+		if !final {
+			continue
+		}
+		complete = true
+		usage := item.Usage
+		if usage == nil {
+			usage = item.Response.Usage
+		}
+		if usage != nil {
+			parsed, err := usage.summary()
+			if err != nil {
+				return Usage{}, err
+			}
+			last = parsed
+		}
+	}
+	if !complete || last.BillingSource == "" || ((path == "/openai/v1/chat/completions" || path == "/v1/chat/completions") && !done) {
+		return Usage{}, ErrAccountingUnavailable
+	}
+	return last, nil
+}
+
+type usageRecord struct {
+	InputTokens      *int64   `json:"input_tokens"`
+	OutputTokens     *int64   `json:"output_tokens"`
+	PromptTokens     *int64   `json:"prompt_tokens"`
+	CompletionTokens *int64   `json:"completion_tokens"`
+	Cost             *float64 `json:"cost"`
+	OpenCode         struct {
+		BillingSource string   `json:"billing_source"`
+		Allowance     *float64 `json:"allowance"`
+	} `json:"opencode"`
+}
+
+func (u usageRecord) summary() (Usage, error) {
+	in, out := u.InputTokens, u.OutputTokens
+	if in == nil || out == nil {
+		in, out = u.PromptTokens, u.CompletionTokens
+	}
+	if in == nil || out == nil || *in < 0 || *out < 0 || u.Cost == nil || math.IsNaN(*u.Cost) || math.IsInf(*u.Cost, 0) || *u.Cost < 0 {
+		return Usage{}, ErrAccountingUnavailable
+	}
+	switch u.OpenCode.BillingSource {
+	case "go", "go-plus", "balance", "free":
+	default:
+		return Usage{}, ErrAccountingUnavailable
+	}
+	usage := Usage{InputTokens: *in, OutputTokens: *out, MonetaryCostUSD: *u.Cost, BillingSource: u.OpenCode.BillingSource}
+	if u.OpenCode.BillingSource == "go" || u.OpenCode.BillingSource == "go-plus" {
+		if u.OpenCode.Allowance == nil || *u.OpenCode.Allowance < 0 || math.IsNaN(*u.OpenCode.Allowance) || math.IsInf(*u.OpenCode.Allowance, 0) {
+			return Usage{}, ErrAccountingUnavailable
+		}
+		usage.AllowanceUSD = *u.OpenCode.Allowance
+	}
+	return usage, nil
+}
+
+// UsageMeter is one provider-reported subscription meter. It is a preventive
+// read: the Go usage endpoint costs nothing and reveals the remaining
+// allowance before any inference request is submitted.
+type UsageMeter struct {
+	Status   string `json:"status"`
+	Percent  int    `json:"percent"`
+	ResetsAt string `json:"resetsAt"`
+}
+
+// UsageStatus holds the three Go windows (5-hour, weekly, monthly).
+type UsageStatus struct {
+	Rolling UsageMeter `json:"rolling"`
+	Weekly  UsageMeter `json:"weekly"`
+	Monthly UsageMeter `json:"monthly"`
+}
+
+// Ready reports that no window is rate-limited, so a bounded real-provider
+// test can draw from the included allowance instead of the fallback credit.
+func (s UsageStatus) Ready() bool {
+	for _, m := range []UsageMeter{s.Rolling, s.Weekly, s.Monthly} {
+		if m.Status != "ok" || m.Percent < 0 || m.Percent >= 100 {
+			return false
+		}
+	}
+	return true
+}
+
+// ProbeUsage reads the provider's usage meters at the same trusted upstream
+// that will serve inference. It authenticates with the provider credential,
+// sends no prompt and mutates nothing; it must run only in the real-provider
+// profile, never for the synthetic fixture.
+func (g *Gateway) ProbeUsage(ctx context.Context) (UsageStatus, error) {
+	var status UsageStatus
+	if g == nil || g.client == nil || g.upstream == nil || len(g.secret) == 0 {
+		return status, errors.New("gateway: usage probe unavailable")
+	}
+	u := *g.upstream
+	u.Path = strings.TrimSuffix(u.Path, "/") + "/v1/usage"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return status, errors.New("gateway: usage probe request invalid")
+	}
+	req.Header.Set("Authorization", "Bearer "+string(g.secret))
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "vibe-orchestrator-m0/0.1")
+	resp, err := g.client.Do(req)
+	if err != nil || resp == nil {
+		return status, errors.New("gateway: usage probe unavailable")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		return status, errors.New("gateway: usage probe refused")
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10+1))
+	if err != nil || len(raw) > 64<<10 {
+		return status, errors.New("gateway: usage probe invalid")
+	}
+	var payload struct {
+		Usage UsageStatus `json:"usage"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return status, errors.New("gateway: usage probe invalid")
+	}
+	status = payload.Usage
+	for _, m := range []UsageMeter{status.Rolling, status.Weekly, status.Monthly} {
+		if (m.Status != "ok" && m.Status != "rate-limited") || m.Percent < 0 || m.Percent > 100 || m.ResetsAt == "" {
+			return UsageStatus{}, errors.New("gateway: usage probe invalid")
+		}
+	}
+	return status, nil
+}
+
+func dialPublic(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, errors.New("gateway: invalid upstream address")
+	}
+	resolved, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil || len(resolved) == 0 {
+		return nil, errors.New("gateway: upstream DNS unavailable")
+	}
+	for _, ip := range resolved {
+		if !publicIP(ip) {
+			return nil, errors.New("gateway: upstream DNS is not public")
+		}
+	}
+	return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, net.JoinHostPort(resolved[0].String(), port))
+}
+
+func publicIP(ip netip.Addr) bool {
+	return ip.IsValid() && ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.Is4In6() && !netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
+}

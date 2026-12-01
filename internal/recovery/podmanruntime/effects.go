@@ -61,7 +61,11 @@ func (l *OfflineLauncher) ObserveRetainedAll(ctx context.Context, history []reco
 		if err != nil || active {
 			return nil, errors.New("effect inventory: writer not quiescent")
 		}
-		if err := l.verifySandbox(ctx, id, stage); err != nil {
+		network := ""
+		if l.m2 != nil {
+			network, _ = m2Names(i.ID)
+		}
+		if err := l.verifySandbox(ctx, id, stage, network); err != nil {
 			return nil, err
 		}
 		effects = append(effects, RetainedEffect{IntentID: i.ID, ID: id, Status: c.State.Status, Stage: stage})

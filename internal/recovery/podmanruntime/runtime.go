@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -46,6 +47,31 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 }
 
 func (r *Runtime) command(ctx context.Context, args ...string) ([]byte, error) {
+	return r.runCommand(ctx, nil, args...)
+}
+
+// commandWithEnvFile passes the temporary worker token through an inherited
+// descriptor. The token never appears in Podman arguments or an on-disk file.
+func (r *Runtime) commandWithEnvFile(ctx context.Context, content string, args ...string) ([]byte, error) {
+	if !strings.HasPrefix(content, "OPENCODE_CONFIG_CONTENT=") || len(content) > 8192 || strings.Count(content, "\n") != 1 || !strings.HasSuffix(content, "\n") || strings.ContainsAny(content, "\r\x00") {
+		return nil, errors.New("podman recovery: invalid ephemeral configuration")
+	}
+	read, write, err := os.Pipe()
+	if err != nil {
+		return nil, errors.New("podman recovery: anonymous descriptor unavailable")
+	}
+	defer func() { _ = read.Close() }()
+	if _, err := write.Write([]byte(content)); err != nil {
+		_ = write.Close()
+		return nil, errors.New("podman recovery: anonymous configuration write failed")
+	}
+	if err := write.Close(); err != nil {
+		return nil, errors.New("podman recovery: anonymous configuration close failed")
+	}
+	return r.runCommand(ctx, []*os.File{read}, args...)
+}
+
+func (r *Runtime) runCommand(ctx context.Context, files []*os.File, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	prefix := []string{"--remote=false"}
@@ -53,6 +79,7 @@ func (r *Runtime) command(ctx context.Context, args ...string) ([]byte, error) {
 		prefix = []string{"--connection", r.connection}
 	}
 	cmd := exec.CommandContext(ctx, r.binary, append(prefix, args...)...)
+	cmd.ExtraFiles = files
 	cmd.WaitDelay = time.Second
 	var out, stderr limitedBuffer
 	cmd.Stdout = &out
@@ -77,8 +104,32 @@ type inspection struct {
 		Running, Paused, Restarting *bool
 		Pid                         *int
 	}
-	Config     *struct{ Labels map[string]string }
-	HostConfig *struct{ RestartPolicy *struct{ Name *string } }
+	Config *struct {
+		Labels     map[string]string
+		Entrypoint []string
+		Cmd        []string
+	}
+	HostConfig *struct {
+		RestartPolicy   *struct{ Name *string }
+		CapAdd          []string
+		CapDrop         []string
+		SecurityOpt     []string
+		PidsLimit       int64
+		Memory          int64
+		MemorySwap      int64
+		NanoCpus        int64
+		Privileged      *bool
+		ReadonlyRootfs  *bool
+		PublishAllPorts *bool
+		PortBindings    map[string]json.RawMessage
+		NetworkMode     *string
+		PidMode         *string
+		IpcMode         *string
+		UtsMode         *string
+	}
+	NetworkSettings *struct {
+		Networks map[string]json.RawMessage
+	}
 }
 
 func (r *Runtime) inspect(ctx context.Context, id string) (inspection, error) {

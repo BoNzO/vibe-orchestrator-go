@@ -86,7 +86,7 @@ func TestExecutionAttemptClaimMigrationPreservesVersionSevenIntent(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, stmt := range []string{`DROP TABLE offline_run_invocations`, `DROP TABLE offline_run_scopes`, `DROP TABLE execution_attempt_claims`, `DELETE FROM schema_migrations WHERE version >= 8`} {
+	for _, stmt := range []string{`DROP TABLE gateway_requests`, `DROP TABLE gateway_authorizations`, `DROP TABLE offline_run_invocations`, `DROP TABLE offline_run_scopes`, `DROP TABLE execution_attempt_claims`, `DELETE FROM schema_migrations WHERE version >= 8`} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}

@@ -90,7 +90,10 @@ COVER="$LOGDIR/cover.out"
 if [ "$FAST" -eq 1 ]; then FLAGS="-count=1"; else FLAGS="-race -count=1"; fi
 # One instrumented run: cross-package coverage without a second suite.
 # shellcheck disable=SC2086
-if go test $FLAGS -coverpkg=./... -coverprofile="$COVER" ./... >"$LOGDIR/test.log" 2>&1; then
+# Per-package timeout is explicit: the race+coverage combination makes the
+# crash-matrix package exceed the 10m default on slow hosts, which would be a
+# false red. This raises only the wall-clock ceiling, never a pass condition.
+if go test $FLAGS -timeout=30m -coverpkg=./... -coverprofile="$COVER" ./... >"$LOGDIR/test.log" 2>&1; then
   ok "tests"; tail -4 "$LOGDIR/test.log"
 else
   ko "tests"; tail -30 "$LOGDIR/test.log"

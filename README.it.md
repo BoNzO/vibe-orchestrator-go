@@ -4,11 +4,13 @@ Boilerplate Go per sviluppo assistito da AI con OpenCode.
 Default: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 test ermetici, docs bilingui (EN/IT).
 
-[English](README.md) · Ultimo aggiornamento: 2026-11-28
+[English](README.md) · Ultimo aggiornamento: 2026-12-01
+
+M2 Security Isolation è in corso. Il percorso provider reale OpenCode Go è implementato, disabilitato di default e verificato per una run bounded il 2026-12-01 (3 richieste, allowance inclusa, candidato ed evidenza); il [report M2](M2-FINAL-REPORT.md) registra evidenze, deviazioni di protocollo e gap residui. La release M2 resta NO-GO per traffico non ristretto. Un registro di continuità a livello account applica ADR 0026: reset del dominio, nuova directory o nuovo journal non possono aggirare incidenti irrisolti, e `vibe offline contain --db JOURNAL` registra il contenimento senza risolverlo. Gli ingressi agentici generali CLI/Web restano fail-closed.
 
 M1 Execution Integrity è stata accettata tecnicamente il 2026-11-28 nel perimetro offline personal-first verificato. Il [report finale M1](M1-FINAL-REPORT.md) registra evidenze e limiti; [STATUS.md](docs/it/grill/STATUS.md) segue le milestone successive. Non è l'accettazione della release hardened v1: fencing remoto e M2–M5 restano aperti.
 
-Il prodotto espone `vibe offline run-plan`, `vibe offline resume` e `vibe offline recover-result` senza replay. `offline execute` diretto è dismesso: un attempt preregistrato non autorizza lo scope. Planner/Reviewer/PRD Convert ed esecuzione agentica generale CLI/Web restano fail-closed fino a M2; le utility model-free restano disponibili.
+Il prodotto espone `vibe offline run-plan`, `vibe offline resume`, `vibe offline recover-result` senza replay e `vibe offline contain --db JOURNAL` per il contenimento ADR 0026. `offline execute` diretto è dismesso: un attempt preregistrato non autorizza lo scope. Planner/Reviewer/PRD Convert ed esecuzione agentica generale CLI/Web restano fail-closed fino a M2; le utility model-free restano disponibili.
 
 `vibe offline run-plan` usa ora lifecycle del planner e scheduler seriale esistenti: richiede `--plan` (JSON deterministico), `--prd`, una nuova `--run`, `--run-dir` privata esistente, `--workspace`, `--baseline`, `--approve-plan` esplicito e gli stessi flag attendibili di runtime/stato e agent/model/message offline. Non fornire `--attempt`, `--intent` o `--change`: lo scheduler crea l'attempt e deriva i percorsi candidati dagli `expected_files` persistiti del task (percorsi di file espliciti). La migrazione SQLite 0009 conserva lo scope immutabile della run. Il comando si ferma a `verifying`; review, gate e accettazione restano indisponibili fino a M2. Il successo esecutivo non completa la run. Il recupero della registrazione nello scheduler rivalida il risultato senza rilanciare il container. L’autorità locale dell’account OS è indipendente dai flag dei percorsi. La suite termina controller reali prima/dopo 14 confini del protocollo, distinguendo recovery e contenimento.
 

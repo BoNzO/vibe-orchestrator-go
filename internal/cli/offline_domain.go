@@ -16,6 +16,9 @@ import (
 // ownership policy, not a claim that a connection name attests a remote host.
 type offlineDomainConfig struct {
 	DB, Control, Stages, Records, Proofs, Binary, Connection, Image string
+	MockProviderURL                                                 string `json:"MockProviderURL,omitempty"`
+	RelayBinary                                                     string `json:"RelayBinary,omitempty"`
+	RelayHash                                                       string `json:"RelayHash,omitempty"`
 }
 
 // bindOfflineDomain serializes the entire product operation, including opening

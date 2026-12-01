@@ -94,7 +94,41 @@ func TestOfflineRuntimeRPC(t *testing.T) {
 		}
 		idBytes := sha256.Sum256([]byte(labels["io.vibe.stage"]))
 		id := hex.EncodeToString(idBytes[:])
-		objects = append(objects, map[string]any{"Id": id, "Image": crashContainer, "Pod": "", "State": map[string]any{"Status": "created", "Running": false, "Paused": false, "Restarting": false, "Pid": 0}, "Config": map[string]any{"Labels": labels}, "Mounts": []any{map[string]any{"Type": "bind", "Source": labels["io.vibe.stage"], "Destination": "/workspace", "RW": true}}, "HostConfig": map[string]any{"NetworkMode": "none", "ReadonlyRootfs": true, "Privileged": false, "RestartPolicy": map[string]string{"Name": "no"}}})
+		// The fixture reports what Podman returns for a container the launcher
+		// actually created, so verifySandbox can attest the full policy. The
+		// capability list is the live-observed expansion of --cap-drop=ALL.
+		objects = append(objects, map[string]any{
+			"Id":    id,
+			"Image": crashContainer,
+			"Pod":   "",
+			"State": map[string]any{"Status": "created", "Running": false, "Paused": false, "Restarting": false, "Pid": 0},
+			"Config": map[string]any{
+				"Labels":     labels,
+				"Entrypoint": []string{"/usr/bin/opencode"},
+				"Cmd":        []string{"--pure", "run"},
+			},
+			"Mounts": []any{map[string]any{"Type": "bind", "Source": labels["io.vibe.stage"], "Destination": "/workspace", "RW": true}},
+			"HostConfig": map[string]any{
+				"NetworkMode": "none",
+				"CapAdd":      []string{},
+				"CapDrop": []string{
+					"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER",
+					"CAP_FSETID", "CAP_KILL", "CAP_NET_BIND_SERVICE",
+					"CAP_SETFCAP", "CAP_SETGID", "CAP_SETPCAP",
+					"CAP_SETUID", "CAP_SYS_CHROOT",
+				},
+				"SecurityOpt":     []string{"no-new-privileges"},
+				"RestartPolicy":   map[string]string{"Name": "no"},
+				"PidMode":         "private",
+				"IpcMode":         "shareable",
+				"UtsMode":         "private",
+				"PublishAllPorts": false,
+				"PortBindings":    map[string]any{},
+				"ReadonlyRootfs":  true,
+				"Privileged":      false,
+			},
+			"NetworkSettings": map[string]any{"Networks": map[string]any{"none": map[string]any{}}},
+		})
 		writeState()
 		if os.Getenv("VIBE_DELAY_RPC") == "create" {
 			if os.WriteFile(filepath.Join(root, "rpc-finished"), []byte("create"), 0600) != nil {

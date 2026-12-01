@@ -1,0 +1,361 @@
+package gateway
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+)
+
+func TestTrustedUpstreamAndPublicDNS(t *testing.T) {
+	if _, err := New("https://opencode.ai/inference/go", []byte("fixture-key"), nil); err == nil {
+		t.Fatal("production gateway accepted volatile accounting")
+	}
+	if _, err := New("https://opencode.ai/inference/go", []byte("fixture-key"), http.DefaultTransport); err == nil {
+		t.Fatal("production upstream accepted a caller-supplied transport")
+	}
+	for _, url := range []string{"http://opencode.ai/inference/go", "https://example.com/inference/go", "https://opencode.ai/inference/go?to=elsewhere", "https://user@opencode.ai/inference/go"} {
+		if _, err := New(url, []byte("fixture-key"), nil); err == nil {
+			t.Fatalf("untrusted upstream accepted: %s", url)
+		}
+	}
+	if _, err := dialPublic(context.Background(), "tcp", "127.0.0.1:80"); err == nil {
+		t.Fatal("loopback DNS accepted")
+	}
+	if _, err := dialPublic(context.Background(), "tcp", "bad-address"); err == nil {
+		t.Fatal("invalid upstream address accepted")
+	}
+	for _, ip := range []string{"127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1", "::1"} {
+		if publicIP(netip.MustParseAddr(ip)) {
+			t.Fatalf("nonpublic IP accepted: %s", ip)
+		}
+	}
+	if !publicIP(netip.MustParseAddr("1.1.1.1")) {
+		t.Fatal("public IP rejected")
+	}
+}
+
+func TestParseChatUsage(t *testing.T) {
+	stream := []byte("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":3,\"cost\":0.01,\"opencode\":{\"billing_source\":\"balance\"}}}\n\ndata: [DONE]\n\n")
+	usage, err := parseUsage(stream, "/openai/v1/chat/completions")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if usage.MonetaryCostUSD != 0.01 {
+		t.Fatalf("usage: %+v", usage)
+	}
+}
+
+func TestUsageRejectsUnknownBillingAndNonFiniteCost(t *testing.T) {
+	in, out, cost := int64(1), int64(2), 0.01
+	usage := usageRecord{InputTokens: &in, OutputTokens: &out, Cost: &cost}
+	usage.OpenCode.BillingSource = "byok"
+	if _, err := usage.summary(); err == nil {
+		t.Fatal("unapproved billing source accepted")
+	}
+	usage.OpenCode.BillingSource = "balance"
+	if got, err := usage.summary(); err != nil || got.MonetaryCostUSD != cost || got.AllowanceUSD != 0 {
+		t.Fatalf("monetary usage not distinguished: %+v %v", got, err)
+	}
+}
+
+func TestUsageProbeReadsOfficialMeters(t *testing.T) {
+	var gotAuth, gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth, gotPath = r.Header.Get("Authorization"), r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"usage":{"rolling":{"status":"ok","percent":10,"resetsAt":"2030-01-01T00:00:00Z"},"weekly":{"status":"ok","percent":20,"resetsAt":"2030-01-06T00:00:00Z"},"monthly":{"status":"ok","percent":30,"resetsAt":"2030-02-01T00:00:00Z"}}}`))
+	}))
+	defer srv.Close()
+	if _, err := NewDurable(srv.URL, []byte("probe-key"), srv.Client().Transport, nil); err == nil {
+		t.Fatal("durable gateway accepted a nil journal")
+	}
+	g, err := New(srv.URL, []byte("probe-key"), srv.Client().Transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := g.ProbeUsage(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotAuth != "Bearer probe-key" || gotPath != "/v1/usage" || !status.Ready() || status.Monthly.Percent != 30 {
+		t.Fatalf("probe mismatch: auth=%q path=%q status=%+v", gotAuth, gotPath, status)
+	}
+}
+
+func TestUsageProbeRefusesRateLimitedOrInvalid(t *testing.T) {
+	for _, body := range []string{
+		`{"usage":{"rolling":{"status":"rate-limited","percent":100,"resetsAt":"x"},"weekly":{"status":"ok","percent":0,"resetsAt":"y"},"monthly":{"status":"ok","percent":0,"resetsAt":"z"}}}`,
+		`{"usage":{"rolling":{"status":"ok","percent":0},"weekly":{"status":"ok","percent":0,"resetsAt":"y"},"monthly":{"status":"ok","percent":0,"resetsAt":"z"}}}`,
+		`not-json`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(body))
+		}))
+		g, err := New(srv.URL, []byte("probe-key"), srv.Client().Transport)
+		if err != nil {
+			srv.Close()
+			t.Fatal(err)
+		}
+		status, err := g.ProbeUsage(context.Background())
+		srv.Close()
+		if err == nil && status.Ready() {
+			t.Fatalf("invalid or rate-limited meter accepted: %s", body)
+		}
+	}
+}
+
+func TestAdmitStopsAtObservedCostCap(t *testing.T) {
+	g, err := New("http://127.0.0.1:1", []byte("cap-key"), http.DefaultTransport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := Limits{MaxRequests: 4, MaxRequestBytes: 1024, MaxResponseBytes: 1024, MaxOutputTokens: 32, MaxCostUSD: 0.01, Timeout: time.Minute}
+	token, err := g.Authorize("intent-cap", Route{Provider: "opencode-go", Model: "m", Path: "/v1/chat/completions"}, limits, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.mu.Lock()
+	g.byIntent["intent-cap"].usage.MonetaryCostUSD = 0.01
+	g.mu.Unlock()
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m","stream":false,"max_tokens":8}`))
+	req.Header.Set("X-Vibe-Intent", "intent-cap")
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	if _, _, _, status := g.admit(req); status != http.StatusForbidden {
+		t.Fatalf("cost cap not enforced: status=%d", status)
+	}
+}
+
+func TestStrictRequestRejectsCostMultiplyingFields(t *testing.T) {
+	path := "/v1/chat/completions"
+	if !validBody([]byte(`{"model":"m","stream":true,"max_tokens":8}`), "m", path, 32, true) {
+		t.Fatal("baseline real request rejected")
+	}
+	for _, extra := range []string{`"n":2`, `"best_of":2`, `"num_choices":3`, `"reasoning_effort":"high"`, `"thinking":true`} {
+		body := []byte(`{"model":"m","stream":true,"max_tokens":8,` + extra + `}`)
+		if validBody(body, "m", path, 32, true) {
+			t.Fatalf("strict profile accepted cost-multiplying field %s", extra)
+		}
+		if !validBody(body, "m", path, 32, false) {
+			t.Fatalf("mock profile unexpectedly rejected %s", extra)
+		}
+	}
+}
+
+func gatewayBillingFixture(t *testing.T, run, intent, source string) (*Gateway, *storage.DB, string) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, run, "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	i, err := db.PrepareExecutionIntent(ctx, intent, run, filepath.Join(t.TempDir(), "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = db.RecordIntentCheckpoint(ctx, intent, i.Revision, "refs/vibe/checkpoints/"+run+"/"+intent, strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AuthorizeExecutionIntent(ctx, intent, i.Revision); err != nil {
+		t.Fatal(err)
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"object":"chat.completion","usage":{"prompt_tokens":4,"completion_tokens":2,"cost":0.0001,"opencode":{"billing_source":%q,"allowance":0.001}}}`, source)
+	}))
+	t.Cleanup(upstream.Close)
+	g, err := NewDurable(upstream.URL, []byte("provider-key"), upstream.Client().Transport, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := Limits{MaxRequests: 2, MaxRequestBytes: 4096, MaxResponseBytes: 4096, MaxOutputTokens: 32, Timeout: time.Minute, StrictRequest: true, RequireIncludedAllowance: true}
+	token, err := g.Authorize(intent, Route{Provider: "opencode-go", Model: "m", Path: "/v1/chat/completions"}, limits, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g, db, token
+}
+
+func TestBillingOutsideIncludedAllowanceBlocksAndQuarantines(t *testing.T) {
+	g, db, token := gatewayBillingFixture(t, "run-balance", "intent-balance", "balance")
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m","stream":false,"max_tokens":8}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Vibe-Intent", "intent-balance")
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	g.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("balance source not refused: %d", rec.Code)
+	}
+	if _, err := g.Summary("intent-balance"); err == nil {
+		t.Fatal("run with a balance source reported success")
+	}
+	var observed, incidents int
+	ctx := context.Background()
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_requests WHERE intent_id='intent-balance' AND state='observed'`).Scan(&observed); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM execution_incidents WHERE intent_id='intent-balance' AND status='open' AND code='billing_source_incompatible'`).Scan(&incidents); err != nil {
+		t.Fatal(err)
+	}
+	if observed != 1 || incidents != 1 {
+		t.Fatalf("usage/incident not durable: observed=%d incidents=%d", observed, incidents)
+	}
+}
+
+func TestBillingIncludedAllowanceCompletes(t *testing.T) {
+	g, db, token := gatewayBillingFixture(t, "run-go", "intent-go", "go")
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m","stream":false,"max_tokens":8}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Vibe-Intent", "intent-go")
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	g.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("included allowance refused: %d %s", rec.Code, rec.Body.String())
+	}
+	if usage, err := g.Summary("intent-go"); err != nil || usage.BillingSource != "go" {
+		t.Fatalf("included allowance accounting: %+v %v", usage, err)
+	}
+	var incidents int
+	if err := db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM execution_incidents WHERE intent_id='intent-go'`).Scan(&incidents); err != nil || incidents != 0 {
+		t.Fatalf("unexpected incident: %d %v", incidents, err)
+	}
+}
+
+func TestCloseWipesCredentialAndGrants(t *testing.T) {
+	g, err := New("http://127.0.0.1:1", []byte("provider-secret"), http.DefaultTransport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := Limits{MaxRequests: 1, MaxRequestBytes: 64, MaxResponseBytes: 64, MaxOutputTokens: 8, Timeout: time.Minute}
+	if _, err := g.Authorize("intent-close", Route{Provider: "opencode-go", Model: "m", Path: "/v1/chat/completions"}, limits, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	g.Close()
+	if len(g.secret) != 0 || len(g.byIntent) != 0 || len(g.byToken) != 0 {
+		t.Fatalf("close left gateway state: secret=%d intents=%d tokens=%d", len(g.secret), len(g.byIntent), len(g.byToken))
+	}
+}
+
+func TestGatewaySessionAuthority(t *testing.T) {
+	run := func(require bool, workerSession string) string {
+		var got string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = r.Header.Get("X-Opencode-Session")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"object":"chat.completion","usage":{"prompt_tokens":1,"completion_tokens":1,"cost":0,"opencode":{"billing_source":"go","allowance":0.001}}}`))
+		}))
+		defer srv.Close()
+		g, err := New(srv.URL, []byte("provider-key"), srv.Client().Transport)
+		if err != nil {
+			t.Fatal(err)
+		}
+		limits := Limits{MaxRequests: 1, MaxRequestBytes: 1024, MaxResponseBytes: 1024, MaxOutputTokens: 8, Timeout: time.Minute, RequireSession: require}
+		token, err := g.Authorize("intent-session", Route{Provider: "opencode-go", Model: "m", Path: "/v1/chat/completions"}, limits, time.Now().Add(time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m","stream":false,"max_tokens":8}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Vibe-Intent", "intent-session")
+		req.Header.Set("Content-Type", "application/json")
+		if workerSession != "" {
+			req.Header.Set("X-Opencode-Session", workerSession)
+		}
+		rec := httptest.NewRecorder()
+		g.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("request failed: %d %s", rec.Code, rec.Body.String())
+		}
+		return got
+	}
+	sum := sha256.Sum256([]byte("vibe-provider-session:intent-session"))
+	want := hex.EncodeToString(sum[:16])
+	for _, tc := range []struct {
+		name, worker string
+	}{
+		{"absent", ""},
+		{"invalid", "bad session!"},
+		{"worker-chosen-valid", "worker-chosen-session-123"},
+	} {
+		if got := run(true, tc.worker); got != want {
+			t.Fatalf("%s: session=%q, want trusted intent session %q", tc.name, got, want)
+		}
+	}
+	if got := run(false, "worker-session-abc"); got != "worker-session-abc" {
+		t.Fatalf("mock profile did not forward a valid worker session: %q", got)
+	}
+	if got := run(false, ""); got != "" {
+		t.Fatalf("mock profile injected a session: %q", got)
+	}
+}
+
+func TestUpstreamErrorSummaryIsBounded(t *testing.T) {
+	if got := upstreamErrorSummary([]byte(`{"error":{"type":"invalid_request_error","code":"bad_model","message":"model not enabled"}}`)); !strings.Contains(got, "invalid_request_error") || !strings.Contains(got, "bad_model") || !strings.Contains(got, "model not enabled") {
+		t.Fatalf("summary=%q", got)
+	}
+	if got := upstreamErrorSummary([]byte(`not-json`)); got != "body=unparsed" {
+		t.Fatalf("unparsed summary=%q", got)
+	}
+	long := strings.Repeat("x", 500)
+	if got := upstreamErrorSummary([]byte(`{"error":{"message":"` + long + `"}}`)); len(got) > 300 {
+		t.Fatalf("summary not bounded: %d", len(got))
+	}
+}
+
+func TestRequestStructureNeverIncludesContent(t *testing.T) {
+	body := []byte(`{"model":"m","stream":true,"max_tokens":8,"messages":[{"role":"user","content":"SECRET PROMPT"}],"tools":[{"type":"function"},{"type":"function"}]}`)
+	got := requestStructure(body)
+	if !strings.Contains(got, "model=\"m\"") || !strings.Contains(got, "stream=true") || !strings.Contains(got, "max_tokens=8") || !strings.Contains(got, "tools=2") {
+		t.Fatalf("structure=%q", got)
+	}
+	if strings.Contains(got, "SECRET") || strings.Contains(got, "content") || strings.Contains(got, "function") {
+		t.Fatalf("structure leaked content: %q", got)
+	}
+	if requestStructure([]byte("nope")) != "body=unparsed" {
+		t.Fatal("unparsed body not reported")
+	}
+}
+
+func TestParseChatUsageAcceptsFinishReasonChunk(t *testing.T) {
+	stream := []byte("data: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"finish_reason\":null,\"delta\":{\"role\":\"assistant\",\"content\":\"hi\"}}]}\n\n" +
+		"data: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{}}],\"usage\":{\"prompt_tokens\":37,\"completion_tokens\":2,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"allowance\":0.0000081}}}\n\n" +
+		"data: [DONE]\n\n")
+	usage, err := parseUsage(stream, "/openai/v1/chat/completions")
+	if err != nil || usage.BillingSource != "go" || usage.InputTokens != 37 || usage.OutputTokens != 2 {
+		t.Fatalf("real-shaped stream rejected: %+v %v", usage, err)
+	}
+}
+
+func TestStrictAllowlistAcceptsObservedShapeAndRejectsUnknown(t *testing.T) {
+	allowed := []byte(`{"model":"m","messages":[],"stream":true,"stream_options":{"include_usage":true},"tools":[],"tool_choice":"auto","max_tokens":8}`)
+	if !validBody(allowed, "m", "/openai/v1/chat/completions", 8, true) {
+		t.Fatal("observed OpenCode shape rejected by the allowlist")
+	}
+	for _, extra := range []string{`"service_tier":"flex"`, `"metadata":{"a":1}`, `"store":true`, `"logprobs":true`, `"n":1`, `"best_of":1`, `"reasoning_effort":"low"`, `"thinking":false`} {
+		body := []byte(`{"model":"m","messages":[],"stream":true,"max_tokens":8,` + extra + `}`)
+		if validBody(body, "m", "/openai/v1/chat/completions", 8, true) {
+			t.Fatalf("strict allowlist admitted %s", extra)
+		}
+	}
+}

@@ -152,6 +152,7 @@ func TestExecutionEffectsUpgradeAndAuditRollback(t *testing.T) {
 	}
 	// Reconstruct an on-disk version-5 database from the migrated fixture.
 	for _, stmt := range []string{
+		`DROP TABLE gateway_requests`, `DROP TABLE gateway_authorizations`,
 		`DROP TABLE offline_run_invocations`, `DROP TABLE offline_run_scopes`, `DROP TABLE execution_attempt_claims`,
 		`DROP TABLE execution_domain_incidents`,
 		`DROP TABLE execution_results`,
@@ -212,6 +213,7 @@ func TestExecutionOutputMigrationPreservesVersionSixLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, stmt := range []string{
+		`DROP TABLE gateway_requests`, `DROP TABLE gateway_authorizations`,
 		`DROP TABLE offline_run_invocations`, `DROP TABLE offline_run_scopes`, `DROP TABLE execution_attempt_claims`,
 		`ALTER TABLE execution_effects RENAME TO effects_v7`,
 		strings.Split(string(raw), "-- migrate: split")[0],
