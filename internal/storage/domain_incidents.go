@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -20,6 +21,16 @@ func scanDomainIncident(s intentScanner) (DomainIncident, error) {
 	var v DomainIncident
 	err := s.Scan(&v.Key, &v.Code, &v.Status, &v.Revision, &v.ResolutionEvidence, &v.CreatedAt, &v.UpdatedAt)
 	return v, err
+}
+
+// OpenDomainIncidentCount reports unowned effects that still block admission.
+// It is a read-only projection; it never resolves anything.
+func (db *DB) OpenDomainIncidentCount(ctx context.Context) (int, error) {
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM execution_domain_incidents WHERE status='open'`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("storage: count domain incidents: %w", err)
+	}
+	return n, nil
 }
 
 // QuarantineDomain records an unowned effect without inventing a run or intent.

@@ -63,6 +63,25 @@ func (db *DB) PendingExecutionIntents(ctx context.Context) ([]ExecutionIntent, e
 	return result, rows.Err()
 }
 
+// ExecutionIntentsForRun returns every intent of one run, settled rows
+// included, oldest first. Read-only projection for the dashboard.
+func (db *DB) ExecutionIntentsForRun(ctx context.Context, runID string) ([]ExecutionIntent, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+intentColumns+` FROM execution_intents WHERE run_id=? ORDER BY created_at,id`, runID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list intents: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var result []ExecutionIntent
+	for rows.Next() {
+		i, err := scanIntent(rows)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, i)
+	}
+	return result, rows.Err()
+}
+
 // ExecutionIntentHistory includes settled rows so later runs can distinguish
 // retained historical resources from effects belonging to the current intent.
 func (db *DB) ExecutionIntentHistory(ctx context.Context) ([]ExecutionIntent, error) {

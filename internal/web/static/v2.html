@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><meta content="#08090c" name="theme-color"/><title>Vibe — Mission Control</title><link href="/v2/style.css" rel="stylesheet"/></head>
+<body>
+<a class="skip" href="#workspace">Skip to workspace</a>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">◈</span><span>vibe</span><span class="brand-sub">/ mission control</span></div>
+  <div class="topbar-context"><span class="project-name" id="project-name">—</span><span class="status-chip" id="run-status" data-status="unknown">unknown</span></div>
+  <div class="topbar-actions">
+    <span class="live-dot" id="live-dot" data-live="off" aria-hidden="true"></span>
+    <span class="live-label" id="live-label">offline</span>
+    <button class="btn" id="refresh" type="button">Refresh</button>
+  </div>
+</header>
+<div class="ade" id="ade">
+  <aside class="explorer" id="explorer" aria-label="Project explorer">
+    <div class="panel-head"><h1>Project</h1><span class="muted" id="explorer-run-count">0 runs</span></div>
+    <section class="explorer-section" aria-labelledby="runs-heading">
+      <h2 id="runs-heading">Runs</h2>
+      <ul class="run-list" id="runs-list"></ul>
+      <p class="empty" id="runs-empty" hidden>No runs in this workspace.</p>
+    </section>
+    <section class="explorer-section" aria-labelledby="overview-heading">
+      <h2 id="overview-heading">Overview</h2>
+      <dl class="overview">
+        <div><dt>Runs</dt><dd id="overview-total">0</dd></div>
+        <div><dt>Needs attention</dt><dd id="overview-attention">0</dd></div>
+      </dl>
+    </section>
+    <section class="explorer-section" aria-labelledby="attention-heading">
+      <h2 id="attention-heading">Needs attention</h2>
+      <ul class="attention-list" id="attention-list"></ul>
+      <p class="empty" id="attention-empty">Nothing needs attention.</p>
+    </section>
+    <section class="explorer-section" aria-labelledby="agents-heading">
+      <h2 id="agents-heading">Agent sessions</h2>
+      <ul class="agent-list" id="agents-list"></ul>
+      <p class="empty" id="agents-empty">Select a run.</p>
+    </section>
+  </aside>
+  <div class="splitter" data-resize="explorer" role="separator" aria-orientation="vertical" aria-label="Resize explorer" tabindex="0"></div>
+  <main class="workspace" id="workspace">
+    <div class="tabs" role="tablist" aria-label="Run workspace">
+      <button role="tab" id="tab-activity" aria-controls="panel-activity" aria-selected="true" data-tab="activity" type="button">Activity</button>
+      <button role="tab" id="tab-tasks" aria-controls="panel-tasks" aria-selected="false" data-tab="tasks" type="button">Tasks</button>
+      <button role="tab" id="tab-evidence" aria-controls="panel-evidence" aria-selected="false" data-tab="evidence" type="button">Evidence</button>
+      <button role="tab" id="tab-changes" aria-controls="panel-changes" aria-selected="false" data-tab="changes" type="button">Changes</button>
+      <button role="tab" id="tab-timeline" aria-controls="panel-timeline" aria-selected="false" data-tab="timeline" type="button">Timeline</button>
+    </div>
+    <section class="panel" id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" tabindex="0">
+      <div class="panel-head">
+        <h2>Activity</h2>
+        <div class="panel-actions">
+          <label class="field-inline" for="activity-filter">Provenance</label>
+          <select id="activity-filter">
+            <option value="all">All</option>
+            <option value="agent_claim">Agent claim</option>
+            <option value="runtime_observed">Runtime observed</option>
+            <option value="owner_decision">Owner decision</option>
+            <option value="controller_transition">Controller transition</option>
+          </select>
+        </div>
+      </div>
+      <p class="hint">Agent claims are not evidence. Runtime observations come from the controller, owner decisions from a human, controller transitions from the engine.</p>
+      <ol class="activity-list" id="activity-list"></ol>
+      <p class="empty" id="activity-empty">No activity for this run yet.</p>
+    </section>
+    <section class="panel" id="panel-tasks" role="tabpanel" aria-labelledby="tab-tasks" tabindex="0" hidden>
+      <div class="panel-head"><h2>Tasks</h2><span class="muted">Read-only board</span></div>
+      <div class="kanban" id="kanban"></div>
+      <p class="empty" id="tasks-empty" hidden>No tasks planned yet.</p>
+    </section>
+    <section class="panel" id="panel-evidence" role="tabpanel" aria-labelledby="tab-evidence" tabindex="0" hidden>
+      <div class="panel-head"><h2>Evidence</h2><span class="muted">Controller proofs only</span></div>
+      <div class="evidence" id="evidence-body"></div>
+    </section>
+    <section class="panel" id="panel-changes" role="tabpanel" aria-labelledby="tab-changes" tabindex="0" hidden>
+      <div class="panel-head"><h2>Changes</h2></div>
+      <div class="notice" id="changes-body">
+        <strong>Not in this build (M3).</strong>
+        <p>The candidate diff needs the candidate commit and a bounded, path-safe git read. Until then this view stays empty rather than guessing.</p>
+      </div>
+    </section>
+    <section class="panel" id="panel-timeline" role="tabpanel" aria-labelledby="tab-timeline" tabindex="0" hidden>
+      <div class="panel-head"><h2>Timeline</h2><span class="muted">Historical inspection</span></div>
+      <div class="timeline" id="timeline-list"></div>
+    </section>
+    <section class="console" id="console" aria-label="Console">
+      <button class="console-head" id="console-toggle" type="button" aria-expanded="false" aria-controls="console-body">
+        <span>Console</span><span class="console-state" id="console-state">ready</span><span aria-hidden="true">⌃</span>
+      </button>
+      <div class="console-body" id="console-body" hidden>
+        <ol class="console-log" id="console-log"></ol>
+        <button class="btn btn-small" id="console-clear" type="button">Clear</button>
+      </div>
+    </section>
+  </main>
+  <div class="splitter" data-resize="inspector" role="separator" aria-orientation="vertical" aria-label="Resize inspector" tabindex="0"></div>
+  <aside class="inspector" id="inspector" aria-label="Inspector">
+    <div class="panel-head"><h2>Inspector</h2><span class="muted" id="inspector-scope">Run</span></div>
+    <div class="inspector-body" id="inspector-body"><p class="empty">Select a run.</p></div>
+  </aside>
+</div>
+<footer class="statusbar">
+  <span class="status-item" id="status-connection">offline</span>
+  <span class="status-item" id="status-run">no run</span>
+  <span class="status-item" id="status-refresh">never refreshed</span>
+  <span class="status-legend" aria-label="Provenance legend">
+    <span class="chip" data-provenance="agent_claim">agent claim</span>
+    <span class="chip" data-provenance="runtime_observed">runtime observed</span>
+    <span class="chip" data-provenance="owner_decision">owner decision</span>
+    <span class="chip" data-provenance="controller_transition">controller transition</span>
+  </span>
+</footer>
+<script src="/v2/app.js"></script>
+</body></html>

@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 )
 
@@ -61,6 +63,22 @@ func (db *DB) ListEventsAfter(ctx context.Context, conn Conn, runID string, afte
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// LastEvent returns the most recent event of a run, or ErrNotFound.
+func (db *DB) LastEvent(ctx context.Context, conn Conn, runID string) (Event, error) {
+	var e Event
+	err := conn.QueryRowContext(ctx,
+		`SELECT id, run_id, COALESCE(task_id, ''), type, actor, payload_json, correlation_id, created_at
+		 FROM events WHERE run_id = ? ORDER BY id DESC LIMIT 1`, runID).
+		Scan(&e.ID, &e.RunID, &e.TaskID, &e.Type, &e.Actor, &e.Payload, &e.CorrelationID, &e.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return e, ErrNotFound
+	}
+	if err != nil {
+		return e, fmt.Errorf("storage: last event: %w", err)
+	}
+	return e, nil
 }
 
 // CountEvents returns how many audit records a run has. Reports and

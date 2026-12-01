@@ -508,6 +508,40 @@ func (db *DB) FinishAttempt(ctx context.Context, conn Conn, id, status string, e
 }
 
 // CountAttempts returns how many attempts a task already has.
+// AttemptsForRun returns every attempt of one run, oldest first. It is a
+// read-only projection for the dashboard chronology.
+func (db *DB) AttemptsForRun(ctx context.Context, runID string) ([]Attempt, error) {
+	rows, err := db.QueryContext(ctx,
+		`SELECT id, run_id, task_id, n, status, lease_token, session_id, prompt_hash,
+		        cli_version, exit_code, output_hash, started_at, ended_at,
+		        pid, input_tokens, output_tokens, cost
+		 FROM attempts WHERE run_id=? ORDER BY started_at,id`, runID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list attempts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Attempt
+	for rows.Next() {
+		var a Attempt
+		var exit sql.NullInt64
+		var ended sql.NullString
+		if err := rows.Scan(&a.ID, &a.RunID, &a.TaskID, &a.N, &a.Status, &a.LeaseToken,
+			&a.SessionID, &a.PromptHash, &a.CLIVersion, &exit, &a.OutputHash,
+			&a.StartedAt, &ended, &a.PID, &a.InputTokens, &a.OutputTokens, &a.Cost); err != nil {
+			return nil, fmt.Errorf("storage: scan attempt: %w", err)
+		}
+		if exit.Valid {
+			v := int(exit.Int64)
+			a.ExitCode = &v
+		}
+		if ended.Valid {
+			a.EndedAt = ended.String
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 func (db *DB) CountAttempts(ctx context.Context, conn Conn, taskID string) (int, error) {
 	var n int
 	err := conn.QueryRowContext(ctx,

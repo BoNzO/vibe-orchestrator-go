@@ -42,6 +42,9 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/runs/{id}/artifact", s.handleArtifact)
 	m.HandleFunc("GET /api/v1/runs/{id}/files", s.handleRunFiles)
 	m.HandleFunc("GET /api/v1/runs/{id}/report", s.handleReport)
+	m.HandleFunc("GET /api/v1/runs/{id}/board", s.handleBoard)
+	m.HandleFunc("GET /api/v1/runs/{id}/chronology", s.handleChronology)
+	m.HandleFunc("GET /api/v1/runs/{id}/evidence", s.handleEvidence)
 	m.HandleFunc("DELETE /api/v1/runs/{id}", s.mutate(s.handleDeleteRun))
 	m.HandleFunc("POST /api/v1/runs/{id}/pause", s.mutate(s.handlePause))
 	m.HandleFunc("POST /api/v1/runs/{id}/hold", s.mutate(s.handleHold))
@@ -52,6 +55,9 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /", s.handleIndex)
 	m.HandleFunc("GET /app.js", s.handleJS)
 	m.HandleFunc("GET /style.css", s.handleCSS)
+	m.HandleFunc("GET /v2", s.handleV2)
+	m.HandleFunc("GET /v2/app.js", s.handleV2JS)
+	m.HandleFunc("GET /v2/style.css", s.handleV2CSS)
 	s.mux = m
 }
 

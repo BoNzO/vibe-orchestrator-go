@@ -5,7 +5,7 @@ import (
 	"net/http"
 )
 
-//go:embed static/index.html static/app.js static/style.css
+//go:embed static/index.html static/app.js static/style.css static/v2.html static/v2.js static/v2.css
 var staticFS embed.FS
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -13,18 +13,20 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
 	}
-	data, err := staticFS.ReadFile("static/index.html")
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
+	serveStatic(w, "text/html; charset=utf-8", "index.html")
 }
 
-func serveFile(w http.ResponseWriter, contentType, name string) {
+// handleV2 serves the Mission Control ADE shell. It is read-only: every
+// control present in the page reads the v1 API, and no mutation is offered.
+func (s *Server) handleV2(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/v2" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
+	}
+	serveStatic(w, "text/html; charset=utf-8", "v2.html")
+}
+
+func serveStatic(w http.ResponseWriter, contentType, name string) {
 	data, err := staticFS.ReadFile("static/" + name)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
@@ -38,9 +40,17 @@ func serveFile(w http.ResponseWriter, contentType, name string) {
 }
 
 func (s *Server) handleJS(w http.ResponseWriter, _ *http.Request) {
-	serveFile(w, "application/javascript; charset=utf-8", "app.js")
+	serveStatic(w, "application/javascript; charset=utf-8", "app.js")
 }
 
 func (s *Server) handleCSS(w http.ResponseWriter, _ *http.Request) {
-	serveFile(w, "text/css; charset=utf-8", "style.css")
+	serveStatic(w, "text/css; charset=utf-8", "style.css")
+}
+
+func (s *Server) handleV2JS(w http.ResponseWriter, _ *http.Request) {
+	serveStatic(w, "application/javascript; charset=utf-8", "v2.js")
+}
+
+func (s *Server) handleV2CSS(w http.ResponseWriter, _ *http.Request) {
+	serveStatic(w, "text/css; charset=utf-8", "v2.css")
 }
