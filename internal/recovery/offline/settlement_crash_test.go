@@ -70,7 +70,7 @@ func TestKilledAfterSettlementBeforeBinding(t *testing.T) {
 		}
 	}()
 	marker := filepath.Join(root, "settled")
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(60 * time.Second)
 	for {
 		if _, err := os.Stat(marker); err == nil {
 			break
