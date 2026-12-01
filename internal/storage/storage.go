@@ -86,6 +86,50 @@ func Open(path string, c clock.Clock) (*DB, error) {
 	return &DB{sql: handle, path: abs, clock: c}, nil
 }
 
+// ErrJournalWALPending reports a journal with a non-empty WAL. immutable=1
+// ignores such a WAL, so a read could miss committed incidents, intents or
+// expected requests. The caller must treat the state as unverifiable and
+// contain conservatively; no checkpoint or sidecar write is performed here.
+var ErrJournalWALPending = errors.New("storage: journal has a pending WAL; coherent read unavailable")
+
+// OpenReadOnly opens an existing journal without writing anything: no WAL
+// switch, no directory creation, no chmod and query_only. immutable=1 tells
+// SQLite to skip locking and sidecar creation, so containment cannot alter the
+// journal or its -wal/-shm files. A non-empty WAL is refused rather than
+// silently ignored: the caller must fail closed instead of assuming clean.
+func OpenReadOnly(path string) (*DB, error) {
+	if path == "" {
+		return nil, fmt.Errorf("storage: empty path")
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve path: %w", err)
+	}
+	info, err := os.Lstat(abs)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("storage: read-only open requires a regular journal")
+	}
+	if wal, werr := os.Stat(abs + "-wal"); werr == nil && wal.Size() > 0 {
+		return nil, ErrJournalWALPending
+	} else if werr != nil && !errors.Is(werr, os.ErrNotExist) {
+		return nil, fmt.Errorf("storage: inspect journal WAL: %w", werr)
+	}
+	dsn := "file:" + escapeDSNPath(abs) +
+		"?mode=ro&immutable=1" +
+		"&_pragma=query_only(1)" +
+		"&_pragma=busy_timeout(5000)"
+	handle, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("storage: open read-only: %w", err)
+	}
+	handle.SetMaxOpenConns(1)
+	if err := handle.Ping(); err != nil {
+		_ = handle.Close()
+		return nil, fmt.Errorf("storage: ping read-only: %w", err)
+	}
+	return &DB{sql: handle, path: abs, clock: clock.System{}}, nil
+}
+
 // Close releases the handle.
 func (db *DB) Close() error {
 	return db.sql.Close()

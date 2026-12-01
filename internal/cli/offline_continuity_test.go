@@ -65,6 +65,9 @@ func TestOfflineDomainResetCannotBypassQuarantine(t *testing.T) {
 	if _, err := db.QuarantineDomain(context.Background(), "manual", "unresolved"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		t.Fatal(err)
+	}
 	_ = db.Close()
 
 	// Trusted containment records the journal as unresolved without touching it.
@@ -97,6 +100,12 @@ func TestOfflineDomainResetCannotBypassQuarantine(t *testing.T) {
 	errOut.Reset()
 	if code := cli.RunOfflineFixture(root, args, &out, &errOut); code != cli.ExitError || !strings.Contains(errOut.String(), "quarantined") || !strings.Contains(errOut.String(), dbPath) {
 		t.Fatalf("reset bypassed the quarantine: code=%d stderr=%q", code, errOut.String())
+	}
+	if _, err := os.Stat(newDB); !os.IsNotExist(err) {
+		t.Fatalf("blocked run-plan created the new database: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "authority")); !os.IsNotExist(err) {
+		t.Fatalf("blocked run-plan created a new authority: %v", err)
 	}
 
 	// Containment never mutates the journal.

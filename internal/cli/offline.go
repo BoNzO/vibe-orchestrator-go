@@ -238,18 +238,15 @@ func (c *command) cmdOffline(args []string) (code int) {
 			return c.fail("offline: execution resource overlaps domain authority")
 		}
 	}
+	lockPath := continuityLockPath(domainRoot)
 	for _, resource := range []string{source, stages, dbPath, control, records, proofs, runDir, relayBinary, providerKeyFile, domainRoot} {
-		if resource != "" && offlinePathsOverlap(resource, regPath) {
-			return c.fail("offline: execution resource overlaps continuity registry")
+		if resource != "" && (offlinePathsOverlap(resource, regPath) || offlinePathsOverlap(resource, lockPath)) {
+			return c.fail("offline: execution resource overlaps continuity state")
 		}
 	}
 	if action == "run-plan" {
-		reg, regErr := loadContinuity(regPath)
-		if regErr != nil {
-			return c.fail("offline: continuity: %v", regErr)
-		}
-		if blocked, journal := blocksRunPlan(reg); blocked {
-			return c.fail("offline: execution domain is quarantined: unreconciled journal %s; a reset or new authority is not fencing", journal)
+		if regErr := precheckRunPlan(domainRoot); regErr != nil {
+			return c.fail("offline: %v", regErr)
 		}
 	}
 	domain, err := bindOfflineDomain(domainRoot, offlineDomainConfig{DB: dbPath, Control: control, Stages: stages, Records: records, Proofs: proofs, Binary: podman, Connection: connection, Image: imageID, MockProviderURL: mockProviderURL, RelayBinary: relayBinary, RelayHash: relayHash})
@@ -268,20 +265,20 @@ func (c *command) cmdOffline(args []string) (code int) {
 	if err := verifyJournalWatermark(ctx, db, domain.Root()); err != nil {
 		return c.fail("offline: journal authority: %v", err)
 	}
-	// Mark the account domain active before any admission. A crash leaves this
-	// state durable, so a later invocation cannot treat a reset as fencing.
-	if err := updateContinuity(regPath, dbPath, "active"); err != nil {
-		return c.fail("offline: continuity registry: %v", err)
+	// Mark the account domain active before any admission, under the continuity
+	// lock and after the domain lease, so the check-and-update is atomic. A
+	// crash leaves this state durable, so a reset is never fencing.
+	var continuityToken string
+	if action == "run-plan" {
+		continuityToken, err = admitRunPlan(domainRoot, dbPath)
+	} else {
+		continuityToken, err = markActive(domainRoot, dbPath)
+	}
+	if err != nil {
+		return c.fail("offline: continuity: %v", err)
 	}
 	defer func() {
-		fctx, fcancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer fcancel()
-		unresolved, uerr := journalUnresolved(fctx, db)
-		status := "clean"
-		if uerr != nil || unresolved {
-			status = "unresolved"
-		}
-		if werr := updateContinuity(regPath, dbPath, status); werr != nil {
+		if werr := finalizeContinuity(domainRoot, dbPath, db, continuityToken); werr != nil {
 			code = c.fail("offline: continuity registry: %v", werr)
 		}
 	}()
