@@ -57,6 +57,7 @@ type PlanRequest struct {
 	// DeterministicPlan supplies owner-provided offline input, never an agent verdict.
 	// It always requires the existing explicit plan approval.
 	DeterministicPlan *contracts.Plan
+	Hardened          bool
 	OfflineScope      *OfflineScope
 	OfflineInvocation *opencode.RunConfig
 	RunID             string
@@ -158,7 +159,11 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		run, err := db.GetRun(ctx, conn, req.RunID)
 		if err == storage.ErrNotFound {
-			if err := db.CreateRun(ctx, conn, req.RunID, string(RunCreated), prdHash, "prd.md"); err != nil {
+			create := db.CreateRun
+			if req.Hardened {
+				create = db.CreateHardenedRun
+			}
+			if err := create(ctx, conn, req.RunID, string(RunCreated), prdHash, "prd.md"); err != nil {
 				return err
 			}
 			if req.OfflineScope != nil {

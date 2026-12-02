@@ -116,7 +116,7 @@ func overlap(a, b string) bool {
 // Discover matches resolver.Discover. The durable record is published before
 // returning its digest; subsequent scans must produce identical records.
 func (d *Discovery) Discover(ctx context.Context, i recovery.Intent) (resolver.Inventory, error) {
-	return d.discover(ctx, i, true)
+	return d.discover(ctx, i, true, i.CheckpointCommit)
 }
 
 // AuditIdle checks retained effects before a new admission, while the caller
@@ -141,7 +141,7 @@ func (d *Discovery) AuditIdle(ctx context.Context, source string) error {
 		if last.Workspace != source || last.Phase != "settled" {
 			return errors.New("discovery: historical workspace or phase mismatch")
 		}
-		_, err := d.discover(ctx, last, false)
+		_, err := d.discover(ctx, last, false, "")
 		return err
 	}
 	stage := d.observer.StagePath("idle-preflight")
@@ -175,7 +175,7 @@ func (d *Discovery) AuditIdle(ctx context.Context, source string) error {
 	return ctx.Err()
 }
 
-func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePending bool) (resolver.Inventory, error) {
+func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePending bool, expectedHead string) (resolver.Inventory, error) {
 	if err := ctx.Err(); err != nil {
 		return resolver.Inventory{}, err
 	}
@@ -406,7 +406,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			return resolver.Inventory{}, errors.New("discovery: observed staging missing")
 		}
 	}
-	if err := workspace.VerifyJournaledCheckpoints(ctx, i.Workspace, checkpoints, i.CheckpointCommit); err != nil {
+	if err := workspace.VerifyJournaledCheckpoints(ctx, i.Workspace, checkpoints, expectedHead); err != nil {
 		return resolver.Inventory{}, err
 	}
 	for _, cp := range unrecordedCheckpoints {

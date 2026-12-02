@@ -306,4 +306,33 @@ func TestDiscoverySequentialHistory(t *testing.T) {
 	if _, err := d.Discover(ctx, second); err == nil {
 		t.Fatal("altered historical candidate accepted")
 	}
+	git(t, src, "update-ref", candidate.Ref, candidate.Commit)
+	// Evolving execution base: audit the settled history while HEAD is the
+	// approved candidate, without conflating it with the historical checkpoint.
+	git(t, src, "checkout", "--detach", candidate.Commit)
+	rows, history, effects := j.rows, j.history, o.effects
+	j.rows = nil
+	j.history = []recovery.Intent{first}
+	o.effects = effects[:1]
+	hiddenSecond := filepath.Join(root, "hidden-second")
+	if err := os.Rename(o.StagePath(second.ID), hiddenSecond); err != nil {
+		t.Fatal(err)
+	}
+	git(t, src, "update-ref", "-d", secondCP.Ref)
+	if err := d.AuditIdle(ctx, src); err != nil {
+		t.Fatalf("audit with evolving head: %v", err)
+	}
+	if err := os.Rename(hiddenSecond, o.StagePath(second.ID)); err != nil {
+		t.Fatal(err)
+	}
+	git(t, src, "update-ref", secondCP.Ref, base)
+	j.rows, j.history, o.effects = rows, history, effects
+	if _, err := d.Discover(ctx, second); err == nil {
+		t.Fatal("current discover accepted HEAD different from its checkpoint")
+	}
+	git(t, src, "update-ref", candidate.Ref, base)
+	j.history = []recovery.Intent{first}
+	if err := d.AuditIdle(ctx, src); err == nil {
+		t.Fatal("audit accepted an altered historical candidate")
+	}
 }

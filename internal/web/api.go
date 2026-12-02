@@ -45,6 +45,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/runs/{id}/board", s.handleBoard)
 	m.HandleFunc("GET /api/v1/runs/{id}/chronology", s.handleChronology)
 	m.HandleFunc("GET /api/v1/runs/{id}/evidence", s.handleEvidence)
+	m.HandleFunc("GET /api/v1/runs/{id}/changes", s.handleChanges)
 	m.HandleFunc("DELETE /api/v1/runs/{id}", s.mutate(s.handleDeleteRun))
 	m.HandleFunc("POST /api/v1/runs/{id}/pause", s.mutate(s.handlePause))
 	m.HandleFunc("POST /api/v1/runs/{id}/hold", s.mutate(s.handleHold))

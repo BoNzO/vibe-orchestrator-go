@@ -5,5 +5,6 @@
     "opencode/rules/commit.md",
     "opencode/rules/workflow.md",
     "opencode/rules/lezioni.md"
-  ]
+  ],
+  "lsp": true
 }

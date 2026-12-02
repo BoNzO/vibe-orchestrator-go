@@ -35,8 +35,7 @@ type Launcher interface {
 // so concurrent calls still contend on the durable admission control lock.
 type Pipeline struct {
 	control  string
-	db       *storage.DB
-	journal  auditedJournal
+	journal  PipelineJournal
 	runtime  recovery.Runtime
 	launcher Launcher
 	resolver *resolver.Resolver
@@ -48,10 +47,13 @@ type auditedJournal struct {
 	discovery *discovery.Discovery
 }
 
-type abortJournal struct{ auditedJournal }
+type abortJournal struct{ journal PipelineJournal }
 
+func (j abortJournal) Pending(ctx context.Context) ([]recovery.Intent, error) {
+	return j.journal.Pending(ctx)
+}
 func (j abortJournal) Settle(ctx context.Context, i recovery.Intent, evidence string) error {
-	effects, err := j.DB.ListExecutionEffects(ctx, i.ID)
+	effects, err := j.journal.ListExecutionEffects(ctx, i.ID)
 	if err != nil {
 		return err
 	}
@@ -64,8 +66,7 @@ func (j abortJournal) Settle(ctx context.Context, i recovery.Intent, evidence st
 	if output && candidate {
 		outcome = "reconciled"
 	}
-	_, err = j.DB.SettleExecutionIntent(ctx, i.ID, i.Revision, i.Phase, outcome, evidence)
-	return err
+	return j.journal.SettleWithOutcome(ctx, i, outcome, evidence)
 }
 
 type verifiedAbortResolver struct{ *resolver.Resolver }
@@ -97,7 +98,7 @@ func (p *Pipeline) AbortUnclaimed(ctx context.Context, runID, workspaceRoot, bas
 	if err != nil {
 		return "", err
 	}
-	if _, err := p.db.PrepareExecutionIntentForAttempt(ctx, id, runID, workspaceRoot, attemptID); err != nil {
+	if _, err := p.journal.PrepareForAttempt(ctx, id, runID, workspaceRoot, attemptID); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -142,11 +143,35 @@ func New(control, records, proofs string, db *storage.DB, runtime recovery.Runti
 		return nil, err
 	}
 	d.BindAbortedVerifier(v)
-	j := auditedJournal{base, d}
-	if _, err := enginebridge.New(control, j, runtime, v, launcher.Launch); err != nil {
+	audit := auditedJournal{base, d}
+	j := newLocalPipelineJournal(db, audit.AuditIdle)
+	return compose(control, runtime, launcher, limits, j, v)
+}
+
+// NewWithJournal composes the same product pipeline around a remote typed
+// journal. The guest never receives *storage.DB; the host remains the only
+// SQLite owner.
+func NewWithJournal(control, records, proofs string, journal PipelineJournal, runtime recovery.Runtime, launcher Launcher, limits workspace.CandidateLimits) (*Pipeline, error) {
+	if journal == nil || runtime == nil || launcher == nil {
+		return nil, errors.New("offline: missing trusted dependency")
+	}
+	d, err := discovery.New(journal, launcher, records)
+	if err != nil {
 		return nil, err
 	}
-	return &Pipeline{control, db, j, runtime, launcher, v, limits}, nil
+	v, err := resolver.New(proofs, d.Discover, 1000, 8<<20)
+	if err != nil {
+		return nil, err
+	}
+	d.BindAbortedVerifier(v)
+	return compose(control, runtime, launcher, limits, journal, v)
+}
+
+func compose(control string, runtime recovery.Runtime, launcher Launcher, limits workspace.CandidateLimits, journal PipelineJournal, v *resolver.Resolver) (*Pipeline, error) {
+	if _, err := enginebridge.New(control, journal, runtime, v, launcher.Launch); err != nil {
+		return nil, err
+	}
+	return &Pipeline{control: control, journal: journal, runtime: runtime, launcher: launcher, resolver: v, limits: limits}, nil
 }
 
 // Execute imports a candidate only after an admitted isolated launch, then
@@ -237,7 +262,7 @@ func (p *Pipeline) RecoverResult(ctx context.Context, intentID, attemptID string
 	if receipt.Outcome != "reconciled" && receipt.Outcome != "completed" {
 		return storage.ExecutionResult{}, p.quarantineResult(intentID, errors.New("offline recovery: intent is not reconciled"))
 	}
-	effects, err := p.db.ListExecutionEffects(ctx, intentID)
+	effects, err := p.journal.ListExecutionEffects(ctx, intentID)
 	if err != nil {
 		return storage.ExecutionResult{}, p.quarantineResult(intentID, err)
 	}
@@ -262,11 +287,11 @@ func (p *Pipeline) RecoverResult(ctx context.Context, intentID, attemptID string
 	}
 	r := storage.ExecutionResult{IntentID: intentID, AttemptID: attemptID, CandidateRef: candidate.Resource, CandidateCommit: candidate.Identity, OutputHash: output.Identity, Evidence: receipt.Evidence}
 	recovery.Transition(ctx, "before.binding")
-	if err := p.db.BindExecutionResult(ctx, r); err != nil {
+	if err := p.journal.BindExecutionResult(ctx, r); err != nil {
 		return storage.ExecutionResult{}, fmt.Errorf("offline recovery: bind result: %w", err)
 	}
 	recovery.Transition(ctx, "after.binding")
-	if err := finalize.Complete(ctx, p.control, p.db, p.runtime, p.resolver, p.launcher, r); err != nil {
+	if err := finalize.Complete(ctx, p.control, p.journal, p.runtime, p.resolver, p.launcher, r); err != nil {
 		return storage.ExecutionResult{}, fmt.Errorf("offline recovery: finalize result: %w", err)
 	}
 	return r, nil
@@ -275,7 +300,7 @@ func (p *Pipeline) RecoverResult(ctx context.Context, intentID, attemptID string
 func (p *Pipeline) quarantineResult(intentID string, cause error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := p.db.QuarantineExecution(ctx, intentID, "result_inconsistent")
+	_, err := p.journal.QuarantineExecution(ctx, intentID, "result_inconsistent")
 	return errors.Join(cause, err)
 }
 
@@ -283,7 +308,7 @@ func (p *Pipeline) quarantineResult(intentID string, cause error) error {
 // effect, or a gateway grant in any state. Only then does resume run the M2
 // auto-reconciliation before the existing abort-or-recover path.
 func (p *Pipeline) m2Scope(ctx context.Context, id string) (bool, error) {
-	effects, err := p.db.ListExecutionEffects(ctx, id)
+	effects, err := p.journal.ListExecutionEffects(ctx, id)
 	if err != nil {
 		return false, err
 	}
@@ -292,17 +317,13 @@ func (p *Pipeline) m2Scope(ctx context.Context, id string) (bool, error) {
 			return true, nil
 		}
 	}
-	var grant bool
-	if err := p.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=?)`, id).Scan(&grant); err != nil {
-		return false, err
-	}
-	return grant, nil
+	return p.journal.GatewayAuthorizationExists(ctx, id)
 }
 
 // reconcileResult resumes only an already imported candidate with durable
 // output. Missing or ambiguous effects never cause an agent/import replay.
 func (p *Pipeline) reconcileResult(ctx context.Context, id string) error {
-	i, err := p.db.GetExecutionIntent(ctx, id)
+	i, err := p.journal.GetIntent(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -331,7 +352,7 @@ func (p *Pipeline) reconcileResult(ctx context.Context, id string) error {
 			return nil
 		}
 	}
-	effects, err := p.db.ListExecutionEffects(ctx, id)
+	effects, err := p.journal.ListExecutionEffects(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -343,7 +364,7 @@ func (p *Pipeline) reconcileResult(ctx context.Context, id string) error {
 	if i.Phase != "authorized" || !candidate || !output {
 		// Only the trusted discovery/resolver may prove an abort. It inventories
 		// unjournaled effects and refuses unresolved remote operations.
-		if err := recovery.Recover(ctx, p.control, abortJournal{p.journal}, p.runtime, verifiedAbortResolver{p.resolver}); err != nil {
+		if err := recovery.Recover(ctx, p.control, abortJournal{journal: p.journal}, p.runtime, verifiedAbortResolver{p.resolver}); err != nil {
 			return fmt.Errorf("offline recovery: incomplete effects not safely abortable: %w", err)
 		}
 		return nil

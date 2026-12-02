@@ -74,14 +74,11 @@
       <div class="evidence" id="evidence-body"></div>
     </section>
     <section class="panel" id="panel-changes" role="tabpanel" aria-labelledby="tab-changes" tabindex="0" hidden>
-      <div class="panel-head"><h2>Changes</h2></div>
-      <div class="notice" id="changes-body">
-        <strong>Not in this build (M3).</strong>
-        <p>The candidate diff needs the candidate commit and a bounded, path-safe git read. Until then this view stays empty rather than guessing.</p>
-      </div>
+      <div class="panel-head"><h2>Changes</h2><span class="muted">Bounded candidate diff</span></div>
+      <div class="evidence" id="changes-body"></div>
     </section>
     <section class="panel" id="panel-timeline" role="tabpanel" aria-labelledby="tab-timeline" tabindex="0" hidden>
-      <div class="panel-head"><h2>Timeline</h2><span class="muted">Historical inspection</span></div>
+      <div class="panel-head"><h2>Timeline</h2><div class="panel-actions"><label class="field-inline" for="timeline-filter">Provenance</label><select id="timeline-filter"><option value="all">All</option><option value="agent_claim">Agent claim</option><option value="runtime_observed">Runtime observed</option><option value="owner_decision">Owner decision</option><option value="controller_transition">Controller transition</option></select><span class="muted">Historical inspection</span></div></div>
       <div class="timeline" id="timeline-list"></div>
     </section>
     <section class="console" id="console" aria-label="Console">

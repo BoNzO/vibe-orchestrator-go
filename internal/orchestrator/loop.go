@@ -254,7 +254,7 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 				if err := recoverOfflineTask(ctx, db, cfg, t); err != nil {
 					return false, err
 				}
-				return stopOfflineReview(out)
+				return offlineSchedulerReview(ctx, db, runner, cfg, t.ID, att.ID, out)
 			}
 			return reviewStep(ctx, db, runner, cfg, t.ID, att.ID, out)
 		}
@@ -262,6 +262,9 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 	eligible := Eligible(nodes, deps, satisfied)
 	if len(eligible) == 0 {
 		if cfg.Offline != nil {
+			if run, err := db.GetRun(ctx, db, cfg.RunID); err == nil && run.Hardened {
+				return finishOrBlock(ctx, db, cfg, out)
+			}
 			return stopOfflineReview(out)
 		}
 		return finishOrBlock(ctx, db, cfg, out)
@@ -345,7 +348,15 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 		if err := executeOfflineTask(ctx, db, cfg, next.ID); err != nil {
 			return false, err
 		}
-		return stopOfflineReview(out)
+		current, err := db.GetTask(ctx, db, next.ID)
+		if err != nil {
+			return false, err
+		}
+		att, err := db.GetAttempt(ctx, db, next.ID, current.AttemptCount)
+		if err != nil {
+			return false, err
+		}
+		return offlineSchedulerReview(ctx, db, runner, cfg, next.ID, att.ID, out)
 	}
 	attempt, err := ExecuteTaskAttempt(ctx, db, runner, TaskAttemptRequest{
 		RunID: cfg.RunID, TaskID: next.ID, RunDir: cfg.RunDir,
@@ -457,6 +468,14 @@ func finishOrBlock(ctx context.Context, db *storage.DB, cfg LoopConfig, out *Loo
 // Used both after ApplyRunVerifying and when the loop resumes a run
 // that crashed between verification and completion.
 func completeRun(ctx context.Context, db *storage.DB, cfg LoopConfig, out *LoopResult) (bool, error) {
+	if run, err := db.GetRun(ctx, db, cfg.RunID); err == nil && run.Hardened {
+		if err := verifyHardenedRunScope(ctx, db, cfg); err != nil {
+			blockRunReason(ctx, db, cfg.RunID, "final verification failed: "+logging.Redact(err.Error()), cfg.CorrelationID)
+			out.RunStatus = string(RunBlocked)
+			out.Reason = "final verification failed"
+			return true, nil
+		}
+	}
 	if err := ApplyRunCompletion(ctx, db, cfg.RunID, FinalGate{
 		Command: cfg.GateCommand, WorkDir: cfg.WorkDir,
 		Timeout: cfg.TimeoutGate, Env: cfg.Env,

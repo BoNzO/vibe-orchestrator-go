@@ -53,9 +53,17 @@ func Contain(root, p string) (string, error) {
 // path segments or symlinks to redirect writes outside .vibe/runs. The
 // directory tree is created owner-only: plan and serve must work on a
 // workspace that only has vibe.yaml, without requiring init first.
+// ValidateRunID accepts exactly one safe path component.
+func ValidateRunID(runID string) error {
+	if runID == "" || runID == "." || runID == ".." || strings.ContainsAny(runID, "/\\") || strings.ContainsRune(runID, 0) {
+		return fmt.Errorf("invalid run id %q: expected one path component", runID)
+	}
+	return nil
+}
+
 func RunDir(workspace, runID string) (string, error) {
-	if runID == "" || runID == "." || runID == ".." || strings.ContainsAny(runID, `/\\`) {
-		return "", fmt.Errorf("invalid run id %q: expected one path component", runID)
+	if err := ValidateRunID(runID); err != nil {
+		return "", err
 	}
 	root := filepath.Join(workspace, ".vibe", "runs")
 	if err := os.MkdirAll(root, 0o700); err != nil {

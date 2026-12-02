@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -59,7 +60,7 @@ func VerifyJournaledCheckpoints(ctx context.Context, root string, checkpoints []
 	if currentBaseline != "" {
 		head, err := gitRun(ctx, root, "rev-parse", "HEAD")
 		if err != nil || strings.TrimSpace(string(head)) != currentBaseline {
-			return errors.New("effect inventory: baseline mismatch")
+			return fmt.Errorf("effect inventory: baseline mismatch head=%s expected=%s", strings.TrimSpace(string(head)), currentBaseline)
 		}
 	}
 	return nil

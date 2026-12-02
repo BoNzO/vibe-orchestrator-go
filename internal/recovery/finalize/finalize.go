@@ -26,11 +26,21 @@ type EvidenceVerifier interface {
 // agent-supplied path. Its root is independently checked before reading.
 type OutputLocator interface{ OutputPath(string) string }
 
+// Store is the typed completion journal boundary. It deliberately exposes no
+// SQL or database handle.
+type Store interface {
+	GetExecutionIntent(context.Context, string) (storage.ExecutionIntent, error)
+	ListExecutionEffects(context.Context, string) ([]storage.ExecutionEffect, error)
+	CompleteVerifiedExecutionResult(context.Context, storage.ExecutionResult, int64) error
+	QuarantineExecution(context.Context, string, string) (storage.ExecutionIncident, error)
+	QuarantineDomain(context.Context, string, string) (storage.DomainIncident, error)
+}
+
 // Complete serializes with admission and recovery, verifies all retained
 // artifacts and then commits the completion CAS. A failed verification leaves
 // an audited quarantine; a crash before CAS leaves reconciliation blocking
 // new admission. Successful execution remains separate from task acceptance.
-func Complete(ctx context.Context, controlRoot string, db *storage.DB, runtime recovery.Runtime, verifier EvidenceVerifier, output OutputLocator, r storage.ExecutionResult) (err error) {
+func Complete(ctx context.Context, controlRoot string, db Store, runtime recovery.Runtime, verifier EvidenceVerifier, output OutputLocator, r storage.ExecutionResult) (err error) {
 	if db == nil || runtime == nil || verifier == nil || output == nil || r.IntentID == "" {
 		return errors.New("finalize: missing trusted dependency")
 	}
@@ -69,7 +79,7 @@ func Complete(ctx context.Context, controlRoot string, db *storage.DB, runtime r
 	return nil
 }
 
-func verify(ctx context.Context, db *storage.DB, runtime recovery.Runtime, verifier EvidenceVerifier, output OutputLocator, lease *workspace.Lease, i storage.ExecutionIntent, r storage.ExecutionResult) error {
+func verify(ctx context.Context, db Store, runtime recovery.Runtime, verifier EvidenceVerifier, output OutputLocator, lease *workspace.Lease, i storage.ExecutionIntent, r storage.ExecutionResult) error {
 	workers, err := runtime.Inventory(ctx)
 	if err != nil || len(workers) != 0 {
 		return errors.New("finalize: writer domain not quiescent")
@@ -147,14 +157,14 @@ func verifyOutput(path, workspaceRoot, want string) error {
 	return nil
 }
 
-func quarantine(db *storage.DB, id string, cause error) error {
+func quarantine(db Store, id string, cause error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, err := db.QuarantineExecution(ctx, id, "result_inconsistent")
 	return errors.Join(cause, err)
 }
 
-func quarantineDomain(db *storage.DB, key, code string) error {
+func quarantineDomain(db Store, key, code string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, err := db.QuarantineDomain(ctx, key, code)

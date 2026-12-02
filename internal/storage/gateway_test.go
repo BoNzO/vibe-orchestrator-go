@@ -320,3 +320,21 @@ func TestGatewayRunHasSingleIntentAndGrant(t *testing.T) {
 		t.Fatalf("duplicate grant for the same intent accepted: %v", err)
 	}
 }
+
+func TestRevokeAllGatewayClosesActiveGrants(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openMigrated(t)
+	gatewayIntent(t, db, "intent-a", "run-a")
+	if err := db.AuthorizeGateway(ctx, gatewayPolicy(1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RevokeAllGateway(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RevokeGateway(ctx, "intent-a"); err == nil {
+		t.Fatal("already revoked grant was revoked twice")
+	}
+	if err := db.RevokeAllGateway(ctx); err != nil {
+		t.Fatalf("idempotent empty revoke: %v", err)
+	}
+}

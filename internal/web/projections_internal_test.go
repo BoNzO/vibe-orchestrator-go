@@ -119,7 +119,7 @@ func TestBuildBoardPinsTrustedDerivations(t *testing.T) {
 	if board.Project != filepath.Base(ws) || board.Status != "running" {
 		t.Fatalf("project/status: %+v", board)
 	}
-	if board.Writer.Active != 1 || board.Writer.Max != 1 {
+	if board.Writer.Intent != 1 || board.Writer.Max != 1 || board.Writer.Observed != 1 {
 		t.Fatalf("writer: %+v", board.Writer)
 	}
 	if board.Quarantine.RunOpen != 1 || board.Quarantine.Clean {
@@ -229,6 +229,9 @@ func TestBuildEvidenceReportsUnavailableCandidateHonestly(t *testing.T) {
 	if evidence.Manifest.Available || len(evidence.Incidents) != 1 {
 		t.Fatalf("manifest/incidents: %+v", evidence)
 	}
+	if evidence.Verification.Available || evidence.Verification.Reason != "no trusted policy" {
+		t.Fatalf("verification must be explicitly unavailable: %+v", evidence.Verification)
+	}
 }
 
 func TestChronologyAndEvidenceRoutes(t *testing.T) {
@@ -249,4 +252,61 @@ func TestChronologyAndEvidenceRoutes(t *testing.T) {
 			t.Fatalf("%s missing run status=%d", path, rec.Code)
 		}
 	}
+}
+
+func TestBoardIntentAloneIsNotAnObservedWorker(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := storage.Open(filepath.Join(dir, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run-i", "running", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	ws := filepath.Join(dir, "ws")
+	i, err := db.PrepareExecutionIntent(ctx, "intent-i", "run-i", ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = db.RecordIntentCheckpoint(ctx, "intent-i", i.Revision, "refs/vibe/checkpoints/run-i/cp", strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AuthorizeExecutionIntent(ctx, "intent-i", i.Revision); err != nil {
+		t.Fatal(err)
+	}
+	board, err := buildBoard(ctx, db, contracts.Config{}, ws, "run-i")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if board.Writer.Intent != 1 || board.Writer.Observed != 0 {
+		t.Fatalf("unsettled intent must not be an observed worker: %+v", board.Writer)
+	}
+}
+
+func TestBoardDomainIncidentIsNotClean(t *testing.T) {
+	db, cfg, ws := boardFixture(t)
+	if _, err := db.ExecContext(context.Background(),
+		`INSERT INTO execution_domain_incidents(key, code, status, revision, created_at, updated_at)
+		 VALUES('dom-1','manual_test','open',1,'2026-12-01T00:00:00Z','2026-12-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	board, err := buildBoard(context.Background(), db, cfg, ws, "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if board.Quarantine.DomainOpen != 1 || board.Quarantine.Clean {
+		t.Fatalf("domain incident must make the board unclean: %+v", board.Quarantine)
+	}
+	for _, reason := range board.AttentionReasons {
+		if reason == "open_domain_incident" {
+			return
+		}
+	}
+	t.Fatalf("missing domain attention reason: %+v", board.AttentionReasons)
 }

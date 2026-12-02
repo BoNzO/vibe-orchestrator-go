@@ -106,6 +106,10 @@ func runLegacy(args []string, stdout, stderr io.Writer, legacyTest bool) int {
 		return c.cmdVersion(rest)
 	case "report":
 		return c.cmdReport(rest)
+	case "verify":
+		return c.cmdVerify(rest)
+	case "fence":
+		return c.cmdFence(rest)
 	default:
 		fmt.Fprintf(stderr, "vibe: unknown command %q\n\n", name)
 		c.usage()
@@ -175,6 +179,12 @@ Commands:
   reject  --approval ID   reject a pending plan or skip approval
   skip    --run ID --task ID   request a scope-skip decision
   report  --run ID     requirement traceability and evidence report
+  verify init --run ID --prd F        create an immutable hardened run
+  verify criteria|policy --run ID --file F   owner-versioned protected inputs
+  verify task|final --run ID ...      run the trusted verification lifecycle (no live runtime in this build)
+  verify status --run ID [--json]     read-only verification state
+  fence status --authority F          read-only host fencing authority
+  fence request --authority F --epoch N --reason R   persist fencing intent
   serve                  embedded dashboard (loopback only, bearer auth)
   version                build version
 

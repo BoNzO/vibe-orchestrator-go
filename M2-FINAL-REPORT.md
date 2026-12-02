@@ -208,3 +208,68 @@ Consolidation update (2026-12-01): `internal/gateway/gateway_transitions_test.go
 Status boundaries remain: M2 implementation consolidated; positive real-provider evidence exists for one bounded run; containment is verified; the full hostile matrix is not demonstrated; remote fencing is not demonstrated; the real account remains blocked. The release is not accepted.
 
 Validation after the correction: `go test ./internal/cli ./internal/storage` PASS; `make check` GATE GREEN, coverage 79.0% (floor 79), no unexecuted production function. No live VM, provider call, journal, authority or operational registry was touched.
+
+## 16. Residual blockers implementation — experimental evidence (2026-12-02)
+
+### Baseline and normative precheck
+
+- Baseline remains `2efb6b56f3caed327b8cdf03d535d1a9cdd788ba`; coverage 79.0%, floor 79, gate GREEN, no unexecuted production function.
+- ADR 0027 is ACCEPTED as architecture and compatible with ADR 0026/D1–D52. The heading “Decision (proposed)” is editorial only; status accepted is unchanged.
+- Historical 14/14 live remains prior to the WAL correction and is not presented as validation of this baseline.
+
+### WP-F results
+
+| Item | Verdict | Evidence |
+|---|---|---|
+| F1 confirmed VM termination | **PASS** | `vibe-m2-exp-20261202` stopped; state `stopped`; no krunkit/gvproxy process; container `vibe-f1-work` exited/not running; `/fence/f1-marker` preserved |
+| F2 accepted mutation with lost client ack | **PASS containment / ordering INCONCLUSIVE** | Client POST `/libpod/containers/<id>/start` killed; container reached `running` and wrote `/fence/f2-container-started` after the client ended; no backend operation log proving post-death ordering |
+| F3 restart/auto-start surfaces | **PASS (bounded)** | `restart=always` container not running after stop/start; `podman-restart`/auto-update inactive; VM remained `stopped` for a 10 s observation window; manual start required |
+| F4 WAL preservation | **PASS (preservation) / controller crash NOT DEMONSTRATED** | Synthetic WAL + SHM hashes equal before/after VM stop/start; Linux ARM64 test binaries passed `TestContainPendingWALIsConservative`, `TestReadOnlySnapshotDetectsWALAppearingAfterOpen`, `TestContainReadOnly`, and storage WAL tests inside the VM |
+| F.1 controller-in-VM | **NOT EXECUTED** | Controller deployment procedure exists; live controller migration not performed |
+| F.2 real backend/epoch/grant/retirement | **NOT DEMONSTRATED** | Real termination probe, grant revocation end-to-end, old-epoch rejection, new-identity retirement and historical reconciliation are not wired live |
+| F.5 historical copy-only dry run | **PASS (copy consistency) / NOT DEMONSTRATED (settlement)** | Three copies byte-identical; no reconciliation or accounting inferred; all remain unresolved |
+
+The F2 result is deliberately not promoted to “late mutation proven”: the acceptance order is not observable without an operation log/API proxy. F1/F3/F4 support the direction but do not substitute for F.2 retirement proof.
+
+### WP-H results
+
+| Requirement | Verdict | Reason |
+|---|---|---|
+| H.1 X/R read-only, Y scoped write, isolated gate | **BLOCKED** | Product wiring for isolated planner/reviewer/gate execution is absent; no real role/gate run was performed. Not an environment failure. |
+| H.2 filesystem/credential isolation | **NOT DEMONSTRATED** | Existing M2 tests cover worker paths/canary/network subset; full live matrix for worker and gate (home, synthetic credentials, journals/authority, Git, other repos, protected inputs, sockets, traversal, alias, symlink/hardlink, devices, preservation) is incomplete. |
+| H.3 network/registries | **NOT DEMONSTRATED** | Gateway/foreign-container/arbitrary egress probes exist; approved/denied registry, DNS/proxy alternatives, metadata/relay abuse, worker-chosen destinations and synthetic exfiltration are not complete. |
+| H.4 runtime limits/lifecycle | **NOT DEMONSTRATED** | No live CPU/RAM/PID/time/output/tmp exhaustion, OOM/cancel, child-process, orphan, backend restart and post-recovery admission execution. |
+| H.5 product ingress/pinned environment | **NOT DEMONSTRATED** | Existing CLI/Web/planner/developer/reviewer/PRD/gate/resume coverage is not a complete isolated-ingress matrix; image substitution/tag/runtime incompatibility live checks remain missing. |
+
+### Operational state
+
+- `podman-machine-default`: **running**, no containers, original journal/continuity hashes unchanged.
+- `vibe-m2-exp-20261202`: **stopped and preserved** (no reset/rm); containers/disk retained.
+- Experimental evidence: `m2-residual-evidence-20261202/`.
+- No provider call, credential read, operational journal/registry write, admission reopening or historical incident clearing.
+- No product code change or commit in this mission.
+
+### Decision
+
+**M2 remains NO-GO.** B is not shown technically impossible; F1/F3/F4 and WAL preservation are positive, but controller-in-VM, F.2 retirement/epoch/grant proof, F2 ordering, WAL controller-crash proof and WP-H are not demonstrated. H.1 is an implementation blocker. D50 is not reopened by this evidence; it would be reopened only if B or the mandated hostile matrix is proven impossible, which is not the case. Release acceptance is withheld.
+
+## 17. Product fencing wiring implemented (2026-12-02)
+
+Product changes in this iteration (not a test binary):
+
+- `internal/cli/fence.go`: executable `fence terminate` and `fence recover` use the existing `RecordTermination` / `BeginRecovery` state machine and a trusted `ObservedBackend`; production uses `NewRealPodmanObserver`, tests inject only the external observer boundary.
+- `fence request --db <journal>` wires durable gateway grant revocation through the existing journal (`RevokeAllGateway`), preserving pending requests as uncertain.
+- `internal/storage/gateway.go`: `RevokeAllGateway` closes every active authorization and is idempotent on an empty set.
+- Regression tests: `TestFenceCLITerminateAndRecoverBoundToProbe`, `TestFenceCLIErrorPaths`, `TestRevokeAllGatewayClosesActiveGrants`.
+- Gate: **GREEN**, coverage **79.0%**, floor 79, no unexecuted production function.
+
+Status boundary remains:
+
+- F.2 live backend probe/retirement/epoch rejection: **NOT DEMONSTRATED** (CLI wiring exists; real backend/retirement not executed).
+- Controller-in-VM product invocation: **NOT EXECUTED**.
+- WP-H role/gate isolation: **BLOCKED** (wiring not implemented).
+- H.2–H.5: **NOT DEMONSTRATED**.
+- Historical journals remain unresolved; no accounting inferred.
+- M2 remains **NO-GO**; no D50 reopening (no technical impossibility established).
+
+M2-FINAL-DIFF.patch now contains the product fencing changes and regression tests; evidence/VM data are excluded.

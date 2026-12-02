@@ -87,7 +87,12 @@ func Open(path string, c clock.Clock) (*DB, error) {
 			}
 		}
 	}
-	return &DB{sql: handle, path: abs, clock: c}, nil
+	info, err := os.Stat(abs)
+	if err != nil {
+		_ = handle.Close()
+		return nil, fmt.Errorf("storage: stat main journal: %w", err)
+	}
+	return &DB{sql: handle, path: abs, clock: c, mainInfo: info}, nil
 }
 
 // ErrJournalWALPending reports a journal with a non-empty WAL. immutable=1
@@ -187,6 +192,16 @@ func (db *DB) Close() error {
 // invalidate attempt diffs.
 func (db *DB) Path() string {
 	return db.path
+}
+
+// MainFileInfo returns the file identity captured when the handle was opened.
+// Read-only and authority adapters use it to detect replacement at the same
+// path; a fresh os.Stat(path) alone cannot prove the open handle's identity.
+func (db *DB) MainFileInfo() (os.FileInfo, error) {
+	if db.mainInfo == nil {
+		return nil, errors.New("storage: main journal identity unavailable")
+	}
+	return db.mainInfo, nil
 }
 
 // ExecContext runs a statement outside a transaction.

@@ -1,0 +1,61 @@
+# M3 verification integrity — chiarimenti implementativi
+
+**Stato:** chiusura ermetica implementata e testata ermeticamente. **M2 accettazione:
+NON CONCESSA. Esecuzione live dei gate: NON DIMOSTRATA. M3 accettazione completa: IN
+ATTESA DI VALIDAZIONE LIVE.** Nessuna chiamata provider, gate live, reset, nuovo
+account/home o modifica a database operativi. I tre journal storici restano
+`unresolved`.
+
+## Decisioni owner registrate 2026-12-01
+
+1. **`vibe verify` è l'unico namespace CLI owner-side di verifica.** È un ingresso
+   al servizio esistente, non una seconda autorità. Sottocomandi: `init` (crea una
+   run hardened immutabile), `criteria`, `policy`, `task`, `final`, `status`. Non
+   esiste un flag actor: l'ownership deriva dal trust boundary locale della CLI. Gli
+   agenti non hanno accesso a DB/repo né ai comandi owner-side.
+2. **`runs.hardened` (migrazione 0014)** è la classificazione esplicita e durevole.
+   È impostata solo alla creazione, è immutabile (trigger SQLite), senza downgrade né
+   conversione in-place. Le run storiche restano legacy; una run che ha già una
+   policy trusted mantiene l'enforcement (nessuna perdita di autorità).
+3. Il runtime sintetico è iniettato solo da fixture/test tramite una factory non
+   esportata. Non è selezionabile da flag, ambiente o configurazione. In produzione,
+   senza runtime reale autorizzato, si fallisce chiusi.
+
+## Semantica hardened
+
+- Una run hardened fallisce chiusa se mancano criteri, policy, manifest, admission o
+  un'identità materiale attestata.
+- `SaveManifest` accetta solo una verifica **ammessa** con identità coerenti
+  (run/scope/task/attempt/candidate/baseline/runtime/dependency/protected); valida il
+  set di risultati contro la policy (niente check mancanti, duplicati, estranei o con
+  command hash errato), rifiuta passed con mandatory rossi, forza il timestamp e
+  consuma l'admission atomicamente.
+- La policy trusted vincola hash dei test protetti, identità runtime e identità
+  dipendenze. `vibe verify attest` ricalcola l'identità protetta corrente e deve
+  corrispondere alla policy; approvazione e completamento richiedono questa
+  attestazione corrente, non la sola admission di verifica. Identità vuote o cambiate
+  falliscono chiuse.
+- L'approvazione del task usa l'**applicabilità completa** da admission e attestazione
+  corrente; i campi vuoti non sono wildcard.
+- Il completamento richiede un manifest run-scope fresco per il candidato integrato
+  corrente, creato dopo l'ultima approvazione; i manifest task-scope restano per ogni
+  task approvato. Candidati sequenziali diversi non ereditano l'evidenza finale.
+- Il completamento hardened non esegue mai il gate host legacy: verifica le
+  precondizioni trusted prima di ogni effetto e completa dal manifest run-scope
+  fresco.
+- `vibe verify init` valida il run id prima di ogni effetto filesystem, rifiuta
+  directory esistenti o symlink, scrive il PRD con `O_EXCL` e preserva gli artefatti
+  incerti se la scrittura DB fallisce.
+- I controlli e approvazione/completamento usano la stessa connessione
+  transazionale. Un SIGKILL reale al seam pre-commit non lascia stato approvato/
+  completato né manifest pubblicato; il seam post-commit lascia esattamente un esito
+  durevole.
+
+## Limiti espliciti
+
+- Esecuzione live dei gate e runtime Podman reale sono bloccati da M2.
+- Nessun percorso CLI/engine crea criteri o invoca la verifica automaticamente in una
+  run agentica normale; `vibe verify` è guidata dall'owner.
+- La continuità account-level non è leggibile tramite un percorso trusted della
+  dashboard ed è mostrata come non verificabile.
+- L'accettazione di prodotto dell'owner resta una decisione separata.

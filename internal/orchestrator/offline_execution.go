@@ -10,8 +10,11 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/admission"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -39,6 +42,16 @@ type OfflinePipeline interface {
 type OfflineExecution struct {
 	Pipeline   OfflinePipeline
 	Invocation opencode.RunConfig
+	// Hardened verification dependencies. They are intentionally explicit: a
+	// hardened offline run without a runtime, protected root or dependency
+	// identity fails closed. Production has no admitted runtime in this build.
+	Runtime         verification.Runtime
+	ProtectedRoot   string
+	DependencyPaths []string
+	Authority       interface {
+		ValidateGuest(runtimeauthority.Guest) error
+	}
+	Guest runtimeauthority.Guest
 }
 
 func executeOfflineTask(ctx context.Context, db *storage.DB, cfg LoopConfig, taskID string) error {
@@ -78,7 +91,56 @@ func executeOfflineTask(ctx context.Context, db *storage.DB, cfg LoopConfig, tas
 	if err != nil {
 		return err
 	}
-	_, result, err := cfg.Offline.Pipeline.Execute(ctx, admission.Request{IntentID: intentID, RunID: cfg.RunID, AttemptID: attemptID, Workspace: scope.Workspace, Baseline: scope.Baseline}, cfg.Offline.Invocation, changes, attemptID)
+	executionWorkspace, executionBase := scope.Workspace, scope.Baseline
+	if run.Hardened {
+		executionBase = scope.Baseline
+		if head, herr := db.IntegratedHead(ctx, db, cfg.RunID); herr == nil {
+			executionBase = head.Commit
+		} else if !errors.Is(herr, storage.ErrNotFound) {
+			return herr
+		}
+		intents, err := db.ExecutionIntentsForRun(ctx, cfg.RunID)
+		if err != nil {
+			return err
+		}
+		for _, pending := range intents {
+			if pending.Phase != "settled" {
+				return fmt.Errorf("orchestrator: unresolved execution effect blocks execution clone")
+			}
+		}
+		executionWorkspace = filepath.Join(cfg.RunDir, "execution-repo")
+		if _, statErr := os.Lstat(executionWorkspace); errors.Is(statErr, os.ErrNotExist) {
+			sourceLease, err := workspace.Acquire(scope.Workspace)
+			if err != nil {
+				return err
+			}
+			if err := workspace.VerifyCleanBaseline(ctx, sourceLease, scope.Baseline); err != nil {
+				_ = sourceLease.Release()
+				return err
+			}
+			err = workspace.CreateExecutionClone(ctx, scope.Workspace, executionWorkspace, executionBase)
+			err = errors.Join(err, sourceLease.Release())
+			if err != nil {
+				return err
+			}
+		} else if statErr != nil {
+			return statErr
+		} else {
+			cloneLease, err := workspace.Acquire(executionWorkspace)
+			if err != nil {
+				return err
+			}
+			err = workspace.CheckoutExecutionBase(ctx, executionWorkspace, executionBase)
+			if err == nil {
+				err = workspace.VerifyCleanBaseline(ctx, cloneLease, executionBase)
+			}
+			err = errors.Join(err, cloneLease.Release())
+			if err != nil {
+				return err
+			}
+		}
+	}
+	_, result, err := cfg.Offline.Pipeline.Execute(ctx, admission.Request{IntentID: intentID, RunID: cfg.RunID, AttemptID: attemptID, Workspace: executionWorkspace, Baseline: executionBase}, cfg.Offline.Invocation, changes, attemptID)
 	if err != nil {
 		return err
 	} // Preserve running attempt and durable intent; never replay.

@@ -1,0 +1,59 @@
+# M3 verification integrity — implementation clarifications
+
+**Status:** hermetic closure implemented and hermetically tested. **M2 acceptance:
+NOT GRANTED. Live gate execution: NOT DEMONSTRATED. M3 full acceptance: PENDING LIVE
+VALIDATION.** No provider call, live gate, reset, new account/home or operational
+database change was made. The three historical journals remain `unresolved`.
+
+## Owner decisions recorded 2026-12-01
+
+1. **`vibe verify` is the only owner-side verification CLI namespace.** It is an
+   entry point to the existing service, not a second authority. Subcommands:
+   `init` (create an immutable hardened run), `criteria`, `policy`, `task`,
+   `final`, `status`. There is no actor flag: ownership comes from the local CLI
+   trust boundary. Agents have no DB/repo access and no owner-side command.
+2. **`runs.hardened` (migration 0014)** is the explicit, durable classification.
+   It is set only at creation, is immutable (SQLite trigger), has no downgrade and
+   no in-place conversion. Historic runs stay legacy; a run that already has a
+   trusted policy keeps enforcement (no authority loss).
+3. The synthetic runtime is injected only by fixtures/tests through an unexported
+   factory. It is not selectable by flag, environment or configuration. Production
+   without an authorized real runtime fails closed.
+
+## Hardened semantics
+
+- A hardened run fails closed when criteria, policy, a manifest, an admission or an
+  attested material identity is missing.
+- `SaveManifest` only accepts an **admitted** verification whose run/scope/task/
+  attempt/candidate/baseline/runtime/dependency/protected identities match; it
+  validates the result set against the trusted policy (no missing, duplicate,
+  unknown or command-hash-mismatched checks), rejects passed-with-red, forces the
+  timestamp and consumes the admission atomically.
+- The trusted policy binds the protected-tests hash, runtime identity and dependency
+  identity. `vibe verify attest` recomputes the current protected identity and must
+  match the policy; approval and completion require this current attestation, not
+  the verification-time admission alone. Empty or changed identities fail closed.
+- Task approval uses **full applicability** from the admission record plus the
+  current attestation; empty identities are not wildcards.
+- Run completion requires a fresh run-scope manifest for the current integrated
+  candidate created after the last task approval; task-scope manifests still exist
+  for every approved task. Multiple sequential candidates therefore never inherit
+  final evidence.
+- Hardened completion never executes the legacy host gate: it preflights trusted
+  verification before any effect and completes from the fresh run-scope manifest.
+- `vibe verify init` validates the run id before any filesystem effect, refuses
+  existing or symlinked run directories, writes the PRD with `O_EXCL`, and preserves
+  uncertain artifacts if the database write fails.
+- Verification checks and approval/completion run on the same transaction
+  connection. A real child-process SIGKILL at the pre-commit seam leaves no
+  approved/completed state and no published manifest; the post-commit seam leaves
+  exactly one durable outcome.
+
+## Explicit limits
+
+- Live disposable gate execution and real Podman runtime are blocked by M2.
+- No CLI/engine path creates criteria or invokes verification automatically during a
+  normal agentic run; `vibe verify` is owner-driven.
+- Account-level continuity is not readable through a trusted dashboard path and is
+  shown as unverifiable.
+- Owner product acceptance remains a separate decision.

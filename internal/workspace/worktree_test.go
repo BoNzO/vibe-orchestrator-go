@@ -245,3 +245,27 @@ func TestWorktreeCancelledContext(t *testing.T) {
 		t.Fatalf("destination created: %v", err)
 	}
 }
+
+func TestExecutionCloneCheckoutBase(t *testing.T) {
+	parent, source, base := wtRepo(t)
+	wtWrite(t, filepath.Join(source.Root(), "app.txt"), "second\n")
+	wtGit(t, source.Root(), "add", ".")
+	wtGit(t, source.Root(), "commit", "-qm", "second")
+	next := wtGit(t, source.Root(), "rev-parse", "HEAD")
+	dest := filepath.Join(parent, "execution")
+	if err := workspace.CreateExecutionClone(context.Background(), source.Root(), dest, base); err != nil {
+		t.Fatal(err)
+	}
+	if got := wtGit(t, dest, "rev-parse", "HEAD"); got != base {
+		t.Fatalf("clone head=%s want base", got)
+	}
+	if err := workspace.CheckoutExecutionBase(context.Background(), dest, next); err != nil {
+		t.Fatal(err)
+	}
+	if got := wtGit(t, dest, "rev-parse", "HEAD"); got != next {
+		t.Fatalf("checkout head=%s want next", got)
+	}
+	if got := wtGit(t, source.Root(), "rev-parse", "HEAD"); got != next {
+		t.Fatalf("authoritative source changed: %s", got)
+	}
+}

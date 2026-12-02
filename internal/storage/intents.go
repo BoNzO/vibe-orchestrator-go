@@ -221,6 +221,9 @@ func (db *DB) advanceIntent(ctx context.Context, id string, revision int64, from
 		if to != "settled" {
 			query += ` AND NOT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_effects WHERE kind='runtime' AND state='expected')`
 		} else {
+			if outcome != "aborted" {
+				query += ` AND NOT EXISTS(SELECT 1 FROM execution_effects WHERE intent_id=execution_intents.id AND state='expected')`
+			}
 			query += ` AND NOT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=execution_intents.id AND state<>'revoked') AND NOT EXISTS(SELECT 1 FROM gateway_requests WHERE intent_id=execution_intents.id AND state<>'observed')`
 		}
 		res, err := c.ExecContext(ctx, query, to, ref, ref, commit, commit, outcome, evidence, db.now(), id, revision, from)
@@ -233,6 +236,15 @@ func (db *DB) advanceIntent(ctx context.Context, id string, revision int64, from
 		}
 		if n != 1 {
 			if to == "settled" {
+				if outcome != "aborted" {
+					var effects int
+					if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_effects WHERE intent_id=? AND state='expected')`, id).Scan(&effects); err != nil {
+						return err
+					}
+					if effects != 0 {
+						return ErrExecutionQuarantined
+					}
+				}
 				var blocked int
 				if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=? AND state<>'revoked' UNION ALL SELECT 1 FROM gateway_requests WHERE intent_id=? AND state<>'observed')`, id, id).Scan(&blocked); err != nil {
 					return err

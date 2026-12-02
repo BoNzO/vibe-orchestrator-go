@@ -275,3 +275,46 @@ func RemoveBaselineWorktree(ctx context.Context, source, target *Lease, expected
 	_, err = gitRun(ctx, source.Root(), "worktree", "remove", "--", w.Path)
 	return err
 }
+
+// CreateExecutionClone creates a disposable execution repository from the
+// authoritative source at the immutable baseline. The original repository is not
+// modified; the clone owns its candidate commits and private refs.
+func CreateExecutionClone(ctx context.Context, source, destination, baseline string) error {
+	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("execution clone destination must not exist")
+	}
+	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+		return err
+	}
+	if _, err := gitRun(ctx, filepath.Dir(source), "clone", "--quiet", "--no-hardlinks", "--", source, destination); err != nil {
+		return err
+	}
+	// Local clone may omit private checkpoint refs; fetch them explicitly when
+	// the authorized baseline is not reachable from cloned branches.
+	if _, err := gitRun(ctx, destination, "cat-file", "-e", baseline+"^{commit}"); err != nil {
+		if _, ferr := gitRun(ctx, destination, "fetch", "--quiet", "--no-tags", source, "+refs/vibe/*:refs/vibe/*"); ferr != nil {
+			return ferr
+		}
+	}
+	if _, err := gitRun(ctx, destination, "checkout", "--detach", baseline); err != nil {
+		return err
+	}
+	status, err := gitRun(ctx, destination, "status", "--porcelain=v1", "--untracked-files=all")
+	if err != nil || len(status) != 0 {
+		return errors.New("execution clone is not clean")
+	}
+	return nil
+}
+
+// CheckoutExecutionBase makes a disposable execution clone match the authorized
+// base. It never touches the authoritative source.
+func CheckoutExecutionBase(ctx context.Context, repo, baseline string) error {
+	if _, err := gitRun(ctx, repo, "checkout", "--detach", baseline); err != nil {
+		return err
+	}
+	status, err := gitRun(ctx, repo, "status", "--porcelain=v1", "--untracked-files=all")
+	if err != nil || len(status) != 0 {
+		return errors.New("execution clone is not clean after checkout")
+	}
+	return nil
+}

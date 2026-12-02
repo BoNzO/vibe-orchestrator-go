@@ -84,6 +84,51 @@ func (db *DB) ExpectExecutionEffect(ctx context.Context, intentID, kind, resourc
 	return result, err
 }
 
+// AuthorizeExecutionEffect durably authorizes exactly one expected effect on an
+// already-authorized intent. Unlike ExpectExecutionEffect, an exact retry is
+// not accepted: the caller cannot mint a second authorization for the same
+// resource or reuse a lost authorization response. The expected row itself is
+// the one-shot capability; a lost acknowledgment leaves it reconcilable.
+func (db *DB) AuthorizeExecutionEffect(ctx context.Context, intentID, kind, resource, expectedIdentity string) (ExecutionEffect, error) {
+	if !validLedgerText(intentID) || !validEffectKind(kind) || !validLedgerText(resource) || !validLedgerText(expectedIdentity) {
+		return ExecutionEffect{}, errors.New("storage: invalid authorized effect")
+	}
+	var result ExecutionEffect
+	err := db.Transact(ctx, func(ctx context.Context, c Conn) error {
+		var blocked int
+		if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open')`).Scan(&blocked); err != nil {
+			return err
+		}
+		if blocked != 0 {
+			return ErrExecutionQuarantined
+		}
+		var runID, phase string
+		if err := c.QueryRowContext(ctx, `SELECT run_id,phase FROM execution_intents WHERE id=?`, intentID).Scan(&runID, &phase); err != nil {
+			return err
+		}
+		if phase != "authorized" {
+			return ErrIntentConflict
+		}
+		res, err := c.ExecContext(ctx, `INSERT INTO execution_effects(intent_id,kind,resource,expected_identity,state,revision,created_at,updated_at) VALUES(?,?,?,?,'expected',1,?,?) ON CONFLICT(intent_id,kind,resource) DO NOTHING`, intentID, kind, resource, expectedIdentity, db.now(), db.now())
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrIntentConflict
+		}
+		result, err = scanEffect(c.QueryRowContext(ctx, `SELECT `+effectColumns+` FROM execution_effects WHERE intent_id=? AND kind=? AND resource=?`, intentID, kind, resource))
+		if err != nil {
+			return err
+		}
+		return db.auditEffect(ctx, c, runID, result)
+	})
+	return result, err
+}
+
 // RecordExecutionEffect attaches the immutable identity by revision CAS. A
 // response lost after commit is resolved by reading the row, never replaying.
 func (db *DB) RecordExecutionEffect(ctx context.Context, intentID, kind, resource string, revision int64, identity string) (ExecutionEffect, error) {

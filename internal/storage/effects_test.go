@@ -157,6 +157,13 @@ func TestExecutionEffectsUpgradeAndAuditRollback(t *testing.T) {
 		`DROP TABLE execution_domain_incidents`,
 		`DROP TABLE execution_results`,
 		`DROP TABLE execution_incidents`, `DROP TABLE execution_effects`,
+		`DROP TRIGGER IF EXISTS runs_hardened_immutable`,
+		`DROP TABLE IF EXISTS run_integrated_heads`, `DROP TABLE IF EXISTS verification_admissions`,
+		`DROP TABLE IF EXISTS verification_decisions`,
+		`DROP TABLE IF EXISTS verification_manifests`,
+		`DROP TABLE IF EXISTS verification_policies`,
+		`DROP TABLE IF EXISTS verification_criteria`,
+		`ALTER TABLE runs DROP COLUMN hardened`,
 		`DELETE FROM schema_migrations WHERE version >= 6`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
@@ -219,6 +226,13 @@ func TestExecutionOutputMigrationPreservesVersionSixLedger(t *testing.T) {
 		strings.Split(string(raw), "-- migrate: split")[0],
 		`INSERT INTO execution_effects SELECT intent_id,kind,resource,expected_identity,state,revision,identity,created_at,updated_at FROM effects_v7`,
 		`DROP TABLE effects_v7`,
+		`DROP TRIGGER IF EXISTS runs_hardened_immutable`,
+		`DROP TABLE IF EXISTS run_integrated_heads`, `DROP TABLE IF EXISTS verification_admissions`,
+		`DROP TABLE IF EXISTS verification_decisions`,
+		`DROP TABLE IF EXISTS verification_manifests`,
+		`DROP TABLE IF EXISTS verification_policies`,
+		`DROP TABLE IF EXISTS verification_criteria`,
+		`ALTER TABLE runs DROP COLUMN hardened`,
 		`DELETE FROM schema_migrations WHERE version >= 7`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {

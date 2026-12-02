@@ -10,8 +10,10 @@ const state = {
   board: null,
   chronology: null,
   evidence: null,
+  changes: null,
   tab: "activity",
   provenance: "all",
+  timelineProvenance: "all",
   taskFocus: null,
   stream: null,
   refreshTimer: null,
@@ -111,15 +113,17 @@ async function loadSelected() {
   const seq = ++state.seq;
   renderRuns();
   try {
-    const [board, chronology, evidence] = await Promise.all([
+    const [board, chronology, evidence, changes] = await Promise.all([
       api(`/api/v1/runs/${encodeURIComponent(id)}/board`),
       api(`/api/v1/runs/${encodeURIComponent(id)}/chronology`),
       api(`/api/v1/runs/${encodeURIComponent(id)}/evidence`),
+      api(`/api/v1/runs/${encodeURIComponent(id)}/changes`),
     ]);
     if (seq !== state.seq) return;
     state.board = board;
     state.chronology = chronology;
     state.evidence = evidence;
+    state.changes = changes;
     if (state.taskFocus && !board.tasks.some((t) => t.id === state.taskFocus)) state.taskFocus = null;
     $("project-name").textContent = board.project || "—";
     setRunStatus(board.status);
@@ -129,6 +133,7 @@ async function loadSelected() {
     renderActivity();
     renderTasks();
     renderEvidence();
+    renderChanges();
     renderTimeline();
     setRefreshed();
     log("info", `run ${id}: board, chronology and evidence loaded`);
@@ -143,6 +148,7 @@ function clearSelected() {
   state.board = null;
   state.chronology = null;
   state.evidence = null;
+  state.changes = null;
   $("project-name").textContent = "—";
   setRunStatus("unknown");
   $("status-run").textContent = "no run";
@@ -154,6 +160,7 @@ function clearSelected() {
   $("kanban").replaceChildren();
   $("tasks-empty").hidden = false;
   $("evidence-body").replaceChildren();
+  $("changes-body").replaceChildren();
   $("timeline-list").replaceChildren();
   if (state.stream) state.stream.close();
   state.stream = null;
@@ -220,7 +227,7 @@ function renderAgents() {
   for (const agent of agents) {
     list.append(el("li", { class: "agent-row" }, [
       el("span", { class: "agent-name", text: `${agent.role} · ${agent.model}` }),
-      el("span", { class: "agent-state", text: agent.state }),
+      el("span", { class: "agent-state", text: agent.state || "unknown" }),
     ]));
   }
   $("agents-empty").hidden = agents.length > 0;
@@ -254,7 +261,10 @@ function renderInspector() {
     ["project", board.project],
     ["status", board.status],
     ["attention", board.needs_attention ? "yes" : "no"],
-    ["writer", `${board.writer.active}/${board.writer.max}`],
+    ["intent (unsettled)", `${board.writer.intent}/${board.writer.max}`],
+    ["worker observed", board.writer.observed],
+    ["admission", board.quarantine.clean ? "local clean" : "quarantined"],
+    ["account continuity", "not verifiable here"],
     ["quarantine", `run ${board.quarantine.run_open} · domain ${board.quarantine.domain_open}`],
     ["clean", board.quarantine.clean ? "yes" : "no"],
   ])));
@@ -393,6 +403,42 @@ function renderEvidence() {
     el("h3", { text: "Manifest" }),
     el("p", { class: "empty", text: evidence.manifest && evidence.manifest.available ? "available" : `unavailable: ${(evidence.manifest && evidence.manifest.reason) || "unknown"}` }),
   ]));
+  const v = evidence.verification;
+  if (v) {
+    const card = el("div", { class: "evidence-card" }, [el("h3", { text: "Verification" })]);
+    if (!v.available) {
+      card.append(el("p", { class: "empty", text: v.reason || "unavailable" }));
+    } else {
+      card.append(kv([
+        ["status", v.status],
+        ["manifest", v.manifest_hash],
+        ["criteria", v.criteria_version],
+        ["policy", v.policy_version],
+        ["applicability", v.applicability_level || "unknown"],
+        ["applicable", v.applicable ? "yes" : `no (${v.invalidation_reason || "unknown"})`],
+        ["runtime", v.runtime_identity],
+        ["dependencies", v.dependency_identity],
+        ["protected tests", v.protected_bound ? "bound in manifest" : "not recorded"],
+      ]));
+      card.append(el("p", { class: "hint", text: "Fulfilled, waived and unfulfilled are reported separately; a waiver never counts as fulfillment." }));
+      if (v.historical) {
+        card.append(el("p", { class: "hint", text: "Historical passed manifest: it is not current fulfillment for this candidate." }));
+      }
+      card.append(el("div", null, [
+        el("div", { class: "muted", text: "Fulfilled" }),
+        el("div", null, (v.fulfilled || []).map((id) => el("span", { class: "pill", dataset: { state: "clean" }, text: id }))),
+      ]));
+      card.append(el("div", null, [
+        el("div", { class: "muted", text: "Unfulfilled" }),
+        el("div", null, (v.unfulfilled || []).map((id) => el("span", { class: "pill", dataset: { state: "open" }, text: id }))),
+      ]));
+      card.append(el("div", null, [
+        el("div", { class: "muted", text: "Waived (not fulfillment)" }),
+        el("div", null, (v.waived || []).map((id) => el("span", { class: "pill", text: id }))),
+      ]));
+    }
+    body.append(card);
+  }
   const effects = evidence.effects || [];
   const card = el("div", { class: "evidence-card" }, [el("h3", { text: `Observed effects (${effects.length})` })]);
   if (effects.length) {
@@ -416,6 +462,14 @@ function renderEvidence() {
     card.append(el("p", { class: "empty", text: "No effects recorded." }));
   }
   body.append(card);
+  const fencing = evidence.fencing;
+  if (fencing) {
+    body.append(el("div", { class: "evidence-card" }, [
+      el("h3", { text: "Runtime fencing authority" }),
+      el("p", { class: "empty", text: fencing.available ? "available" : `not verifiable here: ${fencing.reason || "unknown"}` }),
+      el("p", { class: "hint", text: "Observed runtime state is not admission authority. No fencing or reconciliation control is exposed here." }),
+    ]));
+  }
   const incidents = evidence.incidents || [];
   body.append(el("div", { class: "evidence-card" }, [
     el("h3", { text: `Open incidents (${incidents.length})` }),
@@ -425,10 +479,59 @@ function renderEvidence() {
   ]));
 }
 
+function renderChanges() {
+  const body = $("changes-body");
+  body.replaceChildren();
+  const c = state.changes;
+  if (!c) {
+    body.append(el("p", { class: "empty", text: "Select a run." }));
+    return;
+  }
+  if (c.baseline_commit || c.candidate_commit || c.manifest_id) {
+    body.append(el("div", { class: "evidence-card" }, [
+      el("h3", { text: "Binding" }),
+      kv([
+        ["baseline", c.baseline_commit],
+        ["candidate", c.candidate_commit],
+        ["manifest", c.manifest_id],
+        ["evidence", c.evidence_applicable ? "applicable" : `not applicable (${c.invalidation_reason || "unknown"})`],
+      ]),
+    ]));
+  }
+  if (!c.available) {
+    body.append(el("div", { class: "notice" }, [
+      el("strong", { text: "Diff unavailable" }),
+      el("p", { text: c.reason || "No bounded candidate diff for this run." }),
+    ]));
+    return;
+  }
+  const files = c.files || [];
+  const card = el("div", { class: "evidence-card" }, [el("h3", { text: `Authorized files (${files.length})` })]);
+  if (files.length) {
+    const table = el("table", { class: "table" }, [
+      el("thead", null, [el("tr", null, [el("th", { text: "status" }), el("th", { text: "path" })])]),
+    ]);
+    const tbody = el("tbody");
+    for (const f of files) {
+      tbody.append(el("tr", null, [el("td", { text: f.status }), el("td", { class: "mono", text: f.path })]));
+    }
+    table.append(tbody);
+    card.append(table);
+  } else {
+    card.append(el("p", { class: "empty", text: "No authorized file changed." }));
+  }
+  body.append(card);
+  if (c.diff) {
+    if (c.diff_truncated) body.append(el("p", { class: "hint", text: "Diff truncated at the output cap." }));
+    body.append(el("pre", { class: "diff", text: c.diff }));
+  }
+}
+
 function renderTimeline() {
   const root = $("timeline-list");
   root.replaceChildren();
-  const entries = (state.chronology && state.chronology.entries) || [];
+  const all = (state.chronology && state.chronology.entries) || [];
+  const entries = state.timelineProvenance === "all" ? all : all.filter((e) => e.provenance === state.timelineProvenance);
   if (!entries.length) {
     root.append(el("p", { class: "empty", text: "No history for this run yet." }));
     return;
@@ -581,6 +684,10 @@ function setupFilters() {
   $("activity-filter").addEventListener("change", (event) => {
     state.provenance = event.target.value;
     renderActivity();
+  });
+  $("timeline-filter").addEventListener("change", (event) => {
+    state.timelineProvenance = event.target.value;
+    renderTimeline();
   });
   $("refresh").addEventListener("click", async () => {
     await loadRuns();

@@ -18,17 +18,35 @@ type Run struct {
 	SnapshotPath  string
 	PlanVersionID string
 	EngineOwner   string
-	CreatedAt     string
-	UpdatedAt     string
+	// Hardened is the durable classification. It is set at creation and can
+	// never change: hardened runs never fall back to the legacy approval path.
+	Hardened  bool
+	CreatedAt string
+	UpdatedAt string
 }
 
 // CreateRun inserts a run in its initial status.
 func (db *DB) CreateRun(ctx context.Context, conn Conn, id, status, prdHash, snapshotPath string) error {
+	return db.CreateRunClassified(ctx, conn, id, status, prdHash, snapshotPath, false)
+}
+
+// CreateHardenedRun creates a run whose verification classification is
+// hardened by construction. There is no updater for the column.
+func (db *DB) CreateHardenedRun(ctx context.Context, conn Conn, id, status, prdHash, snapshotPath string) error {
+	return db.CreateRunClassified(ctx, conn, id, status, prdHash, snapshotPath, true)
+}
+
+// CreateRunClassified is the single insert path; hardened is immutable after it.
+func (db *DB) CreateRunClassified(ctx context.Context, conn Conn, id, status, prdHash, snapshotPath string, hardened bool) error {
 	now := db.now()
+	flag := 0
+	if hardened {
+		flag = 1
+	}
 	_, err := conn.ExecContext(ctx,
-		`INSERT INTO runs(id, status, prd_hash, prd_snapshot_path, created_at, updated_at)
-		 VALUES(?, ?, ?, ?, ?, ?)`,
-		id, status, prdHash, snapshotPath, now, now)
+		`INSERT INTO runs(id, status, prd_hash, prd_snapshot_path, hardened, created_at, updated_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		id, status, prdHash, snapshotPath, flag, now, now)
 	if err != nil {
 		return fmt.Errorf("storage: create run: %w", err)
 	}
@@ -39,11 +57,12 @@ func (db *DB) CreateRun(ctx context.Context, conn Conn, id, status, prdHash, sna
 func (db *DB) GetRun(ctx context.Context, conn Conn, id string) (Run, error) {
 	var r Run
 	var planVersion, owner sql.NullString
+	var hardened int
 	err := conn.QueryRowContext(ctx,
 		`SELECT id, status, prd_hash, prd_snapshot_path,
-		        COALESCE(plan_version_id, ''), COALESCE(engine_owner, ''),
+		        COALESCE(plan_version_id, ''), COALESCE(engine_owner, ''), hardened,
 		        created_at, updated_at FROM runs WHERE id = ?`, id).
-		Scan(&r.ID, &r.Status, &r.PRDHash, &r.SnapshotPath, &planVersion, &owner, &r.CreatedAt, &r.UpdatedAt)
+		Scan(&r.ID, &r.Status, &r.PRDHash, &r.SnapshotPath, &planVersion, &owner, &hardened, &r.CreatedAt, &r.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return r, ErrNotFound
 	}
@@ -52,6 +71,7 @@ func (db *DB) GetRun(ctx context.Context, conn Conn, id string) (Run, error) {
 	}
 	r.PlanVersionID = planVersion.String
 	r.EngineOwner = owner.String
+	r.Hardened = hardened == 1
 	return r, nil
 }
 
@@ -59,7 +79,7 @@ func (db *DB) GetRun(ctx context.Context, conn Conn, id string) (Run, error) {
 func (db *DB) ListRuns(ctx context.Context, conn Conn) ([]Run, error) {
 	rows, err := conn.QueryContext(ctx,
 		`SELECT id, status, prd_hash, prd_snapshot_path,
-		        COALESCE(plan_version_id, ''), COALESCE(engine_owner, ''),
+		        COALESCE(plan_version_id, ''), COALESCE(engine_owner, ''), hardened,
 		        created_at, updated_at FROM runs ORDER BY updated_at DESC, id DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list runs: %w", err)
@@ -69,12 +89,14 @@ func (db *DB) ListRuns(ctx context.Context, conn Conn) ([]Run, error) {
 	for rows.Next() {
 		var r Run
 		var planVersion, owner sql.NullString
+		var hardened int
 		if err := rows.Scan(&r.ID, &r.Status, &r.PRDHash, &r.SnapshotPath,
-			&planVersion, &owner, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			&planVersion, &owner, &hardened, &r.CreatedAt, &r.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("storage: list runs: %w", err)
 		}
 		r.PlanVersionID = planVersion.String
 		r.EngineOwner = owner.String
+		r.Hardened = hardened == 1
 		out = append(out, r)
 	}
 	return out, rows.Err()

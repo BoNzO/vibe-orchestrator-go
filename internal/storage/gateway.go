@@ -217,3 +217,33 @@ func (db *DB) auditGateway(ctx context.Context, c Conn, runID, intentID, kind st
 	}
 	return db.AppendEvent(ctx, c, runID, "", "gateway."+kind, "orchestrator", string(payload), intentID)
 }
+
+// RevokeAllGateway closes every active gateway authorization in the journal.
+// Pending requests are preserved as uncertain by RevokeGateway.
+func (db *DB) RevokeAllGateway(ctx context.Context) error {
+	rows, err := db.QueryContext(ctx, `SELECT intent_id FROM gateway_authorizations WHERE state='active' ORDER BY intent_id`)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	var errs []error
+	for _, id := range ids {
+		errs = append(errs, db.RevokeGateway(ctx, id))
+	}
+	return errors.Join(errs...)
+}

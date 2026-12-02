@@ -49,3 +49,31 @@ func TestMissionControlHasNoExternalRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestMissionControlRendersTextAndHasNoMutationPath(t *testing.T) {
+	data, err := staticFS.ReadFile("static/v2.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js := string(data)
+	for _, banned := range []string{"innerHTML", "insertAdjacentHTML", "outerHTML", "POST", "method:", "method ="} {
+		if strings.Contains(js, banned) {
+			t.Fatalf("v2.js must not use %q", banned)
+		}
+	}
+	if !strings.Contains(js, "textContent") {
+		t.Fatal("v2.js must render data as text")
+	}
+	if !strings.Contains(js, "applicability_level") || !strings.Contains(js, "Historical passed manifest") {
+		t.Fatal("v2.js must report applicability level and historical evidence")
+	}
+	html, err := staticFS.ReadFile("static/v2.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, marker := range []string{`id="changes-body"`, `id="timeline-filter"`, `id="panel-evidence"`} {
+		if !strings.Contains(string(html), marker) {
+			t.Fatalf("v2.html missing %q", marker)
+		}
+	}
+}

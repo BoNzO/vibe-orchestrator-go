@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -10,7 +11,12 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/gates"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
+
+// transitionCrashHook is nil in production; internal crash tests install it to
+// kill a real child process at a deterministic commit seam.
+var transitionCrashHook func(string)
 
 // ApplyRunTransition validates a run move, persists it and appends the
 // audit event in one transaction. State updates without an event cannot
@@ -151,7 +157,11 @@ func ApplyTaskApproval(ctx context.Context, db *storage.DB, taskID, attemptID st
 	if err != nil {
 		return err
 	}
-	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+	err = db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		check, err := verification.CheckTaskApprovalTx(ctx, db, conn, taskID, attemptID)
+		if err != nil {
+			return err
+		}
 		task, err := db.GetTask(ctx, conn, taskID)
 		if err != nil {
 			return err
@@ -165,8 +175,30 @@ func ApplyTaskApproval(ctx context.Context, db *storage.DB, taskID, attemptID st
 		if err := db.UpdateTaskStatus(ctx, conn, taskID, string(TaskApproved), attemptCount); err != nil {
 			return err
 		}
+		run, err := db.GetRun(ctx, conn, task.RunID)
+		if err != nil {
+			return err
+		}
+		if check.Enforced && run.Hardened {
+			if err := db.AdvanceIntegratedHead(ctx, conn, task.RunID, check.Manifest.BaselineCommit, check.Manifest.CandidateCommit, check.Manifest.Workspace, taskID, attemptID, check.Manifest.ID); err != nil {
+				return fmt.Errorf("orchestrator: integrated head: %w", err)
+			}
+		}
+		if check.Enforced {
+			payload, _ := json.Marshal(map[string]string{"manifest_id": check.Manifest.ID, "manifest_hash": check.Manifest.ManifestHash, "policy_hash": check.Manifest.PolicyHash})
+			if err := db.AppendEvent(ctx, conn, task.RunID, taskID, "task.verification_passed", actor, string(payload), corrID); err != nil {
+				return err
+			}
+		}
+		if transitionCrashHook != nil {
+			transitionCrashHook("approval_before_commit")
+		}
 		return db.AppendEvent(ctx, conn, task.RunID, taskID, "task.approved", actor, `{}`, corrID)
 	})
+	if err == nil && transitionCrashHook != nil {
+		transitionCrashHook("approval_after_commit")
+	}
+	return err
 }
 
 // FinalGate describes the command the orchestrator executes before
@@ -205,19 +237,50 @@ func ApplyReplanTransition(ctx context.Context, db *storage.DB, runID, reason, c
 // every task in the active plan (approved or skipped with an explicit
 // decision), executes the final gate, and records its real outcome.
 func ApplyRunCompletion(ctx context.Context, db *storage.DB, runID string, fg FinalGate, actor, corrID string) error {
-	if err := gates.ValidateMandatoryGateCommand(fg.Command); err != nil {
+	run, err := db.GetRun(ctx, db, runID)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			if verr := gates.ValidateMandatoryGateCommand(fg.Command); verr != nil {
+				return verr
+			}
+		}
 		return err
 	}
-	gateOutcome, err := gates.RunGate(ctx, gates.GateRequest{
-		Command: fg.Command, WorkDir: fg.WorkDir, Timeout: fg.Timeout, Env: fg.Env,
-	})
-	if err != nil {
-		return fmt.Errorf("orchestrator: final gate: %w", err)
+	policyEnforced := run.Hardened
+	if !policyEnforced {
+		if _, err := verification.LatestPolicy(ctx, db, runID); err == nil {
+			policyEnforced = true
+		} else if !errors.Is(err, verification.ErrNoPolicy) {
+			return err
+		}
 	}
-	if !gateOutcome.Passed {
-		return fmt.Errorf("orchestrator: final gate failed (exit %d): %v", gateOutcome.ExitCode, fg.Command)
+	if policyEnforced {
+		// Preconditions before any external effect. A hardened run never falls
+		// back to the legacy host gate: its fresh final gate is the run-scope
+		// trusted verification manifest.
+		if err := verification.CheckRunCompletion(ctx, db, runID); err != nil {
+			return err
+		}
 	}
-	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+	var gateOutcome gates.GateOutcome
+	if !run.Hardened {
+		if err := gates.ValidateMandatoryGateCommand(fg.Command); err != nil {
+			return err
+		}
+		gateOutcome, err = gates.RunGate(ctx, gates.GateRequest{
+			Command: fg.Command, WorkDir: fg.WorkDir, Timeout: fg.Timeout, Env: fg.Env,
+		})
+		if err != nil {
+			return fmt.Errorf("orchestrator: final gate: %w", err)
+		}
+		if !gateOutcome.Passed {
+			return fmt.Errorf("orchestrator: final gate failed (exit %d): %v", gateOutcome.ExitCode, fg.Command)
+		}
+	}
+	err = db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := verification.CheckRunCompletionTx(ctx, db, conn, runID); err != nil {
+			return err
+		}
 		run, err := db.GetRun(ctx, conn, runID)
 		if err != nil {
 			return err
@@ -250,11 +313,28 @@ func ApplyRunCompletion(ctx context.Context, db *storage.DB, runID string, fg Fi
 		if err := db.UpdateRun(ctx, conn, runID, string(RunCompleted), run.PlanVersionID, run.EngineOwner); err != nil {
 			return err
 		}
-		payload, _ := json.Marshal(map[string]string{
-			"final_gate": gates.CommandJSON(fg.Command), "output_hash": gateOutcome.OutputHash,
-		})
-		return db.AppendEvent(ctx, conn, runID, "", "run.completed", actor, string(payload), corrID)
+		if transitionCrashHook != nil {
+			transitionCrashHook("completion_before_commit")
+		}
+		payload := map[string]string{}
+		if run.Hardened {
+			m, err := verification.LatestRunManifestTx(ctx, db, conn, runID)
+			if err != nil {
+				return err
+			}
+			payload["final_gate"] = "trusted-verification"
+			payload["manifest_hash"] = m.ManifestHash
+		} else {
+			payload["final_gate"] = gates.CommandJSON(fg.Command)
+			payload["output_hash"] = gateOutcome.OutputHash
+		}
+		body, _ := json.Marshal(payload)
+		return db.AppendEvent(ctx, conn, runID, "", "run.completed", actor, string(body), corrID)
 	})
+	if err == nil && transitionCrashHook != nil {
+		transitionCrashHook("completion_after_commit")
+	}
+	return err
 }
 
 // ApprovalKindSkip gates the human decision to drop in-scope work.

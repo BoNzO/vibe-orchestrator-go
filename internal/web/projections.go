@@ -9,6 +9,7 @@ import (
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 // Provenance classes separate an agent's claim from a runtime observation, an
@@ -39,9 +40,12 @@ func classifyEvent(typ, actor string) string {
 	}
 }
 
+// BoardWriter separates a durable intent from an observed worker. An
+// unsettled intent is not, by itself, proof that a worker exists.
 type BoardWriter struct {
-	Active int `json:"active"`
-	Max    int `json:"max"`
+	Intent   int `json:"intent"`
+	Observed int `json:"observed"`
+	Max      int `json:"max"`
 }
 
 type BoardQuarantine struct {
@@ -146,7 +150,17 @@ func buildBoard(ctx context.Context, db *storage.DB, cfg contracts.Config, works
 	for _, i := range intents {
 		intentIDs[i.ID] = true
 		if i.Phase != "settled" {
-			out.Writer.Active++
+			out.Writer.Intent++
+			effects, err := db.ListExecutionEffects(ctx, i.ID)
+			if err != nil {
+				return out, err
+			}
+			for _, e := range effects {
+				if e.Kind == "runtime" && e.State == "observed" {
+					out.Writer.Observed++
+					break
+				}
+			}
 		}
 		if out.Project == "" && i.Workspace != "" {
 			out.Project = filepath.Base(i.Workspace)
@@ -298,15 +312,25 @@ type EvidenceEffect struct {
 }
 
 type EvidenceView struct {
-	RunID      string           `json:"run_id"`
-	Available  bool             `json:"available"`
-	Reason     string           `json:"reason,omitempty"`
-	Checkpoint *EvidenceRef     `json:"checkpoint"`
-	Candidate  *EvidenceRef     `json:"candidate"`
-	Settlement *EvidenceRef     `json:"settlement"`
-	Manifest   EvidenceManifest `json:"manifest"`
-	Effects    []EvidenceEffect `json:"effects"`
-	Incidents  []string         `json:"incidents"`
+	RunID        string               `json:"run_id"`
+	Available    bool                 `json:"available"`
+	Reason       string               `json:"reason,omitempty"`
+	Checkpoint   *EvidenceRef         `json:"checkpoint"`
+	Candidate    *EvidenceRef         `json:"candidate"`
+	Settlement   *EvidenceRef         `json:"settlement"`
+	Manifest     EvidenceManifest     `json:"manifest"`
+	Effects      []EvidenceEffect     `json:"effects"`
+	Incidents    []string             `json:"incidents"`
+	Verification verification.Summary `json:"verification"`
+	Fencing      FencingView          `json:"fencing"`
+}
+
+// FencingView is deliberately unavailable to the web process: the host
+// authority file is not on a trusted read path here. Missing host state is
+// reported, never inferred as clean.
+type FencingView struct {
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 // buildChronology merges events, reviewer records and execution effects/results
@@ -354,6 +378,24 @@ func buildChronology(ctx context.Context, db *storage.DB, runID string) (Chronic
 			return out, err
 		}
 	}
+	manifests, err := verification.ManifestsForRun(ctx, db, runID)
+	if err != nil {
+		return out, err
+	}
+	for _, m := range manifests {
+		out.Entries = append(out.Entries, ChronicleEntry{At: m.CreatedAt, Kind: "verification", Title: "verification " + m.Status, Actor: "controller", Provenance: ProvenanceControllerTransition, Detail: "manifest " + m.ManifestHash})
+	}
+	decisions, err := verification.DecisionsForRun(ctx, db, runID)
+	if err != nil {
+		return out, err
+	}
+	for _, d := range decisions {
+		provenance := ProvenanceOwnerDecision
+		if d.Actor != verification.ActorOwner {
+			provenance = ProvenanceControllerTransition
+		}
+		out.Entries = append(out.Entries, ChronicleEntry{At: d.CreatedAt, Kind: "decision", Title: d.Kind, Actor: d.Actor, Provenance: provenance, Detail: d.Reason})
+	}
 	sortChronicle(out.Entries)
 	if len(out.Entries) > 2000 {
 		out.Entries = out.Entries[:2000]
@@ -382,10 +424,15 @@ func sortChronicle(entries []ChronicleEntry) {
 // candidate, settlement and observed effects. The evidence store manifest is
 // not mounted in the dashboard process, so it is reported unavailable.
 func buildEvidence(ctx context.Context, db *storage.DB, runID string) (EvidenceView, error) {
-	out := EvidenceView{RunID: runID, Effects: []EvidenceEffect{}, Incidents: []string{}, Manifest: EvidenceManifest{Available: false, Reason: "evidence store not configured for the dashboard"}}
+	out := EvidenceView{RunID: runID, Effects: []EvidenceEffect{}, Incidents: []string{}, Manifest: EvidenceManifest{Available: false, Reason: "evidence store not configured for the dashboard"}, Fencing: FencingView{Available: false, Reason: "host runtime authority is not accessible from the web process"}}
 	if _, err := db.GetRun(ctx, db, runID); err != nil {
 		return out, err
 	}
+	summary, err := verification.SummaryForRun(ctx, db, runID)
+	if err != nil {
+		return out, err
+	}
+	out.Verification = summary
 	intents, err := db.ExecutionIntentsForRun(ctx, runID)
 	if err != nil {
 		return out, err
