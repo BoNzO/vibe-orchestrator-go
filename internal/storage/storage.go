@@ -39,6 +39,10 @@ type DB struct {
 	sql   *sql.DB
 	path  string
 	clock clock.Clock
+
+	readOnly bool
+	mainInfo os.FileInfo
+	walInfo  os.FileInfo
 }
 
 // Open connects to path with WAL, foreign keys, a busy timeout and full
@@ -127,7 +131,49 @@ func OpenReadOnly(path string) (*DB, error) {
 		_ = handle.Close()
 		return nil, fmt.Errorf("storage: ping read-only: %w", err)
 	}
-	return &DB{sql: handle, path: abs, clock: clock.System{}}, nil
+	mainInfo, err := os.Stat(abs)
+	if err != nil {
+		_ = handle.Close()
+		return nil, fmt.Errorf("storage: inspect read-only journal: %w", err)
+	}
+	walInfo, walErr := os.Stat(abs + "-wal")
+	if walErr != nil && !errors.Is(walErr, os.ErrNotExist) {
+		_ = handle.Close()
+		return nil, fmt.Errorf("storage: inspect journal WAL: %w", walErr)
+	}
+	if walErr == nil && walInfo.Size() > 0 {
+		_ = handle.Close()
+		return nil, ErrJournalWALPending
+	}
+	return &DB{sql: handle, path: abs, clock: clock.System{}, readOnly: true, mainInfo: mainInfo, walInfo: walInfo}, nil
+}
+
+// ReadOnlyUnchanged rechecks the journal and WAL after a read-only query. It
+// detects a WAL that appeared or grew after OpenReadOnly, and any replacement
+// of the main journal. immutable=1 ignores such a WAL, so a changed snapshot is
+// unverifiable and the caller must contain conservatively.
+func (db *DB) ReadOnlyUnchanged() error {
+	if db == nil || !db.readOnly || db.mainInfo == nil {
+		return fmt.Errorf("storage: not a read-only snapshot")
+	}
+	mainInfo, err := os.Stat(db.path)
+	if err != nil || !os.SameFile(db.mainInfo, mainInfo) || db.mainInfo.Size() != mainInfo.Size() || !db.mainInfo.ModTime().Equal(mainInfo.ModTime()) {
+		return ErrJournalWALPending
+	}
+	walInfo, walErr := os.Stat(db.path + "-wal")
+	if walErr != nil {
+		if errors.Is(walErr, os.ErrNotExist) {
+			if db.walInfo != nil {
+				return ErrJournalWALPending
+			}
+			return nil
+		}
+		return fmt.Errorf("storage: inspect journal WAL: %w", walErr)
+	}
+	if walInfo.Size() > 0 || db.walInfo == nil || !os.SameFile(db.walInfo, walInfo) {
+		return ErrJournalWALPending
+	}
+	return nil
 }
 
 // Close releases the handle.

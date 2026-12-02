@@ -524,3 +524,30 @@ func TestContainPendingWALIsConservative(t *testing.T) {
 		t.Fatalf("live journal lost its unresolved state: %v %v", unresolved, uerr)
 	}
 }
+
+func TestReadOnlySnapshotDetectsWALAppearingAfterOpen(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "late-wal.db")
+	db := continuityDB(t, dbPath)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ro, err := storage.OpenReadOnly(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ro.Close() }()
+	if err := ro.ReadOnlyUnchanged(); err != nil {
+		t.Fatalf("clean snapshot changed before query: %v", err)
+	}
+	mainBefore := sha256.Sum256(mustRead(t, dbPath))
+	if err := os.WriteFile(dbPath+"-wal", []byte("unconsolidated unresolved state"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ro.ReadOnlyUnchanged(); !errors.Is(err, storage.ErrJournalWALPending) {
+		t.Fatalf("late WAL not detected: %v", err)
+	}
+	if sha256.Sum256(mustRead(t, dbPath)) != mainBefore {
+		t.Fatal("snapshot check modified the main journal")
+	}
+}

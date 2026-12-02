@@ -342,6 +342,9 @@ func containJournal(domainRoot, dbPath string) (conservative bool, err error) {
 	if uerr != nil {
 		return true, recordContainment(domainRoot, dbPath)
 	}
+	if werr := ro.ReadOnlyUnchanged(); werr != nil {
+		return true, recordContainment(domainRoot, dbPath)
+	}
 	if !unresolved {
 		return false, errors.New("offline: journal has no unresolved effects; containment not applicable")
 	}
