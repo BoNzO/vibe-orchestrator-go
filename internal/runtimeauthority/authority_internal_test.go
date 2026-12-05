@@ -112,6 +112,13 @@ func TestGuestBindingAndStaleGeneration(t *testing.T) {
 		}
 	}
 	// Replacing the journal at the same path changes identity.
+	// Keep the old inode allocated while creating the replacement. Otherwise
+	// Linux may immediately reuse its number and make this test nondeterministic.
+	old, err := os.Open(req.Journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = old.Close() }()
 	if err := os.Remove(req.Journal); err != nil {
 		t.Fatal(err)
 	}
