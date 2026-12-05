@@ -270,6 +270,13 @@ func TestJournalReplacementCannotClearBlock(t *testing.T) {
 	if _, err := containJournal(domainRoot, dbPath); err != nil {
 		t.Fatal(err)
 	}
+	// Keep the old inode allocated while the replacement is created. Linux
+	// may otherwise reuse its number immediately and hide the replacement.
+	old, err := os.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = old.Close() }()
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		_ = os.Remove(dbPath + suffix)
 	}
