@@ -373,6 +373,11 @@ func restoreProtected(protectedRoot, dest string, paths []string) (string, error
 		if err := os.WriteFile(target, data, 0o600); err != nil {
 			return "", err
 		}
+		// Keep owner execute permission for trusted checks while never
+		// granting access to other users in the verification snapshot.
+		if err := os.Chmod(target, info.Mode().Perm()&0o700); err != nil {
+			return "", err
+		}
 		parts = append(parts, rel+"\x00"+sha256Hex(data))
 	}
 	sort.Strings(parts)

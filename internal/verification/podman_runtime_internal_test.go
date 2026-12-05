@@ -43,7 +43,8 @@ func TestPodmanRuntimeExecutesInsidePinnedContainer(t *testing.T) {
 	work := t.TempDir()
 	rt.setCommand(func(_ context.Context, _ []string, args ...string) ([]byte, []byte, int, error) {
 		if args[0] == "container" {
-			raw := fmt.Sprintf(`[{"Id":%q,"Image":%q,"State":{"Status":"exited","ExitCode":0},"HostConfig":{"NetworkMode":"none","ReadonlyRootfs":true,"Privileged":false,"SecurityOpt":["no-new-privileges"],"RestartPolicy":{"Name":"no"}},"Mounts":[{"Type":"bind","Source":%q,"Destination":"/work","RW":false}]}]`, strings.Repeat("b", 64), "sha256:"+strings.Repeat("a", 64), work)
+			// Real Podman inspect reports the image ID without the sha256: prefix.
+			raw := fmt.Sprintf(`[{"Id":%q,"Image":%q,"State":{"Status":"exited","ExitCode":0},"HostConfig":{"NetworkMode":"none","ReadonlyRootfs":true,"Privileged":false,"SecurityOpt":["no-new-privileges"],"RestartPolicy":{"Name":"no"}},"Mounts":[{"Type":"bind","Source":%q,"Destination":"/work","RW":false}]}]`, strings.Repeat("b", 64), strings.Repeat("a", 64), work)
 			return []byte(raw), nil, 0, nil
 		}
 		got = append([]string(nil), args...)

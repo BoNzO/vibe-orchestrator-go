@@ -21,6 +21,12 @@ func TestTransportVerifierUsesMappedSnapshot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "app.txt"), []byte("marker\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(work, "scripts"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "scripts", "check"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	image, id := "sha256:"+strings.Repeat("a", 64), strings.Repeat("b", 64)
 	ledger := &testLedger{}
 	var mounted string
@@ -46,6 +52,10 @@ func TestTransportVerifierUsesMappedSnapshot(t *testing.T) {
 		raw, err := os.ReadFile(filepath.Join(strings.Replace(mounted, "/fence", root, 1), "app.txt"))
 		if err != nil || string(raw) != "marker\n" {
 			t.Fatalf("snapshot unavailable: %q %v", raw, err)
+		}
+		check := filepath.Join(strings.Replace(mounted, "/fence", root, 1), "scripts", "check")
+		if info, err := os.Stat(check); err != nil || info.Mode().Perm() != 0755 {
+			t.Fatalf("container check must be executable: %v %v", info, err)
 		}
 		if tamper {
 			if err := os.WriteFile(filepath.Join(strings.Replace(mounted, "/fence", root, 1), "app.txt"), []byte("altered"), 0600); err != nil {

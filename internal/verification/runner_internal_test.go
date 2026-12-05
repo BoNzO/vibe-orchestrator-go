@@ -28,6 +28,26 @@ func git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+func TestRestoreProtectedExecutableCheck(t *testing.T) {
+	source, dest := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(source, "scripts"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "scripts", "check"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restoreProtected(source, dest, []string{"scripts/check"}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(dest, "scripts", "check"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0700 {
+		t.Fatalf("protected check mode = %04o, want 0700", info.Mode().Perm())
+	}
+}
+
 func candidateRepo(t *testing.T) (string, string, string) {
 	t.Helper()
 	dir := t.TempDir()

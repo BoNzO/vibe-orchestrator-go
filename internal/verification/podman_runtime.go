@@ -161,7 +161,7 @@ func (r *PodmanRuntime) runCheck(ctx context.Context, req RuntimeRequest) (Runti
 		_ = r.ledger.QuarantineEffect(context.WithoutCancel(ctx), req.Binding, "verification_runtime_uncertain")
 		return RuntimeOutcome{}, err
 	}
-	if c.Image != r.image || c.State.Status != "exited" || c.HostConfig.NetworkMode != "none" || c.HostConfig.ReadonlyRootfs == nil || !*c.HostConfig.ReadonlyRootfs || c.HostConfig.Privileged == nil || *c.HostConfig.Privileged || c.HostConfig.RestartPolicy.Name == nil || *c.HostConfig.RestartPolicy.Name != "no" || !contains(c.HostConfig.SecurityOpt, "no-new-privileges") {
+	if (c.Image != r.image && c.Image != strings.TrimPrefix(r.image, "sha256:")) || c.State.Status != "exited" || c.HostConfig.NetworkMode != "none" || c.HostConfig.ReadonlyRootfs == nil || !*c.HostConfig.ReadonlyRootfs || c.HostConfig.Privileged == nil || *c.HostConfig.Privileged || c.HostConfig.RestartPolicy.Name == nil || *c.HostConfig.RestartPolicy.Name != "no" || !contains(c.HostConfig.SecurityOpt, "no-new-privileges") {
 		_ = r.ledger.QuarantineEffect(context.WithoutCancel(ctx), req.Binding, "verification_runtime_uncertain")
 		return RuntimeOutcome{}, fmt.Errorf("verification: container configuration did not match policy")
 	}

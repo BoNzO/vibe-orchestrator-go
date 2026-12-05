@@ -76,6 +76,33 @@ func (r *PodmanRuntime) runSnapshot(ctx context.Context, req RuntimeRequest) (Ru
 	if err != nil || copied != before {
 		return RuntimeOutcome{}, fmt.Errorf("verification: snapshot identity mismatch")
 	}
+	// Virtiofs files are owned by the host UID, which differs from root in a
+	// rootless verifier container. Grant read and, only where already present,
+	// execute permission inside this disposable snapshot.
+	if err := filepath.WalkDir(snapshot, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		mode := os.FileMode(0644)
+		if entry.IsDir() {
+			mode = 0755
+		} else {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			if info.Mode().Perm()&0111 != 0 {
+				mode = 0755
+			}
+		}
+		return os.Chmod(path, mode)
+	}); err != nil {
+		return RuntimeOutcome{}, err
+	}
+	containerHash, err := TreeHash(snapshot)
+	if err != nil {
+		return RuntimeOutcome{}, err
+	}
 	req.WorkDir = snapshot
 	out, err := r.runCheck(ctx, req)
 	if err != nil {
@@ -83,7 +110,7 @@ func (r *PodmanRuntime) runSnapshot(ctx context.Context, req RuntimeRequest) (Ru
 		return RuntimeOutcome{}, err
 	}
 	after, err := TreeHash(snapshot)
-	if err != nil || after != before {
+	if err != nil || after != containerHash {
 		retain = true
 		_ = r.ledger.QuarantineEffect(context.WithoutCancel(ctx), req.Binding, "verification_input_changed")
 		return RuntimeOutcome{}, fmt.Errorf("verification: transport input changed during check")
