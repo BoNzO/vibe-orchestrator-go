@@ -1,0 +1,701 @@
+diff --git a/M2-FINAL-REPORT.md b/M2-FINAL-REPORT.md
+index 849c2ae..69ae991 100644
+--- a/M2-FINAL-REPORT.md
++++ b/M2-FINAL-REPORT.md
+@@ -208,3 +208,68 @@ Consolidation update (2026-12-01): `internal/gateway/gateway_transitions_test.go
+ Status boundaries remain: M2 implementation consolidated; positive real-provider evidence exists for one bounded run; containment is verified; the full hostile matrix is not demonstrated; remote fencing is not demonstrated; the real account remains blocked. The release is not accepted.
+ 
+ Validation after the correction: `go test ./internal/cli ./internal/storage` PASS; `make check` GATE GREEN, coverage 79.0% (floor 79), no unexecuted production function. No live VM, provider call, journal, authority or operational registry was touched.
++
++## 16. Residual blockers implementation — experimental evidence (2026-12-02)
++
++### Baseline and normative precheck
++
++- Baseline remains `2efb6b56f3caed327b8cdf03d535d1a9cdd788ba`; coverage 79.0%, floor 79, gate GREEN, no unexecuted production function.
++- ADR 0027 is ACCEPTED as architecture and compatible with ADR 0026/D1–D52. The heading “Decision (proposed)” is editorial only; status accepted is unchanged.
++- Historical 14/14 live remains prior to the WAL correction and is not presented as validation of this baseline.
++
++### WP-F results
++
++| Item | Verdict | Evidence |
++|---|---|---|
++| F1 confirmed VM termination | **PASS** | `vibe-m2-exp-20261202` stopped; state `stopped`; no krunkit/gvproxy process; container `vibe-f1-work` exited/not running; `/fence/f1-marker` preserved |
++| F2 accepted mutation with lost client ack | **PASS containment / ordering INCONCLUSIVE** | Client POST `/libpod/containers/<id>/start` killed; container reached `running` and wrote `/fence/f2-container-started` after the client ended; no backend operation log proving post-death ordering |
++| F3 restart/auto-start surfaces | **PASS (bounded)** | `restart=always` container not running after stop/start; `podman-restart`/auto-update inactive; VM remained `stopped` for a 10 s observation window; manual start required |
++| F4 WAL preservation | **PASS (preservation) / controller crash NOT DEMONSTRATED** | Synthetic WAL + SHM hashes equal before/after VM stop/start; Linux ARM64 test binaries passed `TestContainPendingWALIsConservative`, `TestReadOnlySnapshotDetectsWALAppearingAfterOpen`, `TestContainReadOnly`, and storage WAL tests inside the VM |
++| F.1 controller-in-VM | **NOT EXECUTED** | Controller deployment procedure exists; live controller migration not performed |
++| F.2 real backend/epoch/grant/retirement | **NOT DEMONSTRATED** | Real termination probe, grant revocation end-to-end, old-epoch rejection, new-identity retirement and historical reconciliation are not wired live |
++| F.5 historical copy-only dry run | **PASS (copy consistency) / NOT DEMONSTRATED (settlement)** | Three copies byte-identical; no reconciliation or accounting inferred; all remain unresolved |
++
++The F2 result is deliberately not promoted to “late mutation proven”: the acceptance order is not observable without an operation log/API proxy. F1/F3/F4 support the direction but do not substitute for F.2 retirement proof.
++
++### WP-H results
++
++| Requirement | Verdict | Reason |
++|---|---|---|
++| H.1 X/R read-only, Y scoped write, isolated gate | **BLOCKED** | Product wiring for isolated planner/reviewer/gate execution is absent; no real role/gate run was performed. Not an environment failure. |
++| H.2 filesystem/credential isolation | **NOT DEMONSTRATED** | Existing M2 tests cover worker paths/canary/network subset; full live matrix for worker and gate (home, synthetic credentials, journals/authority, Git, other repos, protected inputs, sockets, traversal, alias, symlink/hardlink, devices, preservation) is incomplete. |
++| H.3 network/registries | **NOT DEMONSTRATED** | Gateway/foreign-container/arbitrary egress probes exist; approved/denied registry, DNS/proxy alternatives, metadata/relay abuse, worker-chosen destinations and synthetic exfiltration are not complete. |
++| H.4 runtime limits/lifecycle | **NOT DEMONSTRATED** | No live CPU/RAM/PID/time/output/tmp exhaustion, OOM/cancel, child-process, orphan, backend restart and post-recovery admission execution. |
++| H.5 product ingress/pinned environment | **NOT DEMONSTRATED** | Existing CLI/Web/planner/developer/reviewer/PRD/gate/resume coverage is not a complete isolated-ingress matrix; image substitution/tag/runtime incompatibility live checks remain missing. |
++
++### Operational state
++
++- `podman-machine-default`: **running**, no containers, original journal/continuity hashes unchanged.
++- `vibe-m2-exp-20261202`: **stopped and preserved** (no reset/rm); containers/disk retained.
++- Experimental evidence: `m2-residual-evidence-20261202/`.
++- No provider call, credential read, operational journal/registry write, admission reopening or historical incident clearing.
++- No product code change or commit in this mission.
++
++### Decision
++
++**M2 remains NO-GO.** B is not shown technically impossible; F1/F3/F4 and WAL preservation are positive, but controller-in-VM, F.2 retirement/epoch/grant proof, F2 ordering, WAL controller-crash proof and WP-H are not demonstrated. H.1 is an implementation blocker. D50 is not reopened by this evidence; it would be reopened only if B or the mandated hostile matrix is proven impossible, which is not the case. Release acceptance is withheld.
++
++## 17. Product fencing wiring implemented (2026-12-02)
++
++Product changes in this iteration (not a test binary):
++
++- `internal/cli/fence.go`: executable `fence terminate` and `fence recover` use the existing `RecordTermination` / `BeginRecovery` state machine and a trusted `ObservedBackend`; production uses `NewRealPodmanObserver`, tests inject only the external observer boundary.
++- `fence request --db <journal>` wires durable gateway grant revocation through the existing journal (`RevokeAllGateway`), preserving pending requests as uncertain.
++- `internal/storage/gateway.go`: `RevokeAllGateway` closes every active authorization and is idempotent on an empty set.
++- Regression tests: `TestFenceCLITerminateAndRecoverBoundToProbe`, `TestFenceCLIErrorPaths`, `TestRevokeAllGatewayClosesActiveGrants`.
++- Gate: **GREEN**, coverage **79.0%**, floor 79, no unexecuted production function.
++
++Status boundary remains:
++
++- F.2 live backend probe/retirement/epoch rejection: **NOT DEMONSTRATED** (CLI wiring exists; real backend/retirement not executed).
++- Controller-in-VM product invocation: **NOT EXECUTED**.
++- WP-H role/gate isolation: **BLOCKED** (wiring not implemented).
++- H.2–H.5: **NOT DEMONSTRATED**.
++- Historical journals remain unresolved; no accounting inferred.
++- M2 remains **NO-GO**; no D50 reopening (no technical impossibility established).
++
++M2-FINAL-DIFF.patch now contains the product fencing changes and regression tests; evidence/VM data are excluded.
+diff --git a/internal/cli/fence.go b/internal/cli/fence.go
+new file mode 100644
+index 0000000..a302c41
+--- /dev/null
++++ b/internal/cli/fence.go
+@@ -0,0 +1,198 @@
++package cli
++
++import (
++	"context"
++	"encoding/json"
++	"flag"
++	"fmt"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
++)
++
++// Test-only overrides; production always derives canonical paths from the OS
++// account and never accepts a flag, HOME or arbitrary configuration.
++var fenceAuthorityOverride string
++var fenceContinuityOverride string
++var fenceBackendOverride runtimeauthority.HostObserver
++
++func fenceStore() (*runtimeauthority.Store, error) {
++	if fenceAuthorityOverride != "" || fenceContinuityOverride != "" {
++		return &runtimeauthority.Store{Path: fenceAuthorityOverride, LockPath: fenceAuthorityOverride + ".lock", ContinuityPath: fenceContinuityOverride}, nil
++	}
++	return runtimeauthority.DefaultStore()
++}
++
++func (c *command) cmdFence(args []string) int {
++	if len(args) == 0 {
++		return c.fail("fence requires a subcommand: status, request")
++	}
++	sub, rest := args[0], args[1:]
++	switch sub {
++	case "status":
++		return c.cmdFenceStatus(rest)
++	case "request":
++		return c.cmdFenceRequest(rest)
++	case "terminate":
++		return c.cmdFenceTerminate(rest)
++	case "recover":
++		return c.cmdFenceRecover(rest)
++	default:
++		return c.fail("unknown fence subcommand %q", sub)
++	}
++}
++
++func (c *command) cmdFenceStatus(args []string) int {
++	var o globalOpts
++	if _, ok := c.parseFlags("fence status", "", args, func(fs *flag.FlagSet) {
++		c.globals(fs, &o)
++	}); !ok {
++		return ExitError
++	}
++	store, err := fenceStore()
++	if err != nil {
++		return c.fail("%v", err)
++	}
++	r, err := store.Load()
++	if err != nil {
++		return c.fail("%v", err)
++	}
++	if o.json {
++		body, _ := json.Marshal(r)
++		fmt.Fprintln(c.out, string(body))
++		return ExitOK
++	}
++	fmt.Fprintf(c.out, "state=%s epoch=%d vm=%s instance=%s domain=%s\n", r.State, r.Epoch, r.VMName, r.InstanceID, r.DomainRoot)
++	if r.FenceReason != "" {
++		fmt.Fprintf(c.out, "fence_reason=%s requested=%s\n", r.FenceReason, r.FenceRequested)
++	}
++	if r.Termination != nil {
++		fmt.Fprintf(c.out, "termination=%s/%s\n", r.Termination.MachineState, r.Termination.ProbedAt)
++	}
++	return ExitOK
++}
++
++func (c *command) cmdFenceRequest(args []string) int {
++	var o globalOpts
++	var reason string
++	var epoch uint64
++	dbPath := ""
++	if _, ok := c.parseFlags("fence request", "", args, func(fs *flag.FlagSet) {
++		c.globals(fs, &o)
++		fs.Uint64Var(&epoch, "epoch", 0, "current authority epoch (required)")
++		fs.StringVar(&reason, "reason", "", "fence reason (required)")
++		fs.StringVar(&dbPath, "db", "", "journal for gateway grant revocation")
++	}); !ok {
++		return ExitError
++	}
++	if epoch == 0 || reason == "" {
++		return c.fail("fence request requires --epoch and --reason")
++	}
++	store, err := fenceStore()
++	if err != nil {
++		return c.fail("%v", err)
++	}
++	var revoke func(context.Context) error
++	var dbClose func() error
++	if dbPath != "" {
++		db, err := storage.Open(dbPath, nil)
++		if err != nil {
++			return c.fail("fence: revoke grants: %v", err)
++		}
++		dbClose = db.Close
++		revoke = db.RevokeAllGateway
++	}
++	if dbClose != nil {
++		defer func() { _ = dbClose() }()
++	}
++	r, err := store.RequestFenceWithRevocation(epoch, reason, revoke)
++	if err != nil {
++		return c.fail("%v", err)
++	}
++	if o.json {
++		body, _ := json.Marshal(r)
++		fmt.Fprintln(c.out, string(body))
++		return ExitOK
++	}
++	fmt.Fprintf(c.out, "fence requested: state=%s new_epoch=%d grant_revocation=%s\n", r.State, r.Epoch, r.GrantRevocation)
++	return ExitOK
++}
++
++func (c *command) fenceBackend(podman string) (runtimeauthority.Backend, error) {
++	if fenceBackendOverride != nil {
++		return runtimeauthority.ObservedBackend{Observer: fenceBackendOverride}, nil
++	}
++	if podman == "" {
++		return nil, fmt.Errorf("fence: --podman is required for a live backend probe")
++	}
++	return runtimeauthority.ObservedBackend{Observer: runtimeauthority.NewRealPodmanObserver(podman)}, nil
++}
++
++func (c *command) cmdFenceTerminate(args []string) int {
++	var o globalOpts
++	var epoch uint64
++	podman := "podman"
++	if _, ok := c.parseFlags("fence terminate", "", args, func(fs *flag.FlagSet) {
++		c.globals(fs, &o)
++		fs.Uint64Var(&epoch, "epoch", 0, "current authority epoch (required)")
++		fs.StringVar(&podman, "podman", "podman", "trusted Podman binary")
++	}); !ok {
++		return ExitError
++	}
++	if epoch == 0 {
++		return c.fail("fence terminate requires --epoch")
++	}
++	store, err := fenceStore()
++	if err != nil {
++		return c.fail("%v", err)
++	}
++	backend, err := c.fenceBackend(podman)
++	if err != nil {
++		return c.fail("%v", err)
++	}
++	r, err := store.RecordTermination(context.Background(), epoch, backend)
++	if err != nil {
++		return c.fail("%v", err)
++	}
++	if o.json {
++		body, _ := json.Marshal(r)
++		fmt.Fprintln(c.out, string(body))
++		return ExitOK
++	}
++	fmt.Fprintf(c.out, "fence terminated: state=%s epoch=%d instance=%s\n", r.State, r.Epoch, r.InstanceID)
++	return ExitOK
++}
++
++func (c *command) cmdFenceRecover(args []string) int {
++	var o globalOpts
++	var epoch uint64
++	podman := "podman"
++	if _, ok := c.parseFlags("fence recover", "", args, func(fs *flag.FlagSet) {
++		c.globals(fs, &o)
++		fs.Uint64Var(&epoch, "epoch", 0, "current authority epoch (required)")
++		fs.StringVar(&podman, "podman", "podman", "trusted Podman binary")
++	}); !ok {
++		return ExitError
++	}
++	if epoch == 0 {
++		return c.fail("fence recover requires --epoch")
++	}
++	store, err := fenceStore()
++	if err != nil {
++		return c.fail("%v", err)
++	}
++	backend, err := c.fenceBackend(podman)
++	if err != nil {
++		return c.fail("%v", err)
++	}
++	r, err := store.BeginRecovery(epoch, backend)
++	if err != nil {
++		return c.fail("%v", err)
++	}
++	if o.json {
++		body, _ := json.Marshal(r)
++		fmt.Fprintln(c.out, string(body))
++		return ExitOK
++	}
++	fmt.Fprintf(c.out, "fence recovery: state=%s epoch=%d recovery_instance=%s\n", r.State, r.Epoch, r.RecoveryInstanceID)
++	return ExitOK
++}
+diff --git a/internal/cli/verify_internal_test.go b/internal/cli/verify_internal_test.go
+new file mode 100644
+index 0000000..cf2132b
+--- /dev/null
++++ b/internal/cli/verify_internal_test.go
+@@ -0,0 +1,354 @@
++package cli
++
++import (
++	"bytes"
++	"context"
++	"errors"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
++)
++
++func verifyWorkspace(t *testing.T) string {
++	t.Helper()
++	dir := t.TempDir()
++	prev, err := os.Getwd()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := os.Chdir(dir); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = os.Chdir(prev) })
++	var out, errOut bytes.Buffer
++	if code := Run([]string{"init"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("init: %d %s", code, errOut.String())
++	}
++	cfg, err := os.ReadFile("vibe.yaml")
++	if err != nil {
++		t.Fatal(err)
++	}
++	patched := strings.Replace(string(cfg), "storage: {}", "storage:\n  path: .vibe/state.db", 1)
++	if patched == string(cfg) {
++		t.Fatalf("could not configure a local state database")
++	}
++	if err := os.WriteFile("vibe.yaml", []byte(patched), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	return dir
++}
++
++func TestVerifyRuntimeDefaultsFailClosed(t *testing.T) {
++	verifyWorkspace(t)
++	var out, errOut bytes.Buffer
++	code := Run([]string{"verify", "task", "--run", "r", "--task", "t", "--attempt", "a", "--protected-root", ".", "--dependency", "d"}, &out, &errOut)
++	if code != ExitError || !strings.Contains(errOut.String(), "no authorized verification runtime") {
++		t.Fatalf("production runtime must fail closed: %d %s", code, errOut.String())
++	}
++}
++
++func TestVerifyInitCreatesImmutableHardenedRun(t *testing.T) {
++	verifyWorkspace(t)
++	if err := os.WriteFile("prd.md", []byte("# PRD\nFR-01: do it\n"), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	var out, errOut bytes.Buffer
++	if code := Run([]string{"verify", "init", "--run", "run-h", "--prd", "prd.md"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("init hardened: %d %s", code, errOut.String())
++	}
++	db, err := storage.Open(".vibe/state.db", nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = db.Close() }()
++	run, err := db.GetRun(context.Background(), db, "run-h")
++	if err != nil || !run.Hardened {
++		t.Fatalf("hardened run: %+v %v", run, err)
++	}
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"verify", "init", "--run", "run-h", "--prd", "prd.md"}, &out, &errOut); code == ExitOK {
++		t.Fatal("an existing run must not be re-created or converted")
++	}
++	if _, err := db.ExecContext(context.Background(), `UPDATE runs SET hardened=0 WHERE id='run-h'`); err == nil {
++		t.Fatal("downgrade must be rejected")
++	}
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"verify", "init", "--run", "run-x", "--prd", "prd.md", "--actor", "agent"}, &out, &errOut); code == ExitOK {
++		t.Fatal("no actor override flag is accepted")
++	}
++}
++
++func TestVerifyCriteriaRequiresOwnerAuthorizationForMaterialChange(t *testing.T) {
++	verifyWorkspace(t)
++	if err := os.WriteFile("prd.md", []byte("# PRD\nFR-01: do it\n"), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	var out, errOut bytes.Buffer
++	if code := Run([]string{"verify", "init", "--run", "run-c", "--prd", "prd.md"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("init: %s", errOut.String())
++	}
++	if err := os.WriteFile("criteria.json", []byte(`{"version":0,"requirements":[{"id":"C1","text":"must pass","mandatory":true}]}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"verify", "criteria", "--run", "run-c", "--file", "criteria.json"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("criteria v1: %s", errOut.String())
++	}
++	if err := os.WriteFile("criteria2.json", []byte(`{"version":0,"requirements":[{"id":"C1","text":"must pass","mandatory":true},{"id":"C2","text":"extra","mandatory":false}]}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"verify", "criteria", "--run", "run-c", "--file", "criteria2.json"}, &out, &errOut); code == ExitOK {
++		t.Fatal("material change without authorization must fail")
++	}
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"verify", "criteria", "--run", "run-c", "--file", "criteria2.json", "--authorization", "owner-approved"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("authorized material change: %s", errOut.String())
++	}
++	if err := os.WriteFile("policy.json", []byte(`{"version":0,"criteria_version":2,"checks":[{"id":"trusted","command":["trusted-check"],"mandatory":true,"covers":["C1"]}]}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	prevFactory := verificationRuntimeFactory
++	verificationRuntimeFactory = func() (verification.Runtime, error) { return verification.FakeRuntime{Name: "fake/v1"}, nil }
++	defer func() { verificationRuntimeFactory = prevFactory }()
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"verify", "policy", "--run", "run-c", "--file", "policy.json", "--protected-root", ".", "--dependency", "deps/v1"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("policy: %s", errOut.String())
++	}
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"verify", "attest", "--run", "run-c", "--protected-root", ".", "--dependency", "deps/v1"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("attest: %s", errOut.String())
++	}
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"verify", "status", "--run", "run-c", "--json"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("status: %s", errOut.String())
++	}
++	if !strings.Contains(out.String(), "no verification manifest") {
++		t.Fatalf("status output: %s", out.String())
++	}
++}
++
++func TestVerifyInitPathSafety(t *testing.T) {
++	verifyWorkspace(t)
++	if err := os.WriteFile("prd.md", []byte("# PRD\n"), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	var out, errOut bytes.Buffer
++	for _, bad := range []string{"../escape", "a/b", ".", ".."} {
++		out.Reset()
++		errOut.Reset()
++		if code := Run([]string{"verify", "init", "--run", bad, "--prd", "prd.md"}, &out, &errOut); code == ExitOK {
++			t.Fatalf("unsafe run id %q accepted", bad)
++		}
++	}
++	if _, err := os.Stat("../escape"); !os.IsNotExist(err) {
++		t.Fatal("path traversal must not create files outside the workspace")
++	}
++	if err := os.MkdirAll(".vibe/runs", 0o700); err != nil {
++		t.Fatal(err)
++	}
++	existing := ".vibe/runs/existing"
++	if err := os.Mkdir(existing, 0o700); err != nil {
++		t.Fatal(err)
++	}
++	sentinel := existing + "/keep.txt"
++	if err := os.WriteFile(sentinel, []byte("keep"), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"verify", "init", "--run", "existing", "--prd", "prd.md"}, &out, &errOut); code == ExitOK {
++		t.Fatal("pre-existing run directory must be refused")
++	}
++	if data, err := os.ReadFile(sentinel); err != nil || string(data) != "keep" {
++		t.Fatal("pre-existing artifacts must be preserved")
++	}
++	target := t.TempDir()
++	if err := os.Symlink(target, ".vibe/runs/link"); err != nil {
++		t.Fatal(err)
++	}
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"verify", "init", "--run", "link", "--prd", "prd.md"}, &out, &errOut); code == ExitOK {
++		t.Fatal("symlinked run directory must be refused")
++	}
++	if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
++		t.Fatal("symlink target must be untouched")
++	}
++	prev := verifyCreateHardenedRun
++	verifyCreateHardenedRun = func(context.Context, *storage.DB, string, string, string, string) error {
++		return os.ErrPermission
++	}
++	defer func() { verifyCreateHardenedRun = prev }()
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"verify", "init", "--run", "partial", "--prd", "prd.md"}, &out, &errOut); code == ExitOK {
++		t.Fatal("database failure must surface")
++	}
++	if _, err := os.Stat(".vibe/runs/partial/prd.md"); err != nil {
++		t.Fatal("uncertain artifacts must be preserved")
++	}
++	db, err := storage.Open(".vibe/state.db", nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = db.Close() }()
++	if _, err := db.GetRun(context.Background(), db, "partial"); err == nil {
++		t.Fatal("a partial failure must not create a run")
++	}
++}
++
++func TestFenceCLIStatusAndRequest(t *testing.T) {
++	dir := t.TempDir()
++	journal := dir + "/state.db"
++	if err := os.WriteFile(journal, []byte("j"), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	auth := dir + "/authority.json"
++	cont := dir + "/continuity.json"
++	if err := os.WriteFile(cont, []byte(`{"version":1,"domains":[]}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	store := runtimeauthority.NewStore(auth)
++	store.ContinuityPath = cont
++	rec, _, err := store.Create(runtimeauthority.CreateRequest{DomainRoot: dir, Journal: journal, VMName: "vm", MachineID: "m", InstanceID: "i"})
++	if err != nil {
++		t.Fatal(err)
++	}
++	fenceAuthorityOverride, fenceContinuityOverride = auth, cont
++	defer func() { fenceAuthorityOverride, fenceContinuityOverride = "", "" }()
++	var out, errOut bytes.Buffer
++	if code := Run([]string{"fence", "status", "--json"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("status: %s", errOut.String())
++	}
++	if !strings.Contains(out.String(), `"state":"active"`) {
++		t.Fatalf("status body: %s", out.String())
++	}
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"fence", "request", "--epoch", "1", "--reason", "test"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("request: %s", errOut.String())
++	}
++	if !strings.Contains(out.String(), "fence_requested") {
++		t.Fatalf("request body: %s", out.String())
++	}
++	out.Reset()
++	errOut.Reset()
++	if code := Run([]string{"fence", "request", "--epoch", "1", "--reason", "stale"}, &out, &errOut); code == ExitOK {
++		t.Fatal("stale epoch accepted")
++	}
++	_ = rec
++}
++
++type fenceObserver struct {
++	obs runtimeauthority.HostObservation
++	err error
++}
++
++func (f fenceObserver) Observe(context.Context, string) (runtimeauthority.HostObservation, error) {
++	return f.obs, f.err
++}
++
++func TestFenceCLITerminateAndRecoverBoundToProbe(t *testing.T) {
++	dir := t.TempDir()
++	journal := filepath.Join(dir, "state.db")
++	if err := os.WriteFile(journal, []byte("j"), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	auth := filepath.Join(dir, "authority.json")
++	cont := filepath.Join(dir, "continuity.json")
++	if err := os.WriteFile(cont, []byte(`{"version":1,"domains":[]}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	store := runtimeauthority.NewStore(auth)
++	store.ContinuityPath = cont
++	rec, _, err := store.Create(runtimeauthority.CreateRequest{DomainRoot: dir, Journal: journal, VMName: "vm", MachineID: "m", InstanceID: "i"})
++	if err != nil {
++		t.Fatal(err)
++	}
++	fenceAuthorityOverride, fenceContinuityOverride = auth, cont
++	defer func() { fenceAuthorityOverride, fenceContinuityOverride, fenceBackendOverride = "", "", nil }()
++	var out, errOut bytes.Buffer
++	if code := Run([]string{"fence", "request", "--epoch", "1", "--reason", "test"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("request: %s", errOut.String())
++	}
++	out.Reset()
++	errOut.Reset()
++	fenceBackendOverride = fenceObserver{obs: runtimeauthority.HostObservation{VMName: "vm", MachineID: "m", InstanceID: "i", MachineState: "stopped"}}
++	if code := Run([]string{"fence", "terminate", "--epoch", "2"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("terminate: %s", errOut.String())
++	}
++	if !strings.Contains(out.String(), "backend_terminated") {
++		t.Fatalf("terminate body: %s", out.String())
++	}
++	out.Reset()
++	errOut.Reset()
++	fenceBackendOverride = fenceObserver{obs: runtimeauthority.HostObservation{VMName: "vm", MachineID: "m", InstanceID: "i2", MachineState: "running"}}
++	if code := Run([]string{"fence", "recover", "--epoch", "2"}, &out, &errOut); code != ExitOK {
++		t.Fatalf("recover: %s", errOut.String())
++	}
++	if !strings.Contains(out.String(), "recovery_hold") {
++		t.Fatalf("recover body: %s", out.String())
++	}
++	_ = rec
++}
++
++func TestFenceCLIErrorPaths(t *testing.T) {
++	dir := t.TempDir()
++	journal := filepath.Join(dir, "state.db")
++	if err := os.WriteFile(journal, []byte("j"), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	auth := filepath.Join(dir, "authority.json")
++	cont := filepath.Join(dir, "continuity.json")
++	if err := os.WriteFile(cont, []byte(`{"version":1,"domains":[]}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	store := runtimeauthority.NewStore(auth)
++	store.ContinuityPath = cont
++	if _, _, err := store.Create(runtimeauthority.CreateRequest{DomainRoot: dir, Journal: journal, VMName: "vm", MachineID: "m", InstanceID: "i"}); err != nil {
++		t.Fatal(err)
++	}
++	fenceAuthorityOverride, fenceContinuityOverride = auth, cont
++	defer func() { fenceAuthorityOverride, fenceContinuityOverride, fenceBackendOverride = "", "", nil }()
++	var out, errOut bytes.Buffer
++	if code := Run([]string{"fence", "terminate"}, &out, &errOut); code == ExitOK {
++		t.Fatal("terminate without epoch accepted")
++	}
++	if code := Run([]string{"fence", "recover"}, &out, &errOut); code == ExitOK {
++		t.Fatal("recover without epoch accepted")
++	}
++	if code := Run([]string{"fence", "request", "--epoch", "1", "--reason", "test"}, &out, &errOut); code != ExitOK {
++		t.Fatal(errOut.String())
++	}
++	fenceBackendOverride = nil
++	if code := Run([]string{"fence", "terminate", "--epoch", "2", "--podman", ""}, &out, &errOut); code == ExitOK {
++		t.Fatal("terminate without trusted podman accepted")
++	}
++	fenceBackendOverride = fenceObserver{err: errors.New("probe failed")}
++	if code := Run([]string{"fence", "terminate", "--epoch", "2"}, &out, &errOut); code == ExitOK {
++		t.Fatal("failed probe accepted")
++	}
++	if code := Run([]string{"fence", "recover", "--epoch", "2"}, &out, &errOut); code == ExitOK {
++		t.Fatal("failed recovery probe accepted")
++	}
++	if code := Run([]string{"fence", "terminate", "--epoch", "1"}, &out, &errOut); code == ExitOK {
++		t.Fatal("stale termination accepted")
++	}
++	if code := Run([]string{"fence", "request", "--epoch", "2", "--reason", "x", "--db", filepath.Join(dir, "missing.db")}, &out, &errOut); code == ExitOK {
++		t.Fatal("missing revocation journal accepted")
++	}
++}
+diff --git a/internal/storage/gateway.go b/internal/storage/gateway.go
+index bd516b7..a40eb8d 100644
+--- a/internal/storage/gateway.go
++++ b/internal/storage/gateway.go
+@@ -217,3 +217,33 @@ func (db *DB) auditGateway(ctx context.Context, c Conn, runID, intentID, kind st
+ 	}
+ 	return db.AppendEvent(ctx, c, runID, "", "gateway."+kind, "orchestrator", string(payload), intentID)
+ }
++
++// RevokeAllGateway closes every active gateway authorization in the journal.
++// Pending requests are preserved as uncertain by RevokeGateway.
++func (db *DB) RevokeAllGateway(ctx context.Context) error {
++	rows, err := db.QueryContext(ctx, `SELECT intent_id FROM gateway_authorizations WHERE state='active' ORDER BY intent_id`)
++	if err != nil {
++		return err
++	}
++	var ids []string
++	for rows.Next() {
++		var id string
++		if err := rows.Scan(&id); err != nil {
++			_ = rows.Close()
++			return err
++		}
++		ids = append(ids, id)
++	}
++	if err := rows.Err(); err != nil {
++		_ = rows.Close()
++		return err
++	}
++	if err := rows.Close(); err != nil {
++		return err
++	}
++	var errs []error
++	for _, id := range ids {
++		errs = append(errs, db.RevokeGateway(ctx, id))
++	}
++	return errors.Join(errs...)
++}
+diff --git a/internal/storage/gateway_test.go b/internal/storage/gateway_test.go
+index 17e2984..d70bda1 100644
+--- a/internal/storage/gateway_test.go
++++ b/internal/storage/gateway_test.go
+@@ -320,3 +320,21 @@ func TestGatewayRunHasSingleIntentAndGrant(t *testing.T) {
+ 		t.Fatalf("duplicate grant for the same intent accepted: %v", err)
+ 	}
+ }
++
++func TestRevokeAllGatewayClosesActiveGrants(t *testing.T) {
++	ctx := context.Background()
++	db, _ := openMigrated(t)
++	gatewayIntent(t, db, "intent-a", "run-a")
++	if err := db.AuthorizeGateway(ctx, gatewayPolicy(1)); err != nil {
++		t.Fatal(err)
++	}
++	if err := db.RevokeAllGateway(ctx); err != nil {
++		t.Fatal(err)
++	}
++	if err := db.RevokeGateway(ctx, "intent-a"); err == nil {
++		t.Fatal("already revoked grant was revoked twice")
++	}
++	if err := db.RevokeAllGateway(ctx); err != nil {
++		t.Fatalf("idempotent empty revoke: %v", err)
++	}
++}

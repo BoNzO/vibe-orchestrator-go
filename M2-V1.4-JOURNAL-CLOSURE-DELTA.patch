@@ -1,0 +1,367 @@
+diff -ruN --label a --label b /tmp/v14-journal-snapshot-dir/internal/recovery/offline/authority_pipeline_internal_test.go internal/recovery/offline/authority_pipeline_internal_test.go
+--- a
++++ b
+@@ -13,8 +13,10 @@
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/admission"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/discovery"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/enginebridge"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/sqlitejournal"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
+@@ -140,7 +142,7 @@
+ 	if _, err := db.ExpectExecutionEffect(ctx, intent.ID, "output", artifact, hex.EncodeToString(hash[:])); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	verifier, err := NewProductVerifier(db, proofs)
++	verifier, err := NewProductVerifier(db, proofs, root)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -221,19 +223,25 @@
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	verifier, err := NewProductVerifier(db, proofs)
++	launcher := &authorityLauncher{root: stages}
++	baseJournal := sqlitejournal.Journal{DB: db}
++	hostDiscovery, err := discovery.New(baseJournal, launcher, records)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
++	audit := auditedJournal{baseJournal, hostDiscovery}
++	verifier, err := NewProductVerifier(db, proofs, root)
++	if err != nil {
++		t.Fatal(err)
++	}
+ 	journal, err := runtimeauthority.NewStorageJournalWithVerifier(db, dbPath, verifier)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	journal = journal.WithAuditIdle(func(context.Context, string) error { return nil })
++	journal = journal.WithAuditIdle(audit.AuditIdle)
+ 	client := startProductAuthority(t, store, journal)
+ 	guest := runtimeauthority.Guest{DomainRoot: req.DomainRoot, JournalRef: record.JournalRef, VMName: req.VMName, MachineID: req.MachineID, InstanceID: req.InstanceID, Epoch: record.Epoch, Token: token}
+ 
+-	launcher := &authorityLauncher{root: stages}
+ 	authority, err := NewRemoteJournal(client, guest)
+ 	if err != nil {
+ 		t.Fatal(err)
+@@ -317,7 +325,25 @@
+ 	if exists, err := authority.GatewayAuthorizationExists(ctx, "missing-intent"); err != nil || exists {
+ 		t.Fatalf("gateway scope: %v %v", exists, err)
+ 	}
++	if _, _, err := authority.AbortedSettlement(ctx, "missing-intent"); err == nil {
++		t.Fatal("missing abort evidence reported as settled")
++	}
++	if _, err := authority.CandidateScope(ctx, "missing-intent", "run"); err == nil {
++		t.Fatal("missing candidate scope reported as authorized")
++	}
++	if ok, err := authority.VerifiedAttemptClaim(ctx, "missing-intent", "run"); err != nil || ok {
++		t.Fatalf("missing claim: %v %v", ok, err)
++	}
+ 	localJournal := newLocalPipelineJournal(db, nil)
++	if _, _, err := localJournal.AbortedSettlement(ctx, "missing-intent"); err == nil {
++		t.Fatal("local missing abort evidence reported as settled")
++	}
++	if _, err := localJournal.CandidateScope(ctx, "missing-intent", "run"); err == nil {
++		t.Fatal("local missing candidate scope reported as authorized")
++	}
++	if ok, err := localJournal.VerifiedAttemptClaim(ctx, "missing-intent", "run"); err != nil || ok {
++		t.Fatalf("local missing claim: %v %v", ok, err)
++	}
+ 	if _, err := localJournal.QuarantineDomain(ctx, "local-domain", "test"); err != nil {
+ 		t.Fatalf("local domain quarantine: %v", err)
+ 	}
+diff -ruN --label a --label b /tmp/v14-journal-snapshot-dir/internal/recovery/offline/pipeline_journal.go internal/recovery/offline/pipeline_journal.go
+--- a
++++ b
+@@ -26,6 +26,9 @@
+ 	QuarantineExecution(context.Context, string, string) (storage.ExecutionIncident, error)
+ 	QuarantineDomain(context.Context, string, string) (storage.DomainIncident, error)
+ 	GatewayAuthorizationExists(context.Context, string) (bool, error)
++	AbortedSettlement(context.Context, string) (string, bool, error)
++	CandidateScope(context.Context, string, string) ([]string, error)
++	VerifiedAttemptClaim(context.Context, string, string) (bool, error)
+ 	SettleWithOutcome(context.Context, recovery.Intent, string, string) error
+ }
+ 
+@@ -73,6 +76,15 @@
+ }
+ func (j *localPipelineJournal) QuarantineDomain(ctx context.Context, key, code string) (storage.DomainIncident, error) {
+ 	return j.db.QuarantineDomain(ctx, key, code)
++}
++func (j *localPipelineJournal) AbortedSettlement(ctx context.Context, id string) (string, bool, error) {
++	return j.Journal.AbortedSettlement(ctx, id)
++}
++func (j *localPipelineJournal) CandidateScope(ctx context.Context, id, runID string) ([]string, error) {
++	return j.Journal.CandidateScope(ctx, id, runID)
++}
++func (j *localPipelineJournal) VerifiedAttemptClaim(ctx context.Context, id, runID string) (bool, error) {
++	return j.Journal.VerifiedAttemptClaim(ctx, id, runID)
+ }
+ func (j *localPipelineJournal) GatewayAuthorizationExists(ctx context.Context, id string) (bool, error) {
+ 	var exists bool
+diff -ruN --label a --label b /tmp/v14-journal-snapshot-dir/internal/recovery/offline/product_verifier.go internal/recovery/offline/product_verifier.go
+--- a
++++ b
+@@ -22,12 +22,18 @@
+ type ProductVerifier struct {
+ 	db       *storage.DB
+ 	resolver *resolver.Resolver
++	roots    []string
+ }
+ 
+-func NewProductVerifier(db *storage.DB, proofs string) (*ProductVerifier, error) {
+-	if db == nil || proofs == "" {
+-		return nil, errors.New("offline product verifier: missing dependency")
++func NewProductVerifier(db *storage.DB, proofs string, roots ...string) (*ProductVerifier, error) {
++	if db == nil || proofs == "" || len(roots) == 0 {
++		return nil, errors.New("offline product verifier: missing dependency or artifact roots")
+ 	}
++	for _, root := range roots {
++		if !filepath.IsAbs(root) || filepath.Clean(root) != root {
++			return nil, errors.New("offline product verifier: noncanonical artifact root")
++		}
++	}
+ 	// Verification only needs the evidence store. Resolution remains owned by
+ 	// the pipeline's trusted discovery adapter.
+ 	r, err := resolver.New(proofs, func(context.Context, recovery.Intent) (resolver.Inventory, error) {
+@@ -36,7 +42,7 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	return &ProductVerifier{db: db, resolver: r}, nil
++	return &ProductVerifier{db: db, resolver: r, roots: roots}, nil
+ }
+ 
+ func (v *ProductVerifier) VerifyEffect(ctx context.Context, intentID, kind, resource, identity string) error {
+@@ -44,7 +50,7 @@
+ 	if err != nil {
+ 		return err
+ 	}
+-	if intent.Phase != "authorized" {
++	if intent.Phase != "authorized" && intent.Phase != "settled" {
+ 		return fmt.Errorf("offline product verifier: intent is %s", intent.Phase)
+ 	}
+ 	effects, err := v.db.ListExecutionEffects(ctx, intentID)
+@@ -63,6 +69,9 @@
+ 	}
+ 	switch kind {
+ 	case "output":
++		if err := v.safeArtifact(resource, false); err != nil {
++			return err
++		}
+ 		raw, err := os.ReadFile(resource)
+ 		if err != nil {
+ 			return fmt.Errorf("offline product verifier: output artifact: %w", err)
+@@ -72,6 +81,9 @@
+ 			return errors.New("offline product verifier: output hash mismatch")
+ 		}
+ 	case "staging":
++		if err := v.safeArtifact(resource, true); err != nil {
++			return err
++		}
+ 		info, err := os.Stat(resource)
+ 		if err != nil || !info.IsDir() {
+ 			return errors.New("offline product verifier: staging artifact missing")
+@@ -111,6 +123,32 @@
+ 	intent := recovery.Intent{ID: i.ID, RunID: i.RunID, Workspace: i.Workspace, Phase: i.Phase, Revision: i.Revision, CheckpointRef: i.CheckpointRef, CheckpointCommit: i.CheckpointCommit}
+ 	if err := v.resolver.Verify(ctx, intent, evidence); err != nil {
+ 		return fmt.Errorf("offline product verifier: settlement evidence: %w", err)
++	}
++	return nil
++}
++
++func (v *ProductVerifier) safeArtifact(path string, dir bool) error {
++	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
++		return errors.New("offline product verifier: noncanonical artifact path")
++	}
++	resolved, err := filepath.EvalSymlinks(path)
++	if err != nil || resolved != path {
++		return errors.New("offline product verifier: noncanonical artifact target")
++	}
++	inside := false
++	for _, root := range v.roots {
++		rel, err := filepath.Rel(root, path)
++		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
++			inside = true
++			break
++		}
++	}
++	if !inside {
++		return errors.New("offline product verifier: artifact outside trusted roots")
++	}
++	info, err := os.Lstat(path)
++	if err != nil || info.Mode()&os.ModeSymlink != 0 || (dir && !info.IsDir()) || (!dir && (!info.Mode().IsRegular() || info.Size() > 8<<20)) {
++		return errors.New("offline product verifier: unsafe artifact")
+ 	}
+ 	return nil
+ }
+diff -ruN --label a --label b /tmp/v14-journal-snapshot-dir/internal/recovery/offline/remote_journal.go internal/recovery/offline/remote_journal.go
+--- a
++++ b
+@@ -174,6 +174,24 @@
+ 	var out storage.DomainIncident
+ 	return out, j.call(ctx, "quarantine_domain", struct{ Key, Code string }{key, code}, &out)
+ }
++func (j *RemoteJournal) AbortedSettlement(ctx context.Context, id string) (string, bool, error) {
++	var out struct {
++		Evidence string
++		Aborted  bool
++	}
++	if err := j.call(ctx, "aborted_settlement", struct{ IntentID string }{id}, &out); err != nil {
++		return "", false, err
++	}
++	return out.Evidence, out.Aborted, nil
++}
++func (j *RemoteJournal) CandidateScope(ctx context.Context, id, runID string) ([]string, error) {
++	var out []string
++	return out, j.call(ctx, "candidate_scope", struct{ IntentID, RunID string }{id, runID}, &out)
++}
++func (j *RemoteJournal) VerifiedAttemptClaim(ctx context.Context, id, runID string) (bool, error) {
++	var out bool
++	return out, j.call(ctx, "verified_attempt", struct{ IntentID, RunID string }{id, runID}, &out)
++}
+ func (j *RemoteJournal) GatewayAuthorizationExists(ctx context.Context, id string) (bool, error) {
+ 	var out bool
+ 	return out, j.call(ctx, "gateway_exists", struct{ IntentID string }{id}, &out)
+diff -ruN --label a --label b /tmp/v14-journal-snapshot-dir/internal/runtimeauthority/enforcement.go internal/runtimeauthority/enforcement.go
+--- a
++++ b
+@@ -195,7 +195,11 @@
+ 	if err := j.verifier.VerifySettlement(ctx, intentID, outcome, evidence); err != nil {
+ 		return 0, err
+ 	}
+-	i, err := j.db.SettleExecutionIntent(ctx, intentID, revision, "authorized", outcome, evidence)
++	current, err := j.db.GetExecutionIntent(ctx, intentID)
++	if err != nil {
++		return 0, err
++	}
++	i, err := j.db.SettleExecutionIntent(ctx, intentID, revision, current.Phase, outcome, evidence)
+ 	return i.Revision, err
+ }
+ 
+@@ -384,6 +388,17 @@
+ 		if request.Method == "" || len(request.Payload) > maxSessionFrame {
+ 			response.Error = "invalid_request"
+ 			return response
++		}
++		if request.Guest.JournalRef != "" {
++			record, err := store.Load()
++			if err != nil || record.JournalRef != request.Guest.JournalRef {
++				response.Error = "denied"
++				return response
++			}
++			if filepath.Clean(record.Journal) != filepath.Clean(journal.JournalPath()) {
++				response.Error = "denied"
++				return response
++			}
+ 		}
+ 		err := store.AuthorizeGuest(request.Guest, func() error {
+ 			out, err := dispatchJournalCall(ctx, host, request.Method, request.Payload)
+diff -ruN --label a --label b /tmp/v14-journal-snapshot-dir/internal/runtimeauthority/journal_protocol.go internal/runtimeauthority/journal_protocol.go
+--- a
++++ b
+@@ -34,6 +34,9 @@
+ 	QuarantineExecution(context.Context, string, string) (storage.ExecutionIncident, error)
+ 	QuarantineDomain(context.Context, string, string) (storage.DomainIncident, error)
+ 	GatewayAuthorizationExists(context.Context, string) (bool, error)
++	AbortedSettlement(context.Context, string) (string, bool, error)
++	CandidateScope(context.Context, string, string) ([]string, error)
++	VerifiedAttemptClaim(context.Context, string, string) (bool, error)
+ }
+ 
+ var _ HostJournal = (*StorageJournal)(nil)
+@@ -79,17 +82,59 @@
+ 	return j.db.ListExecutionEffects(ctx, id)
+ }
+ func (j *StorageJournal) BindExecutionResult(ctx context.Context, r storage.ExecutionResult) error {
++	if err := j.verifyResultLedger(ctx, r); err != nil {
++		return err
++	}
+ 	return j.db.BindExecutionResult(ctx, r)
+ }
+ func (j *StorageJournal) CompleteVerifiedExecutionResult(ctx context.Context, r storage.ExecutionResult, rev int64) error {
++	if err := j.verifyResultLedger(ctx, r); err != nil {
++		return err
++	}
+ 	return j.db.CompleteVerifiedExecutionResult(ctx, r, rev)
+ }
++
++func (j *StorageJournal) verifyResultLedger(ctx context.Context, r storage.ExecutionResult) error {
++	i, err := j.db.GetExecutionIntent(ctx, r.IntentID)
++	if err != nil {
++		return err
++	}
++	if i.Phase != "settled" || (i.Outcome != "reconciled" && i.Outcome != "completed") || i.Evidence != r.Evidence {
++		return ErrSettlement
++	}
++	effects, err := j.db.ListExecutionEffects(ctx, r.IntentID)
++	if err != nil {
++		return err
++	}
++	candidate, output := false, false
++	for _, e := range effects {
++		if e.Kind == "candidate" && e.State == "observed" && e.Resource == r.CandidateRef && e.Identity == r.CandidateCommit {
++			candidate = true
++		}
++		if e.Kind == "output" && e.State == "observed" && e.Identity == r.OutputHash {
++			output = true
++		}
++	}
++	if !candidate || !output {
++		return fmt.Errorf("%w: result is not bound to observed ledger", ErrSettlement)
++	}
++	return nil
++}
+ func (j *StorageJournal) QuarantineExecution(ctx context.Context, id, code string) (storage.ExecutionIncident, error) {
+ 	return j.db.QuarantineExecution(ctx, id, code)
+ }
+ func (j *StorageJournal) QuarantineDomain(ctx context.Context, key, code string) (storage.DomainIncident, error) {
+ 	return j.db.QuarantineDomain(ctx, key, code)
+ }
++func (j *StorageJournal) AbortedSettlement(ctx context.Context, id string) (string, bool, error) {
++	return j.local().AbortedSettlement(ctx, id)
++}
++func (j *StorageJournal) CandidateScope(ctx context.Context, id, runID string) ([]string, error) {
++	return j.local().CandidateScope(ctx, id, runID)
++}
++func (j *StorageJournal) VerifiedAttemptClaim(ctx context.Context, id, runID string) (bool, error) {
++	return j.local().VerifiedAttemptClaim(ctx, id, runID)
++}
+ func (j *StorageJournal) GatewayAuthorizationExists(ctx context.Context, id string) (bool, error) {
+ 	var exists bool
+ 	err := j.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=?)`, id).Scan(&exists)
+@@ -235,6 +280,28 @@
+ 			return nil, err
+ 		}
+ 		return nil, j.CompleteVerifiedExecutionResult(ctx, r.Result, r.Revision)
++	case "aborted_settlement":
++		var r intentPayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		evidence, aborted, err := j.AbortedSettlement(ctx, r.IntentID)
++		return struct {
++			Evidence string
++			Aborted  bool
++		}{evidence, aborted}, err
++	case "candidate_scope":
++		var r struct{ IntentID, RunID string }
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.CandidateScope(ctx, r.IntentID, r.RunID)
++	case "verified_attempt":
++		var r struct{ IntentID, RunID string }
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.VerifiedAttemptClaim(ctx, r.IntentID, r.RunID)
+ 	case "gateway_exists":
+ 		var r intentPayload
+ 		if err := decodeStrict(payload, &r); err != nil {

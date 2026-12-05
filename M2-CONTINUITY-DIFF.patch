@@ -1,0 +1,1259 @@
+diff --git a/M2-FINAL-REPORT.md b/M2-FINAL-REPORT.md
+index dc58b27..ac15dfc 100644
+--- a/M2-FINAL-REPORT.md
++++ b/M2-FINAL-REPORT.md
+@@ -126,12 +126,12 @@ The audit gap: removing `~/.vibe-execution-domain` and starting a new journal al
+ 
+ Minimal fix (ADR 0026 clauses 3, 4, 6, 8), without a second execution authority:
+ 
+-- An account-scoped **continuity registry** lives beside the per-run authority directory (`~/.vibe-execution-continuity.json`, `0600`), so a normal domain reset does not remove it.
+-- Every offline action marks the current journal `active` before admission and, at exit, records `clean` or `unresolved` from the journal's own state (open incident, unsettled intent, uncertain grant, expected/uncertain request, expected runtime effect). A SIGKILL leaves `active`, which is treated as unresolved.
+-- A `run-plan` (new execution admission) is refused if **any** journal in the account is `active`/`unresolved`, regardless of the authority directory or journal path. A genuinely new account (different OS home) starts with an empty registry and is unaffected.
++- An account-scoped **continuity registry** lives beside the per-run authority directory (`~/.vibe-execution-continuity.json`, `0600`), so a normal domain reset does not remove it. A stable account-level lock file (`~/.vibe-execution-continuity.lock`, `flock`) serializes every load-check-update; it is independent of the registry file replaced by atomic rename and of the resettable authority directory.
++- Every offline action marks the current journal `active` with a random run token before admission and, at exit, recomputes the journal state under the lock and updates only its own token. A SIGKILL leaves `active`, which is treated as unresolved. Registry updates are atomic (temp + fsync + rename); a SIGKILL before the rename leaves the previous registry intact, proven by a kill-at-the-renaming-seam regression.
++- A `run-plan` (new execution admission) is refused if **any** journal in the account is `active`/`unresolved`, regardless of the authority directory or journal path. The fast pre-bind check and the authoritative post-lease check-and-mark-active both run under the continuity lock, so a concurrent containment cannot slip between check and admission. Lock order is domain lease → continuity lock; containment takes only the continuity lock. A genuinely new account (different OS home) starts with an empty registry and is unaffected.
+ - `resume` and `recover-result` remain available for the same journals so a trusted reconciliation path can run; they do not admit a new writer.
+-- `offline contain --db <journal>` is the trusted **containment** procedure: it verifies the journal is unresolved and records it as permanently unresolved. It never reads credentials, never mutates the journal and never clears anything.
+-- There is no owner-confirmation or time-based clearing. Only the journal's own protocol reaching a verifiably clean state (settled, no open incident, no expected/uncertain effect) turns the entry `clean`.
++- `offline contain --db <journal>` is the trusted **containment** procedure: it verifies the journal is unresolved and records it as permanently unresolved. It opens the journal **read-only** (`mode=ro`, `immutable=1`, `query_only`) and a regression asserts the file hash, mtime, size and sidecars are unchanged. A **non-empty WAL is refused** by the read-only opener (`ErrJournalWALPending`) because `immutable=1` would ignore committed incidents: containment then records the block **conservatively** instead of reporting clean. It never reads credentials, never mutates the journal, never checkpoints and never clears anything.
++- Entries carry the journal **identity** (device + inode, the M1 identity guarantee). Replacing a journal at the same path cannot clear a pre-existing unresolved entry: the new identity gets its own entry and the old unresolved entry keeps blocking. There is no owner-confirmation or time-based clearing; only the journal's own protocol reaching a verifiably clean state (settled, no open incident, no expected/uncertain effect) turns that identity's entry `clean`.
+ - The registry is not an execution authority: it never authorizes work; the journal remains the source of truth. Protecting against a hostile administrator or deleting every trusted resource simultaneously stays outside the threat model.
+ 
+ Current real test domain: the three historical failed journals are contained in `~/.vibe-execution-continuity.json` as `unresolved`. A `run-plan` in this account is now refused with the unreconciled journal named; no domain, journal or database is created. The successful attempt-4 journal is clean. Reconciliation of attempts 1–3 is **not** demonstrated (ADR 0026 fencing absent), so the account remains contained and new executions are blocked. A genuinely new account (new home) is the only availability path until a verified fencing procedure exists. This is the documented availability/continuity tradeoff: availability is reduced to preserve the approved fail-closed guarantee.
+@@ -159,7 +159,7 @@ Current real test domain: the three historical failed journals are contained in
+ | Full hostile worker/product ingress matrix | NOT DEMONSTRATED | Only supported 1.18.34 surfaces tested |
+ | Remote runtime fencing (ADR 0026) | NOT DEMONSTRATED | Ambiguous effects remain quarantined by design |
+ | Domain evidence retention | PASS | Four journals, stages, candidates, outputs and incidents retained; key removal only |
+-| Authority continuity across reset/new directory/new journal | PASS | Continuity registry, `run-plan` gate, `contain`; `TestOfflineDomainResetCannotBypassQuarantine` |
++| Authority continuity across reset/new directory/new journal | PASS | Locked identity-aware registry, atomic rename, token finalize, `run-plan` gate, read-only + pending-WAL-conservative `contain`; reset/concurrency/SIGKILL/replacement/WAL regressions |
+ | Real-domain reconciliation / remote fencing (ADR 0026) | NOT DEMONSTRATED | Attempts 1–3 contained and blocked; no trusted fencing procedure exists |
+ | Quality gate | PASS | `make check` GREEN, coverage 80.0% (floor 79) |
+ 
+@@ -167,7 +167,7 @@ Current real test domain: the three historical failed journals are contained in
+ 
+ - **14/14 synthetic live tests**: mock product (2 runs), 4 hostile static config/plugin, 7 SIGKILL, real-profile-shape with synthetic upstream, dynamic project plugin not loaded.
+ - **Real run**: 3 requests, included allowance, candidate and evidence, no incident.
+-- **Authority continuity**: `TestOfflineDomainResetCannotBypassQuarantine` (reset + new journal + `contain` → `run-plan` refused), registry unit tests, `journalUnresolved` state tests, `contain` refuses a clean journal.
++- **Authority continuity**: `TestOfflineDomainResetCannotBypassQuarantine` (reset + new journal + `contain` → `run-plan` refused, no new DB or authority created), concurrent registry update/contain-vs-admission/contain-vs-finalize regressions, SIGKILL during registry update, reset-after-crash `active`, journal-replacement identity, read-only containment (hash/mtime/sidecars unchanged), and pending-WAL conservative containment (`ErrJournalWALPending`, main DB and WAL byte-identical, block preserved).
+ - **Hermetic**: session authority, request allowlist, usage meter parsing/refusal, cost stop, credential policy, worker env attestation, stage symlink/persistence, `NewRealProviderLauncher` policy.
+ - `make check` **GATE GREEN**, coverage **80.0%**, no unexecuted production function.
+ 
+@@ -197,4 +197,4 @@ The real path is verified for one bounded run. M2 remains NO-GO for unrestricted
+ 
+ Modified tracked files: `.gitignore`, `README.md`, `README.it.md`, `docs/en/INVARIANTS.md`, `docs/it/INVARIANTS.md`, `docs/en/PROJECT-CONTRACT.md`, `docs/it/PROJECT-CONTRACT.md`, `internal/cli/{offline.go,offline_crash_test.go,offline_domain.go,offline_test.go}`, `scripts/check`, `internal/recovery/transitions.go`, `internal/recovery/offline/pipeline.go`, `internal/recovery/podmanruntime/{effects.go,launcher.go,launcher_test.go,runtime.go}`, `internal/storage/{effects_test.go,intents.go,intents_test.go,migrate.go}`.
+ 
+-Added M2 files: `cmd/vibe-m2-relay/main.go`, `internal/cli/{offline_m2_live_test.go,offline_m2_real_internal_test.go,offline_continuity.go,offline_continuity_test.go,offline_continuity_internal_test.go}`, `internal/gateway/` (gateway, relay and tests), `internal/recovery/podmanruntime/{m2_launcher.go,m2_launcher_internal_test.go,m2_reconcile.go,m2_reconcile_internal_test.go,capdrain_internal_test.go,runtime_env_internal_test.go,stage_policy.go,stage_policy_test.go}`, `internal/storage/{gateway.go,gateway_test.go,migrations/0012_gateway_authorizations.sql}`, `docs/en/M2-SECURITY-ISOLATION.md`, `docs/it/M2-SECURITY-ISOLATION.md`, `scripts/m2-real-key.sh`, this report and the accompanying diff.
++Consolidation note: the earlier M2 commit `94712be` omitted the untracked `internal/gateway/gateway_transitions_test.go` (it passes the gate and is included in `M2-CONTINUITY-DIFF.patch`); it must be added in the next consolidation. Added M2 files: `cmd/vibe-m2-relay/main.go`, `internal/cli/{offline_m2_live_test.go,offline_m2_real_internal_test.go,offline_continuity.go,offline_continuity_test.go,offline_continuity_internal_test.go}`, `internal/gateway/` (gateway, relay and tests), `internal/recovery/podmanruntime/{m2_launcher.go,m2_launcher_internal_test.go,m2_reconcile.go,m2_reconcile_internal_test.go,capdrain_internal_test.go,runtime_env_internal_test.go,stage_policy.go,stage_policy_test.go}`, `internal/storage/{gateway.go,gateway_test.go,migrations/0012_gateway_authorizations.sql}`, `docs/en/M2-SECURITY-ISOLATION.md`, `docs/it/M2-SECURITY-ISOLATION.md`, `scripts/m2-real-key.sh`, this report and the accompanying diff.
+diff --git a/docs/en/M2-SECURITY-ISOLATION.md b/docs/en/M2-SECURITY-ISOLATION.md
+index c6a7c56..0b8ace0 100644
+--- a/docs/en/M2-SECURITY-ISOLATION.md
++++ b/docs/en/M2-SECURITY-ISOLATION.md
+@@ -4,7 +4,9 @@ Last updated: 2026-12-01. Accepted M1 baseline: `a1995e088594eae98b83f85b47677ea
+ 
+ M2 remains **NO-GO** for unrestricted traffic. The product's `offline run-plan` and `offline resume` commands accept a synthetic profile and a disabled-by-default OpenCode Go real profile. They reuse the M1 domain authority, scheduler, run/task/attempt lifecycle, admission, checkpoint, isolated export, candidate importer, evidence resolver, settlement and completion protocol. The image is pinned by local ID `sha256:9e2522432255ffa17f11c6f414fa0ab896e7fcf4a4a99664d7c5ffb426aab3d8` and is never pulled during a run. One bounded real run was verified on 2026-12-01; the full hostile matrix and ADR 0026 fencing remain open. General CLI/Web agent entries remain disabled.
+ 
+-Authority continuity (ADR 0026): an account-scoped continuity registry beside the per-run authority directory records every journal as `active` before admission and `clean`/`unresolved` at exit. `run-plan` is refused while any account journal is `unresolved`; `resume`/`recover-result` remain the reconciliation paths; `offline contain --db JOURNAL` records permanent containment without resolving it. A domain reset or new journal is not fencing. The three historical failed real journals are contained; new executions in that account remain blocked.
++Authority continuity (ADR 0026): an account-scoped continuity registry beside the per-run authority directory records every journal as `active` before admission and `clean`/`unresolved` at exit. `run-plan` is refused while any account journal is `unresolved`; `resume`/`recover-result` remain the reconciliation paths; `offline contain --db JOURNAL` records permanent containment without resolving it. A domain reset or new journal is not fencing. The registry is serialized by a stable account-level lock, entries carry the journal device/inode identity, updates are atomic, and containment opens the journal read-only. Replacing a journal at the same path or resetting the authority cannot clear a prior unresolved entry. A pending WAL makes the read-only verification unverifiable; containment then records the block conservatively instead of assuming clean, and never checkpoints or writes the journal.
++
++ The three historical failed real journals are contained; new executions in that account remain blocked.
+ 
+ After export and before any OpenCode container creation, `VerifyOpenCodeStage` walks the entire exported tree and rejects `opencode.json`, `opencode.jsonc` and `.opencode` at any depth. Rejected files are retained. The pinned launcher uses a minimal HOME/XDG environment and an anonymous descriptor to pass a temporary intent bearer to Podman. `OPENCODE_DISABLE_PROJECT_CONFIG` is only defense in depth, not a boundary. OpenCode's `--pure` mode is used. A live regression proves a plugin and project config created during a run are not loaded; persistence is excluded because the candidate and each stage come from the checkpoint commit. Alternate sources outside the attested HOME/XDG environment are not exhaustively enumerated.
+ 
+diff --git a/docs/it/M2-SECURITY-ISOLATION.md b/docs/it/M2-SECURITY-ISOLATION.md
+index d0c6810..4681d0d 100644
+--- a/docs/it/M2-SECURITY-ISOLATION.md
++++ b/docs/it/M2-SECURITY-ISOLATION.md
+@@ -4,7 +4,9 @@ Ultimo aggiornamento: 2026-12-01. Baseline M1 accettata: `a1995e088594eae98b83f8
+ 
+ M2 resta **NO-GO** per traffico non ristretto. I comandi `offline run-plan` e `offline resume` accettano un profilo sintetico e un profilo reale OpenCode Go disabilitato di default. Riutilizzano autorità del dominio M1, scheduler, lifecycle run/task/attempt, admission, checkpoint, export isolato, candidate importer, evidence resolver, settlement e protocollo di completamento. L'immagine è fissata per ID locale `sha256:9e2522432255ffa17f11c6f414fa0ab896e7fcf4a4a99664d7c5ffb426aab3d8` e non viene scaricata durante le run. Una run reale bounded è stata verificata il 2026-12-01; matrice ostile completa e fencing ADR 0026 restano aperti. Gli ingressi agentici generali CLI/Web restano disabilitati.
+ 
+-Continuità dell'autorità (ADR 0026): un registro di continuità a livello account, accanto alla directory di autorità per-run, marca ogni journal `active` prima dell'admission e `clean`/`unresolved` all'uscita. `run-plan` è rifiutato finché un journal dell'account è `unresolved`; `resume`/`recover-result` restano i percorsi di riconciliazione; `offline contain --db JOURNAL` registra il contenimento permanente senza risolverlo. Reset del dominio o nuovo journal non sono fencing. I tre journal reali falliti sono contenuti; le nuove esecuzioni in quell'account restano bloccate.
++Continuità dell'autorità (ADR 0026): un registro di continuità a livello account, accanto alla directory di autorità per-run, marca ogni journal `active` prima dell'admission e `clean`/`unresolved` all'uscita. `run-plan` è rifiutato finché un journal dell'account è `unresolved`; `resume`/`recover-result` restano i percorsi di riconciliazione; `offline contain --db JOURNAL` registra il contenimento permanente senza risolverlo. Reset del dominio o nuovo journal non sono fencing. Il registro è serializzato da un lock stabile a livello account, le voci portano l'identità device/inode del journal, gli aggiornamenti sono atomici e il contenimento apre il journal in sola lettura. Sostituire un journal allo stesso percorso o resettare l'autorità non può cancellare una voce irrisolta precedente. Un WAL pendente rende non verificabile la lettura read-only; il contenimento registra allora il blocco in modo conservativo invece di assumere clean, e non esegue checkpoint né scrive sul journal.
++
++ I tre journal reali falliti sono contenuti; le nuove esecuzioni in quell'account restano bloccate.
+ 
+ Dopo l'export e prima di creare un container OpenCode, `VerifyOpenCodeStage` percorre tutto l'albero esportato e rifiuta `opencode.json`, `opencode.jsonc` e `.opencode` a ogni profondità. I file rifiutati vengono preservati. Il launcher fissato usa un ambiente HOME/XDG minimo e un descrittore anonimo per passare a Podman un bearer temporaneo associato all'intento. `OPENCODE_DISABLE_PROJECT_CONFIG` è soltanto difesa aggiuntiva, non un confine. Viene usata la modalità `--pure` di OpenCode. Una regressione live dimostra che un plugin e una configurazione di progetto creati durante la run non vengono caricati; la persistenza è esclusa perché candidato e stage provengono dal commit di checkpoint. Le sorgenti alternative fuori dall'ambiente HOME/XDG attestato non sono enumerate in modo esaustivo.
+ 
+diff --git a/internal/cli/offline.go b/internal/cli/offline.go
+index 7580b25..b97f7bb 100644
+--- a/internal/cli/offline.go
++++ b/internal/cli/offline.go
+@@ -238,18 +238,15 @@ func (c *command) cmdOffline(args []string) (code int) {
+ 			return c.fail("offline: execution resource overlaps domain authority")
+ 		}
+ 	}
++	lockPath := continuityLockPath(domainRoot)
+ 	for _, resource := range []string{source, stages, dbPath, control, records, proofs, runDir, relayBinary, providerKeyFile, domainRoot} {
+-		if resource != "" && offlinePathsOverlap(resource, regPath) {
+-			return c.fail("offline: execution resource overlaps continuity registry")
++		if resource != "" && (offlinePathsOverlap(resource, regPath) || offlinePathsOverlap(resource, lockPath)) {
++			return c.fail("offline: execution resource overlaps continuity state")
+ 		}
+ 	}
+ 	if action == "run-plan" {
+-		reg, regErr := loadContinuity(regPath)
+-		if regErr != nil {
+-			return c.fail("offline: continuity: %v", regErr)
+-		}
+-		if blocked, journal := blocksRunPlan(reg); blocked {
+-			return c.fail("offline: execution domain is quarantined: unreconciled journal %s; a reset or new authority is not fencing", journal)
++		if regErr := precheckRunPlan(domainRoot); regErr != nil {
++			return c.fail("offline: %v", regErr)
+ 		}
+ 	}
+ 	domain, err := bindOfflineDomain(domainRoot, offlineDomainConfig{DB: dbPath, Control: control, Stages: stages, Records: records, Proofs: proofs, Binary: podman, Connection: connection, Image: imageID, MockProviderURL: mockProviderURL, RelayBinary: relayBinary, RelayHash: relayHash})
+@@ -268,20 +265,20 @@ func (c *command) cmdOffline(args []string) (code int) {
+ 	if err := verifyJournalWatermark(ctx, db, domain.Root()); err != nil {
+ 		return c.fail("offline: journal authority: %v", err)
+ 	}
+-	// Mark the account domain active before any admission. A crash leaves this
+-	// state durable, so a later invocation cannot treat a reset as fencing.
+-	if err := updateContinuity(regPath, dbPath, "active"); err != nil {
+-		return c.fail("offline: continuity registry: %v", err)
++	// Mark the account domain active before any admission, under the continuity
++	// lock and after the domain lease, so the check-and-update is atomic. A
++	// crash leaves this state durable, so a reset is never fencing.
++	var continuityToken string
++	if action == "run-plan" {
++		continuityToken, err = admitRunPlan(domainRoot, dbPath)
++	} else {
++		continuityToken, err = markActive(domainRoot, dbPath)
++	}
++	if err != nil {
++		return c.fail("offline: continuity: %v", err)
+ 	}
+ 	defer func() {
+-		fctx, fcancel := context.WithTimeout(context.Background(), 10*time.Second)
+-		defer fcancel()
+-		unresolved, uerr := journalUnresolved(fctx, db)
+-		status := "clean"
+-		if uerr != nil || unresolved {
+-			status = "unresolved"
+-		}
+-		if werr := updateContinuity(regPath, dbPath, status); werr != nil {
++		if werr := finalizeContinuity(domainRoot, dbPath, db, continuityToken); werr != nil {
+ 			code = c.fail("offline: continuity registry: %v", werr)
+ 		}
+ 	}()
+diff --git a/internal/cli/offline_continuity.go b/internal/cli/offline_continuity.go
+index 12a5704..3c7751b 100644
+--- a/internal/cli/offline_continuity.go
++++ b/internal/cli/offline_continuity.go
+@@ -2,12 +2,15 @@ package cli
+ 
+ import (
+ 	"context"
++	"crypto/rand"
++	"encoding/hex"
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
+ 	"os"
+ 	"os/user"
+ 	"path/filepath"
++	"syscall"
+ 	"time"
+ 
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+@@ -19,11 +22,21 @@ import (
+ // any journal in the same OS account remains unresolved, so deleting or
+ // recreating the per-run authority directory cannot be used as fencing.
+ //
+-// Scope: deleting both the journals and this registry is simultaneous
++// Lock order: a caller that already holds the domain lease may acquire the
++// continuity lock. No code acquires a domain lease while holding it. The
++// containment command takes only the continuity lock. The lock file is a
++// stable sibling of the registry and of the resettable authority directory, so
++// replacing the registry by rename or removing the authority does not affect
++// mutual exclusion.
++//
++// Scope: deleting both the journals and this registry/lock is simultaneous
+ // destruction of every trusted resource, which is outside the threat model.
+ type continuityEntry struct {
+ 	DB      string `json:"db"`
++	Dev     uint64 `json:"dev,omitempty"`
++	Ino     uint64 `json:"ino,omitempty"`
+ 	Status  string `json:"status"`
++	Token   string `json:"token,omitempty"`
+ 	Updated string `json:"updated"`
+ }
+ 
+@@ -34,12 +47,18 @@ type continuityRegistry struct {
+ 
+ const continuityVersion = 1
+ 
+-// continuityPath is a sibling of the per-run authority directory, so a normal
+-// domain reset (removing the authority directory) does not remove it.
++// continuityBeforeRename is a test seam invoked after the temp registry is
++// written and before the atomic rename. Production leaves it nil.
++var continuityBeforeRename = func() {}
++
+ func continuityPath(domainRoot string) string {
+ 	return filepath.Join(filepath.Dir(domainRoot), ".vibe-execution-continuity.json")
+ }
+ 
++func continuityLockPath(domainRoot string) string {
++	return filepath.Join(filepath.Dir(domainRoot), ".vibe-execution-continuity.lock")
++}
++
+ func (c *command) executionDomainRoot() (string, error) {
+ 	if c.offlineDomainRoot != "" {
+ 		return c.offlineDomainRoot, nil
+@@ -51,6 +70,42 @@ func (c *command) executionDomainRoot() (string, error) {
+ 	return filepath.Join(account.HomeDir, ".vibe-execution-domain"), nil
+ }
+ 
++type continuityLock struct{ f *os.File }
++
++func acquireContinuityLock(domainRoot string) (*continuityLock, error) {
++	path := continuityLockPath(domainRoot)
++	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
++	if err != nil {
++		return nil, err
++	}
++	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
++		_ = f.Close()
++		return nil, err
++	}
++	return &continuityLock{f: f}, nil
++}
++
++func (l *continuityLock) release() error {
++	ferr := syscall.Flock(int(l.f.Fd()), syscall.LOCK_UN)
++	cerr := l.f.Close()
++	return errors.Join(ferr, cerr)
++}
++
++func identityOf(path string) (uint64, uint64, error) {
++	info, err := os.Lstat(path)
++	if err != nil {
++		return 0, 0, err
++	}
++	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
++		return 0, 0, errors.New("offline: journal is not a regular file")
++	}
++	st, ok := info.Sys().(*syscall.Stat_t)
++	if !ok {
++		return 0, 0, errors.New("offline: journal identity unavailable")
++	}
++	return uint64(st.Dev), st.Ino, nil
++}
++
+ func loadContinuity(path string) (continuityRegistry, error) {
+ 	reg := continuityRegistry{Version: continuityVersion}
+ 	info, err := os.Lstat(path)
+@@ -75,10 +130,14 @@ func loadContinuity(path string) (continuityRegistry, error) {
+ 	}
+ 	seen := map[string]bool{}
+ 	for _, e := range reg.Domains {
+-		if !filepath.IsAbs(e.DB) || filepath.Clean(e.DB) != e.DB || (e.Status != "active" && e.Status != "unresolved" && e.Status != "clean") || seen[e.DB] {
++		if !filepath.IsAbs(e.DB) || filepath.Clean(e.DB) != e.DB || (e.Status != "active" && e.Status != "unresolved" && e.Status != "clean") || len(e.Token) > 64 {
+ 			return reg, errors.New("offline: invalid continuity registry entry")
+ 		}
+-		seen[e.DB] = true
++		key := fmt.Sprintf("%s|%d|%d", e.DB, e.Dev, e.Ino)
++		if seen[key] {
++			return reg, errors.New("offline: duplicate continuity registry entry")
++		}
++		seen[key] = true
+ 	}
+ 	return reg, nil
+ }
+@@ -106,6 +165,7 @@ func saveContinuity(path string, reg continuityRegistry) error {
+ 	if err := errors.Join(tmp.Sync(), tmp.Close()); err != nil {
+ 		return err
+ 	}
++	continuityBeforeRename()
+ 	if err := os.Rename(name, path); err != nil {
+ 		return err
+ 	}
+@@ -117,8 +177,8 @@ func saveContinuity(path string, reg continuityRegistry) error {
+ }
+ 
+ // blocksRunPlan reports whether a new execution admission is denied because any
+-// journal in this account is active or unresolved. A clean journal does not
+-// block; a genuinely new account starts with an empty registry.
++// journal in this account is active or unresolved. Entries without identity
++// (legacy) also block; a new file at the same path cannot clear them.
+ func blocksRunPlan(reg continuityRegistry) (bool, string) {
+ 	for _, e := range reg.Domains {
+ 		if e.Status == "active" || e.Status == "unresolved" {
+@@ -128,28 +188,183 @@ func blocksRunPlan(reg continuityRegistry) (bool, string) {
+ 	return false, ""
+ }
+ 
+-func updateContinuity(path, db, status string) error {
+-	reg, err := loadContinuity(path)
++func findEntry(reg *continuityRegistry, db string, dev, ino uint64) int {
++	for i := range reg.Domains {
++		if reg.Domains[i].DB == db && reg.Domains[i].Dev == dev && reg.Domains[i].Ino == ino {
++			return i
++		}
++	}
++	return -1
++}
++
++func upsertEntry(reg *continuityRegistry, db string, dev, ino uint64, status, token string) {
++	now := time.Now().UTC().Format(time.RFC3339)
++	if i := findEntry(reg, db, dev, ino); i >= 0 {
++		reg.Domains[i].Status, reg.Domains[i].Token, reg.Domains[i].Updated = status, token, now
++		return
++	}
++	reg.Domains = append(reg.Domains, continuityEntry{DB: db, Dev: dev, Ino: ino, Status: status, Token: token, Updated: now})
++}
++
++func randomToken() (string, error) {
++	var b [16]byte
++	if _, err := rand.Read(b[:]); err != nil {
++		return "", err
++	}
++	return hex.EncodeToString(b[:]), nil
++}
++
++// precheckRunPlan is the fast pre-bind admission check. The authoritative
++// check-and-mark-active sequence runs again after the domain lease is held.
++func precheckRunPlan(domainRoot string) error {
++	lock, err := acquireContinuityLock(domainRoot)
+ 	if err != nil {
+ 		return err
+ 	}
+-	now := time.Now().UTC().Format(time.RFC3339)
+-	found := false
+-	for i := range reg.Domains {
+-		if reg.Domains[i].DB == db {
+-			reg.Domains[i].Status, reg.Domains[i].Updated = status, now
+-			found = true
+-		}
++	defer func() { _ = lock.release() }()
++	reg, err := loadContinuity(continuityPath(domainRoot))
++	if err != nil {
++		return err
++	}
++	if blocked, journal := blocksRunPlan(reg); blocked {
++		return fmt.Errorf("offline: execution domain is quarantined: unreconciled journal %s; a reset or new authority is not fencing", journal)
++	}
++	return nil
++}
++
++// markActiveLocked writes an active entry for this journal identity and returns
++// a token the finalizer must present. Caller holds the lock.
++func markActiveLocked(domainRoot string, dbPath string) (continuityRegistry, string, error) {
++	reg, err := loadContinuity(continuityPath(domainRoot))
++	if err != nil {
++		return reg, "", err
+ 	}
+-	if !found {
+-		reg.Domains = append(reg.Domains, continuityEntry{DB: db, Status: status, Updated: now})
++	dev, ino, err := identityOf(dbPath)
++	if err != nil {
++		return reg, "", err
++	}
++	token, err := randomToken()
++	if err != nil {
++		return reg, "", err
+ 	}
+-	return saveContinuity(path, reg)
++	upsertEntry(&reg, dbPath, dev, ino, "active", token)
++	if err := saveContinuity(continuityPath(domainRoot), reg); err != nil {
++		return reg, "", err
++	}
++	return reg, token, nil
++}
++
++// admitRunPlan atomically re-checks the account quarantine and marks this
++// journal active. It is called while the domain lease is held.
++func admitRunPlan(domainRoot, dbPath string) (string, error) {
++	lock, err := acquireContinuityLock(domainRoot)
++	if err != nil {
++		return "", err
++	}
++	defer func() { _ = lock.release() }()
++	reg, err := loadContinuity(continuityPath(domainRoot))
++	if err != nil {
++		return "", err
++	}
++	if blocked, journal := blocksRunPlan(reg); blocked {
++		return "", fmt.Errorf("offline: execution domain is quarantined: unreconciled journal %s; a reset or new authority is not fencing", journal)
++	}
++	_, token, err := markActiveLocked(domainRoot, dbPath)
++	return token, err
++}
++
++// markActive records a reconciliation attempt (resume/recover-result) without
++// an admission gate. Caller holds the domain lease; this acquires only the
++// continuity lock.
++func markActive(domainRoot, dbPath string) (string, error) {
++	lock, err := acquireContinuityLock(domainRoot)
++	if err != nil {
++		return "", err
++	}
++	defer func() { _ = lock.release() }()
++	_, token, err := markActiveLocked(domainRoot, dbPath)
++	return token, err
++}
++
++// finalizeContinuity recomputes the journal state under the lock and updates
++// only its own token. A contain that superseded the token wins; no other
++// journal's block can be cleared.
++func finalizeContinuity(domainRoot, dbPath string, dbHandle *storage.DB, token string) error {
++	lock, err := acquireContinuityLock(domainRoot)
++	if err != nil {
++		return err
++	}
++	defer func() { _ = lock.release() }()
++	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
++	defer cancel()
++	unresolved, uerr := journalUnresolved(ctx, dbHandle)
++	dev, ino, ierr := identityOf(dbPath)
++	if ierr != nil {
++		return ierr
++	}
++	reg, err := loadContinuity(continuityPath(domainRoot))
++	if err != nil {
++		return err
++	}
++	i := findEntry(&reg, dbPath, dev, ino)
++	if i < 0 || reg.Domains[i].Token != token {
++		return nil // another run or containment owns this entry
++	}
++	status := "clean"
++	if uerr != nil || unresolved {
++		status = "unresolved"
++	}
++	reg.Domains[i].Status, reg.Domains[i].Token, reg.Domains[i].Updated = status, "", time.Now().UTC().Format(time.RFC3339)
++	return saveContinuity(continuityPath(domainRoot), reg)
++}
++
++// containJournal verifies the journal with a read-only handle and records
++// permanent containment. A pending WAL or any read/query failure is treated as
++// unverifiable: containment is recorded conservatively (unresolved) instead of
++// assuming clean. A coherently read and genuinely clean journal is refused. It
++// never resolves, clears or mutates the journal.
++func containJournal(domainRoot, dbPath string) (conservative bool, err error) {
++	lock, err := acquireContinuityLock(domainRoot)
++	if err != nil {
++		return false, err
++	}
++	defer func() { _ = lock.release() }()
++	ro, err := storage.OpenReadOnly(dbPath)
++	if err != nil {
++		// Pending WAL, unreadable database or any other verification failure:
++		// never report clean, record the conservative block.
++		return true, recordContainment(domainRoot, dbPath)
++	}
++	defer func() { _ = ro.Close() }()
++	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
++	defer cancel()
++	unresolved, uerr := journalUnresolved(ctx, ro)
++	if uerr != nil {
++		return true, recordContainment(domainRoot, dbPath)
++	}
++	if !unresolved {
++		return false, errors.New("offline: journal has no unresolved effects; containment not applicable")
++	}
++	return false, recordContainment(domainRoot, dbPath)
++}
++
++// recordContainment upserts a permanent unresolved entry for this journal
++// identity. It never clears another entry and never touches the journal.
++func recordContainment(domainRoot, dbPath string) error {
++	dev, ino, err := identityOf(dbPath)
++	if err != nil {
++		return err
++	}
++	reg, err := loadContinuity(continuityPath(domainRoot))
++	if err != nil {
++		return err
++	}
++	upsertEntry(&reg, dbPath, dev, ino, "unresolved", "")
++	return saveContinuity(continuityPath(domainRoot), reg)
+ }
+ 
+ // journalUnresolved reports whether the journal still holds any state that
+-// blocks a new execution admission: an open incident, an unsettled intent, an
+-// uncertain grant, an expected/uncertain request or an expected runtime effect.
++// blocks a new execution admission.
+ func journalUnresolved(ctx context.Context, db *storage.DB) (bool, error) {
+ 	var n int
+ 	err := db.QueryRowContext(ctx, `SELECT
+@@ -165,9 +380,7 @@ func journalUnresolved(ctx context.Context, db *storage.DB) (bool, error) {
+ 	return n != 0, nil
+ }
+ 
+-// runOfflineContain records a journal as permanently unresolved in the account
+-// continuity registry. It never resolves, clears or mutates the journal and
+-// never claims fencing: it is the trusted containment procedure for ADR 0026.
++// runOfflineContain is the trusted containment procedure for ADR 0026.
+ func (c *command) runOfflineContain(dbPath, domainRoot string) int {
+ 	if !filepath.IsAbs(dbPath) || filepath.Clean(dbPath) != dbPath {
+ 		return c.fail("offline: contain requires an absolute clean journal path")
+@@ -176,25 +389,10 @@ func (c *command) runOfflineContain(dbPath, domainRoot string) int {
+ 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+ 		return c.fail("offline: contain requires an existing regular journal")
+ 	}
+-	db, err := storage.Open(dbPath, nil)
++	conservative, err := containJournal(domainRoot, dbPath)
+ 	if err != nil {
+-		return c.fail("offline: contain open journal: %v", err)
+-	}
+-	defer func() { _ = db.Close() }()
+-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+-	defer cancel()
+-	unresolved, err := journalUnresolved(ctx, db)
+-	if err != nil {
+-		return c.fail("offline: contain inspect journal: %v", err)
+-	}
+-	if !unresolved {
+-		return c.fail("offline: journal has no unresolved effects; containment not applicable")
+-	}
+-	path := continuityPath(domainRoot)
+-	if err := updateContinuity(path, dbPath, "unresolved"); err != nil {
+-		return c.fail("offline: continuity registry: %v", err)
++		return c.fail("offline: contain: %v", err)
+ 	}
+-	summary := map[string]any{"contained": true, "db": dbPath, "registry": path}
+-	_ = json.NewEncoder(c.out).Encode(summary)
++	_ = json.NewEncoder(c.out).Encode(map[string]any{"contained": true, "conservative": conservative, "db": dbPath, "registry": continuityPath(domainRoot)})
+ 	return ExitOK
+ }
+diff --git a/internal/cli/offline_continuity_internal_test.go b/internal/cli/offline_continuity_internal_test.go
+index 4909d7b..c504322 100644
+--- a/internal/cli/offline_continuity_internal_test.go
++++ b/internal/cli/offline_continuity_internal_test.go
+@@ -2,39 +2,71 @@ package cli
+ 
+ import (
+ 	"context"
++	"crypto/sha256"
++	"encoding/hex"
++	"errors"
+ 	"os"
++	"os/exec"
+ 	"path/filepath"
++	"sort"
+ 	"strings"
+ 	"testing"
++	"time"
+ 
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+ )
+ 
++func continuityDB(t *testing.T, path string) *storage.DB {
++	t.Helper()
++	db, err := storage.Open(path, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := db.Migrate(context.Background()); err != nil {
++		t.Fatal(err)
++	}
++	return db
++}
++
+ func TestContinuityRegistryBlocksWhileAnyJournalUnresolved(t *testing.T) {
+ 	dir := t.TempDir()
+-	path := filepath.Join(dir, ".vibe-execution-continuity.json")
+-	if blocked, _ := blocksRunPlan(mustContinuity(t, path)); blocked {
++	domainRoot := filepath.Join(dir, "authority")
++	dbPath := filepath.Join(dir, "a.db")
++	db := continuityDB(t, dbPath)
++	defer func() { _ = db.Close() }()
++	if err := os.MkdirAll(domainRoot, 0700); err != nil {
++		t.Fatal(err)
++	}
++	if blocked, _ := blocksRunPlan(mustContinuity(t, continuityPath(domainRoot))); blocked {
+ 		t.Fatal("empty registry blocked")
+ 	}
+-	if err := updateContinuity(path, filepath.Join(dir, "a.db"), "clean"); err != nil {
++	token, err := markActive(domainRoot, dbPath)
++	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if blocked, _ := blocksRunPlan(mustContinuity(t, path)); blocked {
+-		t.Fatal("clean registry blocked")
++	if blocked, _ := blocksRunPlan(mustContinuity(t, continuityPath(domainRoot))); !blocked {
++		t.Fatal("active journal did not block")
+ 	}
+-	if err := updateContinuity(path, filepath.Join(dir, "a.db"), "unresolved"); err != nil {
++	if err := finalizeContinuity(domainRoot, dbPath, db, token); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if blocked, journal := blocksRunPlan(mustContinuity(t, path)); !blocked || journal != filepath.Join(dir, "a.db") {
+-		t.Fatalf("unresolved journal did not block: blocked=%v journal=%q", blocked, journal)
++	if blocked, _ := blocksRunPlan(mustContinuity(t, continuityPath(domainRoot))); blocked {
++		t.Fatal("clean journal blocked")
+ 	}
+-	if err := updateContinuity(path, filepath.Join(dir, "a.db"), "active"); err != nil {
++	if _, err := db.QuarantineDomain(context.Background(), "manual", "unresolved"); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if blocked, _ := blocksRunPlan(mustContinuity(t, path)); !blocked {
+-		t.Fatal("active journal did not block")
++	token, err = markActive(domainRoot, dbPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := finalizeContinuity(domainRoot, dbPath, db, token); err != nil {
++		t.Fatal(err)
++	}
++	if blocked, _ := blocksRunPlan(mustContinuity(t, continuityPath(domainRoot))); !blocked {
++		t.Fatal("unresolved journal did not block")
+ 	}
+-	info, err := os.Stat(path)
++	info, err := os.Stat(continuityPath(domainRoot))
+ 	if err != nil || info.Mode().Perm() != 0600 {
+ 		t.Fatalf("registry mode: %v %v", info, err)
+ 	}
+@@ -76,14 +108,8 @@ func TestContinuityRegistryRejectsUnsafeOrCorruptState(t *testing.T) {
+ 
+ func TestJournalUnresolvedTracksAdmissionState(t *testing.T) {
+ 	ctx := context.Background()
+-	db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), nil)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
++	db := continuityDB(t, filepath.Join(t.TempDir(), "state.db"))
+ 	defer func() { _ = db.Close() }()
+-	if err := db.Migrate(ctx); err != nil {
+-		t.Fatal(err)
+-	}
+ 	if unresolved, err := journalUnresolved(ctx, db); err != nil || unresolved {
+ 		t.Fatalf("fresh journal reported unresolved: %v %v", unresolved, err)
+ 	}
+@@ -101,15 +127,12 @@ func TestContainRefusesCleanJournal(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	dbPath := filepath.Join(root, "state.db")
+-	db, err := storage.Open(dbPath, nil)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	if err := db.Migrate(context.Background()); err != nil {
+-		t.Fatal(err)
+-	}
++	db := continuityDB(t, dbPath)
+ 	_ = db.Close()
+ 	domainRoot := filepath.Join(root, "authority")
++	if err := os.MkdirAll(domainRoot, 0700); err != nil {
++		t.Fatal(err)
++	}
+ 	c := &command{out: &strings.Builder{}, err: &strings.Builder{}, offlineDomainRoot: domainRoot}
+ 	if code := c.runOfflineContain(dbPath, domainRoot); code == ExitOK {
+ 		t.Fatal("contain accepted a clean journal")
+@@ -118,3 +141,386 @@ func TestContainRefusesCleanJournal(t *testing.T) {
+ 		t.Fatalf("contain wrote a registry for a clean journal: %v", err)
+ 	}
+ }
++
++func TestContinuityConcurrentUpdatesDoNotLoseEntries(t *testing.T) {
++	dir := t.TempDir()
++	domainRoot := filepath.Join(dir, "authority")
++	if err := os.MkdirAll(domainRoot, 0700); err != nil {
++		t.Fatal(err)
++	}
++	const n = 8
++	paths := make([]string, n)
++	for i := 0; i < n; i++ {
++		paths[i] = filepath.Join(dir, "db"+string(rune('a'+i))+".db")
++		db := continuityDB(t, paths[i])
++		_ = db.Close()
++	}
++	done := make(chan error, n)
++	for i := 0; i < n; i++ {
++		go func(p string) {
++			_, err := markActive(domainRoot, p)
++			done <- err
++		}(paths[i])
++	}
++	for i := 0; i < n; i++ {
++		if err := <-done; err != nil {
++			t.Fatal(err)
++		}
++	}
++	reg := mustContinuity(t, continuityPath(domainRoot))
++	if len(reg.Domains) != n {
++		t.Fatalf("lost concurrent updates: %d entries, want %d", len(reg.Domains), n)
++	}
++	for _, e := range reg.Domains {
++		if e.Status != "active" {
++			t.Fatalf("entry not active: %+v", e)
++		}
++	}
++}
++
++func TestContainConcurrentWithAdmissionKeepsBlock(t *testing.T) {
++	dir := t.TempDir()
++	domainRoot := filepath.Join(dir, "authority")
++	if err := os.MkdirAll(domainRoot, 0700); err != nil {
++		t.Fatal(err)
++	}
++	quarantined := filepath.Join(dir, "quarantined.db")
++	qdb := continuityDB(t, quarantined)
++	if _, err := qdb.QuarantineDomain(context.Background(), "manual", "unresolved"); err != nil {
++		t.Fatal(err)
++	}
++	_ = qdb.Close()
++	fresh := filepath.Join(dir, "fresh.db")
++	fdb := continuityDB(t, fresh)
++	defer func() { _ = fdb.Close() }()
++	done := make(chan struct{}, 2)
++	go func() {
++		_, _ = containJournal(domainRoot, quarantined)
++		done <- struct{}{}
++	}()
++	go func() {
++		_, _ = admitRunPlan(domainRoot, fresh)
++		done <- struct{}{}
++	}()
++	<-done
++	<-done
++	reg := mustContinuity(t, continuityPath(domainRoot))
++	blocked, _ := blocksRunPlan(reg)
++	if !blocked {
++		t.Fatalf("concurrent contain lost the block: %+v", reg)
++	}
++	found := false
++	for _, e := range reg.Domains {
++		if e.DB == quarantined && e.Status == "unresolved" {
++			found = true
++		}
++	}
++	if !found {
++		t.Fatalf("contain entry missing after concurrent admission: %+v", reg)
++	}
++}
++
++func TestContainConcurrentWithFinalizeKeepsBlock(t *testing.T) {
++	dir := t.TempDir()
++	domainRoot := filepath.Join(dir, "authority")
++	if err := os.MkdirAll(domainRoot, 0700); err != nil {
++		t.Fatal(err)
++	}
++	dbPath := filepath.Join(dir, "unresolved.db")
++	db := continuityDB(t, dbPath)
++	defer func() { _ = db.Close() }()
++	if _, err := db.QuarantineDomain(context.Background(), "manual", "unresolved"); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := db.ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
++		t.Fatal(err)
++	}
++	token, err := markActive(domainRoot, dbPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	done := make(chan error, 2)
++	go func() { _, err := containJournal(domainRoot, dbPath); done <- err }()
++	go func() { done <- finalizeContinuity(domainRoot, dbPath, db, token) }()
++	for i := 0; i < 2; i++ {
++		if err := <-done; err != nil {
++			t.Fatal(err)
++		}
++	}
++	if blocked, _ := blocksRunPlan(mustContinuity(t, continuityPath(domainRoot))); !blocked {
++		t.Fatal("contain/finalize race lost the unresolved block")
++	}
++}
++
++func TestJournalReplacementCannotClearBlock(t *testing.T) {
++	dir := t.TempDir()
++	domainRoot := filepath.Join(dir, "authority")
++	if err := os.MkdirAll(domainRoot, 0700); err != nil {
++		t.Fatal(err)
++	}
++	dbPath := filepath.Join(dir, "journal.db")
++	first := continuityDB(t, dbPath)
++	if _, err := first.QuarantineDomain(context.Background(), "manual", "unresolved"); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := first.ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
++		t.Fatal(err)
++	}
++	_ = first.Close()
++	if _, err := containJournal(domainRoot, dbPath); err != nil {
++		t.Fatal(err)
++	}
++	for _, suffix := range []string{"", "-wal", "-shm"} {
++		_ = os.Remove(dbPath + suffix)
++	}
++	second := continuityDB(t, dbPath)
++	token, err := markActive(domainRoot, dbPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := finalizeContinuity(domainRoot, dbPath, second, token); err != nil {
++		t.Fatal(err)
++	}
++	_ = second.Close()
++	reg := mustContinuity(t, continuityPath(domainRoot))
++	blocked, _ := blocksRunPlan(reg)
++	unresolved := 0
++	for _, e := range reg.Domains {
++		if e.DB == dbPath && e.Status == "unresolved" {
++			unresolved++
++		}
++	}
++	if !blocked || unresolved == 0 {
++		t.Fatalf("journal replacement cleared the block: %+v", reg)
++	}
++}
++
++func TestResetAfterKillLeavesActiveBlock(t *testing.T) {
++	dir := t.TempDir()
++	domainRoot := filepath.Join(dir, "authority")
++	if err := os.MkdirAll(domainRoot, 0700); err != nil {
++		t.Fatal(err)
++	}
++	crashed := filepath.Join(dir, "crashed.db")
++	db := continuityDB(t, crashed)
++	if _, err := markActive(domainRoot, crashed); err != nil {
++		t.Fatal(err)
++	}
++	_ = db.Close() // no finalizer: simulates SIGKILL after the active mark
++	if err := os.RemoveAll(domainRoot); err != nil {
++		t.Fatal(err)
++	}
++	fresh := filepath.Join(dir, "fresh.db")
++	fdb := continuityDB(t, fresh)
++	defer func() { _ = fdb.Close() }()
++	if _, err := admitRunPlan(domainRoot, fresh); err == nil {
++		t.Fatal("reset after a crash bypassed the active block")
++	}
++}
++
++func TestContinuityCrashAtomicReplace(t *testing.T) {
++	dir := t.TempDir()
++	domainRoot := filepath.Join(dir, "authority")
++	if err := os.MkdirAll(domainRoot, 0700); err != nil {
++		t.Fatal(err)
++	}
++	dbPath := filepath.Join(dir, "kept.db")
++	db := continuityDB(t, dbPath)
++	if _, err := db.QuarantineDomain(context.Background(), "manual", "unresolved"); err != nil {
++		t.Fatal(err)
++	}
++	_ = db.Close()
++	if _, err := containJournal(domainRoot, dbPath); err != nil {
++		t.Fatal(err)
++	}
++	marker := filepath.Join(dir, "temp-written")
++	child := exec.Command(os.Args[0], "-test.run=^TestContinuityCrashChild$")
++	child.Env = append(os.Environ(), "VIBE_CONTINUITY_CRASH_ROOT="+domainRoot, "VIBE_CONTINUITY_CRASH_MARKER="+marker)
++	if err := child.Start(); err != nil {
++		t.Fatal(err)
++	}
++	defer func() {
++		if child.ProcessState == nil {
++			_ = child.Process.Kill()
++			_ = child.Wait()
++		}
++	}()
++	deadline := time.Now().Add(10 * time.Second)
++	for {
++		if _, err := os.Stat(marker); err == nil {
++			break
++		}
++		if time.Now().After(deadline) {
++			t.Fatal("child did not reach the pre-rename seam")
++		}
++		time.Sleep(10 * time.Millisecond)
++	}
++	if err := child.Process.Kill(); err != nil {
++		t.Fatal(err)
++	}
++	_ = child.Wait()
++	reg, err := loadContinuity(continuityPath(domainRoot))
++	if err != nil {
++		t.Fatalf("registry corrupted by SIGKILL: %v", err)
++	}
++	blocked, _ := blocksRunPlan(reg)
++	if !blocked {
++		t.Fatalf("SIGKILL during update lost the block: %+v", reg)
++	}
++	for _, e := range reg.Domains {
++		if e.DB == filepath.Join(dir, "phantom.db") {
++			t.Fatal("partially applied update survived the rename crash")
++		}
++	}
++}
++
++func TestContinuityCrashChild(t *testing.T) {
++	root := os.Getenv("VIBE_CONTINUITY_CRASH_ROOT")
++	if root == "" {
++		t.Skip("crash child")
++	}
++	marker := os.Getenv("VIBE_CONTINUITY_CRASH_MARKER")
++	reg, err := loadContinuity(continuityPath(root))
++	if err != nil {
++		t.Fatal(err)
++	}
++	reg.Domains = append(reg.Domains, continuityEntry{DB: filepath.Join(filepath.Dir(root), "phantom.db"), Dev: 1, Ino: 1, Status: "clean"})
++	continuityBeforeRename = func() {
++		_ = os.WriteFile(marker, []byte("1"), 0600)
++		time.Sleep(time.Hour)
++	}
++	if err := saveContinuity(continuityPath(root), reg); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func TestContainReadOnlyDoesNotTouchJournal(t *testing.T) {
++	dir := t.TempDir()
++	domainRoot := filepath.Join(dir, "authority")
++	if err := os.MkdirAll(domainRoot, 0700); err != nil {
++		t.Fatal(err)
++	}
++	dbPath := filepath.Join(dir, "journal.db")
++	db := continuityDB(t, dbPath)
++	if _, err := db.QuarantineDomain(context.Background(), "manual", "unresolved"); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := db.ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
++		t.Fatal(err)
++	}
++	_ = db.Close()
++	beforeInfo, err := os.Stat(dbPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	beforeSum := sha256.Sum256(mustRead(t, dbPath))
++	beforeSidecars := sidecars(t, dbPath)
++	if _, err := containJournal(domainRoot, dbPath); err != nil {
++		t.Fatal(err)
++	}
++	afterInfo, err := os.Stat(dbPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	afterSum := sha256.Sum256(mustRead(t, dbPath))
++	if afterInfo.ModTime() != beforeInfo.ModTime() || afterInfo.Size() != beforeInfo.Size() || hex.EncodeToString(afterSum[:]) != hex.EncodeToString(beforeSum[:]) {
++		t.Fatal("read-only containment modified the journal")
++	}
++	if strings.Join(sidecars(t, dbPath), ",") != strings.Join(beforeSidecars, ",") {
++		t.Fatalf("read-only containment created sidecars: %v -> %v", beforeSidecars, sidecars(t, dbPath))
++	}
++}
++
++func mustRead(t *testing.T, path string) []byte {
++	t.Helper()
++	raw, err := os.ReadFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return raw
++}
++
++func sidecars(t *testing.T, dbPath string) []string {
++	t.Helper()
++	var out []string
++	for _, suffix := range []string{"-wal", "-shm"} {
++		if _, err := os.Stat(dbPath + suffix); err == nil {
++			out = append(out, suffix)
++		}
++	}
++	sort.Strings(out)
++	return out
++}
++
++func TestContainPendingWALIsConservative(t *testing.T) {
++	dir := t.TempDir()
++	domainRoot := filepath.Join(dir, "authority")
++	if err := os.MkdirAll(domainRoot, 0700); err != nil {
++		t.Fatal(err)
++	}
++	dbPath := filepath.Join(dir, "pending-wal.db")
++	db := continuityDB(t, dbPath)
++	defer func() { _ = db.Close() }()
++	if _, err := db.QuarantineDomain(context.Background(), "manual", "unresolved"); err != nil {
++		t.Fatal(err)
++	}
++	walInfo, err := os.Stat(dbPath + "-wal")
++	if err != nil || walInfo.Size() == 0 {
++		t.Fatalf("fixture has no pending WAL: %v %v", walInfo, err)
++	}
++	// A block already registered from the live journal must survive.
++	token, err := markActive(domainRoot, dbPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := finalizeContinuity(domainRoot, dbPath, db, token); err != nil {
++		t.Fatal(err)
++	}
++	if blocked, _ := blocksRunPlan(mustContinuity(t, continuityPath(domainRoot))); !blocked {
++		t.Fatal("fixture did not start from an unresolved block")
++	}
++	mainBefore := sha256.Sum256(mustRead(t, dbPath))
++	mainInfo, err := os.Stat(dbPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	walBefore := sha256.Sum256(mustRead(t, dbPath+"-wal"))
++	walInfoBefore, err := os.Stat(dbPath + "-wal")
++	if err != nil {
++		t.Fatal(err)
++	}
++	sidecarsBefore := sidecars(t, dbPath)
++
++	if _, err := storage.OpenReadOnly(dbPath); !errors.Is(err, storage.ErrJournalWALPending) {
++		t.Fatalf("read-only open accepted a pending WAL: %v", err)
++	}
++	conservative, err := containJournal(domainRoot, dbPath)
++	if err != nil || !conservative {
++		t.Fatalf("contain was not conservative: conservative=%v err=%v", conservative, err)
++	}
++	if blocked, _ := blocksRunPlan(mustContinuity(t, continuityPath(domainRoot))); !blocked {
++		t.Fatal("conservative containment lost the unresolved block")
++	}
++	mainAfter := sha256.Sum256(mustRead(t, dbPath))
++	mainInfoAfter, err := os.Stat(dbPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	walAfter := sha256.Sum256(mustRead(t, dbPath+"-wal"))
++	walInfoAfter, err := os.Stat(dbPath + "-wal")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if hex.EncodeToString(mainAfter[:]) != hex.EncodeToString(mainBefore[:]) || mainInfoAfter.ModTime() != mainInfo.ModTime() || mainInfoAfter.Size() != mainInfo.Size() {
++		t.Fatal("contain modified the main journal")
++	}
++	if hex.EncodeToString(walAfter[:]) != hex.EncodeToString(walBefore[:]) || walInfoAfter.ModTime() != walInfoBefore.ModTime() || walInfoAfter.Size() != walInfoBefore.Size() {
++		t.Fatal("contain modified the WAL")
++	}
++	if strings.Join(sidecars(t, dbPath), ",") != strings.Join(sidecarsBefore, ",") {
++		t.Fatalf("contain changed sidecars: %v -> %v", sidecarsBefore, sidecars(t, dbPath))
++	}
++	if unresolved, uerr := journalUnresolved(context.Background(), db); uerr != nil || !unresolved {
++		t.Fatalf("live journal lost its unresolved state: %v %v", unresolved, uerr)
++	}
++}
+diff --git a/internal/cli/offline_continuity_test.go b/internal/cli/offline_continuity_test.go
+index b71655a..27498bd 100644
+--- a/internal/cli/offline_continuity_test.go
++++ b/internal/cli/offline_continuity_test.go
+@@ -65,6 +65,9 @@ func TestOfflineDomainResetCannotBypassQuarantine(t *testing.T) {
+ 	if _, err := db.QuarantineDomain(context.Background(), "manual", "unresolved"); err != nil {
+ 		t.Fatal(err)
+ 	}
++	if _, err := db.ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
++		t.Fatal(err)
++	}
+ 	_ = db.Close()
+ 
+ 	// Trusted containment records the journal as unresolved without touching it.
+@@ -98,6 +101,12 @@ func TestOfflineDomainResetCannotBypassQuarantine(t *testing.T) {
+ 	if code := cli.RunOfflineFixture(root, args, &out, &errOut); code != cli.ExitError || !strings.Contains(errOut.String(), "quarantined") || !strings.Contains(errOut.String(), dbPath) {
+ 		t.Fatalf("reset bypassed the quarantine: code=%d stderr=%q", code, errOut.String())
+ 	}
++	if _, err := os.Stat(newDB); !os.IsNotExist(err) {
++		t.Fatalf("blocked run-plan created the new database: %v", err)
++	}
++	if _, err := os.Stat(filepath.Join(root, "authority")); !os.IsNotExist(err) {
++		t.Fatalf("blocked run-plan created a new authority: %v", err)
++	}
+ 
+ 	// Containment never mutates the journal.
+ 	db, err = storage.Open(dbPath, nil)
+diff --git a/internal/gateway/gateway_transitions_test.go b/internal/gateway/gateway_transitions_test.go
+new file mode 100644
+index 0000000..35e68c0
+--- /dev/null
++++ b/internal/gateway/gateway_transitions_test.go
+@@ -0,0 +1,142 @@
++package gateway_test
++
++import (
++	"context"
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/BoNzO/vibe-boilerplate-go/internal/gateway"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
++)
++
++// durableTransitionFixture builds a durable gateway bound to the M1 journal,
++// mirroring TestDurableGatewayBindsAuthorizedIntentAndUsage.
++func durableTransitionFixture(t *testing.T, intent string) (*gateway.Gateway, string, string) {
++	t.Helper()
++	ctx := context.Background()
++	db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = db.Close() })
++	if err := db.Migrate(ctx); err != nil {
++		t.Fatal(err)
++	}
++	if err := db.CreateRun(ctx, db, "run-a", "created", "h", "prd.md"); err != nil {
++		t.Fatal(err)
++	}
++	prepared, err := db.PrepareExecutionIntent(ctx, intent, "run-a", filepath.Join(t.TempDir(), "workspace"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++		w.Header().Set("Content-Type", "text/event-stream")
++		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"allowance\":0.002}}}\n\ndata: [DONE]\n\n")
++	}))
++	t.Cleanup(server.Close)
++	g, err := gateway.NewDurable(server.URL, []byte("fixture-key"), server.Client().Transport, db)
++	if err != nil {
++		t.Fatal(err)
++	}
++	checked, err := db.RecordIntentCheckpoint(ctx, prepared.ID, prepared.Revision, "refs/vibe/checkpoints/run-a/"+intent, strings.Repeat("a", 40))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := db.AuthorizeExecutionIntent(ctx, checked.ID, checked.Revision); err != nil {
++		t.Fatal(err)
++	}
++	token, err := g.Authorize(checked.ID, gateway.Route{Provider: "opencode-go", Model: "coder", Path: "/v1/chat/completions"}, gateway.Limits{MaxRequests: 1, MaxRequestBytes: 4096, MaxResponseBytes: 4096, MaxOutputTokens: 1024, Timeout: time.Second}, time.Now().Add(time.Minute))
++	if err != nil {
++		t.Fatal(err)
++	}
++	return g, token, checked.ID
++}
++
++func streamingChatRequest(ctx context.Context, token, intent string) (*httptest.ResponseRecorder, *http.Request) {
++	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"coder","stream":true,"max_tokens":32,"messages":[{"role":"user","content":"title"}]}`))
++	req.Header.Set("Content-Type", "application/json")
++	req.Header.Set("Authorization", "Bearer "+token)
++	req.Header.Set("X-Vibe-Intent", intent)
++	if ctx != nil {
++		req = req.WithContext(ctx)
++	}
++	return httptest.NewRecorder(), req
++}
++
++func gatewayTransitionsOnly(names []string) []string {
++	var out []string
++	for _, name := range names {
++		if strings.Contains(name, "m2.gateway.") {
++			out = append(out, name)
++		}
++	}
++	return out
++}
++
++func equalTransitionNames(a, b []string) bool {
++	if len(a) != len(b) {
++		return false
++	}
++	for i := range a {
++		if a[i] != b[i] {
++			return false
++		}
++	}
++	return true
++}
++
++func TestGatewayTransitionsOrderedReserveUpstreamObserve(t *testing.T) {
++	g, token, intent := durableTransitionFixture(t, "intent-transitions")
++	var got []string
++	ctx := recovery.ObserveTransitions(context.Background(), func(name string) {
++		got = append(got, name)
++	})
++	w, req := streamingChatRequest(ctx, token, intent)
++	g.ServeHTTP(w, req)
++	if w.Code != http.StatusOK {
++		t.Fatalf("request: %d %s", w.Code, w.Body.String())
++	}
++	if !strings.Contains(w.Body.String(), "[DONE]") {
++		t.Fatalf("stream not forwarded: %s", w.Body.String())
++	}
++	want := []string{"before.m2.gateway.reserve", "after.m2.gateway.reserve", "before.m2.gateway.upstream", "after.m2.gateway.upstream", "before.m2.gateway.observe", "after.m2.gateway.observe"}
++	if filtered := gatewayTransitionsOnly(got); !equalTransitionNames(filtered, want) {
++		t.Fatalf("transition order: got %v want %v", filtered, want)
++	}
++	usage, err := g.Summary(intent)
++	if err != nil || usage.Requests != 1 || usage.InputTokens != 3 || usage.OutputTokens != 2 {
++		t.Fatalf("usage: %+v %v", usage, err)
++	}
++	// The revoke boundary is separate from the request path: revocation must
++	// not replay request transitions. Its crash boundary belongs to the
++	// launcher controller context, not to this handler.
++	before := len(got)
++	if err := g.Revoke(intent); err != nil {
++		t.Fatal(err)
++	}
++	if len(got) != before {
++		t.Fatalf("revoke emitted request transitions: %v", gatewayTransitionsOnly(got))
++	}
++}
++
++func TestGatewayRequestIdenticalWithoutObserver(t *testing.T) {
++	g, token, intent := durableTransitionFixture(t, "intent-no-observer")
++	w, req := streamingChatRequest(context.Background(), token, intent)
++	g.ServeHTTP(w, req)
++	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "[DONE]") {
++		t.Fatalf("request without observer: %d %s", w.Code, w.Body.String())
++	}
++	usage, err := g.Summary(intent)
++	if err != nil || usage.Requests != 1 || usage.InputTokens != 3 || usage.OutputTokens != 2 || usage.BillingSource != "go" {
++		t.Fatalf("usage without observer: %+v %v", usage, err)
++	}
++	if err := g.Revoke(intent); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/internal/storage/storage.go b/internal/storage/storage.go
+index a5ee61c..aa63598 100644
+--- a/internal/storage/storage.go
++++ b/internal/storage/storage.go
+@@ -86,6 +86,50 @@ func Open(path string, c clock.Clock) (*DB, error) {
+ 	return &DB{sql: handle, path: abs, clock: c}, nil
+ }
+ 
++// ErrJournalWALPending reports a journal with a non-empty WAL. immutable=1
++// ignores such a WAL, so a read could miss committed incidents, intents or
++// expected requests. The caller must treat the state as unverifiable and
++// contain conservatively; no checkpoint or sidecar write is performed here.
++var ErrJournalWALPending = errors.New("storage: journal has a pending WAL; coherent read unavailable")
++
++// OpenReadOnly opens an existing journal without writing anything: no WAL
++// switch, no directory creation, no chmod and query_only. immutable=1 tells
++// SQLite to skip locking and sidecar creation, so containment cannot alter the
++// journal or its -wal/-shm files. A non-empty WAL is refused rather than
++// silently ignored: the caller must fail closed instead of assuming clean.
++func OpenReadOnly(path string) (*DB, error) {
++	if path == "" {
++		return nil, fmt.Errorf("storage: empty path")
++	}
++	abs, err := filepath.Abs(path)
++	if err != nil {
++		return nil, fmt.Errorf("storage: resolve path: %w", err)
++	}
++	info, err := os.Lstat(abs)
++	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
++		return nil, fmt.Errorf("storage: read-only open requires a regular journal")
++	}
++	if wal, werr := os.Stat(abs + "-wal"); werr == nil && wal.Size() > 0 {
++		return nil, ErrJournalWALPending
++	} else if werr != nil && !errors.Is(werr, os.ErrNotExist) {
++		return nil, fmt.Errorf("storage: inspect journal WAL: %w", werr)
++	}
++	dsn := "file:" + escapeDSNPath(abs) +
++		"?mode=ro&immutable=1" +
++		"&_pragma=query_only(1)" +
++		"&_pragma=busy_timeout(5000)"
++	handle, err := sql.Open("sqlite", dsn)
++	if err != nil {
++		return nil, fmt.Errorf("storage: open read-only: %w", err)
++	}
++	handle.SetMaxOpenConns(1)
++	if err := handle.Ping(); err != nil {
++		_ = handle.Close()
++		return nil, fmt.Errorf("storage: ping read-only: %w", err)
++	}
++	return &DB{sql: handle, path: abs, clock: clock.System{}}, nil
++}
++
+ // Close releases the handle.
+ func (db *DB) Close() error {
+ 	return db.sql.Close()

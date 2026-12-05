@@ -37,6 +37,9 @@ Thumbs.db
 *.db-shm
 .vibe-execution-domain/
 /.vibe-m2-*/
+/vibe-phaseb
+/vibe-phaseb-init
+/recap.md
 
 .bench/
 

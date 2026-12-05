@@ -2,7 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -48,87 +47,97 @@ type OfflineExecution struct {
 	Runtime         verification.Runtime
 	ProtectedRoot   string
 	DependencyPaths []string
-	Authority       interface {
+	// WorkspacePath is a trusted host-only mapping for candidate reads.
+	WorkspacePath func(string) (string, error)
+	Authority     interface {
 		ValidateGuest(runtimeauthority.Guest) error
 	}
 	Guest runtimeauthority.Guest
+	Scope *OfflineScope
 }
 
-func executeOfflineTask(ctx context.Context, db *storage.DB, cfg LoopConfig, taskID string) error {
-	var scope OfflineScope
-	if err := db.QueryRowContext(ctx, `SELECT workspace,baseline FROM offline_run_scopes WHERE run_id=?`, cfg.RunID).Scan(&scope.Workspace, &scope.Baseline); err != nil {
-		return err
+func executionScope(ctx context.Context, journal LoopJournal, cfg LoopConfig) (OfflineScope, error) {
+	if cfg.Offline != nil && cfg.Offline.Scope != nil {
+		scope := *cfg.Offline.Scope
+		return scope, scope.validate()
 	}
-	if err := scope.validate(); err != nil {
-		return err
-	}
-	stored, err := db.GetTask(ctx, db, taskID)
+	scope, err := journal.OfflineScope(ctx, cfg.RunID)
 	if err != nil {
-		return err
+		return OfflineScope{}, err
 	}
-	run, err := db.GetRun(ctx, db, cfg.RunID)
+	return scope, scope.validate()
+}
+
+func executeOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig, taskID string, snap LoopSnapshot) (AttemptStart, error) {
+	var zero AttemptStart
+	scope, err := executionScope(ctx, journal, cfg)
 	if err != nil {
-		return err
+		return zero, err
 	}
+	stored, ok := snap.Task(taskID)
+	if !ok {
+		return zero, storage.ErrNotFound
+	}
+	run := snap.Run
 	if stored.PlanVersionID != run.PlanVersionID || len(stored.ExpectedFiles) == 0 {
-		return fmt.Errorf("orchestrator: missing authorized candidate scope")
+		return zero, fmt.Errorf("orchestrator: missing authorized candidate scope")
 	}
 	changes := make([]workspace.CandidateChange, 0, len(stored.ExpectedFiles))
 	for _, p := range stored.ExpectedFiles {
 		if filepath.IsAbs(p) || filepath.Clean(p) != p || p == "." || p == ".." || strings.HasPrefix(p, "../") || strings.ContainsAny(p, "*?[]\\") {
-			return fmt.Errorf("orchestrator: offline candidate requires explicit relative file paths")
+			return zero, fmt.Errorf("orchestrator: offline candidate requires explicit relative file paths")
 		}
 		changes = append(changes, workspace.CandidateChange{Path: p})
 	}
-	attemptID, n, _, _, err := beginTaskAttempt(ctx, db, TaskAttemptRequest{RunID: cfg.RunID, TaskID: taskID, MaxAttempts: cfg.MaxAttempts, CorrelationID: cfg.CorrelationID}, DefaultLeaseTTL)
+	start, err := journal.BeginTaskAttempt(ctx, TaskAttemptRequest{RunID: cfg.RunID, TaskID: taskID, MaxAttempts: cfg.MaxAttempts, CorrelationID: cfg.CorrelationID})
 	if err != nil {
-		return err
+		return zero, err
 	}
-	if attemptID == "" {
-		return fmt.Errorf("orchestrator: offline attempt budget exhausted")
+	if start.AttemptID == "" {
+		return zero, fmt.Errorf("orchestrator: offline attempt budget exhausted")
 	}
 	intentID, err := ids.New("intent")
 	if err != nil {
-		return err
+		return zero, err
 	}
 	executionWorkspace, executionBase := scope.Workspace, scope.Baseline
 	if run.Hardened {
 		executionBase = scope.Baseline
-		if head, herr := db.IntegratedHead(ctx, db, cfg.RunID); herr == nil {
+		if head, herr := journal.IntegratedHead(ctx, cfg.RunID); herr == nil {
 			executionBase = head.Commit
 		} else if !errors.Is(herr, storage.ErrNotFound) {
-			return herr
+			return zero, herr
 		}
-		intents, err := db.ExecutionIntentsForRun(ctx, cfg.RunID)
+		intents, err := journal.ExecutionIntentsForRun(ctx, cfg.RunID)
 		if err != nil {
-			return err
+			return zero, err
 		}
 		for _, pending := range intents {
 			if pending.Phase != "settled" {
-				return fmt.Errorf("orchestrator: unresolved execution effect blocks execution clone")
+				return zero, fmt.Errorf("orchestrator: unresolved execution effect blocks execution clone")
 			}
 		}
 		executionWorkspace = filepath.Join(cfg.RunDir, "execution-repo")
 		if _, statErr := os.Lstat(executionWorkspace); errors.Is(statErr, os.ErrNotExist) {
 			sourceLease, err := workspace.Acquire(scope.Workspace)
 			if err != nil {
-				return err
+				return zero, err
 			}
 			if err := workspace.VerifyCleanBaseline(ctx, sourceLease, scope.Baseline); err != nil {
 				_ = sourceLease.Release()
-				return err
+				return zero, err
 			}
 			err = workspace.CreateExecutionClone(ctx, scope.Workspace, executionWorkspace, executionBase)
 			err = errors.Join(err, sourceLease.Release())
 			if err != nil {
-				return err
+				return zero, err
 			}
 		} else if statErr != nil {
-			return statErr
+			return zero, statErr
 		} else {
 			cloneLease, err := workspace.Acquire(executionWorkspace)
 			if err != nil {
-				return err
+				return zero, err
 			}
 			err = workspace.CheckoutExecutionBase(ctx, executionWorkspace, executionBase)
 			if err == nil {
@@ -136,25 +145,31 @@ func executeOfflineTask(ctx context.Context, db *storage.DB, cfg LoopConfig, tas
 			}
 			err = errors.Join(err, cloneLease.Release())
 			if err != nil {
-				return err
+				return zero, err
 			}
 		}
 	}
-	_, result, err := cfg.Offline.Pipeline.Execute(ctx, admission.Request{IntentID: intentID, RunID: cfg.RunID, AttemptID: attemptID, Workspace: executionWorkspace, Baseline: executionBase}, cfg.Offline.Invocation, changes, attemptID)
+	_, result, err := cfg.Offline.Pipeline.Execute(ctx, admission.Request{IntentID: intentID, RunID: cfg.RunID, AttemptID: start.AttemptID, Workspace: executionWorkspace, Baseline: executionBase}, cfg.Offline.Invocation, changes, start.AttemptID)
 	if err != nil {
-		return err
+		return zero, err
 	} // Preserve running attempt and durable intent; never replay.
-	if result.IntentID != intentID || result.AttemptID != attemptID {
-		return storage.ErrIntentConflict
+	if result.IntentID != intentID || result.AttemptID != start.AttemptID {
+		return zero, storage.ErrIntentConflict
 	}
-	return finishOfflineTask(ctx, db, cfg, taskID, attemptID, n, result)
+	if err := journal.FinishOfflineTask(ctx, FinishOfflineTaskRequest{
+		RunID: cfg.RunID, TaskID: taskID, AttemptID: start.AttemptID,
+		N: start.N, Result: result, CorrelationID: cfg.CorrelationID,
+	}); err != nil {
+		return zero, err
+	}
+	return start, nil
 }
 
-func finishOfflineTask(ctx context.Context, db *storage.DB, cfg LoopConfig, taskID, attemptID string, n int, result storage.ExecutionResult) error {
+func finishOfflineTask(ctx context.Context, db *storage.DB, runID, taskID, attemptID string, n int, result storage.ExecutionResult, corrID string) error {
 	recovery.Transition(ctx, "before.bookkeeping")
 	err := db.Transact(ctx, func(ctx context.Context, c storage.Conn) error {
 		var count int
-		if err := c.QueryRowContext(ctx, `SELECT count(*) FROM execution_results r JOIN execution_intents i ON i.id=r.intent_id JOIN execution_attempt_claims a ON a.intent_id=i.id WHERE r.intent_id=? AND r.attempt_id=? AND a.attempt_id=r.attempt_id AND i.run_id=? AND i.phase='settled' AND i.outcome='completed' AND r.candidate_ref=? AND r.candidate_commit=? AND r.output_hash=? AND r.evidence=?`, result.IntentID, attemptID, cfg.RunID, result.CandidateRef, result.CandidateCommit, result.OutputHash, result.Evidence).Scan(&count); err != nil {
+		if err := c.QueryRowContext(ctx, `SELECT count(*) FROM execution_results r JOIN execution_intents i ON i.id=r.intent_id JOIN execution_attempt_claims a ON a.intent_id=i.id WHERE r.intent_id=? AND r.attempt_id=? AND a.attempt_id=r.attempt_id AND i.run_id=? AND i.phase='settled' AND i.outcome='completed' AND r.candidate_ref=? AND r.candidate_commit=? AND r.output_hash=? AND r.evidence=?`, result.IntentID, attemptID, runID, result.CandidateRef, result.CandidateCommit, result.OutputHash, result.Evidence).Scan(&count); err != nil {
 			return err
 		}
 		if count != 1 {
@@ -168,7 +183,7 @@ func finishOfflineTask(ctx context.Context, db *storage.DB, cfg LoopConfig, task
 		if err != nil {
 			return err
 		}
-		if task.RunID != cfg.RunID || att.ID != attemptID || att.Status != "running" || task.Status != string(TaskRunning) {
+		if task.RunID != runID || att.ID != attemptID || att.Status != "running" || task.Status != string(TaskRunning) {
 			return storage.ErrIntentConflict
 		}
 		if err := TransitionTask(TaskRunning, TaskVerifying); err != nil {
@@ -184,7 +199,7 @@ func finishOfflineTask(ctx context.Context, db *storage.DB, cfg LoopConfig, task
 		if err := db.UpdateTaskStatus(ctx, c, taskID, string(TaskVerifying), n); err != nil {
 			return err
 		}
-		return db.AppendEvent(ctx, c, cfg.RunID, taskID, EventTaskVerifying, ActorOrchestrator, `{"execution_only":true}`, cfg.CorrelationID)
+		return db.AppendEvent(ctx, c, runID, taskID, EventTaskVerifying, ActorOrchestrator, `{"execution_only":true}`, corrID)
 	})
 	if err == nil {
 		recovery.Transition(ctx, "after.bookkeeping")
@@ -200,27 +215,24 @@ func stopOfflineReview(out *LoopResult) (bool, error) {
 
 // recoverOfflineTask never launches: the durable claim selects the existing
 // intent and the pipeline revalidates external artifacts before bookkeeping.
-func recoverOfflineTask(ctx context.Context, db *storage.DB, cfg LoopConfig, task storage.Task) error {
-	att, err := db.GetAttempt(ctx, db, task.ID, task.AttemptCount)
+func recoverOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig, task storage.Task) error {
+	att, err := journal.Attempt(ctx, task.ID, task.AttemptCount)
 	if err != nil {
 		return err
 	}
-	var intentID string
-	if err := db.QueryRowContext(ctx, `SELECT intent_id FROM execution_attempt_claims WHERE attempt_id=? AND run_id=?`, att.ID, cfg.RunID).Scan(&intentID); err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
+	intentID, found, err := journal.AttemptClaim(ctx, cfg.RunID, att.ID)
+	if err != nil {
+		return err
+	}
+	if !found {
 		aborter, ok := cfg.Offline.Pipeline.(interface {
 			AbortUnclaimed(context.Context, string, string, string, string) (string, error)
 		})
 		if !ok {
-			return fmt.Errorf("offline recovery: attempt has no recoverable durable claim: %w", err)
+			return fmt.Errorf("offline recovery: attempt has no recoverable durable claim: %w", storage.ErrNotFound)
 		}
-		var scope OfflineScope
-		if err := db.QueryRowContext(ctx, `SELECT workspace,baseline FROM offline_run_scopes WHERE run_id=?`, cfg.RunID).Scan(&scope.Workspace, &scope.Baseline); err != nil {
-			return err
-		}
-		if err := scope.validate(); err != nil {
+		scope, err := executionScope(ctx, journal, cfg)
+		if err != nil {
 			return err
 		}
 		intentID, err = aborter.AbortUnclaimed(ctx, cfg.RunID, scope.Workspace, scope.Baseline, att.ID)
@@ -230,7 +242,10 @@ func recoverOfflineTask(ctx context.Context, db *storage.DB, cfg LoopConfig, tas
 	}
 	result, err := cfg.Offline.Pipeline.RecoverResult(ctx, intentID, att.ID)
 	if errors.Is(err, recovery.ErrExecutionAborted) {
-		return finishOfflineAbort(ctx, db, cfg, task, att, intentID)
+		return journal.FinishOfflineAbort(ctx, FinishOfflineAbortRequest{
+			RunID: cfg.RunID, Task: task, Attempt: att, IntentID: intentID,
+			CorrelationID: cfg.CorrelationID,
+		})
 	}
 	if err != nil {
 		return err
@@ -241,13 +256,16 @@ func recoverOfflineTask(ctx context.Context, db *storage.DB, cfg LoopConfig, tas
 	if task.Status == string(TaskVerifying) && att.Status == "succeeded" {
 		return nil
 	}
-	return finishOfflineTask(ctx, db, cfg, task.ID, att.ID, task.AttemptCount, result)
+	return journal.FinishOfflineTask(ctx, FinishOfflineTaskRequest{
+		RunID: cfg.RunID, TaskID: task.ID, AttemptID: att.ID,
+		N: task.AttemptCount, Result: result, CorrelationID: cfg.CorrelationID,
+	})
 }
 
-func finishOfflineAbort(ctx context.Context, db *storage.DB, cfg LoopConfig, task storage.Task, att storage.Attempt, intentID string) error {
+func finishOfflineAbort(ctx context.Context, db *storage.DB, runID string, task storage.Task, att storage.Attempt, intentID, corrID string) error {
 	return db.Transact(ctx, func(ctx context.Context, c storage.Conn) error {
 		var count int
-		if err := c.QueryRowContext(ctx, `SELECT count(*) FROM execution_intents i JOIN execution_attempt_claims a ON a.intent_id=i.id WHERE i.id=? AND i.run_id=? AND i.phase='settled' AND i.outcome='aborted' AND a.attempt_id=? AND i.evidence<>''`, intentID, cfg.RunID, att.ID).Scan(&count); err != nil {
+		if err := c.QueryRowContext(ctx, `SELECT count(*) FROM execution_intents i JOIN execution_attempt_claims a ON a.intent_id=i.id WHERE i.id=? AND i.run_id=? AND i.phase='settled' AND i.outcome='aborted' AND a.attempt_id=? AND i.evidence<>''`, intentID, runID, att.ID).Scan(&count); err != nil {
 			return err
 		}
 		if count != 1 {
@@ -275,6 +293,6 @@ func finishOfflineAbort(ctx context.Context, db *storage.DB, cfg LoopConfig, tas
 		if err := db.UpdateTaskStatus(ctx, c, task.ID, string(TaskBlocked), task.AttemptCount); err != nil {
 			return err
 		}
-		return db.AppendEvent(ctx, c, cfg.RunID, task.ID, EventTaskBlocked, ActorOrchestrator, `{"reason":"offline execution aborted with preservation evidence"}`, cfg.CorrelationID)
+		return db.AppendEvent(ctx, c, runID, task.ID, EventTaskBlocked, ActorOrchestrator, `{"reason":"offline execution aborted with preservation evidence"}`, corrID)
 	})
 }

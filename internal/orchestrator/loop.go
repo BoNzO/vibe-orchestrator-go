@@ -68,7 +68,17 @@ const DefaultLoopIterations = 1000
 // attempt it, review it, and repeat. Bounded rework retries implicitly;
 // blocked tasks block the run; replan verdicts trigger a versioned
 // replan; approvals pause the loop for a human decision.
+//
+// Loop is the compatibility entry point: it wires the existing *storage.DB
+// through the local journal and delegates to LoopWithJournal.
 func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfig) (LoopResult, error) {
+	return LoopWithJournal(ctx, db, NewLocalLoopJournal(db), runner, cfg)
+}
+
+// LoopWithJournal is the scheduler boundary. All state reads and composite
+// mutations used by scheduling go through journal; db remains the execution
+// backend for the existing online attempt and replan pipelines.
+func LoopWithJournal(ctx context.Context, db *storage.DB, journal LoopJournal, runner AgentRunner, cfg LoopConfig) (LoopResult, error) {
 	var out LoopResult
 	if cfg.RunID == "" {
 		return out, fmt.Errorf("orchestrator: run id is required")
@@ -96,7 +106,6 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 	if owner == "" {
 		owner = EngineOwner
 	}
-	limits := Limits{MaxReplans: cfg.MaxReplans, MaxWallSeconds: cfg.MaxWallSeconds, MaxAttempts: runAttemptCap(ctx, db, cfg)}
 	log := loggerOrDiscard(cfg.Log).WithCorrelation(cfg.CorrelationID)
 
 	// One engine per run: a second `vibe run` on the same run could
@@ -109,13 +118,16 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 	}
 	defer unlock()
 
-	run, err := db.GetRun(ctx, db, cfg.RunID)
+	snap, err := journal.LoadSnapshot(ctx, cfg.RunID)
 	if err != nil {
 		return out, err
 	}
+	limits := Limits{MaxReplans: cfg.MaxReplans, MaxWallSeconds: cfg.MaxWallSeconds, MaxAttempts: runAttemptCap(cfg, snap)}
+
+	run := snap.Run
 	switch RunStatus(run.Status) {
 	case RunReady:
-		if err := StartRun(ctx, db, cfg.RunID, limits, owner, ActorOrchestrator, cfg.CorrelationID); err != nil {
+		if err := journal.StartRun(ctx, cfg.RunID, limits, owner, ActorOrchestrator, cfg.CorrelationID); err != nil {
 			return out, err
 		}
 	case RunRunning:
@@ -133,7 +145,7 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 		// A crash between verification and completion leaves a
 		// verifying run behind: re-attempt the final gate instead of
 		// stranding it, since resume refuses verifying runs.
-		if _, err := completeRun(ctx, db, cfg, &out); err != nil {
+		if _, err := completeRun(ctx, journal, cfg, run.Hardened, &out); err != nil {
 			return out, err
 		}
 		return out, nil
@@ -146,7 +158,7 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
-		stop, err := loopStep(ctx, db, runner, cfg, log, &out)
+		stop, err := loopStep(ctx, db, journal, runner, cfg, log, &out)
 		if err != nil {
 			return out, err
 		}
@@ -161,24 +173,24 @@ func Loop(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfi
 // plan size: every task may burn its own per-task allowance. Zero tasks
 // still allow one attempt so the cap never blocks a run by itself;
 // replanned runs keep the cap decided at start.
-func runAttemptCap(ctx context.Context, db *storage.DB, cfg LoopConfig) int {
+func runAttemptCap(cfg LoopConfig, snap LoopSnapshot) int {
 	if cfg.MaxAttempts < 1 {
 		return 0
 	}
-	plan, _, _, err := LatestPlan(ctx, db, cfg.RunID)
-	if err != nil || len(plan.Tasks) == 0 {
+	if !snap.HasPlan || len(snap.Plan.Tasks) == 0 {
 		return cfg.MaxAttempts
 	}
-	return cfg.MaxAttempts * len(plan.Tasks)
+	return cfg.MaxAttempts * len(snap.Plan.Tasks)
 }
 
 // loopStep executes one scheduling step. It reports whether the run
 // reached a resting state (completed, blocked, or awaiting a human).
-func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfig, log *logging.Logger, out *LoopResult) (bool, error) {
-	run, err := db.GetRun(ctx, db, cfg.RunID)
+func loopStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner AgentRunner, cfg LoopConfig, log *logging.Logger, out *LoopResult) (bool, error) {
+	snap, err := journal.LoadSnapshot(ctx, cfg.RunID)
 	if err != nil {
 		return false, err
 	}
+	run := snap.Run
 	switch RunStatus(run.Status) {
 	case RunPaused, RunAwaitingHuman:
 		out.RunStatus = run.Status
@@ -193,18 +205,11 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 		return true, nil
 	}
 
-	plan, _, _, err := LatestPlan(ctx, db, cfg.RunID)
-	if err != nil {
-		return false, err
-	}
-	tasks, err := db.ListTasks(ctx, db, cfg.RunID)
-	if err != nil {
-		return false, err
-	}
+	plan, tasks := snap.Plan, snap.Tasks
 	if cfg.Offline != nil {
 		for _, task := range tasks {
 			if task.PlanVersionID == run.PlanVersionID && task.Status == string(TaskRunning) {
-				if err := recoverOfflineTask(ctx, db, cfg, task); err != nil {
+				if err := recoverOfflineTask(ctx, journal, cfg, task); err != nil {
 					return false, err
 				}
 				return stopOfflineReview(out)
@@ -219,10 +224,7 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 	if err != nil {
 		return false, err
 	}
-	deps, err := db.TaskDependencies(ctx, db, cfg.RunID)
-	if err != nil {
-		return false, err
-	}
+	deps := snap.Dependencies
 	satisfied := map[string]bool{}
 	for id, st := range statuses {
 		satisfied[id] = st == TaskApproved || st == TaskSkipped
@@ -236,47 +238,44 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 			if t.PlanVersionID != run.PlanVersionID || TaskStatus(t.Status) != TaskVerifying {
 				continue
 			}
-			n, err := db.CountAttempts(ctx, db, t.ID)
+			n, err := journal.CountAttempts(ctx, t.ID)
 			if err != nil {
 				return false, err
 			}
 			if n == 0 {
-				return stopBlocked(ctx, db, cfg, "task "+t.ID+" verifying without attempts", out)
+				return stopBlocked(ctx, journal, cfg, "task "+t.ID+" verifying without attempts", out)
 			}
-			att, err := db.GetAttempt(ctx, db, t.ID, n)
+			att, err := journal.Attempt(ctx, t.ID, n)
 			if err != nil {
 				return false, err
 			}
 			if att.Status != "succeeded" {
-				return stopBlocked(ctx, db, cfg, "task "+t.ID+" verifying with "+att.Status+" attempt", out)
+				return stopBlocked(ctx, journal, cfg, "task "+t.ID+" verifying with "+att.Status+" attempt", out)
 			}
 			if cfg.Offline != nil {
-				if err := recoverOfflineTask(ctx, db, cfg, t); err != nil {
+				if err := recoverOfflineTask(ctx, journal, cfg, t); err != nil {
 					return false, err
 				}
-				return offlineSchedulerReview(ctx, db, runner, cfg, t.ID, att.ID, out)
+				return offlineSchedulerReview(ctx, db, journal, runner, cfg, run.Hardened, t.ID, att.ID, out)
 			}
-			return reviewStep(ctx, db, runner, cfg, t.ID, att.ID, out)
+			return reviewStep(ctx, db, journal, runner, cfg, t.ID, att.ID, out)
 		}
 	}
 	eligible := Eligible(nodes, deps, satisfied)
 	if len(eligible) == 0 {
 		if cfg.Offline != nil {
-			if run, err := db.GetRun(ctx, db, cfg.RunID); err == nil && run.Hardened {
-				return finishOrBlock(ctx, db, cfg, out)
+			if run.Hardened {
+				return finishOrBlock(ctx, journal, cfg, run.Hardened, out)
 			}
 			return stopOfflineReview(out)
 		}
-		return finishOrBlock(ctx, db, cfg, out)
+		return finishOrBlock(ctx, journal, cfg, run.Hardened, out)
 	}
 	// A task waiting for a skip decision must not start: the engine would
 	// invalidate the human decision by running the work anyway. If that
 	// leaves nothing to schedule, park the run for the decision instead
 	// of blocking it or looping.
-	pending, err := db.ListApprovals(ctx, db, cfg.RunID)
-	if err != nil {
-		return false, err
-	}
+	pending := snap.Approvals
 	skipPending := map[string]bool{}
 	var expiredSkips []string
 	for _, a := range pending {
@@ -287,7 +286,7 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 		// applySkipTask both refuse it), so treating it as pending parks
 		// the run forever. Expire it and stop for an explicit human
 		// decision instead; a fresh request is one command away.
-		if skipApprovalExpired(db, a) {
+		if skipApprovalExpired(snap.Clock, a) {
 			expiredSkips = append(expiredSkips, a.ID)
 			continue
 		}
@@ -295,11 +294,11 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 	}
 	if len(expiredSkips) > 0 {
 		for _, id := range expiredSkips {
-			if err := db.ExpireApproval(ctx, db, id, ActorOrchestrator, "expired before a decision"); err != nil {
+			if err := journal.ExpireApproval(ctx, id, ActorOrchestrator, "expired before a decision"); err != nil {
 				return false, err
 			}
 		}
-		return stopBlocked(ctx, db, cfg, "skip approval expired", out)
+		return stopBlocked(ctx, journal, cfg, "skip approval expired", out)
 	}
 	if len(skipPending) > 0 {
 		runnable := eligible[:0]
@@ -322,41 +321,23 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 	// Budgets gate new work, not completion bookkeeping: a run whose
 	// tasks are all done must still be able to verify and complete,
 	// even at the budget limit.
-	if err := CheckRunBudget(ctx, db, cfg.RunID); err != nil {
-		blockRunReason(ctx, db, cfg.RunID, "budget exhausted: "+logging.Redact(err.Error()), cfg.CorrelationID)
+	if err := journal.CheckRunBudget(ctx, cfg.RunID); err != nil {
+		blockRun(ctx, journal, cfg.RunID, "budget exhausted: "+logging.Redact(err.Error()), cfg.CorrelationID)
 		out.RunStatus = string(RunBlocked)
 		out.Reason = "budget exhausted"
 		return true, nil
 	}
 	next := eligible[0]
-	stored, err := db.GetTask(ctx, db, next.ID)
-	if err != nil {
+	if err := journal.MarkTaskReady(ctx, next.ID, ActorOrchestrator, cfg.CorrelationID); err != nil {
 		return false, err
-	}
-	switch TaskStatus(stored.Status) {
-	case TaskPending:
-		if err := ApplyTaskTransition(ctx, db, next.ID, TaskReady,
-			stored.AttemptCount, ActorOrchestrator, EventTaskReady, `{}`, cfg.CorrelationID); err != nil {
-			return false, err
-		}
-	case TaskReady, TaskRework:
-	default:
-		return false, fmt.Errorf("orchestrator: task %s is %s, scheduler error", next.ID, stored.Status)
 	}
 
 	if cfg.Offline != nil {
-		if err := executeOfflineTask(ctx, db, cfg, next.ID); err != nil {
-			return false, err
-		}
-		current, err := db.GetTask(ctx, db, next.ID)
+		start, err := executeOfflineTask(ctx, journal, cfg, next.ID, snap)
 		if err != nil {
 			return false, err
 		}
-		att, err := db.GetAttempt(ctx, db, next.ID, current.AttemptCount)
-		if err != nil {
-			return false, err
-		}
-		return offlineSchedulerReview(ctx, db, runner, cfg, next.ID, att.ID, out)
+		return offlineSchedulerReview(ctx, db, journal, runner, cfg, run.Hardened, next.ID, start.AttemptID, out)
 	}
 	attempt, err := ExecuteTaskAttempt(ctx, db, runner, TaskAttemptRequest{
 		RunID: cfg.RunID, TaskID: next.ID, RunDir: cfg.RunDir,
@@ -384,20 +365,20 @@ func loopStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopC
 	}
 	switch attempt.TaskStatus {
 	case TaskVerifying:
-		return reviewStep(ctx, db, runner, cfg, next.ID, attempt.AttemptID, out)
+		return reviewStep(ctx, db, journal, runner, cfg, next.ID, attempt.AttemptID, out)
 	case TaskRework:
 		log.Info("task rework", map[string]any{"run": cfg.RunID, "task": next.ID})
 		return false, nil
 	case TaskBlocked:
-		return stopBlocked(ctx, db, cfg, "task "+next.ID+" blocked", out)
+		return stopBlocked(ctx, journal, cfg, "task "+next.ID+" blocked", out)
 	default:
 		return false, fmt.Errorf("orchestrator: unexpected attempt outcome %s for task %s", attempt.TaskStatus, next.ID)
 	}
 }
 
 // reviewStep runs R/X on a verifying attempt and applies the verdict.
-func reviewStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfig, taskID, attemptID string, out *LoopResult) (bool, error) {
-	rev, err := RunTaskReviews(ctx, db, runner, ReviewRequest{
+func reviewStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner AgentRunner, cfg LoopConfig, taskID, attemptID string, out *LoopResult) (bool, error) {
+	rev, err := journal.Review(ctx, runner, ReviewRequest{
 		RunID: cfg.RunID, TaskID: taskID, AttemptID: attemptID,
 		RunDir: cfg.RunDir, WorkspaceRoot: cfg.WorkspaceRoot, WorkDir: cfg.WorkDir,
 		ReviewerAgent: cfg.ReviewerAgent, ReviewerModel: cfg.ReviewerModel,
@@ -416,9 +397,9 @@ func reviewStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg Loo
 	case ReviewActionRework:
 		return false, nil
 	case ReviewActionReplan:
-		return replanStep(ctx, db, runner, cfg, out)
+		return replanStep(ctx, db, journal, runner, cfg, out)
 	case ReviewActionBlocked:
-		return stopBlocked(ctx, db, cfg, "task "+taskID+" blocked: "+rev.Reason, out)
+		return stopBlocked(ctx, journal, cfg, "task "+taskID+" blocked: "+rev.Reason, out)
 	default:
 		return false, fmt.Errorf("orchestrator: unknown review action %q", rev.Action)
 	}
@@ -426,10 +407,10 @@ func reviewStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg Loo
 
 // replanStep triggers a versioned replan after an X REPLAN verdict. The
 // pipeline always requires approval, so the loop stops for a human.
-func replanStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfig, out *LoopResult) (bool, error) {
+func replanStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner AgentRunner, cfg LoopConfig, out *LoopResult) (bool, error) {
 	raw, err := os.ReadFile(filepath.Join(cfg.RunDir, "prd.md"))
 	if err != nil {
-		blockRunReason(ctx, db, cfg.RunID, "replan without PRD snapshot: "+logging.Redact(err.Error()), cfg.CorrelationID)
+		blockRun(ctx, journal, cfg.RunID, "replan without PRD snapshot: "+logging.Redact(err.Error()), cfg.CorrelationID)
 		out.RunStatus = string(RunBlocked)
 		out.Reason = "replan without PRD snapshot"
 		return true, nil
@@ -454,33 +435,30 @@ func replanStep(ctx context.Context, db *storage.DB, runner AgentRunner, cfg Loo
 
 // finishOrBlock completes a run with no eligible tasks left, or blocks
 // it when open work remains but nothing can proceed.
-func finishOrBlock(ctx context.Context, db *storage.DB, cfg LoopConfig, out *LoopResult) (bool, error) {
-	if err := ApplyRunVerifying(ctx, db, cfg.RunID, ActorOrchestrator, cfg.CorrelationID); err != nil {
-		blockRunReason(ctx, db, cfg.RunID, "no eligible tasks: "+logging.Redact(err.Error()), cfg.CorrelationID)
+func finishOrBlock(ctx context.Context, journal LoopJournal, cfg LoopConfig, hardened bool, out *LoopResult) (bool, error) {
+	if err := journal.ApplyRunVerifying(ctx, cfg.RunID, ActorOrchestrator, cfg.CorrelationID); err != nil {
+		blockRun(ctx, journal, cfg.RunID, "no eligible tasks: "+logging.Redact(err.Error()), cfg.CorrelationID)
 		out.RunStatus = string(RunBlocked)
 		out.Reason = "no eligible tasks"
 		return true, nil
 	}
-	return completeRun(ctx, db, cfg, out)
+	return completeRun(ctx, journal, cfg, hardened, out)
 }
 
 // completeRun runs the final gate on a verified run and completes it.
 // Used both after ApplyRunVerifying and when the loop resumes a run
 // that crashed between verification and completion.
-func completeRun(ctx context.Context, db *storage.DB, cfg LoopConfig, out *LoopResult) (bool, error) {
-	if run, err := db.GetRun(ctx, db, cfg.RunID); err == nil && run.Hardened {
-		if err := verifyHardenedRunScope(ctx, db, cfg); err != nil {
-			blockRunReason(ctx, db, cfg.RunID, "final verification failed: "+logging.Redact(err.Error()), cfg.CorrelationID)
+func completeRun(ctx context.Context, journal LoopJournal, cfg LoopConfig, hardened bool, out *LoopResult) (bool, error) {
+	if hardened {
+		if err := journal.VerifyRun(ctx, cfg); err != nil {
+			blockRun(ctx, journal, cfg.RunID, "final verification failed: "+logging.Redact(err.Error()), cfg.CorrelationID)
 			out.RunStatus = string(RunBlocked)
 			out.Reason = "final verification failed"
 			return true, nil
 		}
 	}
-	if err := ApplyRunCompletion(ctx, db, cfg.RunID, FinalGate{
-		Command: cfg.GateCommand, WorkDir: cfg.WorkDir,
-		Timeout: cfg.TimeoutGate, Env: cfg.Env,
-	}, ActorOrchestrator, cfg.CorrelationID); err != nil {
-		blockRunReason(ctx, db, cfg.RunID, "completion failed: "+logging.Redact(err.Error()), cfg.CorrelationID)
+	if err := journal.CompleteRun(ctx, cfg, ActorOrchestrator, cfg.CorrelationID); err != nil {
+		blockRun(ctx, journal, cfg.RunID, "completion failed: "+logging.Redact(err.Error()), cfg.CorrelationID)
 		out.RunStatus = string(RunBlocked)
 		out.Reason = "completion failed"
 		return true, nil
@@ -493,18 +471,17 @@ func completeRun(ctx context.Context, db *storage.DB, cfg LoopConfig, out *LoopR
 
 // stopBlocked parks a run whose task dead-ended. Recovery is explicit:
 // a human inspects, then resumes, replans or skips.
-func stopBlocked(ctx context.Context, db *storage.DB, cfg LoopConfig, reason string, out *LoopResult) (bool, error) {
-	blockRunReason(ctx, db, cfg.RunID, reason, cfg.CorrelationID)
+func stopBlocked(ctx context.Context, journal LoopJournal, cfg LoopConfig, reason string, out *LoopResult) (bool, error) {
+	blockRun(ctx, journal, cfg.RunID, reason, cfg.CorrelationID)
 	out.RunStatus = string(RunBlocked)
 	out.Reason = reason
 	return true, nil
 }
 
-// blockRunReason moves a running run to blocked with a redacted reason.
+// blockRun moves a running run to blocked with a redacted reason.
 // Failures here are reported, never silent: the loop stops either way.
-func blockRunReason(ctx context.Context, db *storage.DB, runID, reason, corrID string) {
-	if err := ApplyRunTransition(ctx, db, runID, RunBlocked, "", "", ActorOrchestrator,
-		EventRunBlocked, `{"reason":"`+jsonEscape(reason)+`"}`, corrID); err != nil {
+func blockRun(ctx context.Context, journal LoopJournal, runID, reason, corrID string) {
+	if err := journal.BlockRun(ctx, runID, reason, corrID); err != nil {
 		log := loggerOrDiscard(nil).WithCorrelation(corrID)
 		log.Error("loop block failed", map[string]any{"run": runID, "block_error": err.Error()})
 	}
@@ -513,7 +490,7 @@ func blockRunReason(ctx context.Context, db *storage.DB, runID, reason, corrID s
 // skipApprovalExpired reports whether a pending skip decision can no
 // longer be taken. An unreadable expiry is corrupt state: treat it as
 // expired so the run stops loudly instead of parking forever.
-func skipApprovalExpired(db *storage.DB, a storage.Approval) bool {
+func skipApprovalExpired(now time.Time, a storage.Approval) bool {
 	if a.ExpiresAt == "" {
 		return false
 	}
@@ -521,5 +498,5 @@ func skipApprovalExpired(db *storage.DB, a storage.Approval) bool {
 	if err != nil {
 		return true
 	}
-	return !db.Now().Before(expires)
+	return !now.Before(expires)
 }

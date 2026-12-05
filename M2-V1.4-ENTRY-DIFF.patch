@@ -1,0 +1,271 @@
+--- a/internal/cli/offline.go
++++ b/internal/cli/offline.go
+@@ -24,6 +24,7 @@
+ 
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/gateway"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/phaseb"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/offline"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
+@@ -53,6 +54,10 @@
+ 	action := args[0]
+ 	fs := flag.NewFlagSet("offline "+action, flag.ContinueOnError)
+ 	fs.SetOutput(io.Discard)
++	var authorityStdio bool
++	var authorityConfig string
++	fs.BoolVar(&authorityStdio, "authority-stdio", false, "run the guest controller over exclusive stdin/stdout authority transport")
++	fs.StringVar(&authorityConfig, "authority-config", "", "private guest configuration with logical journal_ref")
+ 	var dbPath, control, stages, records, proofs, connection, podman, imageID string
+ 	var mockProviderURL, relayBinary, relayHash string
+ 	var realProvider bool
+@@ -96,6 +101,18 @@
+ 	if err := fs.Parse(args[1:]); err != nil || len(fs.Args()) != 0 {
+ 		return c.fail("offline: invalid arguments")
+ 	}
++	if authorityStdio || authorityConfig != "" {
++		valid := authorityStdio && authorityConfig != "" && action == "run-plan"
++		fs.Visit(func(f *flag.Flag) {
++			if f.Name != "authority-stdio" && f.Name != "authority-config" {
++				valid = false
++			}
++		})
++		if !valid {
++			return c.fail("offline: authority mode requires run-plan, --authority-stdio and --authority-config exclusively")
++		}
++		return phaseb.GuestMain(authorityConfig, os.Stdin, c.out, c.err)
++	}
+ 	if action == "contain" {
+ 		root, rootErr := c.executionDomainRoot()
+ 		if rootErr != nil {
+--- a/internal/cli/cli.go
++++ b/internal/cli/cli.go
+@@ -163,6 +163,7 @@
+   prd convert --prd F [--out F]   rewrite an unoptimized PRD into the platform format
+   run     --run ID     drive the serial loop to completion
+   offline run-plan      schedule an owner-approved deterministic plan in the isolated M1 pipeline
++    --authority-stdio --authority-config F  run the remote-journal guest controller
+   offline execute       retired: use the authorized run-plan/resume lifecycle
+   offline resume        recover an authorized offline run without overriding scope or invocation
+   offline recover-result   verify a settled offline attempt after controller restart
+--- /dev/null
++++ b/internal/cli/authority_entry_internal_test.go
+@@ -0,0 +1,32 @@
++//nolint:testpackage // command entry regression
++package cli
++
++import (
++	"bytes"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func TestAuthorityStdioRoutesToGuest(t *testing.T) {
++	var out, stderr bytes.Buffer
++	missing := filepath.Join(t.TempDir(), "guest.json")
++	code := Run([]string{"offline", "run-plan", "--authority-stdio", "--authority-config", missing}, &out, &stderr)
++	if code == 0 || !strings.Contains(stderr.String(), missing) || out.Len() != 0 {
++		t.Fatalf("guest route not reached: %d %q %q", code, out.String(), stderr.String())
++	}
++}
++
++func TestAuthorityStdioRejectsMixedLocalOptions(t *testing.T) {
++	for _, args := range [][]string{
++		{"run-plan", "--authority-stdio"},
++		{"run-plan", "--authority-config", "missing"},
++		{"execute", "--authority-stdio", "--authority-config", "missing"},
++		{"run-plan", "--authority-stdio", "--authority-config", "missing", "--db", "local.db"},
++	} {
++		var out, stderr bytes.Buffer
++		if code := Run(append([]string{"offline"}, args...), &out, &stderr); code == 0 || !strings.Contains(stderr.String(), "exclusively") || out.Len() != 0 {
++			t.Fatalf("mixed mode accepted: %v", args)
++		}
++	}
++}
+--- a/internal/phaseb/phaseb.go
++++ b/internal/phaseb/phaseb.go
+@@ -39,6 +39,7 @@
+ 
+ // Config is a private experimental fixture configuration.
+ type Config struct {
++	JournalRef        string                `json:"journal_ref,omitempty"`
+ 	Root              string                `json:"root"`
+ 	RunID             string                `json:"run_id"`
+ 	Source            string                `json:"source"`
+--- a/internal/phaseb/guest.go
++++ b/internal/phaseb/guest.go
+@@ -142,6 +142,10 @@
+ 		fmt.Fprintln(stderr, err)
+ 		return 1
+ 	}
++	if cfg.JournalRef == "" {
++		fmt.Fprintln(stderr, "phaseb guest: journal_ref is required")
++		return 1
++	}
+ 	if cfg.Root == "" || cfg.Control == "" || cfg.Records == "" || cfg.Proofs == "" {
+ 		fmt.Fprintln(stderr, "phaseb guest: incomplete pipeline configuration")
+ 		return 1
+@@ -156,7 +160,7 @@
+ 	}
+ 	defer func() { _ = client.Close() }()
+ 	guest := runtimeauthority.Guest{
+-		DomainRoot: cfg.Root, Journal: filepath.Join(cfg.Root, "state.db"),
++		DomainRoot: cfg.Root, JournalRef: cfg.JournalRef,
+ 		VMName: cfg.VMName, MachineID: cfg.MachineID, InstanceID: cfg.InstanceID,
+ 		Epoch: cfg.Epoch, Token: cfg.GuestToken,
+ 	}
+--- a/internal/phaseb/guest_test.go
++++ b/internal/phaseb/guest_test.go
+@@ -2,7 +2,9 @@
+ package phaseb
+ 
+ import (
++	"bytes"
+ 	"context"
++	"encoding/json"
+ 	"errors"
+ 	"io"
+ 	"net"
+@@ -185,3 +187,48 @@
+ 		t.Fatal("empty authority composition accepted")
+ 	}
+ }
++
++func TestGuestEntryRequiresLogicalJournal(t *testing.T) {
++	cfg, _ := fixture(t)
++	path := filepath.Join(t.TempDir(), "guest.json")
++	raw, err := json.Marshal(cfg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(path, raw, 0600); err != nil {
++		t.Fatal(err)
++	}
++	var out, stderr bytes.Buffer
++	if code := GuestMain(path, strings.NewReader(""), &out, &stderr); code == 0 {
++		t.Fatal("missing journal ref accepted")
++	}
++	if out.Len() != 0 || !strings.Contains(stderr.String(), "journal_ref") {
++		t.Fatal("missing journal_ref was not rejected before transport")
++	}
++}
++
++func TestGuestEntrySendsOnlyLogicalJournal(t *testing.T) {
++	cfg, _ := fixture(t)
++	cfg.JournalRef = "journal-test"
++	path := filepath.Join(t.TempDir(), "guest.json")
++	raw, err := json.Marshal(cfg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(path, raw, 0600); err != nil {
++		t.Fatal(err)
++	}
++	var out, stderr bytes.Buffer
++	if code := GuestMain(path, strings.NewReader(""), &out, &stderr); code == 0 {
++		t.Fatal("closed authority accepted")
++	}
++	var request struct {
++		Guest runtimeauthority.Guest `json:"guest"`
++	}
++	if err := json.Unmarshal(out.Bytes(), &request); err != nil {
++		t.Fatal("missing authority request")
++	}
++	if request.Guest.Journal != "" || request.Guest.JournalRef != cfg.JournalRef {
++		t.Fatal("guest sent physical or incorrect journal binding")
++	}
++}
+--- a/tests/phasebinit/init_test.go
++++ b/tests/phasebinit/init_test.go
+@@ -70,7 +70,7 @@
+ 	if err := os.WriteFile(filepath.Join(abs, "review.schema.json"), schema, 0o600); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	cfg := phaseb.Config{Root: abs, RunID: runID, Source: filepath.Join(abs, "source"), Control: filepath.Join(abs, "control"), Stages: filepath.Join(abs, "stages"), Records: filepath.Join(abs, "records"), Proofs: filepath.Join(abs, "proofs"), Protected: filepath.Join(abs, "protected"), DependencyPaths: []string{"go.mod"}, Podman: podman, Machine: vm, RemoteController: "/usr/local/bin/vibe-phaseb", DeveloperImage: dev, VerifierImage: ver, RelayBinary: relay, RelayHash: relayHash, SyntheticUpstream: "http://127.0.0.1:9", Authority: filepath.Join(abs, "authority.json"), Continuity: cont, VMName: vm, MachineID: vm, InstanceID: "phaseb-instance", Epoch: rec.Epoch, GuestToken: token, ReviewSchema: filepath.Join(abs, "review.schema.json"), GateCommand: []string{"./scripts/check"}, Baseline: strings.TrimSpace(string(head)), PRD: "# PRD\nFR-01: fixture\n", Plan: plan, Criteria: verification.Criteria{Requirements: []verification.Criterion{{ID: "C1", Text: "A", Mandatory: true}, {ID: "C2", Text: "B", Mandatory: true}}}, Policy: verification.Policy{Checks: []verification.Check{{ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask}, {ID: "trusted-final", Command: []string{"trusted-final"}, Mandatory: true, Covers: []string{"C2"}, Scope: verification.ScopeRun}}, ProtectedPaths: []string{"scripts/check"}}, Agent: "build", Model: "vibe-fixture/synthetic", Message: "implement A and B"}
++	cfg := phaseb.Config{Root: abs, RunID: runID, Source: filepath.Join(abs, "source"), Control: filepath.Join(abs, "control"), Stages: filepath.Join(abs, "stages"), Records: filepath.Join(abs, "records"), Proofs: filepath.Join(abs, "proofs"), Protected: filepath.Join(abs, "protected"), DependencyPaths: []string{"go.mod"}, Podman: podman, Machine: vm, RemoteController: "/usr/local/bin/vibe-phaseb", DeveloperImage: dev, VerifierImage: ver, RelayBinary: relay, RelayHash: relayHash, SyntheticUpstream: "http://127.0.0.1:9", Authority: filepath.Join(abs, "authority.json"), Continuity: cont, VMName: vm, MachineID: vm, InstanceID: "phaseb-instance", Epoch: rec.Epoch, JournalRef: rec.JournalRef, GuestToken: token, ReviewSchema: filepath.Join(abs, "review.schema.json"), GateCommand: []string{"./scripts/check"}, Baseline: strings.TrimSpace(string(head)), PRD: "# PRD\nFR-01: fixture\n", Plan: plan, Criteria: verification.Criteria{Requirements: []verification.Criterion{{ID: "C1", Text: "A", Mandatory: true}, {ID: "C2", Text: "B", Mandatory: true}}}, Policy: verification.Policy{Checks: []verification.Check{{ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask}, {ID: "trusted-final", Command: []string{"trusted-final"}, Mandatory: true, Covers: []string{"C2"}, Scope: verification.ScopeRun}}, ProtectedPaths: []string{"scripts/check"}}, Agent: "build", Model: "vibe-fixture/synthetic", Message: "implement A and B"}
+ 	raw, err := json.MarshalIndent(cfg, "", "  ")
+ 	if err != nil {
+ 		t.Fatal(err)
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@
+ Opinionated defaults: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
+ hermetic tests, bilingual docs (EN/IT).
+ 
+-[Italiano](README.it.md) · Last updated: 2026-12-01
++[Italiano](README.it.md) · Last updated: 2026-12-03
+ 
+ M1 Execution Integrity was technically accepted on 2026-11-28 for the verified personal-first offline scope. The [M1 final report](M1-FINAL-REPORT.md) records the evidence and limits; [STATUS.md](docs/en/grill/STATUS.md) tracks later milestones. This is not hardened v1 release acceptance: remote fencing and M2–M5 remain open.
+ 
+--- a/README.it.md
++++ b/README.it.md
+@@ -4,7 +4,7 @@
+ Default: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
+ test ermetici, docs bilingui (EN/IT).
+ 
+-[English](README.md) · Ultimo aggiornamento: 2026-12-01
++[English](README.md) · Ultimo aggiornamento: 2026-12-03
+ 
+ M2 Security Isolation è in corso. Il percorso provider reale OpenCode Go è implementato, disabilitato di default e verificato per una run bounded il 2026-12-01 (3 richieste, allowance inclusa, candidato ed evidenza); il [report M2](M2-FINAL-REPORT.md) registra evidenze, deviazioni di protocollo e gap residui. La release M2 resta NO-GO per traffico non ristretto. Un registro di continuità a livello account applica ADR 0026: reset del dominio, nuova directory o nuovo journal non possono aggirare incidenti irrisolti, e `vibe offline contain --db JOURNAL` registra il contenimento senza risolverlo. Gli ingressi agentici generali CLI/Web restano fail-closed.
+ 
+--- a/docs/en/INVARIANTS.md
++++ b/docs/en/INVARIANTS.md
+@@ -66,7 +66,7 @@
+ | I59 | authz | The trusted host↔guest session protocol accepts only correlated, bounded, well-formed `validate_session` requests; duplicate or unknown fields, stale or mismatched identity, malformed or oversized frames, timeout, EOF and transport loss fail closed, and a successful validation never authorizes admission or a runtime effect. | `runtimeauthority/bidirectional.go` | `TestGuestDispatcherRoundTrip`, `TestGuestDispatcherRejectsInvalidBinding`, `TestGuestDispatcherRejectsMalformedAndUnknownOperation`, `TestGuestDispatcherRejectsOversizedFrame`, `TestGuestClientRejectsContradictoryOrUncorrelatedResponses`, `TestGuestClientRejectsOversizedResponse`, `TestGuestClientUsesUniqueCorrelatedRequestIDs`, `TestGuestClientTimeoutAndLossFailClosed`, `TestHostDispatcherCancellationInterruptsBlockedRead`, `TestGuestClientSecondCallerHonorsItsDeadline`, `TestSessionTransportCloseInterruptsBlockedIO`, `TestGuestClientDoesNotReturnSuccessAfterCancellation` |
+ | I60 | authz | Authority enforcement holds the host authority lock across admission, effect authorization, observation and settlement; a one-shot expected effect cannot be replayed, settlement is refused while any effect remains expected, and fencing or revocation cannot interleave a new authorization. | `runtimeauthority/enforcement.go`, `runtimeauthority/authority.go`, `storage/effects.go`, `storage/intents.go` | `TestAuthorityEnforcementLifecycle`, `TestAuthorityEnforcementRejectsMismatchedIntentAndJournal`, `TestAuthorityEnforcementRevokedSessionCannotAuthorize`, `TestAuthorityEnforcementLostChannelBeforeAuthorizationFailsClosed`, `TestAuthorityEnforcementLostChannelDoesNotReplay`, `TestFenceWithRevocationIsMandatoryAndJournalBound`, `TestConcurrentFenceCannotInterleaveNewAuthorization` |
+ | I61 | authz | The product offline pipeline routes admission, runtime effects and settlement through the trusted host session; the journal adapter proves the SQLite handle belongs to the bound file and requires a trusted artifact verifier, while fencing requires the bound journal, a revocation callback and durable proof that no grant remains active. | `recovery/offline/remote_journal.go`, `recovery/offline/pipeline.go`, `runtimeauthority/enforcement.go`, `cli/fence.go` | `TestProductPipelineUsesHostGuestAuthority`, `TestAuthorityEnforcementRejectsUnverifiedEvidence`, `TestFenceRejectsUnverifiedRevocation`, `TestPreviouslyIssuedEffectSurvivesFencingUnobserved`, `TestFenceCLIErrorPaths` |
+-| I62 | authz | The guest offline pipeline has no SQLite handle: all journal reads and mutations cross the trusted session as typed, whitelisted operations bound to a logical journal reference, epoch, VM and intent revisions; prepare, effects, settlement, binding and completion fail closed on stale, mismatched or lost responses. | `recovery/offline/pipeline_journal.go`, `recovery/offline/remote_journal.go`, `runtimeauthority/journal_protocol.go`, `runtimeauthority/authority.go` | `TestProductPipelineUsesHostGuestAuthority`, `TestStorageJournalRejectsReplacedJournalAfterOpen`, `TestAuthorityEnforcementRejectsUnverifiedEvidence`, `TestFenceRejectsUnverifiedRevocation` |
++| I62 | authz | The guest offline pipeline has no SQLite handle: all journal reads and mutations cross the trusted session as typed, whitelisted operations bound to a logical journal reference, epoch, VM and intent revisions; prepare, effects, settlement, binding and completion fail closed on stale, mismatched or lost responses. | `recovery/offline/pipeline_journal.go`, `recovery/offline/remote_journal.go`, `runtimeauthority/journal_protocol.go`, `runtimeauthority/authority.go`, `phaseb/guest.go`, `cli/offline.go` | `TestProductPipelineUsesHostGuestAuthority`, `TestStorageJournalRejectsReplacedJournalAfterOpen`, `TestAuthorityEnforcementRejectsUnverifiedEvidence`, `TestFenceRejectsUnverifiedRevocation`, `TestGuestEntryRequiresLogicalJournal`, `TestGuestEntrySendsOnlyLogicalJournal`, `TestAuthorityStdioRoutesToGuest`, `TestAuthorityStdioRejectsMixedLocalOptions` |
+ 
+ ## Coverage ratchet
+ 
+--- a/docs/it/INVARIANTS.md
++++ b/docs/it/INVARIANTS.md
+@@ -71,7 +71,7 @@
+ | I59 | authz | Il protocollo di sessione trusted host↔guest accetta solo richieste `validate_session` correlate, limitate e ben formate; campi duplicati o sconosciuti, identità obsolete o non corrispondenti, frame malformati o sovradimensionati, timeout, EOF e perdita del trasporto falliscono chiusi, e una validazione riuscita non autorizza mai admission o effetti runtime. | `runtimeauthority/bidirectional.go` | `TestGuestDispatcherRoundTrip`, `TestGuestDispatcherRejectsInvalidBinding`, `TestGuestDispatcherRejectsMalformedAndUnknownOperation`, `TestGuestDispatcherRejectsOversizedFrame`, `TestGuestClientRejectsContradictoryOrUncorrelatedResponses`, `TestGuestClientRejectsOversizedResponse`, `TestGuestClientUsesUniqueCorrelatedRequestIDs`, `TestGuestClientTimeoutAndLossFailClosed`, `TestHostDispatcherCancellationInterruptsBlockedRead`, `TestGuestClientSecondCallerHonorsItsDeadline`, `TestSessionTransportCloseInterruptsBlockedIO`, `TestGuestClientDoesNotReturnSuccessAfterCancellation` |
+ | I60 | authz | L'enforcement dell'authority mantiene il lock host attraverso admission, autorizzazione effetti, osservazione e settlement; un effetto atteso one-shot non può essere replicato, il settlement è rifiutato finché resta un effetto atteso, e fencing o revoca non possono interporsi a una nuova autorizzazione. | `runtimeauthority/enforcement.go`, `runtimeauthority/authority.go`, `storage/effects.go`, `storage/intents.go` | `TestAuthorityEnforcementLifecycle`, `TestAuthorityEnforcementRejectsMismatchedIntentAndJournal`, `TestAuthorityEnforcementRevokedSessionCannotAuthorize`, `TestAuthorityEnforcementLostChannelBeforeAuthorizationFailsClosed`, `TestAuthorityEnforcementLostChannelDoesNotReplay`, `TestFenceWithRevocationIsMandatoryAndJournalBound`, `TestConcurrentFenceCannotInterleaveNewAuthorization` |
+ | I61 | authz | La pipeline offline di prodotto instrada admission, effetti runtime e settlement attraverso la sessione host trusted; l'adapter del journal prova che l'handle SQLite appartiene al file associato e richiede un verificatore trusted degli artefatti, mentre il fencing richiede journal associato, callback di revoca e prova durevole che nessun grant resti attivo. | `recovery/offline/remote_journal.go`, `recovery/offline/pipeline.go`, `runtimeauthority/enforcement.go`, `cli/fence.go` | `TestProductPipelineUsesHostGuestAuthority`, `TestAuthorityEnforcementRejectsUnverifiedEvidence`, `TestFenceRejectsUnverifiedRevocation`, `TestPreviouslyIssuedEffectSurvivesFencingUnobserved`, `TestFenceCLIErrorPaths` |
+-| I62 | authz | La pipeline offline guest non possiede alcun handle SQLite: tutte le letture e mutazioni del journal attraversano la sessione trusted come operazioni tipizzate e whitelisted, legate a journal logico, epoch, VM e revisioni degli intent; prepare, effetti, settlement, binding e completamento falliscono chiusi su risposte stale, non corrispondenti o perse. | `recovery/offline/pipeline_journal.go`, `recovery/offline/remote_journal.go`, `runtimeauthority/journal_protocol.go`, `runtimeauthority/authority.go` | `TestProductPipelineUsesHostGuestAuthority`, `TestStorageJournalRejectsReplacedJournalAfterOpen`, `TestAuthorityEnforcementRejectsUnverifiedEvidence`, `TestFenceRejectsUnverifiedRevocation` |
++| I62 | authz | La pipeline offline guest non possiede alcun handle SQLite: tutte le letture e mutazioni del journal attraversano la sessione trusted come operazioni tipizzate e whitelisted, legate a journal logico, epoch, VM e revisioni degli intent; prepare, effetti, settlement, binding e completamento falliscono chiusi su risposte stale, non corrispondenti o perse. | `recovery/offline/pipeline_journal.go`, `recovery/offline/remote_journal.go`, `runtimeauthority/journal_protocol.go`, `runtimeauthority/authority.go`, `phaseb/guest.go`, `cli/offline.go` | `TestProductPipelineUsesHostGuestAuthority`, `TestStorageJournalRejectsReplacedJournalAfterOpen`, `TestAuthorityEnforcementRejectsUnverifiedEvidence`, `TestFenceRejectsUnverifiedRevocation`, `TestGuestEntryRequiresLogicalJournal`, `TestGuestEntrySendsOnlyLogicalJournal`, `TestAuthorityStdioRoutesToGuest`, `TestAuthorityStdioRejectsMixedLocalOptions` |
+ 
+ ## Ratchet della copertura
+ 
+--- a/docs/en/M2-CONTROLLER-IN-VM.md
++++ b/docs/en/M2-CONTROLLER-IN-VM.md
+@@ -65,3 +65,17 @@
+ - No second scheduler, admission authority, ledger or continuity copy.
+ - No host fallback if the VM, authority file or identity is unavailable.
+ - No migration of operational journals or registry in this mission.
++
++### Guest entry over authority stdio
++
++`vibe offline run-plan --authority-stdio --authority-config /private/guest.json`
++uses the same guest composition as `vibe-phaseb --guest --config /private/guest.json`.
++The private configuration must include the host-issued `journal_ref`. The guest
++sends that logical reference and no physical SQLite path. Missing references are
++rejected before transport. Local offline flags cannot be combined with this mode.
++The scheduler uses `RemoteLoopJournal` and the pipeline uses `RemoteJournal`.
++Stdout is reserved for the authority protocol; run results are written to stderr.
++The configuration remains a private phase-B configuration; it must not be logged.
++The host must serve `ServeHostAuthorityWithJournal` on the other end of the stream.
++This entry alone does not make the legacy phase-B fixture copy script a split
++host/VM deployment: that script still requires a separate deployment correction.
+--- a/docs/it/M2-CONTROLLER-IN-VM.md
++++ b/docs/it/M2-CONTROLLER-IN-VM.md
+@@ -62,3 +62,15 @@
+ - Nessun secondo scheduler, autorità di admission, ledger o copia di continuità.
+ - Nessun fallback host se VM, file authority o identità non sono disponibili.
+ - Nessuna migrazione di journal/registry operativi in questa missione.
++
++### Ingresso guest su authority stdio
++
++`vibe offline run-plan --authority-stdio --authority-config /private/guest.json`
++usa la stessa composizione di `vibe-phaseb --guest --config /private/guest.json`.
++La configurazione privata richiede `journal_ref` emesso dall'host; il guest non
++invia il percorso SQLite. Un riferimento assente viene rifiutato prima del
++trasporto. Non sono ammessi flag offline locali in questa modalità.
++Stdout è riservato al protocollo; il risultato viene scritto su stderr.
++L'host deve servire `ServeHostAuthorityWithJournal` sull'altra estremità.
++Lo script storico che copia la fixture richiede ancora un adeguamento separato
++prima di poter dimostrare la separazione host/VM.

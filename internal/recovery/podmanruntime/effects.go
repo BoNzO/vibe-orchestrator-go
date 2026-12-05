@@ -18,6 +18,14 @@ type RetainedEffect struct {
 	Stage    string `json:"stage"`
 }
 
+// WithObservationPaths translates trusted host paths to the paths recorded by
+// the runtime. It affects inventory checks only, never launch arguments or
+// durable journal identities. The returned inventory retains host paths.
+func (l *OfflineLauncher) WithObservationPaths(mapper func(string) (string, error)) *OfflineLauncher {
+	l.observationPath = mapper
+	return l
+}
+
 // ObserveRetained checks the entire dedicated domain, including stopped and
 // created containers. Only one container for this intent is supported.
 // Caller must exclude all launchers and uncertain in-flight remote requests.
@@ -53,7 +61,19 @@ func (l *OfflineLauncher) ObserveRetainedAll(ctx context.Context, history []reco
 		w, err := c.worker()
 		i := known[w.IntentID]
 		stage := l.StagePath(i.ID)
-		if err != nil || (i.Phase != "authorized" && i.Phase != "settled") || w.IntentID != i.ID || w.RunID != i.RunID || w.Workspace != i.Workspace || c.Config.Labels["io.vibe.stage"] != stage || seen[i.ID] {
+		runtimeStage, runtimeWorkspace := stage, i.Workspace
+		if l.observationPath != nil {
+			var mapErr error
+			runtimeStage, mapErr = l.observationPath(stage)
+			if mapErr != nil {
+				return nil, mapErr
+			}
+			runtimeWorkspace, mapErr = l.observationPath(i.Workspace)
+			if mapErr != nil {
+				return nil, mapErr
+			}
+		}
+		if err != nil || (i.Phase != "authorized" && i.Phase != "settled") || w.IntentID != i.ID || w.RunID != i.RunID || w.Workspace != runtimeWorkspace || c.Config.Labels["io.vibe.stage"] != runtimeStage || seen[i.ID] {
 			return nil, errors.New("effect inventory: unknown container")
 		}
 		seen[i.ID] = true
@@ -65,7 +85,7 @@ func (l *OfflineLauncher) ObserveRetainedAll(ctx context.Context, history []reco
 		if l.m2 != nil {
 			network, _ = m2Names(i.ID)
 		}
-		if err := l.verifySandbox(ctx, id, stage, network); err != nil {
+		if err := l.verifySandbox(ctx, id, runtimeStage, network); err != nil {
 			return nil, err
 		}
 		effects = append(effects, RetainedEffect{IntentID: i.ID, ID: id, Status: c.State.Status, Stage: stage})

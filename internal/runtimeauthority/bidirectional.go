@@ -55,6 +55,7 @@ type wireResponse struct {
 	Op       string          `json:"op"`
 	OK       bool            `json:"ok"`
 	Error    string          `json:"error,omitempty"`
+	Code     string          `json:"code,omitempty"`
 	Revision int64           `json:"revision,omitempty"`
 	Payload  json.RawMessage `json:"payload,omitempty"`
 }
@@ -252,10 +253,21 @@ func (c *GuestClient) roundTrip(ctx context.Context, build func(string) wireRequ
 }
 
 func responseOK(response wireResponse) error {
-	if !response.OK {
+	if response.OK {
+		return nil
+	}
+	switch response.Code {
+	case "m2_conflict":
+		return fmt.Errorf("%w: %s", ErrM2Conflict, response.Error)
+	case "m2_uncertain":
+		return fmt.Errorf("%w: %s", ErrM2Uncertain, response.Error)
+	case "m2_quarantined":
+		return fmt.Errorf("%w: %s", ErrM2Quarantined, response.Error)
+	case "m2_unavailable":
+		return fmt.Errorf("%w: %s", ErrM2Unavailable, response.Error)
+	default:
 		return fmt.Errorf("%w: %s", ErrUnauthorized, response.Error)
 	}
-	return nil
 }
 
 // Close closes the trusted transport and interrupts a blocked request. It is

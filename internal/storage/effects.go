@@ -48,7 +48,7 @@ func (db *DB) ExpectExecutionEffect(ctx context.Context, intentID, kind, resourc
 	var result ExecutionEffect
 	err := db.Transact(ctx, func(ctx context.Context, c Conn) error {
 		var blocked int
-		if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open')`).Scan(&blocked); err != nil {
+		if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open' UNION ALL SELECT 1 FROM verification_runtime_effects WHERE state<>'observed')`).Scan(&blocked); err != nil {
 			return err
 		}
 		if blocked != 0 {
@@ -96,7 +96,7 @@ func (db *DB) AuthorizeExecutionEffect(ctx context.Context, intentID, kind, reso
 	var result ExecutionEffect
 	err := db.Transact(ctx, func(ctx context.Context, c Conn) error {
 		var blocked int
-		if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open')`).Scan(&blocked); err != nil {
+		if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open' UNION ALL SELECT 1 FROM verification_runtime_effects WHERE state<>'observed')`).Scan(&blocked); err != nil {
 			return err
 		}
 		if blocked != 0 {

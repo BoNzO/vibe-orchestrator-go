@@ -721,7 +721,7 @@ func TestNewRealProviderLauncherPinsProductionPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.m2 == nil || l.m2.mode != m2ModeReal || l.m2.maxRequests != M2RealMaxRequests || l.m2.maxCostUSD != 0.5 || l.db != db {
+	if l.m2 == nil || l.m2.mode != m2ModeReal || l.m2.maxRequests != M2RealMaxRequests || l.m2.maxCostUSD != 0.5 || l.journal == nil {
 		t.Fatalf("production launcher policy not pinned: %+v", l.m2)
 	}
 	bad := []struct {

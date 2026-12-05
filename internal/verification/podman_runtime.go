@@ -33,10 +33,12 @@ var containerID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // PodmanRuntime executes verification checks in a disposable rootless container.
 // It never runs a check on the host.
 type PodmanRuntime struct {
-	podman string
-	image  string
-	ledger RuntimeEffectLedger
-	run    PodmanCommand
+	podman      string
+	image       string
+	ledger      RuntimeEffectLedger
+	run         PodmanCommand
+	scratchRoot string
+	runtimePath func(string) (string, error)
 }
 
 // NewPodmanRuntime constructs the executable adapter. The image must be a
@@ -65,6 +67,13 @@ func randomSuffix() (string, error) {
 }
 
 func (r *PodmanRuntime) Run(ctx context.Context, req RuntimeRequest) (RuntimeOutcome, error) {
+	if r != nil && r.scratchRoot != "" {
+		return r.runSnapshot(ctx, req)
+	}
+	return r.runCheck(ctx, req)
+}
+
+func (r *PodmanRuntime) runCheck(ctx context.Context, req RuntimeRequest) (RuntimeOutcome, error) {
 	if r == nil || r.run == nil || r.ledger == nil || r.image == "" {
 		return RuntimeOutcome{}, fmt.Errorf("verification: Podman runtime unavailable")
 	}
@@ -79,12 +88,28 @@ func (r *PodmanRuntime) Run(ctx context.Context, req RuntimeRequest) (RuntimeOut
 		return RuntimeOutcome{}, err
 	}
 	name := "vibe-verify-" + suffix
-	cidDir, err := os.MkdirTemp("", "vibe-verify-cid-*")
+	cidDir, err := os.MkdirTemp(r.scratchRoot, "vibe-verify-cid-*")
 	if err != nil {
 		return RuntimeOutcome{}, err
 	}
-	defer func() { _ = os.RemoveAll(cidDir) }()
+	completed := false
+	defer func() {
+		if r.scratchRoot == "" || completed {
+			_ = os.RemoveAll(cidDir)
+		}
+	}()
 	cidPath := filepath.Join(cidDir, "cid")
+	runtimeCID, runtimeWork := cidPath, req.WorkDir
+	if r.runtimePath != nil {
+		runtimeCID, err = r.runtimePath(cidPath)
+		if err != nil {
+			return RuntimeOutcome{}, err
+		}
+		runtimeWork, err = r.runtimePath(req.WorkDir)
+		if err != nil {
+			return RuntimeOutcome{}, err
+		}
+	}
 	resource := "verify:" + name
 	if err := r.ledger.ExpectEffect(ctx, req.Binding, "runtime", resource, r.image); err != nil {
 		return RuntimeOutcome{}, err
@@ -98,11 +123,11 @@ func (r *PodmanRuntime) Run(ctx context.Context, req RuntimeRequest) (RuntimeOut
 		maxOut = 1 << 20
 	}
 	args := []string{
-		"run", "--pull=never", "--name", name, "--cidfile", cidPath,
+		"run", "--pull=never", "--entrypoint=", "--http-proxy=false", "--name", name, "--cidfile", runtimeCID,
 		"--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
 		"--pids-limit=256", "--memory=512m", "--cpus=1",
 		"--tmpfs=/tmp:rw,size=64m,noexec,nosuid,nodev",
-		"-v", req.WorkDir + ":/work:ro", "-w", "/work",
+		"-v", runtimeWork + ":/work:ro", "-w", "/work",
 		r.image,
 	}
 	args = append(args, req.Command...)
@@ -142,7 +167,7 @@ func (r *PodmanRuntime) Run(ctx context.Context, req RuntimeRequest) (RuntimeOut
 	}
 	bound := false
 	for _, m := range c.Mounts {
-		if m.Destination == "/work" && m.Source == req.WorkDir && !m.RW && m.Type == "bind" {
+		if m.Destination == "/work" && m.Source == runtimeWork && !m.RW && m.Type == "bind" {
 			bound = true
 		}
 	}
@@ -153,6 +178,7 @@ func (r *PodmanRuntime) Run(ctx context.Context, req RuntimeRequest) (RuntimeOut
 	if err := r.ledger.ObserveEffect(ctx, req.Binding, "runtime", resource, id); err != nil {
 		return RuntimeOutcome{}, err
 	}
+	completed = true
 	return RuntimeOutcome{ExitCode: c.State.ExitCode, Stdout: string(stdout), Stderr: string(stderr), TimedOut: false, OutputCapped: int64(len(stdout)) >= maxOut || int64(len(stderr)) >= maxOut}, nil
 }
 

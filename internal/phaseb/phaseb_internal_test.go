@@ -13,9 +13,16 @@ import (
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/discovery"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/offline"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 )
 
 func fixture(t *testing.T) (Config, *exec.Cmd) {
@@ -115,15 +122,18 @@ func TestCompositionRootConstructsRealBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = comp.Close() }()
-	if comp.Pipeline == nil || comp.Runtime == nil || comp.Verify == nil || comp.Session == nil || comp.Loop.Offline == nil {
+	if comp.Pipeline == nil || comp.Runtime == nil || comp.Verify == nil || comp.newGuest == nil || comp.Loop.Offline == nil {
 		t.Fatalf("incomplete composition: %#v", comp)
+	}
+	if comp.Session != nil || comp.Authority != nil {
+		t.Fatal("composition started the guest before Seed")
 	}
 	if !strings.HasPrefix(comp.Verify.Identity(), "podman:") || comp.Loop.Offline.ProtectedRoot != cfg.Protected {
 		t.Fatalf("composition not bound: %#v", comp.Loop.Offline)
 	}
 }
 
-func TestCompositionSeedsAndFailsClosedWhenSessionLost(t *testing.T) {
+func TestCompositionSeedsBeforeStartingGuestAndFailsClosed(t *testing.T) {
 	cfg, helper := fixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -131,15 +141,15 @@ func TestCompositionSeedsAndFailsClosedWhenSessionLost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := comp.Seed(ctx); err != nil {
-		t.Fatal(err)
+	if _, err := comp.DB.GetRun(ctx, comp.DB, cfg.RunID); err == nil {
+		t.Fatal("guest composition created the run before Seed")
+	}
+	comp.newGuest = func() (*exec.Cmd, error) { return exec.Command("/no/such/controller"), nil }
+	if _, err := comp.Run(ctx); err == nil {
+		t.Fatal("run proceeded without a usable guest command")
 	}
 	if _, err := comp.DB.GetRun(ctx, comp.DB, cfg.RunID); err != nil {
-		t.Fatal(err)
-	}
-	_ = comp.Session.Close()
-	if _, err := comp.Run(ctx); err == nil {
-		t.Fatal("run proceeded without host session")
+		t.Fatal("Run did not seed the host before starting the guest")
 	}
 	_ = comp.Close()
 }
@@ -332,4 +342,270 @@ func TestSeedDependencyFailure(t *testing.T) {
 		t.Fatal("missing dependency identity seeded")
 	}
 	_ = comp.Close()
+}
+
+// TestPhaseBGuestMainHelper is the child process running the real GuestMain.
+func TestPhaseBGuestMainHelper(t *testing.T) {
+	if os.Getenv("GO_WANT_PHASEB_GUESTMAIN") != "1" {
+		return
+	}
+	configPath := os.Getenv("PHASEB_GUEST_CONFIG")
+	newGuestRuntime = func(Config) (recovery.Runtime, error) { return idleGuestRuntime{}, nil }
+	newGuestLauncher = func(c Config, _ recovery.Runtime, journal offline.PipelineJournal, _ podmanruntime.M2Journal, _ podmanruntime.M2Gateway) (offline.Launcher, error) {
+		return &hermeticGuestLauncher{root: c.Stages, outputRoot: filepath.Join(c.Root, "stages"), j: journal}, nil
+	}
+	os.Exit(GuestMain(configPath, os.Stdin, os.Stdout, os.Stderr))
+}
+
+type idleGuestRuntime struct{}
+
+func (idleGuestRuntime) Inventory(context.Context) ([]recovery.Worker, error) { return nil, nil }
+func (idleGuestRuntime) Stop(context.Context, recovery.Worker) error          { return nil }
+
+type hermeticGuestLauncher struct {
+	root       string
+	outputRoot string
+	j          offline.PipelineJournal
+}
+
+func (l *hermeticGuestLauncher) StagePath(id string) string {
+	h := sha256.Sum256([]byte(id))
+	return filepath.Join(l.root, hex.EncodeToString(h[:]))
+}
+func (l *hermeticGuestLauncher) OutputPath(id string) string {
+	return filepath.Join(l.outputRoot, ".outputs", filepath.Base(l.StagePath(id))+".jsonl")
+}
+func (l *hermeticGuestLauncher) ObserveRetainedAll(_ context.Context, history []recovery.Intent) ([]podmanruntime.RetainedEffect, error) {
+	out := make([]podmanruntime.RetainedEffect, 0, len(history))
+	for _, i := range history {
+		h := sha256.Sum256([]byte(i.ID))
+		out = append(out, podmanruntime.RetainedEffect{IntentID: i.ID, ID: hex.EncodeToString(h[:]), Status: "exited", Stage: l.StagePath(i.ID)})
+	}
+	return out, nil
+}
+func (l *hermeticGuestLauncher) Launch(ctx context.Context, i recovery.Intent, lease *workspace.Lease, _ opencode.RunConfig) (opencode.Outcome, error) {
+	stage := l.StagePath(i.ID)
+	if err := l.j.ExpectEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
+		return opencode.Outcome{}, err
+	}
+	if _, err := workspace.ExportBaseline(ctx, lease, i.CheckpointCommit, stage, workspace.BaselineLimits{MaxFiles: 100, MaxFileBytes: 1 << 20, MaxTotalBytes: 8 << 20}); err != nil {
+		return opencode.Outcome{}, err
+	}
+	if err := l.j.ObserveEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
+		return opencode.Outcome{}, err
+	}
+	if err := os.WriteFile(filepath.Join(stage, "app.txt"), []byte("V1_CONTROLLER_IN_VM_OK\n"), 0o600); err != nil {
+		return opencode.Outcome{}, err
+	}
+	name := "vibe-" + filepath.Base(stage)
+	if err := l.j.ExpectEffect(ctx, i.ID, "container", name, "fixture-image"); err != nil {
+		return opencode.Outcome{}, err
+	}
+	container := sha256.Sum256([]byte(i.ID))
+	if err := l.j.ObserveEffect(ctx, i.ID, "container", name, hex.EncodeToString(container[:])); err != nil {
+		return opencode.Outcome{}, err
+	}
+	raw := []byte("{\"type\":\"step_finish\",\"sessionID\":\"fixture\",\"part\":{\"reason\":\"stop\"}}\n")
+	hash := sha256.Sum256(raw)
+	output := l.OutputPath(i.ID)
+	if err := l.j.ExpectEffect(ctx, i.ID, "output", output, hex.EncodeToString(hash[:])); err != nil {
+		return opencode.Outcome{}, err
+	}
+	if err := os.WriteFile(output, raw, 0o600); err != nil {
+		return opencode.Outcome{}, err
+	}
+	if err := l.j.ObserveEffect(ctx, i.ID, "output", output, hex.EncodeToString(hash[:])); err != nil {
+		return opencode.Outcome{}, err
+	}
+	return opencode.Outcome{SessionID: "fixture", Result: opencode.Result{SessionID: "fixture", TerminalReason: "stop"}, OutputHash: hex.EncodeToString(hash[:])}, nil
+}
+
+type fixtureVerifyRuntime struct {
+	ledger verification.RuntimeEffectLedger
+	image  string
+}
+
+func (r fixtureVerifyRuntime) Identity() string { return "podman:" + r.image }
+func (r fixtureVerifyRuntime) Run(ctx context.Context, req verification.RuntimeRequest) (verification.RuntimeOutcome, error) {
+	hash := sha256.Sum256([]byte(req.Binding + strings.Join(req.Command, " ")))
+	identity := hex.EncodeToString(hash[:])
+	resource := "verify:vibe-verify-fixture-" + identity
+	if err := r.ledger.ExpectEffect(ctx, req.Binding, "runtime", resource, r.image); err != nil {
+		return verification.RuntimeOutcome{}, err
+	}
+	if err := r.ledger.ObserveEffect(ctx, req.Binding, "runtime", resource, identity); err != nil {
+		return verification.RuntimeOutcome{}, err
+	}
+	raw, err := os.ReadFile(filepath.Join(req.WorkDir, "app.txt"))
+	if err != nil || string(raw) != "V1_CONTROLLER_IN_VM_OK\n" {
+		return verification.RuntimeOutcome{ExitCode: 1}, nil
+	}
+	return verification.RuntimeOutcome{ExitCode: 0}, nil
+}
+
+func TestPhaseBHermeticGuestProcessCompletesAndHostVerifies(t *testing.T) {
+	cfg, _ := fixture(t)
+	cfg.Plan.Tasks[0].ExpectedFiles = []string{"app.txt"}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	store := runtimeauthority.NewStore(cfg.Authority)
+	store.ContinuityPath = cfg.Continuity
+	record, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.GuestMode = true
+	cfg.DomainRef = record.DomainRef
+	cfg.JournalRef = record.JournalRef
+	cfg.Policy.Checks = append(cfg.Policy.Checks, verification.Check{
+		ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true,
+		Covers: []string{"C1"}, Scope: verification.ScopeTask,
+	})
+
+	guestCfg := cfg
+	guestCfg.Authority = ""
+	guestCfg.Continuity = ""
+	guestCfg.GuestMode = false
+	guestCfg.GatewayPort = 8080
+	guestCfgJSON, err := json.Marshal(guestCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guestConfigPath := filepath.Join(t.TempDir(), "guest-config.json")
+	if err := os.WriteFile(guestConfigPath, guestCfgJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadGuest(guestConfigPath)
+	if err != nil {
+		t.Fatalf("guest config: %v", err)
+	}
+	if err := store.ValidateGuest(runtimeauthority.Guest{DomainRef: loaded.DomainRef, JournalRef: loaded.JournalRef, VMName: loaded.VMName, MachineID: loaded.MachineID, InstanceID: loaded.InstanceID, Epoch: loaded.Epoch, Token: loaded.GuestToken}); err != nil {
+		t.Fatalf("guest payload invalid: %v (%+v)", err, loaded)
+	}
+	for _, forbidden := range []string{cfg.Authority, cfg.Continuity, "state.db", "authority.json"} {
+		if strings.Contains(string(guestCfgJSON), forbidden) {
+			t.Fatalf("guest config leaked host path %q", forbidden)
+		}
+	}
+
+	helper := exec.Command(os.Args[0], "-test.run=TestPhaseBGuestMainHelper")
+	helper.Env = append(os.Environ(),
+		"GO_WANT_PHASEB_GUESTMAIN=1",
+		"PHASEB_GUEST_CONFIG="+guestConfigPath,
+		"PHASEB_GUEST_STAGES="+cfg.Stages,
+		"PHASEB_GUEST_ROOT="+cfg.Root,
+	)
+
+	oldVerify := newPodmanVerification
+	newPodmanVerification = func(_ string, image string, ledger verification.RuntimeEffectLedger) (verification.Runtime, error) {
+		return fixtureVerifyRuntime{ledger: ledger, image: image}, nil
+	}
+	defer func() { newPodmanVerification = oldVerify }()
+	oldAudit := newHostAudit
+	newHostAudit = func(j discovery.Journal, _ offline.Launcher, records string) (func(context.Context, string) error, error) {
+		d, err := discovery.New(j, &hermeticGuestLauncher{root: cfg.Stages}, records)
+		if err != nil {
+			return nil, err
+		}
+		return d.AuditIdle, nil
+	}
+	defer func() { newHostAudit = oldAudit }()
+
+	comp, err := ComposeWithCommand(ctx, cfg, helper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = comp.Close() }()
+	// This hermetic rehearsal injects a non-M2 launcher, so the M2 completion
+	// invariants are verified by TestVerifyExecutionCompletion instead.
+	comp.RequireM2 = false
+	if err := comp.Store.ValidateGuest(comp.guestInfo); err != nil {
+		t.Fatalf("host guest info invalid: %v (%+v)", err, comp.guestInfo)
+	}
+
+	result, err := comp.Run(ctx)
+	if err != nil {
+		if comp.Authority != nil {
+			t.Logf("guest stderr: %s", comp.Authority.Stderr())
+		}
+		logRunEvents(t, comp.DB, cfg.RunID)
+		logGateRows(t, comp.DB)
+		t.Fatalf("guest run: %v", err)
+	}
+	if !result.Completed || result.RunStatus != string(orchestrator.RunCompleted) {
+		t.Fatalf("guest result: %+v", result)
+	}
+	run, err := comp.DB.GetRun(ctx, comp.DB, cfg.RunID)
+	if err != nil || run.Status != string(orchestrator.RunCompleted) {
+		t.Fatalf("host run: %+v %v", run, err)
+	}
+	var completed int
+	if err := comp.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE run_id=? AND type='run.completed'`, cfg.RunID).Scan(&completed); err != nil {
+		t.Fatal(err)
+	}
+	if completed != 1 {
+		t.Fatalf("run.completed events = %d, want 1", completed)
+	}
+}
+
+func TestGuestSettingsAndDefaultFactories(t *testing.T) {
+	cfg, _ := fixture(t)
+	guest := cfg.GuestSettings()
+	if guest.Authority != "" || guest.Continuity != "" || guest.Root != GuestFenceRoot {
+		t.Fatalf("guest settings leaked host authority: %+v", guest)
+	}
+	if strings.Contains(guest.Source, cfg.Root) || strings.Contains(guest.Control, cfg.Root) {
+		t.Fatalf("guest settings retained host fixture paths: %+v", guest)
+	}
+	raw, err := json.Marshal(guest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{cfg.Authority, cfg.Continuity, "state.db"} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Fatalf("guest settings contain %q", forbidden)
+		}
+	}
+	runtime, err := newGuestRuntime(cfg)
+	if err != nil || runtime == nil {
+		t.Fatalf("default guest runtime: %v", err)
+	}
+	if _, err := newGuestLauncher(cfg, runtime, nil, nil, nil); err == nil {
+		t.Fatal("default guest launcher accepted a missing journal")
+	}
+}
+
+func logGateRows(t *testing.T, db *storage.DB) {
+	t.Helper()
+	rows, err := db.QueryContext(context.Background(), `SELECT id,run_id,task_id,attempt_id,passed,exit_code FROM gate_results`)
+	if err != nil {
+		t.Logf("gates: %v", err)
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id, runID, taskID, attemptID string
+		var passed bool
+		var exit int
+		if err := rows.Scan(&id, &runID, &taskID, &attemptID, &passed, &exit); err == nil {
+			t.Logf("gate %s run=%s task=%s attempt=%s passed=%v exit=%d", id, runID, taskID, attemptID, passed, exit)
+		}
+	}
+}
+
+func logRunEvents(t *testing.T, db *storage.DB, runID string) {
+	t.Helper()
+	rows, err := db.QueryContext(context.Background(), `SELECT type,payload_json FROM events WHERE run_id=? ORDER BY rowid`, runID)
+	if err != nil {
+		t.Logf("events: %v", err)
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var typ, payload string
+		if err := rows.Scan(&typ, &payload); err == nil {
+			t.Logf("event %s %s", typ, payload)
+		}
+	}
 }

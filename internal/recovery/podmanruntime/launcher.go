@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -20,7 +19,6 @@ import (
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
-	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 )
 
@@ -29,12 +27,13 @@ import (
 // must exclude all other launchers, keep the admitted intent pending on error,
 // and reconcile retained directories and containers before another launch.
 type OfflineLauncher struct {
-	runtime     *Runtime
-	effects     EffectLedger
-	db          *storage.DB
-	root, image string
-	limits      workspace.BaselineLimits
-	m2          *m2Profile
+	runtime         *Runtime
+	effects         EffectLedger
+	journal         M2Journal
+	root, image     string
+	limits          workspace.BaselineLimits
+	m2              *m2Profile
+	observationPath func(string) (string, error)
 }
 
 // EffectLedger persists expectations before external effects and records
@@ -260,12 +259,9 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	}()
 	runCtx, cancel := context.WithTimeout(ctx, cfg.Timeout+5*time.Second)
 	defer cancel()
-	prefix := []string{"--remote=false"}
-	if l.runtime.connection != "" {
-		prefix = []string{"--connection", l.runtime.connection}
-	}
-	cmd := exec.CommandContext(runCtx, l.runtime.binary, append(prefix, "start", "--attach", cid)...)
-	cmd.WaitDelay = time.Second
+	// The attached start uses the same global prefix as every other command,
+	// so a dedicated graphroot/runroot cannot be bypassed at launch time.
+	cmd := l.runtime.execCommand(runCtx, "start", "--attach", cid)
 	stdout := boundedCapture{limit: int(max)}
 	stderr := boundedCapture{limit: opencode.StderrCap}
 	cmd.Stdout = &stdout

@@ -20,9 +20,11 @@ import (
 // and settlement evidence. It reads the same authoritative journal and the
 // trusted evidence store; it never accepts a guest-provided hash as proof.
 type ProductVerifier struct {
-	db       *storage.DB
-	resolver *resolver.Resolver
-	roots    []string
+	db            *storage.DB
+	resolver      *resolver.Resolver
+	roots         []string
+	guestRoot     string
+	guestHostRoot string
 }
 
 func NewProductVerifier(db *storage.DB, proofs string, roots ...string) (*ProductVerifier, error) {
@@ -45,6 +47,70 @@ func NewProductVerifier(db *storage.DB, proofs string, roots ...string) (*Produc
 	return &ProductVerifier{db: db, resolver: r, roots: roots}, nil
 }
 
+// WithGuestMapping binds the guest-visible artifact root to a trusted host root.
+// Guest resources under guestRoot are read from hostRoot; anything that escapes
+// that directory, or any other trusted root, is rejected before verification.
+func (v *ProductVerifier) WithGuestMapping(guestRoot, hostRoot string) (*ProductVerifier, error) {
+	if v == nil {
+		return nil, errors.New("offline product verifier: nil verifier")
+	}
+	if guestRoot == "" || !filepath.IsAbs(guestRoot) || filepath.Clean(guestRoot) != guestRoot || guestRoot == string(filepath.Separator) {
+		return nil, errors.New("offline product verifier: invalid guest artifact root")
+	}
+	if hostRoot == "" || !filepath.IsAbs(hostRoot) || filepath.Clean(hostRoot) != hostRoot {
+		return nil, errors.New("offline product verifier: invalid host artifact root")
+	}
+	inside := false
+	for _, root := range v.roots {
+		rel, err := filepath.Rel(root, hostRoot)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			inside = true
+			break
+		}
+	}
+	if !inside {
+		return nil, errors.New("offline product verifier: host artifact root outside trusted roots")
+	}
+	v.guestRoot, v.guestHostRoot = guestRoot, hostRoot
+	return v, nil
+}
+
+// MapResource resolves an authorized guest resource to its host path. A path
+// outside the configured guest root is treated as an already-host path and is
+// still bounded by the trusted roots. Filesystem identity is checked separately
+// by safeArtifact before reading artifact bytes.
+func (v *ProductVerifier) MapResource(resource string) (string, error) {
+	if v == nil || resource == "" || strings.ContainsRune(resource, 0) {
+		return "", errors.New("offline product verifier: invalid artifact path")
+	}
+	path := resource
+	if v.guestRoot != "" && (resource == v.guestRoot || strings.HasPrefix(resource, v.guestRoot+string(filepath.Separator))) {
+		relative := strings.TrimPrefix(resource, v.guestRoot)
+		relative = strings.TrimPrefix(relative, string(filepath.Separator))
+		if relative != "" {
+			clean := filepath.Clean(relative)
+			if filepath.IsAbs(relative) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+				return "", errors.New("offline product verifier: artifact escapes guest root")
+			}
+			relative = clean
+		}
+		path = v.guestHostRoot
+		if relative != "" {
+			path = filepath.Join(v.guestHostRoot, relative)
+		}
+	}
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return "", fmt.Errorf("offline product verifier: noncanonical artifact path %q", path)
+	}
+	for _, root := range v.roots {
+		rel, err := filepath.Rel(root, path)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return path, nil
+		}
+	}
+	return "", errors.New("offline product verifier: artifact outside trusted roots")
+}
+
 func (v *ProductVerifier) VerifyEffect(ctx context.Context, intentID, kind, resource, identity string) error {
 	intent, err := v.db.GetExecutionIntent(ctx, intentID)
 	if err != nil {
@@ -57,9 +123,24 @@ func (v *ProductVerifier) VerifyEffect(ctx context.Context, intentID, kind, reso
 	if err != nil {
 		return err
 	}
+	mapped, mapErr := resource, error(nil)
+	if kind == "output" || kind == "staging" {
+		mapped, mapErr = v.MapResource(resource)
+	}
 	found := false
 	for _, effect := range effects {
-		if effect.Kind == kind && effect.Resource == resource && effect.State == "expected" {
+		if effect.Kind != kind || effect.State != "expected" {
+			continue
+		}
+		match := effect.Resource == resource || (mapErr == nil && effect.Resource == mapped)
+		if !match && (kind == "output" || kind == "staging") {
+			// StorageJournal maps guest resources before verifying. Accept the
+			// durable logical resource as well as its mapped host path.
+			if effectPath, err := v.MapResource(effect.Resource); err == nil && effectPath == resource {
+				match = true
+			}
+		}
+		if match {
 			found = true
 			break
 		}
@@ -69,10 +150,13 @@ func (v *ProductVerifier) VerifyEffect(ctx context.Context, intentID, kind, reso
 	}
 	switch kind {
 	case "output":
-		if err := v.safeArtifact(resource, false); err != nil {
+		if mapErr != nil {
+			return mapErr
+		}
+		if err := v.safeArtifact(mapped, false); err != nil {
 			return err
 		}
-		raw, err := os.ReadFile(resource)
+		raw, err := os.ReadFile(mapped)
 		if err != nil {
 			return fmt.Errorf("offline product verifier: output artifact: %w", err)
 		}
@@ -81,10 +165,13 @@ func (v *ProductVerifier) VerifyEffect(ctx context.Context, intentID, kind, reso
 			return errors.New("offline product verifier: output hash mismatch")
 		}
 	case "staging":
-		if err := v.safeArtifact(resource, true); err != nil {
+		if mapErr != nil {
+			return mapErr
+		}
+		if err := v.safeArtifact(mapped, true); err != nil {
 			return err
 		}
-		info, err := os.Stat(resource)
+		info, err := os.Stat(mapped)
 		if err != nil || !info.IsDir() {
 			return errors.New("offline product verifier: staging artifact missing")
 		}
@@ -92,11 +179,15 @@ func (v *ProductVerifier) VerifyEffect(ctx context.Context, intentID, kind, reso
 			return errors.New("offline product verifier: staging identity mismatch")
 		}
 	case "candidate":
-		commit, err := gitOutput(ctx, intent.Workspace, "rev-parse", "--verify", resource)
+		workspace, err := v.MapWorkspace(intent.Workspace)
+		if err != nil {
+			return err
+		}
+		commit, err := gitOutput(ctx, workspace, "rev-parse", "--verify", resource)
 		if err != nil || strings.TrimSpace(commit) != identity {
 			return errors.New("offline product verifier: candidate ref mismatch")
 		}
-		if _, err := gitOutput(ctx, intent.Workspace, "cat-file", "-t", identity); err != nil {
+		if _, err := gitOutput(ctx, workspace, "cat-file", "-t", identity); err != nil {
 			return errors.New("offline product verifier: candidate commit missing")
 		}
 	case "container", "runtime":
@@ -168,3 +259,16 @@ var _ interface {
 } = (*ProductVerifier)(nil)
 
 var _ = filepath.Separator
+
+// MapWorkspace resolves a logical workspace and requires a canonical directory
+// inside the trusted artifact roots before host Git commands can read it.
+func (v *ProductVerifier) MapWorkspace(logical string) (string, error) {
+	path, err := v.MapResource(logical)
+	if err != nil {
+		return "", err
+	}
+	if err := v.safeArtifact(path, true); err != nil {
+		return "", err
+	}
+	return path, nil
+}

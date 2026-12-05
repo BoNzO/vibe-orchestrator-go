@@ -94,6 +94,7 @@ func (p Proof) Complete() bool {
 type Record struct {
 	Version            int          `json:"version"`
 	DomainRoot         string       `json:"domain_root"`
+	DomainRef          string       `json:"domain_ref,omitempty"`
 	Journal            string       `json:"journal"`
 	JournalDev         uint64       `json:"journal_dev"`
 	JournalIno         uint64       `json:"journal_ino"`
@@ -176,6 +177,13 @@ func cleanAbs(p string) bool {
 
 func journalRef(path string) string {
 	sum := sha256.Sum256([]byte(path))
+	return hex.EncodeToString(sum[:])
+}
+
+// domainRef is the stable logical identity of a domain. The guest receives this
+// reference instead of the host's physical DomainRoot.
+func domainRef(root string) string {
+	sum := sha256.Sum256([]byte("domain\x00" + root))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -295,8 +303,11 @@ func (s *Store) Load() (Record, error) {
 }
 
 // CreateRequest binds a new generation to one VM, journal identity and domain.
+// DomainRef is optional: when empty a stable logical reference is derived from
+// DomainRoot. The physical DomainRoot always stays host-side.
 type CreateRequest struct {
 	DomainRoot      string
+	DomainRef       string
 	Journal         string
 	VMName          string
 	MachineID       string
@@ -335,7 +346,11 @@ func (s *Store) Create(req CreateRequest) (Record, string, error) {
 	if err != nil {
 		return Record{}, "", err
 	}
-	r := Record{Version: Version, DomainRoot: req.DomainRoot, Journal: req.Journal, JournalDev: dev, JournalIno: ino,
+	domain := req.DomainRef
+	if domain == "" {
+		domain = domainRef(req.DomainRoot)
+	}
+	r := Record{Version: Version, DomainRoot: req.DomainRoot, DomainRef: domain, Journal: req.Journal, JournalDev: dev, JournalIno: ino,
 		VMName: req.VMName, MachineID: req.MachineID, InstanceID: req.InstanceID, JournalSHA256: journalSHA, JournalRef: journalRef(req.Journal), ContinuityToken: req.ContinuityToken,
 		Epoch: 1, State: StateActive, TokenHash: hashToken(token)}
 	if err := s.saveUnlocked(r); err != nil {
@@ -344,9 +359,12 @@ func (s *Store) Create(req CreateRequest) (Record, string, error) {
 	return r, token, nil
 }
 
-// Guest is the authorization presented by the controller inside the VM.
+// Guest is the authorization presented by the controller inside the VM. When
+// DomainRef or JournalRef is set the guest proves the logical binding and must
+// not need the host's physical DomainRoot or journal path.
 type Guest struct {
 	DomainRoot string
+	DomainRef  string
 	Journal    string
 	JournalRef string
 	VMName     string
@@ -404,7 +422,20 @@ func validateGuestRecord(continuityPath string, r Record, g Guest) error {
 		}
 		g.Journal = r.Journal
 	}
-	if g.DomainRoot != r.DomainRoot || g.Journal != r.Journal || g.VMName != r.VMName || g.MachineID != r.MachineID || g.InstanceID != r.InstanceID || g.Epoch != r.Epoch {
+	if g.DomainRef != "" {
+		if g.DomainRoot != "" && g.DomainRoot != r.DomainRoot {
+			return ErrStale
+		}
+		if r.DomainRef == "" || g.DomainRef != r.DomainRef {
+			return ErrStale
+		}
+		g.DomainRoot = r.DomainRoot
+	} else if g.DomainRoot != r.DomainRoot {
+		// Legacy physical binding: a guest without DomainRef must still prove
+		// the exact host domain root.
+		return ErrStale
+	}
+	if g.Journal != r.Journal || g.VMName != r.VMName || g.MachineID != r.MachineID || g.InstanceID != r.InstanceID || g.Epoch != r.Epoch {
 		return ErrStale
 	}
 	if err := checkContinuity(continuityPath, r.Journal, r.ContinuityToken); err != nil {

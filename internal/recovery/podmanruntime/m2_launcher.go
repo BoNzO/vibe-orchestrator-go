@@ -34,6 +34,16 @@ const (
 	m2ModeReal
 )
 
+// M2Mode is the exported selector used by the guest remote constructor.
+type M2Mode = m2Mode
+
+const (
+	// M2ModeMock is the loopback synthetic provider profile.
+	M2ModeMock = m2ModeMock
+	// M2ModeReal is the owner-credential provider profile.
+	M2ModeReal = m2ModeReal
+)
+
 const (
 	m2MockProviderID = "vibe-fixture"
 	M2RealProviderID = "vibe-gateway"
@@ -51,7 +61,7 @@ const (
 // are supplied by the owner.
 type m2Profile struct {
 	mode        m2Mode
-	gateway     *gateway.Gateway
+	gateway     M2Gateway
 	port        int
 	relayBinary string
 	relayHash   string
@@ -138,7 +148,7 @@ func NewMockOpenCodeLauncher(r *Runtime, effects EffectLedger, root, image strin
 	}
 	// The M2 resume reconciler reads durable effects, gateway grants and
 	// quarantine incidents from the same journal the launcher writes to.
-	l.db = db
+	l.journal = newLocalM2Journal(db)
 	l.m2 = &m2Profile{mode: m2ModeMock, gateway: g, port: gatewayPort, relayBinary: relayBinary, relayHash: relayHash, maxRequests: 5}
 	return l, nil
 }
@@ -161,7 +171,7 @@ func NewRealProviderLauncher(r *Runtime, effects EffectLedger, root, image strin
 	if err != nil {
 		return nil, err
 	}
-	l.db = db
+	l.journal = newLocalM2Journal(db)
 	l.m2 = &m2Profile{mode: m2ModeReal, gateway: g, port: gatewayPort, relayBinary: relayBinary, relayHash: relayHash, maxRequests: maxRequests, maxCostUSD: maxCostUSD}
 	return l, nil
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,10 +19,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/controller"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/gateway"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/discovery"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/offline"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/sqlitejournal"
@@ -34,9 +38,19 @@ import (
 var digest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 var safeID = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
+// GuestFenceRoot is the guest-visible fixture root. The host maps it to its own
+// private fixture root before reading or verifying any artifact.
+const GuestFenceRoot = "/fence"
+
 // Config is a private experimental fixture configuration.
 type Config struct {
+	JournalRef        string                `json:"journal_ref,omitempty"`
+	DomainRef         string                `json:"domain_ref,omitempty"`
+	GuestMode         bool                  `json:"guest_mode,omitempty"`
+	GuestConfig       string                `json:"guest_config,omitempty"`
 	Root              string                `json:"root"`
+	StateRoot         string                `json:"state_root,omitempty"`
+	RunDir            string                `json:"run_dir,omitempty"`
 	RunID             string                `json:"run_id"`
 	Source            string                `json:"source"`
 	Control           string                `json:"control"`
@@ -47,12 +61,15 @@ type Config struct {
 	DependencyPaths   []string              `json:"dependency_paths"`
 	Podman            string                `json:"podman"`
 	Connection        string                `json:"connection,omitempty"`
+	PodmanStorageRoot string                `json:"podman_storage_root,omitempty"`
+	PodmanRunRoot     string                `json:"podman_run_root,omitempty"`
 	Machine           string                `json:"machine"`
 	RemoteController  string                `json:"remote_controller"`
 	DeveloperImage    string                `json:"developer_image"`
 	VerifierImage     string                `json:"verifier_image"`
 	RelayBinary       string                `json:"relay_binary"`
 	RelayHash         string                `json:"relay_hash"`
+	GatewayPort       int                   `json:"gateway_port,omitempty"`
 	SyntheticUpstream string                `json:"synthetic_upstream"`
 	Authority         string                `json:"authority"`
 	Continuity        string                `json:"continuity"`
@@ -73,16 +90,49 @@ type Config struct {
 	Message           string                `json:"message"`
 }
 
-// Composition is the constructed real runtime. No live workload is started.
+// Composition is the constructed real runtime. No guest process is started
+// until Run, after Seed has created the host-side run.
 type Composition struct {
-	Config   Config
-	DB       *storage.DB
-	Runtime  *podmanruntime.Runtime
-	Pipeline *offline.Pipeline
-	Verify   verification.Runtime
-	Session  *runtimeauthority.HostSession
-	Loop     orchestrator.LoopConfig
-	server   *http.Server
+	Config    Config
+	DB        *storage.DB
+	Runtime   *podmanruntime.Runtime
+	Pipeline  *offline.Pipeline
+	Verify    verification.Runtime
+	Session   *runtimeauthority.HostSession
+	Authority *runtimeauthority.HostAuthoritySession
+	Store     *runtimeauthority.Store
+	Journal   *runtimeauthority.StorageJournal
+	Loop      orchestrator.LoopConfig
+	// RequireM2 enforces the M2 completion invariants. The real phase-B
+	// composition always sets it; hermetic tests that inject a non-M2 launcher
+	// may disable it explicitly.
+	RequireM2 bool
+	server    *http.Server
+	guestInfo runtimeauthority.Guest
+	guestCmd  *exec.Cmd
+	newGuest  func() (*exec.Cmd, error)
+}
+
+// prevalidatedAuthority is used only inside the host authority dispatcher,
+// which has already validated the guest binding before invoking a loop command.
+type prevalidatedAuthority struct{}
+
+func (prevalidatedAuthority) ValidateGuest(runtimeauthority.Guest) error { return nil }
+
+// newPodmanVerification is a test seam for the host-side verification runtime.
+var newPodmanVerification = func(podman, image string, ledger verification.RuntimeEffectLedger) (verification.Runtime, error) {
+	return verification.NewPodmanRuntime(podman, image, ledger)
+}
+
+// newHostAudit is the host-side historical effect audit used before a new
+// execution. Production uses real discovery; tests may inject a deterministic
+// no-op when no external runtime exists.
+var newHostAudit = func(journal discovery.Journal, launcher offline.Launcher, records string) (func(context.Context, string) error, error) {
+	d, err := discovery.New(journal, launcher, records)
+	if err != nil {
+		return nil, err
+	}
+	return d.AuditIdle, nil
 }
 
 func underRoot(root, p string) bool {
@@ -102,15 +152,34 @@ func loopback(raw string) bool {
 	return h == "127.0.0.1" || h == "::1" || h == "localhost"
 }
 
+func (c Config) stateRoot() string {
+	if c.StateRoot != "" {
+		return c.StateRoot
+	}
+	return c.Root
+}
+
+func (c Config) runDir() string {
+	if c.RunDir != "" {
+		return c.RunDir
+	}
+	return filepath.Join(c.Root, "run")
+}
+
 // Validate rejects unsafe or incomplete experimental prerequisites before any
 // operational mutation or external command.
 func (c Config) Validate() error {
 	if !filepath.IsAbs(c.Root) || filepath.Clean(c.Root) != c.Root || c.Root == "/" || c.Root == os.Getenv("HOME") || strings.Contains(c.Root, "/Library/") || strings.Contains(c.Root, "/.local/share/") {
 		return errors.New("phaseb: unsafe fixture root")
 	}
-	for _, p := range []string{c.Source, c.Control, c.Stages, c.Records, c.Proofs, c.Protected, c.Authority, c.Continuity, c.ReviewSchema, c.RelayBinary, c.Podman} {
+	for _, p := range []string{c.Source, c.Control, c.Stages, c.Records, c.Proofs, c.Protected, c.ReviewSchema, c.RelayBinary, c.Podman, c.runDir()} {
 		if !underRoot(c.Root, p) && p != c.Podman {
 			return fmt.Errorf("phaseb: path outside private fixture root: %s", p)
+		}
+	}
+	for _, p := range []string{c.Authority, c.Continuity} {
+		if p != "" && !underRoot(c.stateRoot(), p) {
+			return fmt.Errorf("phaseb: host state outside state root: %s", p)
 		}
 	}
 	if !filepath.IsAbs(c.Podman) || !digest.MatchString(c.DeveloperImage) || !digest.MatchString(c.VerifierImage) || !digest.MatchString("sha256:"+c.RelayHash) {
@@ -155,6 +224,100 @@ func Load(path string) (Config, error) {
 	return c, c.Validate()
 }
 
+// LoadGuest reads a guest-only config. It deliberately does not require host
+// authority, continuity, journal or verification paths: the guest proves the
+// logical DomainRef/JournalRef binding and talks to the host over stdio.
+func LoadGuest(path string) (Config, error) {
+	var c Config
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return c, errors.New("phaseb: invalid guest config")
+	}
+	return c, c.validateGuest()
+}
+
+func (c Config) validateGuest() error {
+	if c.DomainRef == "" || c.JournalRef == "" {
+		return errors.New("phaseb guest: domain_ref and journal_ref are required")
+	}
+	if c.Root == "" || !filepath.IsAbs(c.Root) || filepath.Clean(c.Root) != c.Root || c.Root == "/" {
+		return errors.New("phaseb guest: unsafe guest root")
+	}
+	if !underRoot(c.Root, c.runDir()) {
+		return errors.New("phaseb guest: run directory outside fixture")
+	}
+	if c.Control == "" || c.Records == "" || c.Proofs == "" || c.Stages == "" || c.Source == "" {
+		return errors.New("phaseb guest: incomplete pipeline configuration")
+	}
+	if !safeID.MatchString(c.RunID) || !safeID.MatchString(c.VMName) || c.MachineID == "" || c.InstanceID == "" || c.GuestToken == "" || c.Epoch == 0 {
+		return errors.New("phaseb guest: incomplete authority or VM binding")
+	}
+	if c.Podman == "" || c.Agent == "" || c.Model == "" || c.Message == "" || len(c.GateCommand) == 0 {
+		return errors.New("phaseb guest: incomplete developer configuration")
+	}
+	// Custom storage is a guest-only concern: the guest VM keeps its dedicated
+	// graphroot/runroot instead of sharing the operational Podman domain. The
+	// same validation the runtime applies is enforced before any command.
+	if err := (podmanruntime.StorageConfig{Root: c.PodmanStorageRoot, RunRoot: c.PodmanRunRoot}).Validate(c.Connection); err != nil {
+		return fmt.Errorf("phaseb guest: %w", err)
+	}
+	// The guest reaches the host gateway only through the pinned relay. The
+	// relay path must be the remapped /fence artifact and its digest pinned.
+	if c.RelayBinary == "" || !underRoot(c.Root, c.RelayBinary) || !digest.MatchString("sha256:"+c.RelayHash) {
+		return errors.New("phaseb guest: relay path/hash are required")
+	}
+	if c.GatewayPort < 1 || c.GatewayPort > 65535 {
+		return errors.New("phaseb guest: gateway port is required")
+	}
+	if !loopbackGatewayPort(c.GatewayPort) {
+		return errors.New("phaseb guest: gateway must be host loopback")
+	}
+	return nil
+}
+
+// loopbackGatewayPort documents the only gateway exposure the guest may use.
+// The listener itself is bound to 127.0.0.1 on the host; the relay reaches it
+// through the libkrun host.containers.internal alias. No public bind exists.
+func loopbackGatewayPort(port int) bool { return port >= 1 && port <= 65535 }
+
+// GuestSettings returns a copy safe to hand to the guest: it contains no host
+// authority, continuity or journal path, and rewrites fixture-rooted paths to
+// the guest-visible /fence mount.
+func (c Config) GuestSettings() Config {
+	g := c
+	g.Authority = ""
+	g.Continuity = ""
+	g.StateRoot = ""
+	// The guest talks to its own local rootless Podman. A host machine name
+	// would make it try to reach a podman-machine that does not exist there.
+	g.Connection = ""
+	g.Podman = "/usr/bin/podman"
+	remap := func(p string) string {
+		if p == "" {
+			return p
+		}
+		rel, err := filepath.Rel(c.Root, p)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return p
+		}
+		return filepath.Join(GuestFenceRoot, rel)
+	}
+	g.Root = GuestFenceRoot
+	g.RunDir = remap(c.RunDir)
+	g.Source = remap(c.Source)
+	g.Control = remap(c.Control)
+	g.Stages = remap(c.Stages)
+	g.Records = remap(c.Records)
+	g.Proofs = remap(c.Proofs)
+	g.Protected = remap(c.Protected)
+	g.ReviewSchema = remap(c.ReviewSchema)
+	g.RelayBinary = remap(c.RelayBinary)
+	return g
+}
+
 // Compose constructs the actual B1/B2/B3 components. It opens only the
 // isolated fixture database and never starts Podman or SSH.
 func Compose(ctx context.Context, c Config) (*Composition, error) {
@@ -167,7 +330,14 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	db, err := storage.Open(filepath.Join(c.Root, "state.db"), nil)
+	// Validate the injected boundary without starting it: the guest must not
+	// run before the host fixture has been seeded.
+	if guestCmd != nil && guestCmd.Path != "" {
+		if _, err := exec.LookPath(guestCmd.Path); err != nil {
+			return nil, err
+		}
+	}
+	db, err := storage.Open(filepath.Join(c.stateRoot(), "state.db"), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +346,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		return nil, err
 	}
 	journal := sqlitejournal.Journal{DB: db}
-	rt, err := podmanruntime.New(c.Podman, c.Connection, 45*time.Second)
+	rt, err := newHostRuntime(c)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
@@ -191,7 +361,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
-	gw, err := gateway.NewDurable(c.SyntheticUpstream, []byte(hex.EncodeToString(key[:])), &http.Transport{Proxy: nil}, db)
+	gw, err := gateway.NewDurable(c.SyntheticUpstream, []byte(hex.EncodeToString(key[:])), newSyntheticUpstream(), db)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
@@ -206,44 +376,159 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
+	if c.PodmanStorageRoot != "" {
+		launcher.WithObservationPaths(func(path string) (string, error) {
+			if !underRoot(c.Root, path) {
+				return "", errors.New("phaseb: observed path outside fixture")
+			}
+			rel, err := filepath.Rel(c.Root, path)
+			if err != nil {
+				return "", err
+			}
+			return filepath.Join(GuestFenceRoot, rel), nil
+		})
+	}
 	pipe, err := offline.New(c.Control, c.Records, c.Proofs, db, rt, launcher, workspace.CandidateLimits{MaxChanges: 100, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20})
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	verify, err := verification.NewPodmanRuntime(c.Podman, c.VerifierImage, journal)
+	verify, err := hostVerification(c, rt, verification.RuntimeLedger{DB: db})
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	store := runtimeauthority.NewStore(c.Authority)
 	store.ContinuityPath = c.Continuity
-	guest := runtimeauthority.Guest{DomainRoot: c.Root, Journal: filepath.Join(c.Root, "state.db"), VMName: c.VMName, MachineID: c.MachineID, InstanceID: c.InstanceID, Epoch: c.Epoch, Token: c.GuestToken}
+	record, err := store.Load()
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	journalPath := filepath.Join(c.stateRoot(), "state.db")
+	guest := runtimeauthority.Guest{
+		DomainRef: c.DomainRef, JournalRef: c.JournalRef,
+		VMName: c.VMName, MachineID: c.MachineID, InstanceID: c.InstanceID,
+		Epoch: c.Epoch, Token: c.GuestToken,
+	}
+	if guest.DomainRef == "" {
+		guest.DomainRef = record.DomainRef
+	}
+	if guest.JournalRef == "" {
+		guest.JournalRef = record.JournalRef
+	}
+	if guest.DomainRef == "" {
+		guest.DomainRoot = c.Root
+	}
+	if guest.JournalRef == "" {
+		guest.Journal = journalPath
+	}
 	if err := store.ValidateGuest(guest); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	cmd := guestCmd
-	if cmd == nil {
-		cmd, err = runtimeauthority.SSHGuestCommand(c.Podman, c.Machine, c.RemoteController)
-		if err != nil {
-			_ = db.Close()
-			return nil, err
+	offlineExec, err := orchestrator.NewHardenedDeveloperExecution(pipe, opencode.RunConfig{Agent: c.Agent, Model: c.Model, Message: c.Message, Timeout: time.Minute, MaxOutputBytes: 8 << 20}, verify, c.Protected, c.DependencyPaths, store, guest)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	loop := orchestrator.LoopConfig{RunID: c.RunID, RunDir: c.runDir(), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.Model, DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: false, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: time.Minute, TimeoutGate: time.Minute, TimeoutReview: time.Minute, TimeoutPlan: time.Minute, MaxOutputBytes: 8 << 20, MaxAttempts: 1, MaxReplans: 1, CorrelationID: "phaseb", Offline: offlineExec}
+
+	verifier, err := offline.NewProductVerifier(db, c.Proofs, c.Stages, c.Root)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	verifier, err = verifier.WithGuestMapping(GuestFenceRoot, c.Root)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	storageJournal, err := runtimeauthority.NewStorageJournalWithVerifier(db, journalPath, verifier)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	storageJournal.WithResourcePath(verifier.MapResource)
+	offlineExec.WorkspacePath = verifier.MapWorkspace
+	auditIdle, err := newHostAudit(hostAuditJournal{Journal: journal, mapPath: verifier.MapResource}, launcher, c.Records)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	storageJournal.WithAuditIdle(auditIdle)
+	services := controller.HostLoopServices{
+		Review: func(ctx context.Context, req orchestrator.ReviewRequest) (orchestrator.ReviewOutcome, error) {
+			return orchestrator.RunTaskReviews(ctx, db, syntheticSupervisor{db: db, request: req, workspace: verifier.MapWorkspace}, req)
+		},
+		Clock: clock.System{},
+		PlanRequest: func(runID string) (orchestrator.PlanRequest, bool) {
+			return orchestrator.PlanRequest{
+				RunID: runID, PRDMarkdown: c.PRD, RunDir: c.runDir(),
+				WorkspaceRoot: c.Root, DeterministicPlan: c.Plan, Hardened: true,
+				OfflineScope: &orchestrator.OfflineScope{Workspace: c.Source, Baseline: c.Baseline},
+				MaxAttempts:  1, CorrelationID: "phaseb", RequireApproval: true,
+			}, true
+		},
+		LoopConfig: func(runID string) (orchestrator.LoopConfig, bool) {
+			out := loop
+			out.RunID = runID
+			// The host loop command handler is already inside AuthorizeGuest.
+			// Revalidating here would take the same host authority lock again.
+			if out.Offline != nil {
+				cloned := *out.Offline
+				cloned.Authority = prevalidatedAuthority{}
+				out.Offline = &cloned
+			}
+			return out, true
+		},
+	}
+	storageJournal.WithLoopCommandHandler(controller.NewHostLoopCommandHandler(db, services))
+	storageJournal.WithM2CommandHandler(controller.NewHostM2CommandHandler(db, gw))
+
+	guestConfigPath := c.GuestConfig
+	generatedConfig := false
+	if guestConfigPath == "" {
+		guestConfigPath = filepath.Join(c.Root, "guest-config.json")
+		generatedConfig = true
+	}
+	newGuest := func() (*exec.Cmd, error) {
+		if guestCmd != nil {
+			return guestCmd, nil
 		}
+		guestConfigArg := c.GuestConfig
+		if generatedConfig {
+			settings := c.GuestSettings()
+			// The guest launcher authorizes against the host-only gateway
+			// listener through the pinned relay. The port is not a secret and
+			// never implies a public bind.
+			settings.GatewayPort = port
+			raw, err := json.Marshal(settings)
+			if err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(guestConfigPath, raw, 0o600); err != nil {
+				return nil, err
+			}
+			guestConfigArg = filepath.Join(GuestFenceRoot, "guest-config.json")
+		}
+		if guestConfigArg == "" {
+			guestConfigArg = filepath.Join(GuestFenceRoot, "guest-config.json")
+		}
+		return runtimeauthority.SSHGuestCommand(c.Podman, c.Machine, c.RemoteController, "--guest", "--config", guestConfigArg)
 	}
-	session, err := runtimeauthority.StartHostSession(cmd, store)
-	if err != nil {
-		_ = db.Close()
-		return nil, err
+
+	return &Composition{Config: c, DB: db, Runtime: rt, Pipeline: pipe, Verify: verify, Store: store, Journal: storageJournal, Loop: loop, RequireM2: true, server: server, guestInfo: guest, guestCmd: guestCmd, newGuest: newGuest}, nil
+}
+
+// ServeAuthority serves the trusted host authority over transport for a guest
+// controller. The guest receives typed journal commands only; it never receives
+// the SQLite handle or the host authority store.
+func (c *Composition) ServeAuthority(ctx context.Context, transport io.ReadWriteCloser) error {
+	if c == nil || c.Store == nil || c.Journal == nil {
+		return errors.New("phaseb: authority host not ready")
 	}
-	exec, err := orchestrator.NewHardenedDeveloperExecution(pipe, opencode.RunConfig{Agent: c.Agent, Model: c.Model, Message: c.Message, Timeout: time.Minute, MaxOutputBytes: 8 << 20}, verify, c.Protected, c.DependencyPaths, store, guest)
-	if err != nil {
-		_ = session.Close()
-		_ = db.Close()
-		return nil, err
-	}
-	loop := orchestrator.LoopConfig{RunID: c.RunID, RunDir: filepath.Join(c.Root, "run"), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.Model, DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: false, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: time.Minute, TimeoutGate: time.Minute, TimeoutReview: time.Minute, TimeoutPlan: time.Minute, MaxOutputBytes: 8 << 20, MaxAttempts: 1, MaxReplans: 1, CorrelationID: "phaseb", Offline: exec}
-	return &Composition{Config: c, DB: db, Runtime: rt, Pipeline: pipe, Verify: verify, Session: session, Loop: loop, server: server}, nil
+	return runtimeauthority.ServeHostAuthorityWithJournal(ctx, transport, c.Store, c.Journal)
 }
 
 // Seed creates the fixture run, deterministic plan, owner approval, criteria
@@ -256,7 +541,7 @@ func (c *Composition) Seed(ctx context.Context) error {
 	if _, err := c.DB.GetRun(ctx, c.DB, c.Config.RunID); err == nil {
 		return nil
 	}
-	runDir := filepath.Join(c.Config.Root, "run")
+	runDir := c.Config.runDir()
 	if err := os.Mkdir(runDir, 0o700); err != nil && !os.IsExist(err) {
 		return err
 	}
@@ -288,28 +573,117 @@ func (c *Composition) Seed(ctx context.Context) error {
 	return nil
 }
 
-// Run executes the existing hardened Loop once after seeding the fixture run.
+// Run seeds the host run before starting any guest. In guest mode it serves the
+// trusted authority over the process transport, waits for the guest scheduler,
+// and then proves the host database completed exactly once. The host never runs
+// the scheduler loop in guest mode.
 func (c *Composition) Run(ctx context.Context) (orchestrator.LoopResult, error) {
-	if c == nil || c.Session == nil {
-		return orchestrator.LoopResult{}, errors.New("phaseb: composition not ready")
+	var out orchestrator.LoopResult
+	if c == nil || c.DB == nil || c.Store == nil || c.Journal == nil {
+		return out, errors.New("phaseb: composition not ready")
 	}
 	if err := c.Seed(ctx); err != nil {
-		return orchestrator.LoopResult{}, err
+		return out, err
 	}
-	guest := runtimeauthority.Guest{DomainRoot: c.Config.Root, Journal: filepath.Join(c.Config.Root, "state.db"), VMName: c.Config.VMName, MachineID: c.Config.MachineID, InstanceID: c.Config.InstanceID, Epoch: c.Config.Epoch, Token: c.Config.GuestToken}
-	if err := c.Session.Check(ctx, guest); err != nil {
-		return orchestrator.LoopResult{}, err
+	if c.Config.GuestMode || c.guestCmd == nil {
+		return c.runGuest(ctx)
+	}
+	return c.runHostLoop(ctx)
+}
+
+func (c *Composition) runGuest(ctx context.Context) (orchestrator.LoopResult, error) {
+	var out orchestrator.LoopResult
+	if c.newGuest == nil {
+		return out, errors.New("phaseb: guest command is not configured")
+	}
+	cmd, err := c.newGuest()
+	if err != nil {
+		return out, err
+	}
+	session, err := runtimeauthority.StartHostAuthoritySession(ctx, cmd, c.Store, c.Journal)
+	if err != nil {
+		return out, err
+	}
+	c.Authority = session
+	if err := session.Wait(); err != nil {
+		return out, fmt.Errorf("phaseb: guest authority session: %w: %s", err, strings.TrimSpace(session.Stderr()))
+	}
+	var guestResult struct {
+		RunStatus  string `json:"run_status"`
+		Reason     string `json:"reason"`
+		Iterations int    `json:"iterations"`
+	}
+	validGuestResult := false
+	for _, line := range strings.Split(strings.TrimSpace(session.Stderr()), "\n") {
+		var candidate struct {
+			RunID      string `json:"run_id"`
+			RunStatus  string `json:"run_status"`
+			Reason     string `json:"reason"`
+			Iterations int    `json:"iterations"`
+		}
+		if json.Unmarshal([]byte(strings.TrimSpace(line)), &candidate) == nil && candidate.RunID == c.Config.RunID {
+			guestResult.RunStatus, guestResult.Reason, guestResult.Iterations = candidate.RunStatus, candidate.Reason, candidate.Iterations
+			validGuestResult = true
+		}
+	}
+	if !validGuestResult {
+		return out, fmt.Errorf("phaseb: guest result missing or mismatched (diagnostic bytes: %d)", len(session.Stderr()))
+	}
+	if guestResult.RunStatus != string(orchestrator.RunCompleted) {
+		return out, fmt.Errorf("phaseb: guest run %s stopped at %s after %d iterations: %s", c.Config.RunID, guestResult.RunStatus, guestResult.Iterations, guestResult.Reason)
+	}
+	return c.verifyGuestCompletion(ctx)
+}
+
+func (c *Composition) runHostLoop(ctx context.Context) (orchestrator.LoopResult, error) {
+	var out orchestrator.LoopResult
+	cmd, err := c.newGuest()
+	if err != nil {
+		return out, err
+	}
+	session, err := runtimeauthority.StartHostSession(cmd, c.Store)
+	if err != nil {
+		return out, err
+	}
+	c.Session = session
+	if err := session.Check(ctx, c.guestInfo); err != nil {
+		return out, err
 	}
 	return orchestrator.Loop(ctx, c.DB, nil, c.Loop)
 }
 
-// Close releases the isolated database and session only; it never removes
-// containers or evidence.
+func (c *Composition) verifyGuestCompletion(ctx context.Context) (orchestrator.LoopResult, error) {
+	var out orchestrator.LoopResult
+	run, err := c.DB.GetRun(ctx, c.DB, c.Config.RunID)
+	if err != nil {
+		return out, err
+	}
+	if orchestrator.RunStatus(run.Status) != orchestrator.RunCompleted {
+		return out, fmt.Errorf("phaseb: guest run %s is %s, want completed", c.Config.RunID, run.Status)
+	}
+	var completed int
+	if err := c.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE run_id=? AND type=?`, c.Config.RunID, "run.completed").Scan(&completed); err != nil {
+		return out, err
+	}
+	if completed != 1 {
+		return out, fmt.Errorf("phaseb: guest run %s has %d run.completed events, want exactly 1", c.Config.RunID, completed)
+	}
+	if err := verifyExecutionCompletion(ctx, c.DB, c.Config.RunID, c.RequireM2); err != nil {
+		return out, err
+	}
+	return orchestrator.LoopResult{RunStatus: run.Status, Completed: true, Reason: "guest scheduler completed"}, nil
+}
+
+// Close releases the isolated database, host loop session and guest authority
+// session only; it never removes containers or evidence.
 func (c *Composition) Close() error {
 	if c == nil {
 		return nil
 	}
 	var errs []error
+	if c.Authority != nil {
+		errs = append(errs, c.Authority.Close())
+	}
 	if c.Session != nil {
 		errs = append(errs, c.Session.Close())
 	}

@@ -24,6 +24,7 @@ import (
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/gateway"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/phaseb"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/offline"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
@@ -53,6 +54,10 @@ func (c *command) cmdOffline(args []string) (code int) {
 	action := args[0]
 	fs := flag.NewFlagSet("offline "+action, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	var authorityStdio bool
+	var authorityConfig string
+	fs.BoolVar(&authorityStdio, "authority-stdio", false, "run the guest controller over exclusive stdin/stdout authority transport")
+	fs.StringVar(&authorityConfig, "authority-config", "", "private guest configuration with logical journal_ref")
 	var dbPath, control, stages, records, proofs, connection, podman, imageID string
 	var mockProviderURL, relayBinary, relayHash string
 	var realProvider bool
@@ -95,6 +100,18 @@ func (c *command) cmdOffline(args []string) (code int) {
 	fs.Var(&changes, "change", "candidate path to import; repeat for each path")
 	if err := fs.Parse(args[1:]); err != nil || len(fs.Args()) != 0 {
 		return c.fail("offline: invalid arguments")
+	}
+	if authorityStdio || authorityConfig != "" {
+		valid := authorityStdio && authorityConfig != "" && action == "run-plan"
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name != "authority-stdio" && f.Name != "authority-config" {
+				valid = false
+			}
+		})
+		if !valid {
+			return c.fail("offline: authority mode requires run-plan, --authority-stdio and --authority-config exclusively")
+		}
+		return phaseb.GuestMain(authorityConfig, os.Stdin, c.out, c.err)
 	}
 	if action == "contain" {
 		root, rootErr := c.executionDomainRoot()

@@ -2,6 +2,8 @@ package storage_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -65,6 +67,169 @@ func TestExecutionEffectLedgerCASAndAudit(t *testing.T) {
 	events, err := db.ListEvents(ctx, db, "r", 100)
 	if err != nil || len(events) != 3 {
 		t.Fatalf("transactional audit: %+v %v", events, err)
+	}
+}
+
+func TestNetworkRecoveryRequiresExactExpectedEffectsAndIncident(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openMigrated(t)
+	if err := db.CreateRun(ctx, db, "recovery-run", "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	i, err := db.PrepareExecutionIntent(ctx, "recovery-intent", "recovery-run", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = db.RecordIntentCheckpoint(ctx, i.ID, i.Revision, "refs/vibe/checkpoints/recovery-run/c1", strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = db.AuthorizeExecutionIntent(ctx, i.ID, i.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.Sum256([]byte(i.ID))
+	name := "vibe-m2-" + hex.EncodeToString(h[:12])
+	for resource, expected := range map[string]string{"network:" + name: "internal-bridge", "network-create:" + name: name} {
+		if _, err := db.ExpectExecutionEffect(ctx, i.ID, "runtime", resource, expected); err != nil {
+			t.Fatal(err)
+		}
+	}
+	incident, err := db.QuarantineExecution(ctx, i.ID, "runtime_uncertain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := storage.NetworkRecoveryProof{IntentID: i.ID, NetworkName: name, NetworkID: strings.Repeat("a", 64), IncidentRevision: incident.Revision, EvidenceSHA256: strings.Repeat("b", 64)}
+	if err := db.ReconcileCreatedNetwork(ctx, proof); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReconcileCreatedNetwork(ctx, proof); !errors.Is(err, storage.ErrIntentConflict) {
+		t.Fatalf("replay: %v", err)
+	}
+	effects, err := db.ListExecutionEffects(ctx, i.ID)
+	if err != nil || len(effects) != 2 {
+		t.Fatalf("effects: %+v %v", effects, err)
+	}
+	for _, e := range effects {
+		if e.State != "observed" || e.Identity != proof.NetworkID || e.Revision != 2 {
+			t.Fatalf("effect: %+v", e)
+		}
+	}
+	incidents, err := db.UnresolvedExecutionIncidents(ctx)
+	if err != nil || len(incidents) != 0 {
+		t.Fatalf("incidents: %+v %v", incidents, err)
+	}
+}
+
+func TestAbsentRelayRecoveryRequiresObservedNetworkAndExactPendingEffects(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openMigrated(t)
+	if err := db.CreateRun(ctx, db, "relay-run", "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	i, err := db.PrepareExecutionIntent(ctx, "relay-intent", "relay-run", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = db.RecordIntentCheckpoint(ctx, i.ID, i.Revision, "refs/vibe/checkpoints/relay-run/c1", strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = db.AuthorizeExecutionIntent(ctx, i.ID, i.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.Sum256([]byte(i.ID))
+	suffix := hex.EncodeToString(h[:12])
+	network, relay := "vibe-m2-"+suffix, "vibe-m2-relay-"+suffix
+	networkID := strings.Repeat("b", 64)
+	for resource, expected := range map[string]string{"network:" + network: "internal-bridge", "network-create:" + network: network} {
+		e, err := db.ExpectExecutionEffect(ctx, i.ID, "runtime", resource, expected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.RecordExecutionEffect(ctx, i.ID, "runtime", resource, e.Revision, networkID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for resource, expected := range map[string]string{"relay:" + relay: "sha256:" + strings.Repeat("c", 64), "relay-create:" + relay: relay} {
+		if _, err := db.ExpectExecutionEffect(ctx, i.ID, "runtime", resource, expected); err != nil {
+			t.Fatal(err)
+		}
+	}
+	incident, err := db.QuarantineExecution(ctx, i.ID, "runtime_uncertain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := storage.RelayRecoveryProof{IntentID: i.ID, NetworkID: networkID, RelayName: relay, ImageID: "sha256:" + strings.Repeat("c", 64), IncidentRevision: incident.Revision, EvidenceSHA256: strings.Repeat("d", 64)}
+	bad := proof
+	bad.NetworkID = strings.Repeat("e", 64)
+	if err := db.ReconcileAbsentRelay(ctx, bad); err == nil {
+		t.Fatal("mismatched network accepted")
+	}
+	if err := db.ReconcileAbsentRelay(ctx, proof); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReconcileAbsentRelay(ctx, proof); err == nil {
+		t.Fatal("relay recovery replay accepted")
+	}
+	effects, err := db.ListExecutionEffects(ctx, i.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range effects {
+		if strings.HasPrefix(e.Resource, "relay:") || strings.HasPrefix(e.Resource, "relay-create:") {
+			if e.State != "absent" || e.Identity != "sha256:"+proof.EvidenceSHA256 {
+				t.Fatalf("relay effect invented: %+v", e)
+			}
+		}
+	}
+}
+
+func TestAbsentNetworkRecoveryDoesNotInventObservedNetwork(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openMigrated(t)
+	if err := db.CreateRun(ctx, db, "absent-run", "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	i, err := db.PrepareExecutionIntent(ctx, "absent-intent", "absent-run", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = db.RecordIntentCheckpoint(ctx, i.ID, i.Revision, "refs/vibe/checkpoints/absent-run/c1", strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = db.AuthorizeExecutionIntent(ctx, i.ID, i.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.Sum256([]byte(i.ID))
+	name := "vibe-m2-" + hex.EncodeToString(h[:12])
+	for resource, expected := range map[string]string{"network:" + name: "internal-bridge", "network-create:" + name: name} {
+		if _, err := db.ExpectExecutionEffect(ctx, i.ID, "runtime", resource, expected); err != nil {
+			t.Fatal(err)
+		}
+	}
+	incident, err := db.QuarantineExecution(ctx, i.ID, "runtime_uncertain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := storage.NetworkRecoveryProof{IntentID: i.ID, NetworkName: name, IncidentRevision: incident.Revision, EvidenceSHA256: strings.Repeat("b", 64)}
+	if err := db.ReconcileAbsentNetwork(ctx, proof); err != nil {
+		t.Fatal(err)
+	}
+	effects, err := db.ListExecutionEffects(ctx, i.ID)
+	if err != nil || len(effects) != 2 {
+		t.Fatalf("effects: %+v %v", effects, err)
+	}
+	for _, e := range effects {
+		if e.State != "absent" || e.Identity != "sha256:"+proof.EvidenceSHA256 {
+			t.Fatalf("invented effect: %+v", e)
+		}
+	}
+	if err := db.ReconcileAbsentNetwork(ctx, proof); !errors.Is(err, storage.ErrIntentConflict) {
+		t.Fatalf("replay: %v", err)
 	}
 }
 

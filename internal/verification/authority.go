@@ -306,6 +306,9 @@ func candidateConn(ctx context.Context, conn storage.Conn, runID string) (Candid
 }
 
 func quarantinedConn(ctx context.Context, conn storage.Conn, runID string) error {
+	if err := pendingRuntimeEffects(ctx, conn); err != nil {
+		return err
+	}
 	var domain int
 	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM execution_domain_incidents WHERE status='open'`).Scan(&domain); err != nil {
 		return err
@@ -399,6 +402,9 @@ func SaveManifest(ctx context.Context, db *storage.DB, m Manifest) (Manifest, er
 			return fmt.Errorf("verification: status %q is incompatible with the mandatory results", m.Status)
 		}
 		if err := quarantinedConn(ctx, conn, m.RunID); err != nil {
+			return err
+		}
+		if err := verifyRuntimeEffects(ctx, conn, adm, len(m.Results)); err != nil {
 			return err
 		}
 		m.CreatedAt = now(db)

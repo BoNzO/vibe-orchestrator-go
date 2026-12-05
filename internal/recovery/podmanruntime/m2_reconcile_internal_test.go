@@ -132,7 +132,7 @@ esac
 	l := &OfflineLauncher{
 		runtime: r.WithLedger(ledger),
 		effects: ledger,
-		db:      db,
+		journal: newLocalM2Journal(db),
 		root:    root,
 		image:   OpenCodeM2ImageID,
 		m2:      &m2Profile{relayBinary: relayBin, relayHash: relayHash},
@@ -290,6 +290,21 @@ func m2rAssertQuarantine(t *testing.T, f *m2rFixture, verdict, code string) {
 		t.Fatalf("quarantine not persisted: %+v", incidents)
 	}
 	_ = verdict
+}
+
+func TestLocalM2JournalEffectLedger(t *testing.T) {
+	f := m2rNew(t, "m2r-journal")
+	j := newLocalM2Journal(f.db)
+	ctx := context.Background()
+	if err := j.ExpectEffect(ctx, f.intent.ID, "output", "/tmp/m2-journal-output", strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.ObserveEffect(ctx, f.intent.ID, "output", "/tmp/m2-journal-output", strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.QuarantineEffect(ctx, f.intent.ID, "m2_test_incident"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestM2ReconcileLiveRelayDoesNotMutate(t *testing.T) {

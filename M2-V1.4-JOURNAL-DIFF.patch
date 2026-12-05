@@ -1,0 +1,1217 @@
+diff --git a/docs/en/INVARIANTS.md b/docs/en/INVARIANTS.md
+index 445ddef..25021fd 100644
+--- a/docs/en/INVARIANTS.md
++++ b/docs/en/INVARIANTS.md
+@@ -58,6 +58,15 @@ renegotiated explicitly (ADR) before the code changes.
+ | I47 | isolation | The fixed relay flushes SSE incrementally and aborts oversized, truncated or interrupted streams instead of presenting a complete response. It never accepts a worker-selected destination. | `gateway/relay.go` | `TestFixedRelayFlushesSSEBeforeUpstreamCompletes`, `TestFixedRelayAbortsTruncatedSSE`, `TestFixedRelayAbortsOversizeResponse`, `TestFixedRelayCancelsUpstreamWhenWorkerDisconnects`, `TestFixedRelayAbortsUpstreamDisconnect` |
+ | I48 | authz | The gateway rejects provider keys that cannot be encoded safely as bearer headers before reserving a remote request. Synthetic test credentials are printable and remain outside the worker. | `gateway/gateway.go`, `cli/offline.go` | `TestGatewayRejectsProviderKeyUnusableInHTTPHeader`, `TestLiveCLIM2MockProduct` |
+ | I49 | recovery | A controller SIGKILL after acknowledged M2 network creation, relay creation or relay start leaves the grant and effects durable; restart cannot replay the attempt or admit a new writer. The interrupted stage and audit remain preserved. | `recovery/podmanruntime/m2_launcher.go`, `cli/offline.go`, `storage/gateway.go` | `TestLiveCLIM2CrashAfterNetworkCreateContainment`, `TestLiveCLIM2CrashAfterRelayCreateContainment`, `TestLiveCLIM2CrashAfterRelayStartContainment` |
++| I54 | state | A run is explicitly classified legacy or hardened at creation; the classification is durable and immutable (no downgrade, no in-place conversion). Hardened runs fail closed without criteria, policy, manifest or attested identities, while legacy runs without a policy keep their previous behaviour. | `storage/repos.go`, `storage/migrations/0014_run_hardening.sql`, `verification/authority.go` | `TestHardenedClassificationImmutable`, `TestMigration13To14PreservesLegacyRuns`, `TestHardenedClassificationAndLegacyCompatibility` |
++| I55 | state | Verification checks run on the same transaction connection that authorizes approval/completion, and a real process kill at the pre-commit seam leaves neither approval nor completion nor a published manifest; the post-commit seam leaves exactly one durable outcome. | `orchestrator/transitions.go`, `verification/authority.go` | `TestApprovalCommitCrashConsistency`, `TestCompletionCommitCrashConsistency`, `TestManifestPublicationCrashConsistency`, `TestAdmissionCrashConsistency`, `TestRuntimeCrashConsistency` |
++| I56 | authz | A guest controller is bound to one host authority generation, VM identity and journal identity; stale epoch/token, replaced journals and missing host state fail closed. Fencing intent is persisted before any backend mutation, termination requires a trusted backend probe, and reopening requires complete evidence plus owner approval but never grants admission by itself. | `runtimeauthority/authority.go`, `verification/authority_runtime.go` | `TestGuestBindingAndStaleGeneration`, `TestFenceTerminationRecoveryAndReopen`, `TestPersistCrashKeepsPreviousGeneration`, `TestConcurrentCreateHasSingleAuthority`, `TestAuthorityRuntimeRejectsStaleGeneration` |
++| I57 | gate | For hardened offline runs, the existing scheduler completes verification through the trusted pipeline: task manifest + attestation before reviewer approval, a fresh run-scope manifest before completion, and no legacy host gate. Legacy offline runs keep the explicit stop. | `orchestrator/loop.go`, `orchestrator/hardened_execution.go` | `TestHardenedSchedulerE2E` |
++| I58 | gate | In the hardened scheduler path every gate result is bound to its own policy check command, and the dependency identity is derived from declared trusted dependency files (never an arbitrary string); material dependency changes therefore invalidate applicability. | `orchestrator/hardened_execution.go`, `verification/dependency.go` | `TestHardenedSchedulerE2E` |
++| I59 | authz | The trusted host↔guest session protocol accepts only correlated, bounded, well-formed `validate_session` requests; duplicate or unknown fields, stale or mismatched identity, malformed or oversized frames, timeout, EOF and transport loss fail closed, and a successful validation never authorizes admission or a runtime effect. | `runtimeauthority/bidirectional.go` | `TestGuestDispatcherRoundTrip`, `TestGuestDispatcherRejectsInvalidBinding`, `TestGuestDispatcherRejectsMalformedAndUnknownOperation`, `TestGuestDispatcherRejectsOversizedFrame`, `TestGuestClientRejectsContradictoryOrUncorrelatedResponses`, `TestGuestClientRejectsOversizedResponse`, `TestGuestClientUsesUniqueCorrelatedRequestIDs`, `TestGuestClientTimeoutAndLossFailClosed`, `TestHostDispatcherCancellationInterruptsBlockedRead`, `TestGuestClientSecondCallerHonorsItsDeadline`, `TestSessionTransportCloseInterruptsBlockedIO`, `TestGuestClientDoesNotReturnSuccessAfterCancellation` |
++| I60 | authz | Authority enforcement holds the host authority lock across admission, effect authorization, observation and settlement; a one-shot expected effect cannot be replayed, settlement is refused while any effect remains expected, and fencing or revocation cannot interleave a new authorization. | `runtimeauthority/enforcement.go`, `runtimeauthority/authority.go`, `storage/effects.go`, `storage/intents.go` | `TestAuthorityEnforcementLifecycle`, `TestAuthorityEnforcementRejectsMismatchedIntentAndJournal`, `TestAuthorityEnforcementRevokedSessionCannotAuthorize`, `TestAuthorityEnforcementLostChannelBeforeAuthorizationFailsClosed`, `TestAuthorityEnforcementLostChannelDoesNotReplay`, `TestFenceWithRevocationIsMandatoryAndJournalBound`, `TestConcurrentFenceCannotInterleaveNewAuthorization` |
++| I61 | authz | The product offline pipeline routes admission, runtime effects and settlement through the trusted host session; the journal adapter proves the SQLite handle belongs to the bound file and requires a trusted artifact verifier, while fencing requires the bound journal, a revocation callback and durable proof that no grant remains active. | `recovery/offline/remote_journal.go`, `recovery/offline/pipeline.go`, `runtimeauthority/enforcement.go`, `cli/fence.go` | `TestProductPipelineUsesHostGuestAuthority`, `TestAuthorityEnforcementRejectsUnverifiedEvidence`, `TestFenceRejectsUnverifiedRevocation`, `TestPreviouslyIssuedEffectSurvivesFencingUnobserved`, `TestFenceCLIErrorPaths` |
++| I62 | authz | The guest offline pipeline has no SQLite handle: all journal reads and mutations cross the trusted session as typed, whitelisted operations bound to a logical journal reference, epoch, VM and intent revisions; prepare, effects, settlement, binding and completion fail closed on stale, mismatched or lost responses. | `recovery/offline/pipeline_journal.go`, `recovery/offline/remote_journal.go`, `runtimeauthority/journal_protocol.go`, `runtimeauthority/authority.go` | `TestProductPipelineUsesHostGuestAuthority`, `TestStorageJournalRejectsReplacedJournalAfterOpen`, `TestAuthorityEnforcementRejectsUnverifiedEvidence`, `TestFenceRejectsUnverifiedRevocation` |
+ 
+ ## Coverage ratchet
+ 
+@@ -67,6 +76,10 @@ renegotiated explicitly (ADR) before the code changes.
+   improves, never lower it to make a change pass);
+ - **no production function at 0%** — an unexecuted function is an
+   invariant nobody is checking.
++| I50 | authz | Acceptance criteria and the trusted verification policy are owner-versioned: agent changes and material criteria changes without explicit owner authorization are refused, and manifest evidence is rejected if either canonical hash no longer matches. | `verification/store.go`, `verification/verification.go` | `TestCriteriaMaterialChangeAndPolicyValidation`, `TestManifestAuthenticity` |
++| I51 | isolation | Trusted checks execute on a disposable candidate copy; owner-protected tests are restored over any agent-modified version; the authoritative source tree is hashed before and after and a change aborts the run; the runner refuses to run without an isolated runtime and has no host fallback. | `verification/runner.go`, `verification/fake.go` | `TestRunnerRestoresProtectedTestsAndLeavesSourceUntouched`, `TestRunnerDetectsAuthoritativeMutation`, `TestRunnerMandatoryFailureAndNoHostFallback`, `TestRunnerRespectsQuarantine` |
++| I52 | gate | When a trusted policy exists, task approval and run completion require a passing manifest applicable to the current candidate, criteria and policy; a red mandatory check or a waiver cannot become green, and skipped or waived criteria are reported separately from fulfilled ones. | `orchestrator/transitions.go`, `verification/store.go` | `TestTaskApprovalRequiresVerificationManifest`, `TestRunCompletionRequiresApplicableVerification`, `TestApprovalFullApplicabilityAndSupersession`, `TestRunCompletionRequiresFreshRunScopeManifest`, `TestSummaryLevelsAndWaivers` |
++| I53 | state | Changes and dashboard projections are bounded and read-only: diffs come only from run-bound commits, restricted to authorized safe paths; unsettled intents, observed workers, local admission and unverifiable account continuity are reported as distinct states. | `web/changes.go`, `web/projections.go`, `web/static/v2.js` | `TestChangesIsBoundedToAuthorizedFiles`, `TestChangesRejectsUnsafePathsAndMissingCandidate`, `TestBoardIntentAloneIsNotAnObservedWorker`, `TestBoardDomainIncidentIsNotClean`, `TestMissionControlRendersTextAndHasNoMutationPath` |
+ 
+ ## How to use this list
+ 
+diff --git a/docs/en/PROJECT-CONTRACT.md b/docs/en/PROJECT-CONTRACT.md
+index 3f599f1..5aaf2a8 100644
+--- a/docs/en/PROJECT-CONTRACT.md
++++ b/docs/en/PROJECT-CONTRACT.md
+@@ -11,7 +11,7 @@ to still contain placeholders.
+ |---|---|---|---|
+ | S1 | Mandatory gate command, with no skippable step | `make check` (format, build, vet, golangci-lint, staticcheck, deadcode, docs contract, UI tests, `-race`, coverage ratchet, gitleaks, govulncheck) | `scripts/check`, CI runs the same script |
+ | S2 | Pinned toolchain (same locally and in CI) | Go 1.27 in CI (module requires 1.23), golangci-lint v2.15.0, staticcheck 2026.2.2 | `go.mod`, `Makefile` (`tools`), `.github/workflows/ci.yml` |
+-| S3 | Invariants, each with a category and at least one existing test | 49 invariants, all eight categories covered | `docs/en/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
++| S3 | Invariants, each with a category and at least one existing test | 62 invariants, all eight categories covered | `docs/en/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
+ | S4 | Coverage floor and ratchet policy | floor 79%, no production function at 0%, floor never decreases | `.quality/coverage-floor`, `scripts/check`, `scripts/coverage-ratchet`, CI |
+ | S5 | Accepted risks register | 13 documented tradeoffs, closed by definition | `docs/en/ACCEPTED-RISKS.md`, `TestQualityContract` |
+ | S6 | Manual smoke procedure for what tests cannot cover | real-agent single-run procedure with triage | `docs/en/SMOKE.md` |
+diff --git a/docs/it/INVARIANTS.md b/docs/it/INVARIANTS.md
+index 2208736..0430339 100644
+--- a/docs/it/INVARIANTS.md
++++ b/docs/it/INVARIANTS.md
+@@ -59,6 +59,19 @@ codice.
+ | I47 | isolation | Il relay a destinazione fissa invia gli eventi SSE progressivamente e interrompe stream troppo grandi, troncati o interrotti invece di presentarli come completi. Non accetta destinazioni scelte dal worker. | `gateway/relay.go` | `TestFixedRelayFlushesSSEBeforeUpstreamCompletes`, `TestFixedRelayAbortsTruncatedSSE`, `TestFixedRelayAbortsOversizeResponse`, `TestFixedRelayCancelsUpstreamWhenWorkerDisconnects`, `TestFixedRelayAbortsUpstreamDisconnect` |
+ | I48 | authz | Il gateway rifiuta prima della prenotazione remota le chiavi provider non codificabili in modo sicuro negli header bearer. Le credenziali sintetiche del test sono stampabili e restano fuori dal worker. | `gateway/gateway.go`, `cli/offline.go` | `TestGatewayRejectsProviderKeyUnusableInHTTPHeader`, `TestLiveCLIM2MockProduct` |
+ | I49 | recovery | Un SIGKILL del controller dopo la creazione confermata della rete M2, la creazione del relay o il suo avvio lascia durevoli il grant e gli effetti; il riavvio non può ripetere l'attempt né ammettere un nuovo writer. Lo staging interrotto e l'audit restano preservati. | `recovery/podmanruntime/m2_launcher.go`, `cli/offline.go`, `storage/gateway.go` | `TestLiveCLIM2CrashAfterNetworkCreateContainment`, `TestLiveCLIM2CrashAfterRelayCreateContainment`, `TestLiveCLIM2CrashAfterRelayStartContainment` |
++| I50 | authz | Criteri di accettazione e policy di verifica trusted sono versionati dall'owner: modifiche di un agente e cambi materiali dei criteri senza autorizzazione esplicita vengono rifiutati, e l'evidenza del manifest è rifiutata se uno dei due hash canonici non corrisponde più. | `verification/store.go`, `verification/verification.go` | `TestCriteriaMaterialChangeAndPolicyValidation`, `TestManifestAuthenticity` |
++| I51 | isolation | I check trusted girano su una copia disposable del candidato; i test protetti dall'owner sovrascrivono la versione modificata dall'agente; l'albero sorgente autorevole è hashato prima e dopo e una modifica interrompe il run; il runner rifiuta di eseguire senza runtime isolato e non ha fallback host. | `verification/runner.go`, `verification/fake.go` | `TestRunnerRestoresProtectedTestsAndLeavesSourceUntouched`, `TestRunnerDetectsAuthoritativeMutation`, `TestRunnerMandatoryFailureAndNoHostFallback`, `TestRunnerRespectsQuarantine` |
++| I52 | gate | Quando esiste una policy trusted, l'approvazione del task e il completamento della run richiedono un manifest passing applicabile al candidato, ai criteri e alla policy correnti; un check mandatory rosso o un waiver non possono diventare verdi, e criteri skippati o waived sono riportati separatamente da quelli fulfilled. | `orchestrator/transitions.go`, `verification/store.go` | `TestTaskApprovalRequiresVerificationManifest`, `TestRunCompletionRequiresApplicableVerification`, `TestApprovalFullApplicabilityAndSupersession`, `TestRunCompletionRequiresFreshRunScopeManifest`, `TestSummaryLevelsAndWaivers` |
++| I53 | state | Changes e le proiezioni della dashboard sono bounded e read-only: i diff provengono solo da commit legati alla run, ristretti a path autorizzati e sicuri; intent non settled, worker osservati, admission locale e continuità account non verificabile sono riportati come stati distinti. | `web/changes.go`, `web/projections.go`, `web/static/v2.js` | `TestChangesIsBoundedToAuthorizedFiles`, `TestChangesRejectsUnsafePathsAndMissingCandidate`, `TestBoardIntentAloneIsNotAnObservedWorker`, `TestBoardDomainIncidentIsNotClean`, `TestMissionControlRendersTextAndHasNoMutationPath` |
++| I54 | state | Una run è classificata esplicitamente legacy o hardened alla creazione; la classificazione è durevole e immutabile (nessun downgrade, nessuna conversione in-place). Le run hardened falliscono chiuse senza criteri, policy, manifest o identità attestate, mentre le run legacy senza policy mantengono il comportamento precedente. | `storage/repos.go`, `storage/migrations/0014_run_hardening.sql`, `verification/authority.go` | `TestHardenedClassificationImmutable`, `TestMigration13To14PreservesLegacyRuns`, `TestHardenedClassificationAndLegacyCompatibility` |
++| I55 | state | I controlli di verifica girano sulla stessa connessione transazionale che autorizza approvazione/completamento, e un SIGKILL reale al seam pre-commit non lascia né approvazione né completamento né manifest pubblicato; il seam post-commit lascia esattamente un esito durevole. | `orchestrator/transitions.go`, `verification/authority.go` | `TestApprovalCommitCrashConsistency`, `TestCompletionCommitCrashConsistency`, `TestManifestPublicationCrashConsistency`, `TestAdmissionCrashConsistency`, `TestRuntimeCrashConsistency` |
++| I56 | authz | Un controller guest è legato a una generazione host, a un'identità VM e a un'identità journal; epoch/token stale, journal sostituiti e stato host mancante falliscono chiusi. L'intento di fencing è persistito prima di ogni mutazione backend, la terminazione richiede una probe backend trusted, e la riapertura richiede evidenza completa più approvazione owner ma non concede da sola l'ammissione. | `runtimeauthority/authority.go`, `verification/authority_runtime.go` | `TestGuestBindingAndStaleGeneration`, `TestFenceTerminationRecoveryAndReopen`, `TestPersistCrashKeepsPreviousGeneration`, `TestConcurrentCreateHasSingleAuthority`, `TestAuthorityRuntimeRejectsStaleGeneration` |
++| I57 | gate | Per le run offline hardened, lo scheduler esistente completa la verifica tramite la pipeline trusted: manifest task + attestation prima dell'approvazione reviewer, manifest run-scope fresco prima del completamento e nessun gate host legacy. Le run offline legacy mantengono lo stop esplicito. | `orchestrator/loop.go`, `orchestrator/hardened_execution.go` | `TestHardenedSchedulerE2E` |
++| I58 | gate | Nel percorso scheduler hardened ogni gate result è legato al comando del proprio policy check, e l'identità delle dipendenze deriva dai file trusted dichiarati (mai da una stringa arbitraria); una modifica materiale delle dipendenze invalida quindi l'applicabilità. | `orchestrator/hardened_execution.go`, `verification/dependency.go` | `TestHardenedSchedulerE2E` |
++| I59 | authz | Il protocollo di sessione trusted host↔guest accetta solo richieste `validate_session` correlate, limitate e ben formate; campi duplicati o sconosciuti, identità obsolete o non corrispondenti, frame malformati o sovradimensionati, timeout, EOF e perdita del trasporto falliscono chiusi, e una validazione riuscita non autorizza mai admission o effetti runtime. | `runtimeauthority/bidirectional.go` | `TestGuestDispatcherRoundTrip`, `TestGuestDispatcherRejectsInvalidBinding`, `TestGuestDispatcherRejectsMalformedAndUnknownOperation`, `TestGuestDispatcherRejectsOversizedFrame`, `TestGuestClientRejectsContradictoryOrUncorrelatedResponses`, `TestGuestClientRejectsOversizedResponse`, `TestGuestClientUsesUniqueCorrelatedRequestIDs`, `TestGuestClientTimeoutAndLossFailClosed`, `TestHostDispatcherCancellationInterruptsBlockedRead`, `TestGuestClientSecondCallerHonorsItsDeadline`, `TestSessionTransportCloseInterruptsBlockedIO`, `TestGuestClientDoesNotReturnSuccessAfterCancellation` |
++| I60 | authz | L'enforcement dell'authority mantiene il lock host attraverso admission, autorizzazione effetti, osservazione e settlement; un effetto atteso one-shot non può essere replicato, il settlement è rifiutato finché resta un effetto atteso, e fencing o revoca non possono interporsi a una nuova autorizzazione. | `runtimeauthority/enforcement.go`, `runtimeauthority/authority.go`, `storage/effects.go`, `storage/intents.go` | `TestAuthorityEnforcementLifecycle`, `TestAuthorityEnforcementRejectsMismatchedIntentAndJournal`, `TestAuthorityEnforcementRevokedSessionCannotAuthorize`, `TestAuthorityEnforcementLostChannelBeforeAuthorizationFailsClosed`, `TestAuthorityEnforcementLostChannelDoesNotReplay`, `TestFenceWithRevocationIsMandatoryAndJournalBound`, `TestConcurrentFenceCannotInterleaveNewAuthorization` |
++| I61 | authz | La pipeline offline di prodotto instrada admission, effetti runtime e settlement attraverso la sessione host trusted; l'adapter del journal prova che l'handle SQLite appartiene al file associato e richiede un verificatore trusted degli artefatti, mentre il fencing richiede journal associato, callback di revoca e prova durevole che nessun grant resti attivo. | `recovery/offline/remote_journal.go`, `recovery/offline/pipeline.go`, `runtimeauthority/enforcement.go`, `cli/fence.go` | `TestProductPipelineUsesHostGuestAuthority`, `TestAuthorityEnforcementRejectsUnverifiedEvidence`, `TestFenceRejectsUnverifiedRevocation`, `TestPreviouslyIssuedEffectSurvivesFencingUnobserved`, `TestFenceCLIErrorPaths` |
++| I62 | authz | La pipeline offline guest non possiede alcun handle SQLite: tutte le letture e mutazioni del journal attraversano la sessione trusted come operazioni tipizzate e whitelisted, legate a journal logico, epoch, VM e revisioni degli intent; prepare, effetti, settlement, binding e completamento falliscono chiusi su risposte stale, non corrispondenti o perse. | `recovery/offline/pipeline_journal.go`, `recovery/offline/remote_journal.go`, `runtimeauthority/journal_protocol.go`, `runtimeauthority/authority.go` | `TestProductPipelineUsesHostGuestAuthority`, `TestStorageJournalRejectsReplacedJournalAfterOpen`, `TestAuthorityEnforcementRejectsUnverifiedEvidence`, `TestFenceRejectsUnverifiedRevocation` |
+ 
+ ## Ratchet della copertura
+ 
+diff --git a/docs/it/PROJECT-CONTRACT.md b/docs/it/PROJECT-CONTRACT.md
+index 05efed5..7cf52bd 100644
+--- a/docs/it/PROJECT-CONTRACT.md
++++ b/docs/it/PROJECT-CONTRACT.md
+@@ -11,7 +11,7 @@ rimanda contengono placeholder.
+ |---|---|---|---|
+ | S1 | Comando di gate obbligatorio, senza step saltabili | `make check` (format, build, vet, golangci-lint, staticcheck, deadcode, contract docs, test UI, `-race`, ratchet copertura, gitleaks, govulncheck) | `scripts/check`, la CI esegue lo stesso script |
+ | S2 | Toolchain pinnata (identica in locale e CI) | Go 1.27 in CI (il modulo richiede 1.23), golangci-lint v2.15.0, staticcheck 2026.2.2 | `go.mod`, `Makefile` (`tools`), `.github/workflows/ci.yml` |
+-| S3 | Invarianti, ognuno con categoria e almeno un test esistente | 49 invarianti, tutte le otto categorie coperte | `docs/it/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
++| S3 | Invarianti, ognuno con categoria e almeno un test esistente | 62 invarianti, tutte le otto categorie coperte | `docs/it/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
+ | S4 | Soglia di copertura e politica di ratchet | soglia 79%, nessuna funzione di produzione a 0%, soglia mai decrescente | `.quality/coverage-floor`, `scripts/check`, `scripts/coverage-ratchet`, CI |
+ | S5 | Registro dei rischi accettati | 13 tradeoff documentati, chiusi per definizione | `docs/it/ACCEPTED-RISKS.md`, `TestQualityContract` |
+ | S6 | Procedura smoke manuale per ciò che i test non coprono | procedura con agente reale a run singola con triage | `docs/it/SMOKE.md` |
+diff --git a/internal/recovery/finalize/finalize.go b/internal/recovery/finalize/finalize.go
+index 944ec91..c7d79c9 100644
+--- a/internal/recovery/finalize/finalize.go
++++ b/internal/recovery/finalize/finalize.go
+@@ -26,11 +26,21 @@ type EvidenceVerifier interface {
+ // agent-supplied path. Its root is independently checked before reading.
+ type OutputLocator interface{ OutputPath(string) string }
+ 
++// Store is the typed completion journal boundary. It deliberately exposes no
++// SQL or database handle.
++type Store interface {
++	GetExecutionIntent(context.Context, string) (storage.ExecutionIntent, error)
++	ListExecutionEffects(context.Context, string) ([]storage.ExecutionEffect, error)
++	CompleteVerifiedExecutionResult(context.Context, storage.ExecutionResult, int64) error
++	QuarantineExecution(context.Context, string, string) (storage.ExecutionIncident, error)
++	QuarantineDomain(context.Context, string, string) (storage.DomainIncident, error)
++}
++
+ // Complete serializes with admission and recovery, verifies all retained
+ // artifacts and then commits the completion CAS. A failed verification leaves
+ // an audited quarantine; a crash before CAS leaves reconciliation blocking
+ // new admission. Successful execution remains separate from task acceptance.
+-func Complete(ctx context.Context, controlRoot string, db *storage.DB, runtime recovery.Runtime, verifier EvidenceVerifier, output OutputLocator, r storage.ExecutionResult) (err error) {
++func Complete(ctx context.Context, controlRoot string, db Store, runtime recovery.Runtime, verifier EvidenceVerifier, output OutputLocator, r storage.ExecutionResult) (err error) {
+ 	if db == nil || runtime == nil || verifier == nil || output == nil || r.IntentID == "" {
+ 		return errors.New("finalize: missing trusted dependency")
+ 	}
+@@ -69,7 +79,7 @@ func Complete(ctx context.Context, controlRoot string, db *storage.DB, runtime r
+ 	return nil
+ }
+ 
+-func verify(ctx context.Context, db *storage.DB, runtime recovery.Runtime, verifier EvidenceVerifier, output OutputLocator, lease *workspace.Lease, i storage.ExecutionIntent, r storage.ExecutionResult) error {
++func verify(ctx context.Context, db Store, runtime recovery.Runtime, verifier EvidenceVerifier, output OutputLocator, lease *workspace.Lease, i storage.ExecutionIntent, r storage.ExecutionResult) error {
+ 	workers, err := runtime.Inventory(ctx)
+ 	if err != nil || len(workers) != 0 {
+ 		return errors.New("finalize: writer domain not quiescent")
+@@ -147,14 +157,14 @@ func verifyOutput(path, workspaceRoot, want string) error {
+ 	return nil
+ }
+ 
+-func quarantine(db *storage.DB, id string, cause error) error {
++func quarantine(db Store, id string, cause error) error {
+ 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+ 	defer cancel()
+ 	_, err := db.QuarantineExecution(ctx, id, "result_inconsistent")
+ 	return errors.Join(cause, err)
+ }
+ 
+-func quarantineDomain(db *storage.DB, key, code string) error {
++func quarantineDomain(db Store, key, code string) error {
+ 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+ 	defer cancel()
+ 	_, err := db.QuarantineDomain(ctx, key, code)
+diff --git a/internal/recovery/offline/pipeline.go b/internal/recovery/offline/pipeline.go
+index 08c6d39..dd6baa7 100644
+--- a/internal/recovery/offline/pipeline.go
++++ b/internal/recovery/offline/pipeline.go
+@@ -35,8 +35,7 @@ type Launcher interface {
+ // so concurrent calls still contend on the durable admission control lock.
+ type Pipeline struct {
+ 	control  string
+-	db       *storage.DB
+-	journal  auditedJournal
++	journal  PipelineJournal
+ 	runtime  recovery.Runtime
+ 	launcher Launcher
+ 	resolver *resolver.Resolver
+@@ -48,10 +47,13 @@ type auditedJournal struct {
+ 	discovery *discovery.Discovery
+ }
+ 
+-type abortJournal struct{ auditedJournal }
++type abortJournal struct{ journal PipelineJournal }
+ 
++func (j abortJournal) Pending(ctx context.Context) ([]recovery.Intent, error) {
++	return j.journal.Pending(ctx)
++}
+ func (j abortJournal) Settle(ctx context.Context, i recovery.Intent, evidence string) error {
+-	effects, err := j.DB.ListExecutionEffects(ctx, i.ID)
++	effects, err := j.journal.ListExecutionEffects(ctx, i.ID)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -64,8 +66,7 @@ func (j abortJournal) Settle(ctx context.Context, i recovery.Intent, evidence st
+ 	if output && candidate {
+ 		outcome = "reconciled"
+ 	}
+-	_, err = j.DB.SettleExecutionIntent(ctx, i.ID, i.Revision, i.Phase, outcome, evidence)
+-	return err
++	return j.journal.SettleWithOutcome(ctx, i, outcome, evidence)
+ }
+ 
+ type verifiedAbortResolver struct{ *resolver.Resolver }
+@@ -97,7 +98,7 @@ func (p *Pipeline) AbortUnclaimed(ctx context.Context, runID, workspaceRoot, bas
+ 	if err != nil {
+ 		return "", err
+ 	}
+-	if _, err := p.db.PrepareExecutionIntentForAttempt(ctx, id, runID, workspaceRoot, attemptID); err != nil {
++	if _, err := p.journal.PrepareForAttempt(ctx, id, runID, workspaceRoot, attemptID); err != nil {
+ 		return "", err
+ 	}
+ 	return id, nil
+@@ -142,11 +143,35 @@ func New(control, records, proofs string, db *storage.DB, runtime recovery.Runti
+ 		return nil, err
+ 	}
+ 	d.BindAbortedVerifier(v)
+-	j := auditedJournal{base, d}
+-	if _, err := enginebridge.New(control, j, runtime, v, launcher.Launch); err != nil {
++	audit := auditedJournal{base, d}
++	j := newLocalPipelineJournal(db, audit.AuditIdle)
++	return compose(control, runtime, launcher, limits, j, v)
++}
++
++// NewWithJournal composes the same product pipeline around a remote typed
++// journal. The guest never receives *storage.DB; the host remains the only
++// SQLite owner.
++func NewWithJournal(control, records, proofs string, journal PipelineJournal, runtime recovery.Runtime, launcher Launcher, limits workspace.CandidateLimits) (*Pipeline, error) {
++	if journal == nil || runtime == nil || launcher == nil {
++		return nil, errors.New("offline: missing trusted dependency")
++	}
++	d, err := discovery.New(journal, launcher, records)
++	if err != nil {
+ 		return nil, err
+ 	}
+-	return &Pipeline{control, db, j, runtime, launcher, v, limits}, nil
++	v, err := resolver.New(proofs, d.Discover, 1000, 8<<20)
++	if err != nil {
++		return nil, err
++	}
++	d.BindAbortedVerifier(v)
++	return compose(control, runtime, launcher, limits, journal, v)
++}
++
++func compose(control string, runtime recovery.Runtime, launcher Launcher, limits workspace.CandidateLimits, journal PipelineJournal, v *resolver.Resolver) (*Pipeline, error) {
++	if _, err := enginebridge.New(control, journal, runtime, v, launcher.Launch); err != nil {
++		return nil, err
++	}
++	return &Pipeline{control: control, journal: journal, runtime: runtime, launcher: launcher, resolver: v, limits: limits}, nil
+ }
+ 
+ // Execute imports a candidate only after an admitted isolated launch, then
+@@ -237,7 +262,7 @@ func (p *Pipeline) RecoverResult(ctx context.Context, intentID, attemptID string
+ 	if receipt.Outcome != "reconciled" && receipt.Outcome != "completed" {
+ 		return storage.ExecutionResult{}, p.quarantineResult(intentID, errors.New("offline recovery: intent is not reconciled"))
+ 	}
+-	effects, err := p.db.ListExecutionEffects(ctx, intentID)
++	effects, err := p.journal.ListExecutionEffects(ctx, intentID)
+ 	if err != nil {
+ 		return storage.ExecutionResult{}, p.quarantineResult(intentID, err)
+ 	}
+@@ -262,11 +287,11 @@ func (p *Pipeline) RecoverResult(ctx context.Context, intentID, attemptID string
+ 	}
+ 	r := storage.ExecutionResult{IntentID: intentID, AttemptID: attemptID, CandidateRef: candidate.Resource, CandidateCommit: candidate.Identity, OutputHash: output.Identity, Evidence: receipt.Evidence}
+ 	recovery.Transition(ctx, "before.binding")
+-	if err := p.db.BindExecutionResult(ctx, r); err != nil {
++	if err := p.journal.BindExecutionResult(ctx, r); err != nil {
+ 		return storage.ExecutionResult{}, fmt.Errorf("offline recovery: bind result: %w", err)
+ 	}
+ 	recovery.Transition(ctx, "after.binding")
+-	if err := finalize.Complete(ctx, p.control, p.db, p.runtime, p.resolver, p.launcher, r); err != nil {
++	if err := finalize.Complete(ctx, p.control, p.journal, p.runtime, p.resolver, p.launcher, r); err != nil {
+ 		return storage.ExecutionResult{}, fmt.Errorf("offline recovery: finalize result: %w", err)
+ 	}
+ 	return r, nil
+@@ -275,7 +300,7 @@ func (p *Pipeline) RecoverResult(ctx context.Context, intentID, attemptID string
+ func (p *Pipeline) quarantineResult(intentID string, cause error) error {
+ 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+ 	defer cancel()
+-	_, err := p.db.QuarantineExecution(ctx, intentID, "result_inconsistent")
++	_, err := p.journal.QuarantineExecution(ctx, intentID, "result_inconsistent")
+ 	return errors.Join(cause, err)
+ }
+ 
+@@ -283,7 +308,7 @@ func (p *Pipeline) quarantineResult(intentID string, cause error) error {
+ // effect, or a gateway grant in any state. Only then does resume run the M2
+ // auto-reconciliation before the existing abort-or-recover path.
+ func (p *Pipeline) m2Scope(ctx context.Context, id string) (bool, error) {
+-	effects, err := p.db.ListExecutionEffects(ctx, id)
++	effects, err := p.journal.ListExecutionEffects(ctx, id)
+ 	if err != nil {
+ 		return false, err
+ 	}
+@@ -292,17 +317,13 @@ func (p *Pipeline) m2Scope(ctx context.Context, id string) (bool, error) {
+ 			return true, nil
+ 		}
+ 	}
+-	var grant bool
+-	if err := p.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=?)`, id).Scan(&grant); err != nil {
+-		return false, err
+-	}
+-	return grant, nil
++	return p.journal.GatewayAuthorizationExists(ctx, id)
+ }
+ 
+ // reconcileResult resumes only an already imported candidate with durable
+ // output. Missing or ambiguous effects never cause an agent/import replay.
+ func (p *Pipeline) reconcileResult(ctx context.Context, id string) error {
+-	i, err := p.db.GetExecutionIntent(ctx, id)
++	i, err := p.journal.GetIntent(ctx, id)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -331,7 +352,7 @@ func (p *Pipeline) reconcileResult(ctx context.Context, id string) error {
+ 			return nil
+ 		}
+ 	}
+-	effects, err := p.db.ListExecutionEffects(ctx, id)
++	effects, err := p.journal.ListExecutionEffects(ctx, id)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -343,7 +364,7 @@ func (p *Pipeline) reconcileResult(ctx context.Context, id string) error {
+ 	if i.Phase != "authorized" || !candidate || !output {
+ 		// Only the trusted discovery/resolver may prove an abort. It inventories
+ 		// unjournaled effects and refuses unresolved remote operations.
+-		if err := recovery.Recover(ctx, p.control, abortJournal{p.journal}, p.runtime, verifiedAbortResolver{p.resolver}); err != nil {
++		if err := recovery.Recover(ctx, p.control, abortJournal{journal: p.journal}, p.runtime, verifiedAbortResolver{p.resolver}); err != nil {
+ 			return fmt.Errorf("offline recovery: incomplete effects not safely abortable: %w", err)
+ 		}
+ 		return nil
+diff --git a/internal/storage/storage.go b/internal/storage/storage.go
+index e8f50ba..dd5b821 100644
+--- a/internal/storage/storage.go
++++ b/internal/storage/storage.go
+@@ -87,7 +87,12 @@ func Open(path string, c clock.Clock) (*DB, error) {
+ 			}
+ 		}
+ 	}
+-	return &DB{sql: handle, path: abs, clock: c}, nil
++	info, err := os.Stat(abs)
++	if err != nil {
++		_ = handle.Close()
++		return nil, fmt.Errorf("storage: stat main journal: %w", err)
++	}
++	return &DB{sql: handle, path: abs, clock: c, mainInfo: info}, nil
+ }
+ 
+ // ErrJournalWALPending reports a journal with a non-empty WAL. immutable=1
+@@ -189,6 +194,16 @@ func (db *DB) Path() string {
+ 	return db.path
+ }
+ 
++// MainFileInfo returns the file identity captured when the handle was opened.
++// Read-only and authority adapters use it to detect replacement at the same
++// path; a fresh os.Stat(path) alone cannot prove the open handle's identity.
++func (db *DB) MainFileInfo() (os.FileInfo, error) {
++	if db.mainInfo == nil {
++		return nil, errors.New("storage: main journal identity unavailable")
++	}
++	return db.mainInfo, nil
++}
++
+ // ExecContext runs a statement outside a transaction.
+ func (db *DB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+ 	return db.sql.ExecContext(ctx, query, args...)
+--- /dev/null
++++ b/internal/recovery/offline/pipeline_journal.go
+@@ -0,0 +1,93 @@
++package offline
++
++import (
++	"context"
++
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/discovery"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/enginebridge"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/sqlitejournal"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
++)
++
++// PipelineJournal is the typed journal boundary used by the offline pipeline.
++// It exposes no SQL, database handle or arbitrary path. The local adapter
++// wraps SQLite; the remote adapter carries these calls over the host session.
++type PipelineJournal interface {
++	enginebridge.Journal
++	discovery.Journal
++
++	PrepareForAttempt(context.Context, string, string, string, string) (recovery.Intent, error)
++	GetIntent(context.Context, string) (storage.ExecutionIntent, error)
++	GetExecutionIntent(context.Context, string) (storage.ExecutionIntent, error)
++	ListExecutionEffects(context.Context, string) ([]storage.ExecutionEffect, error)
++	BindExecutionResult(context.Context, storage.ExecutionResult) error
++	CompleteVerifiedExecutionResult(context.Context, storage.ExecutionResult, int64) error
++	QuarantineExecution(context.Context, string, string) (storage.ExecutionIncident, error)
++	QuarantineDomain(context.Context, string, string) (storage.DomainIncident, error)
++	GatewayAuthorizationExists(context.Context, string) (bool, error)
++	AbortedSettlement(context.Context, string) (string, bool, error)
++	CandidateScope(context.Context, string, string) ([]string, error)
++	VerifiedAttemptClaim(context.Context, string, string) (bool, error)
++	SettleWithOutcome(context.Context, recovery.Intent, string, string) error
++}
++
++type localPipelineJournal struct {
++	sqlitejournal.Journal
++	db    *storage.DB
++	audit func(context.Context, string) error
++}
++
++func newLocalPipelineJournal(db *storage.DB, audit func(context.Context, string) error) *localPipelineJournal {
++	return &localPipelineJournal{Journal: sqlitejournal.Journal{DB: db}, db: db, audit: audit}
++}
++
++func (j *localPipelineJournal) AuditIdle(ctx context.Context, source string) error {
++	if j.audit == nil {
++		return j.Journal.AuditIdle(ctx, source)
++	}
++	return j.audit(ctx, source)
++}
++func (j *localPipelineJournal) SettleWithOutcome(ctx context.Context, i recovery.Intent, outcome, evidence string) error {
++	_, err := j.db.SettleExecutionIntent(ctx, i.ID, i.Revision, i.Phase, outcome, evidence)
++	return err
++}
++func (j *localPipelineJournal) GetIntent(ctx context.Context, id string) (storage.ExecutionIntent, error) {
++	return j.db.GetExecutionIntent(ctx, id)
++}
++func (j *localPipelineJournal) GetExecutionIntent(ctx context.Context, id string) (storage.ExecutionIntent, error) {
++	return j.db.GetExecutionIntent(ctx, id)
++}
++func (j *localPipelineJournal) ListExecutionEffects(ctx context.Context, id string) ([]storage.ExecutionEffect, error) {
++	return j.db.ListExecutionEffects(ctx, id)
++}
++func (j *localPipelineJournal) PrepareForAttempt(ctx context.Context, id, runID, workspace, attemptID string) (recovery.Intent, error) {
++	i, err := j.db.PrepareExecutionIntentForAttempt(ctx, id, runID, workspace, attemptID)
++	return recovery.Intent{ID: i.ID, RunID: i.RunID, Workspace: i.Workspace, Phase: i.Phase, Revision: i.Revision, CheckpointRef: i.CheckpointRef, CheckpointCommit: i.CheckpointCommit}, err
++}
++func (j *localPipelineJournal) BindExecutionResult(ctx context.Context, r storage.ExecutionResult) error {
++	return j.db.BindExecutionResult(ctx, r)
++}
++func (j *localPipelineJournal) CompleteVerifiedExecutionResult(ctx context.Context, r storage.ExecutionResult, revision int64) error {
++	return j.db.CompleteVerifiedExecutionResult(ctx, r, revision)
++}
++func (j *localPipelineJournal) QuarantineExecution(ctx context.Context, id, code string) (storage.ExecutionIncident, error) {
++	return j.db.QuarantineExecution(ctx, id, code)
++}
++func (j *localPipelineJournal) QuarantineDomain(ctx context.Context, key, code string) (storage.DomainIncident, error) {
++	return j.db.QuarantineDomain(ctx, key, code)
++}
++func (j *localPipelineJournal) AbortedSettlement(ctx context.Context, id string) (string, bool, error) {
++	return j.Journal.AbortedSettlement(ctx, id)
++}
++func (j *localPipelineJournal) CandidateScope(ctx context.Context, id, runID string) ([]string, error) {
++	return j.Journal.CandidateScope(ctx, id, runID)
++}
++func (j *localPipelineJournal) VerifiedAttemptClaim(ctx context.Context, id, runID string) (bool, error) {
++	return j.Journal.VerifiedAttemptClaim(ctx, id, runID)
++}
++func (j *localPipelineJournal) GatewayAuthorizationExists(ctx context.Context, id string) (bool, error) {
++	var exists bool
++	err := j.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=?)`, id).Scan(&exists)
++	return exists, err
++}
+--- /dev/null
++++ b/internal/recovery/offline/remote_journal.go
+@@ -0,0 +1,202 @@
++package offline
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"sync"
++
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/discovery"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/enginebridge"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
++)
++
++// RemoteJournal is the guest-side PipelineJournal. It owns no SQLite handle;
++// every method is a typed request to the host authority.
++type RemoteJournal struct {
++	client  *runtimeauthority.GuestClient
++	guest   runtimeauthority.Guest
++	mu      sync.Mutex
++	effects map[string]int64
++}
++
++func NewRemoteJournal(client *runtimeauthority.GuestClient, guest runtimeauthority.Guest) (*RemoteJournal, error) {
++	if client == nil {
++		return nil, errors.New("offline remote journal: missing session")
++	}
++	return &RemoteJournal{client: client, guest: guest, effects: map[string]int64{}}, nil
++}
++
++func (j *RemoteJournal) call(ctx context.Context, method string, req, out any) error {
++	return j.client.JournalCall(ctx, j.guest, method, req, out)
++}
++func (j *RemoteJournal) Pending(ctx context.Context) ([]recovery.Intent, error) {
++	var out []recovery.Intent
++	return out, j.call(ctx, "pending", struct{}{}, &out)
++}
++func (j *RemoteJournal) History(ctx context.Context) ([]recovery.Intent, error) {
++	var out []recovery.Intent
++	return out, j.call(ctx, "history", struct{}{}, &out)
++}
++func (j *RemoteJournal) Effects(ctx context.Context, id string) ([]discovery.Effect, error) {
++	var out []discovery.Effect
++	return out, j.call(ctx, "effects", struct{ IntentID string }{id}, &out)
++}
++func (j *RemoteJournal) Result(ctx context.Context, id string) (discovery.Result, bool, error) {
++	var out struct {
++		Result discovery.Result
++		Found  bool
++	}
++	if err := j.call(ctx, "result", struct{ IntentID string }{id}, &out); err != nil {
++		return discovery.Result{}, false, err
++	}
++	return out.Result, out.Found, nil
++}
++func (j *RemoteJournal) Prepare(ctx context.Context, id, runID, workspace string) (recovery.Intent, error) {
++	var out recovery.Intent
++	err := j.call(ctx, "prepare", struct{ IntentID, RunID, Workspace string }{id, runID, workspace}, &out)
++	return out, err
++}
++func (j *RemoteJournal) PrepareForAttempt(ctx context.Context, id, runID, workspace, attemptID string) (recovery.Intent, error) {
++	var out recovery.Intent
++	err := j.call(ctx, "prepare_attempt", struct{ IntentID, RunID, Workspace, AttemptID string }{id, runID, workspace, attemptID}, &out)
++	return out, err
++}
++func (j *RemoteJournal) RecordCheckpoint(ctx context.Context, id string, rev int64, ref, commit string) (recovery.Intent, error) {
++	var out recovery.Intent
++	err := j.call(ctx, "checkpoint", struct {
++		IntentID, Ref, Commit string
++		Revision              int64
++	}{id, ref, commit, rev}, &out)
++	return out, err
++}
++func (j *RemoteJournal) Authorize(ctx context.Context, id string, rev int64) (recovery.Intent, error) {
++	var out recovery.Intent
++	if err := j.call(ctx, "authorize", struct {
++		IntentID string
++		Revision int64
++	}{id, rev}, &out); err != nil {
++		return recovery.Intent{}, err
++	}
++	return out, nil
++}
++func (j *RemoteJournal) ExpectEffect(ctx context.Context, id, kind, resource, expected string) error {
++	var out struct{ Revision int64 }
++	if err := j.call(ctx, "expect", struct{ IntentID, Kind, Resource, ExpectedIdentity string }{id, kind, resource, expected}, &out); err != nil {
++		return err
++	}
++	j.mu.Lock()
++	j.effects[effectKey(id, kind, resource)] = out.Revision
++	j.mu.Unlock()
++	return nil
++}
++func (j *RemoteJournal) ObserveEffect(ctx context.Context, id, kind, resource, identity string) error {
++	j.mu.Lock()
++	rev, ok := j.effects[effectKey(id, kind, resource)]
++	j.mu.Unlock()
++	if !ok {
++		return fmt.Errorf("offline remote journal: effect %s has no authorization", effectKey(id, kind, resource))
++	}
++	var out struct{ Revision int64 }
++	if err := j.call(ctx, "observe", struct {
++		IntentID, Kind, Resource, Identity string
++		Revision                           int64
++	}{id, kind, resource, identity, rev}, &out); err != nil {
++		return err
++	}
++	j.mu.Lock()
++	delete(j.effects, effectKey(id, kind, resource))
++	j.mu.Unlock()
++	return nil
++}
++func (j *RemoteJournal) Settle(ctx context.Context, i recovery.Intent, evidence string) error {
++	effects, err := j.ListExecutionEffects(ctx, i.ID)
++	if err != nil {
++		return err
++	}
++	output, candidate := false, false
++	for _, e := range effects {
++		output = output || e.Kind == "output" && e.State == "observed"
++		candidate = candidate || e.Kind == "candidate" && e.State == "observed"
++	}
++	outcome := "aborted"
++	if output && candidate {
++		outcome = "reconciled"
++	}
++	return j.SettleWithOutcome(ctx, i, outcome, evidence)
++}
++func (j *RemoteJournal) SettleWithOutcome(ctx context.Context, i recovery.Intent, outcome, evidence string) error {
++	var out struct{ Revision int64 }
++	return j.call(ctx, "settle", struct {
++		IntentID          string
++		Revision          int64
++		Outcome, Evidence string
++	}{i.ID, i.Revision, outcome, evidence}, &out)
++}
++func (j *RemoteJournal) ReadSettlement(ctx context.Context, id string) (enginebridge.Settlement, error) {
++	var out enginebridge.Settlement
++	err := j.call(ctx, "read_settlement", struct{ IntentID string }{id}, &out)
++	return out, err
++}
++func (j *RemoteJournal) QuarantineEffect(ctx context.Context, id, code string) error {
++	return j.call(ctx, "quarantine_effect", struct{ IntentID, Code string }{id, code}, nil)
++}
++func (j *RemoteJournal) AuditIdle(ctx context.Context, source string) error {
++	return j.call(ctx, "audit_idle", struct{ Workspace string }{source}, nil)
++}
++func (j *RemoteJournal) GetExecutionIntent(ctx context.Context, id string) (storage.ExecutionIntent, error) {
++	var out storage.ExecutionIntent
++	return out, j.call(ctx, "get_intent", struct{ IntentID string }{id}, &out)
++}
++func (j *RemoteJournal) GetIntent(ctx context.Context, id string) (storage.ExecutionIntent, error) {
++	return j.GetExecutionIntent(ctx, id)
++}
++func (j *RemoteJournal) ListExecutionEffects(ctx context.Context, id string) ([]storage.ExecutionEffect, error) {
++	var out []storage.ExecutionEffect
++	return out, j.call(ctx, "list_effects", struct{ IntentID string }{id}, &out)
++}
++func (j *RemoteJournal) BindExecutionResult(ctx context.Context, r storage.ExecutionResult) error {
++	return j.call(ctx, "bind_result", struct{ Result storage.ExecutionResult }{r}, nil)
++}
++func (j *RemoteJournal) CompleteVerifiedExecutionResult(ctx context.Context, r storage.ExecutionResult, rev int64) error {
++	return j.call(ctx, "complete_result", struct {
++		Result   storage.ExecutionResult
++		Revision int64
++	}{r, rev}, nil)
++}
++func (j *RemoteJournal) QuarantineExecution(ctx context.Context, id, code string) (storage.ExecutionIncident, error) {
++	var out storage.ExecutionIncident
++	return out, j.call(ctx, "quarantine", struct{ IntentID, Code string }{id, code}, &out)
++}
++func (j *RemoteJournal) QuarantineDomain(ctx context.Context, key, code string) (storage.DomainIncident, error) {
++	var out storage.DomainIncident
++	return out, j.call(ctx, "quarantine_domain", struct{ Key, Code string }{key, code}, &out)
++}
++func (j *RemoteJournal) AbortedSettlement(ctx context.Context, id string) (string, bool, error) {
++	var out struct {
++		Evidence string
++		Aborted  bool
++	}
++	if err := j.call(ctx, "aborted_settlement", struct{ IntentID string }{id}, &out); err != nil {
++		return "", false, err
++	}
++	return out.Evidence, out.Aborted, nil
++}
++func (j *RemoteJournal) CandidateScope(ctx context.Context, id, runID string) ([]string, error) {
++	var out []string
++	return out, j.call(ctx, "candidate_scope", struct{ IntentID, RunID string }{id, runID}, &out)
++}
++func (j *RemoteJournal) VerifiedAttemptClaim(ctx context.Context, id, runID string) (bool, error) {
++	var out bool
++	return out, j.call(ctx, "verified_attempt", struct{ IntentID, RunID string }{id, runID}, &out)
++}
++func (j *RemoteJournal) GatewayAuthorizationExists(ctx context.Context, id string) (bool, error) {
++	var out bool
++	return out, j.call(ctx, "gateway_exists", struct{ IntentID string }{id}, &out)
++}
++
++func effectKey(intentID, kind, resource string) string {
++	return intentID + "\x00" + kind + "\x00" + resource
++}
+--- /dev/null
++++ b/internal/runtimeauthority/journal_protocol.go
+@@ -0,0 +1,353 @@
++package runtimeauthority
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/discovery"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/enginebridge"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/sqlitejournal"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
++)
++
++type HostJournal interface {
++	Pending(context.Context) ([]recovery.Intent, error)
++	History(context.Context) ([]recovery.Intent, error)
++	Effects(context.Context, string) ([]discovery.Effect, error)
++	Result(context.Context, string) (discovery.Result, bool, error)
++	Prepare(context.Context, string, string, string) (recovery.Intent, error)
++	PrepareForAttempt(context.Context, string, string, string, string) (recovery.Intent, error)
++	RecordCheckpoint(context.Context, string, int64, string, string) (recovery.Intent, error)
++	AuthorizeAdmission(context.Context, string, int64) (int64, error)
++	ExpectEffect(context.Context, string, string, string, string) (int64, error)
++	ObserveEffect(context.Context, string, string, string, int64, string) (int64, error)
++	Settle(context.Context, string, int64, string, string) (int64, error)
++	ReadSettlement(context.Context, string) (enginebridge.Settlement, error)
++	QuarantineEffect(context.Context, string, string) error
++	AuditIdle(context.Context, string) error
++	GetExecutionIntent(context.Context, string) (storage.ExecutionIntent, error)
++	ListExecutionEffects(context.Context, string) ([]storage.ExecutionEffect, error)
++	BindExecutionResult(context.Context, storage.ExecutionResult) error
++	CompleteVerifiedExecutionResult(context.Context, storage.ExecutionResult, int64) error
++	QuarantineExecution(context.Context, string, string) (storage.ExecutionIncident, error)
++	QuarantineDomain(context.Context, string, string) (storage.DomainIncident, error)
++	GatewayAuthorizationExists(context.Context, string) (bool, error)
++	AbortedSettlement(context.Context, string) (string, bool, error)
++	CandidateScope(context.Context, string, string) ([]string, error)
++	VerifiedAttemptClaim(context.Context, string, string) (bool, error)
++}
++
++var _ HostJournal = (*StorageJournal)(nil)
++
++func (j *StorageJournal) local() sqlitejournal.Journal { return sqlitejournal.Journal{DB: j.db} }
++func (j *StorageJournal) Pending(ctx context.Context) ([]recovery.Intent, error) {
++	return j.local().Pending(ctx)
++}
++func (j *StorageJournal) History(ctx context.Context) ([]recovery.Intent, error) {
++	return j.local().History(ctx)
++}
++func (j *StorageJournal) Effects(ctx context.Context, id string) ([]discovery.Effect, error) {
++	return j.local().Effects(ctx, id)
++}
++func (j *StorageJournal) Result(ctx context.Context, id string) (discovery.Result, bool, error) {
++	return j.local().Result(ctx, id)
++}
++func (j *StorageJournal) Prepare(ctx context.Context, id, runID, workspace string) (recovery.Intent, error) {
++	return j.local().Prepare(ctx, id, runID, workspace)
++}
++func (j *StorageJournal) PrepareForAttempt(ctx context.Context, id, runID, workspace, attemptID string) (recovery.Intent, error) {
++	return j.local().PrepareForAttempt(ctx, id, runID, workspace, attemptID)
++}
++func (j *StorageJournal) RecordCheckpoint(ctx context.Context, id string, rev int64, ref, commit string) (recovery.Intent, error) {
++	return j.local().RecordCheckpoint(ctx, id, rev, ref, commit)
++}
++func (j *StorageJournal) ReadSettlement(ctx context.Context, id string) (enginebridge.Settlement, error) {
++	return j.local().ReadSettlement(ctx, id)
++}
++func (j *StorageJournal) QuarantineEffect(ctx context.Context, id, code string) error {
++	return j.local().QuarantineEffect(ctx, id, code)
++}
++func (j *StorageJournal) AuditIdle(ctx context.Context, source string) error {
++	if j.auditIdle == nil {
++		return j.local().AuditIdle(ctx, source)
++	}
++	return j.auditIdle(ctx, source)
++}
++func (j *StorageJournal) GetExecutionIntent(ctx context.Context, id string) (storage.ExecutionIntent, error) {
++	return j.db.GetExecutionIntent(ctx, id)
++}
++func (j *StorageJournal) ListExecutionEffects(ctx context.Context, id string) ([]storage.ExecutionEffect, error) {
++	return j.db.ListExecutionEffects(ctx, id)
++}
++func (j *StorageJournal) BindExecutionResult(ctx context.Context, r storage.ExecutionResult) error {
++	if err := j.verifyResultLedger(ctx, r); err != nil {
++		return err
++	}
++	return j.db.BindExecutionResult(ctx, r)
++}
++func (j *StorageJournal) CompleteVerifiedExecutionResult(ctx context.Context, r storage.ExecutionResult, rev int64) error {
++	if err := j.verifyResultLedger(ctx, r); err != nil {
++		return err
++	}
++	return j.db.CompleteVerifiedExecutionResult(ctx, r, rev)
++}
++
++func (j *StorageJournal) verifyResultLedger(ctx context.Context, r storage.ExecutionResult) error {
++	i, err := j.db.GetExecutionIntent(ctx, r.IntentID)
++	if err != nil {
++		return err
++	}
++	if i.Phase != "settled" || (i.Outcome != "reconciled" && i.Outcome != "completed") || i.Evidence != r.Evidence {
++		return ErrSettlement
++	}
++	effects, err := j.db.ListExecutionEffects(ctx, r.IntentID)
++	if err != nil {
++		return err
++	}
++	candidate, output := false, false
++	for _, e := range effects {
++		if e.Kind == "candidate" && e.State == "observed" && e.Resource == r.CandidateRef && e.Identity == r.CandidateCommit {
++			candidate = true
++		}
++		if e.Kind == "output" && e.State == "observed" && e.Identity == r.OutputHash {
++			output = true
++		}
++	}
++	if !candidate || !output {
++		return fmt.Errorf("%w: result is not bound to observed ledger", ErrSettlement)
++	}
++	return nil
++}
++func (j *StorageJournal) QuarantineExecution(ctx context.Context, id, code string) (storage.ExecutionIncident, error) {
++	return j.db.QuarantineExecution(ctx, id, code)
++}
++func (j *StorageJournal) QuarantineDomain(ctx context.Context, key, code string) (storage.DomainIncident, error) {
++	return j.db.QuarantineDomain(ctx, key, code)
++}
++func (j *StorageJournal) AbortedSettlement(ctx context.Context, id string) (string, bool, error) {
++	return j.local().AbortedSettlement(ctx, id)
++}
++func (j *StorageJournal) CandidateScope(ctx context.Context, id, runID string) ([]string, error) {
++	return j.local().CandidateScope(ctx, id, runID)
++}
++func (j *StorageJournal) VerifiedAttemptClaim(ctx context.Context, id, runID string) (bool, error) {
++	return j.local().VerifiedAttemptClaim(ctx, id, runID)
++}
++func (j *StorageJournal) GatewayAuthorizationExists(ctx context.Context, id string) (bool, error) {
++	var exists bool
++	err := j.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=?)`, id).Scan(&exists)
++	return exists, err
++}
++
++// WithAuditIdle lets the host compose the existing discovery audit adapter.
++func (j *StorageJournal) WithAuditIdle(fn func(context.Context, string) error) *StorageJournal {
++	j.auditIdle = fn
++	return j
++}
++
++// dispatchJournalCall decodes a whitelisted typed payload and returns its
++// response. It runs under the caller's AuthorizeGuest guard.
++func dispatchJournalCall(ctx context.Context, j HostJournal, method string, payload json.RawMessage) (any, error) {
++	switch method {
++	case "pending":
++		var r struct{}
++		if len(payload) > 0 {
++			if err := decodeStrict(payload, &r); err != nil {
++				return nil, err
++			}
++		}
++		return j.Pending(ctx)
++	case "history":
++		return j.History(ctx)
++	case "effects":
++		var r struct{ IntentID string }
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.Effects(ctx, r.IntentID)
++	case "result":
++		var r struct{ IntentID string }
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		result, found, err := j.Result(ctx, r.IntentID)
++		return resultResponse{Result: result, Found: found}, err
++	case "prepare":
++		var r preparePayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.Prepare(ctx, r.IntentID, r.RunID, r.Workspace)
++	case "prepare_attempt":
++		var r prepareAttemptPayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.PrepareForAttempt(ctx, r.IntentID, r.RunID, r.Workspace, r.AttemptID)
++	case "checkpoint":
++		var r checkpointPayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.RecordCheckpoint(ctx, r.IntentID, r.Revision, r.Ref, r.Commit)
++	case "authorize":
++		var r revisionPayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		if _, err := j.AuthorizeAdmission(ctx, r.IntentID, r.Revision); err != nil {
++			return nil, err
++		}
++		i, err := j.GetExecutionIntent(ctx, r.IntentID)
++		if err != nil {
++			return nil, err
++		}
++		return intentProjection(i), nil
++	case "expect":
++		var r effectPayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		rev, err := j.ExpectEffect(ctx, r.IntentID, r.Kind, r.Resource, r.ExpectedIdentity)
++		return struct{ Revision int64 }{rev}, err
++	case "observe":
++		var r observePayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		rev, err := j.ObserveEffect(ctx, r.IntentID, r.Kind, r.Resource, r.Revision, r.Identity)
++		return struct{ Revision int64 }{rev}, err
++	case "settle":
++		var r settlePayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		rev, err := j.Settle(ctx, r.IntentID, r.Revision, r.Outcome, r.Evidence)
++		return struct{ Revision int64 }{rev}, err
++	case "read_settlement":
++		var r intentPayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.ReadSettlement(ctx, r.IntentID)
++	case "quarantine_effect":
++		var r quarantinePayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return nil, j.QuarantineEffect(ctx, r.IntentID, r.Code)
++	case "quarantine":
++		var r quarantinePayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.QuarantineExecution(ctx, r.IntentID, r.Code)
++	case "quarantine_domain":
++		var r quarantineDomainPayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.QuarantineDomain(ctx, r.Key, r.Code)
++	case "audit_idle":
++		var r workspacePayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return nil, j.AuditIdle(ctx, r.Workspace)
++	case "get_intent":
++		var r intentPayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.GetExecutionIntent(ctx, r.IntentID)
++	case "list_effects":
++		var r intentPayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.ListExecutionEffects(ctx, r.IntentID)
++	case "bind_result":
++		var r resultPayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return nil, j.BindExecutionResult(ctx, r.Result)
++	case "complete_result":
++		var r completePayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return nil, j.CompleteVerifiedExecutionResult(ctx, r.Result, r.Revision)
++	case "aborted_settlement":
++		var r intentPayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		evidence, aborted, err := j.AbortedSettlement(ctx, r.IntentID)
++		return struct {
++			Evidence string
++			Aborted  bool
++		}{evidence, aborted}, err
++	case "candidate_scope":
++		var r struct{ IntentID, RunID string }
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.CandidateScope(ctx, r.IntentID, r.RunID)
++	case "verified_attempt":
++		var r struct{ IntentID, RunID string }
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.VerifiedAttemptClaim(ctx, r.IntentID, r.RunID)
++	case "gateway_exists":
++		var r intentPayload
++		if err := decodeStrict(payload, &r); err != nil {
++			return nil, err
++		}
++		return j.GatewayAuthorizationExists(ctx, r.IntentID)
++	default:
++		return nil, fmt.Errorf("%w: unknown journal method %q", ErrProtocol, method)
++	}
++}
++
++func intentProjection(i storage.ExecutionIntent) recovery.Intent {
++	return recovery.Intent{ID: i.ID, RunID: i.RunID, Workspace: i.Workspace, Phase: i.Phase, Revision: i.Revision, CheckpointRef: i.CheckpointRef, CheckpointCommit: i.CheckpointCommit}
++}
++
++type preparePayload struct{ IntentID, RunID, Workspace string }
++type prepareAttemptPayload struct{ IntentID, RunID, Workspace, AttemptID string }
++type checkpointPayload struct {
++	IntentID, Ref, Commit string
++	Revision              int64
++}
++type revisionPayload struct {
++	IntentID string
++	Revision int64
++}
++type effectPayload struct{ IntentID, Kind, Resource, ExpectedIdentity string }
++type observePayload struct {
++	IntentID, Kind, Resource, Identity string
++	Revision                           int64
++}
++type settlePayload struct {
++	IntentID          string
++	Revision          int64
++	Outcome, Evidence string
++}
++type intentPayload struct{ IntentID string }
++type workspacePayload struct{ Workspace string }
++type quarantinePayload struct{ IntentID, Code string }
++type quarantineDomainPayload struct{ Key, Code string }
++type resultPayload struct{ Result storage.ExecutionResult }
++type completePayload struct {
++	Result   storage.ExecutionResult
++	Revision int64
++}
++
++type resultResponse struct {
++	Result discovery.Result
++	Found  bool
++}
+--- /dev/null
++++ b/internal/recovery/offline/product_verifier.go
+@@ -0,0 +1,170 @@
++package offline
++
++import (
++	"context"
++	"crypto/sha256"
++	"encoding/hex"
++	"errors"
++	"fmt"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/resolver"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
++)
++
++// ProductVerifier is the production host-side verifier for authority effects
++// and settlement evidence. It reads the same authoritative journal and the
++// trusted evidence store; it never accepts a guest-provided hash as proof.
++type ProductVerifier struct {
++	db       *storage.DB
++	resolver *resolver.Resolver
++	roots    []string
++}
++
++func NewProductVerifier(db *storage.DB, proofs string, roots ...string) (*ProductVerifier, error) {
++	if db == nil || proofs == "" || len(roots) == 0 {
++		return nil, errors.New("offline product verifier: missing dependency or artifact roots")
++	}
++	for _, root := range roots {
++		if !filepath.IsAbs(root) || filepath.Clean(root) != root {
++			return nil, errors.New("offline product verifier: noncanonical artifact root")
++		}
++	}
++	// Verification only needs the evidence store. Resolution remains owned by
++	// the pipeline's trusted discovery adapter.
++	r, err := resolver.New(proofs, func(context.Context, recovery.Intent) (resolver.Inventory, error) {
++		return resolver.Inventory{}, errors.New("offline product verifier: discovery is not available")
++	}, 1000, 8<<20)
++	if err != nil {
++		return nil, err
++	}
++	return &ProductVerifier{db: db, resolver: r, roots: roots}, nil
++}
++
++func (v *ProductVerifier) VerifyEffect(ctx context.Context, intentID, kind, resource, identity string) error {
++	intent, err := v.db.GetExecutionIntent(ctx, intentID)
++	if err != nil {
++		return err
++	}
++	if intent.Phase != "authorized" && intent.Phase != "settled" {
++		return fmt.Errorf("offline product verifier: intent is %s", intent.Phase)
++	}
++	effects, err := v.db.ListExecutionEffects(ctx, intentID)
++	if err != nil {
++		return err
++	}
++	found := false
++	for _, effect := range effects {
++		if effect.Kind == kind && effect.Resource == resource && effect.State == "expected" {
++			found = true
++			break
++		}
++	}
++	if !found {
++		return errors.New("offline product verifier: unbound expected effect")
++	}
++	switch kind {
++	case "output":
++		if err := v.safeArtifact(resource, false); err != nil {
++			return err
++		}
++		raw, err := os.ReadFile(resource)
++		if err != nil {
++			return fmt.Errorf("offline product verifier: output artifact: %w", err)
++		}
++		sum := sha256.Sum256(raw)
++		if hex.EncodeToString(sum[:]) != identity {
++			return errors.New("offline product verifier: output hash mismatch")
++		}
++	case "staging":
++		if err := v.safeArtifact(resource, true); err != nil {
++			return err
++		}
++		info, err := os.Stat(resource)
++		if err != nil || !info.IsDir() {
++			return errors.New("offline product verifier: staging artifact missing")
++		}
++		if identity != intent.CheckpointCommit {
++			return errors.New("offline product verifier: staging identity mismatch")
++		}
++	case "candidate":
++		commit, err := gitOutput(ctx, intent.Workspace, "rev-parse", "--verify", resource)
++		if err != nil || strings.TrimSpace(commit) != identity {
++			return errors.New("offline product verifier: candidate ref mismatch")
++		}
++		if _, err := gitOutput(ctx, intent.Workspace, "cat-file", "-t", identity); err != nil {
++			return errors.New("offline product verifier: candidate commit missing")
++		}
++	case "container", "runtime":
++		if len(identity) != 64 {
++			return errors.New("offline product verifier: runtime identity is not immutable")
++		}
++		if _, err := hex.DecodeString(identity); err != nil {
++			return errors.New("offline product verifier: runtime identity is not hexadecimal")
++		}
++	default:
++		return errors.New("offline product verifier: unsupported effect kind")
++	}
++	return nil
++}
++
++func (v *ProductVerifier) VerifySettlement(ctx context.Context, intentID, outcome, evidence string) error {
++	if outcome != "reconciled" && outcome != "aborted" {
++		return errors.New("offline product verifier: invalid settlement outcome")
++	}
++	i, err := v.db.GetExecutionIntent(ctx, intentID)
++	if err != nil {
++		return err
++	}
++	intent := recovery.Intent{ID: i.ID, RunID: i.RunID, Workspace: i.Workspace, Phase: i.Phase, Revision: i.Revision, CheckpointRef: i.CheckpointRef, CheckpointCommit: i.CheckpointCommit}
++	if err := v.resolver.Verify(ctx, intent, evidence); err != nil {
++		return fmt.Errorf("offline product verifier: settlement evidence: %w", err)
++	}
++	return nil
++}
++
++func (v *ProductVerifier) safeArtifact(path string, dir bool) error {
++	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
++		return errors.New("offline product verifier: noncanonical artifact path")
++	}
++	resolved, err := filepath.EvalSymlinks(path)
++	if err != nil || resolved != path {
++		return errors.New("offline product verifier: noncanonical artifact target")
++	}
++	inside := false
++	for _, root := range v.roots {
++		rel, err := filepath.Rel(root, path)
++		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
++			inside = true
++			break
++		}
++	}
++	if !inside {
++		return errors.New("offline product verifier: artifact outside trusted roots")
++	}
++	info, err := os.Lstat(path)
++	if err != nil || info.Mode()&os.ModeSymlink != 0 || (dir && !info.IsDir()) || (!dir && (!info.Mode().IsRegular() || info.Size() > 8<<20)) {
++		return errors.New("offline product verifier: unsafe artifact")
++	}
++	return nil
++}
++
++func gitOutput(ctx context.Context, root string, args ...string) (string, error) {
++	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
++	raw, err := cmd.Output()
++	if err != nil {
++		return "", err
++	}
++	return strings.TrimSpace(string(raw)), nil
++}
++
++var _ interface {
++	VerifyEffect(context.Context, string, string, string, string) error
++	VerifySettlement(context.Context, string, string, string) error
++} = (*ProductVerifier)(nil)
++
++var _ = filepath.Separator
+--- /dev/null
++++ b/M2-V1.4-JOURNAL-REPORT.md
+@@ -0,0 +1,48 @@
++# M2-V1.4 — Authoritative Journal Boundary
++
++## Status
++
++Confine implementato e gate verde, ma **non pronto al commit**: la code review ha lasciato aperto il wiring di produzione verso `NewWithJournal` e la prova di risposta persa durante una mutazione. V1 non è dichiarata completa.
++
++## Snapshot e patch
++
++- Snapshot pre-correzioni: `/tmp/v14-journal-snapshot-20261202T224430`.
++- `M2-V1.4-JOURNAL-DIFF.patch`: cumulativo rispetto a HEAD; include necessariamente la baseline V1.1–V1.3 non committata.
++- `M2-V1.4-JOURNAL-CLOSURE-DELTA.patch`: solo il delta di chiusura rispetto allo snapshot.
++
++## Implementato
++
++- `PipelineJournal` tipizzato, senza SQL o handle DB.
++- `RemoteJournal` guest senza `*storage.DB`.
++- `Guest.JournalRef` / `Record.JournalRef`: riferimento logico risolto solo dall’host.
++- `journal_protocol.go`: whitelist host delle operazioni journal, con session/scope/revisioni.
++- `Pipeline` senza DB; discovery e finalize usano `PipelineJournal`.
++- `StorageJournal` esteso a prepare, checkpoint, discovery, result binding, quarantine e gateway scope.
++- `ProductVerifier` con radici artefatti trusted e `phase` compatibile con settlement storico.
++- Result binding/completion host verificati contro intent settled, evidence, candidate/output observed.
++- Settle usa la fase reale dell’intent, preservando abort `prepared/checkpointed`.
++- Journal call verifica che il journal servito coincida con il record authority.
++- `AuditIdle` del test usa discovery reale, non un no-op.
++- I62 EN/IT; contratto aggiornato a 62.
++
++## Review finding aperti
++
++1. **Wiring di produzione** — CLI/phaseb continuano a usare `offline.New(... db ...)`; `RemoteJournal` è esercitato solo dal test integrato. Serve collegare l’ingresso reale `offline run-plan` a `NewWithJournal` senza DB guest.
++2. **Risposta persa** — il fail-closed è coperto, ma non esiste un test che dimostri riconciliazione/retry dopo mutazione host con risposta persa. Il test temporaneo è stato rimosso perché non deterministico; non va dichiarato coperto.
++3. **Verifica bind/complete** — il ledger è ora controllato; la verifica completa di artefatti Git/output resta affidata a `ProductVerifier`/finalize e non a un controllo host indipendente completo.
++
++## Test
++
++- `TestProductPipelineUsesHostGuestAuthority`: pipeline guest senza DB, `RemoteJournal`, `JournalRef`, `ProductVerifier`, discovery host reale.
++- Regressioni: journal logico errato, epoch stale, sessione chiusa, evidenza non verificata, journal sostituito, revoca inefficace, effetti pre-fencing, discovery authority mancante.
++- Test mirati offline/runtimeauthority: GREEN.
++
++## Gate
++
++- `make check`: **GATE GREEN**
++- Coverage: **79.2%**
++- Nessuna funzione produttiva a 0%
++
++## Commit
++
++Non eseguito. Il worktree non è pronto: restano aperti il wiring di produzione e la prova di risposta persa. La strategia concordata resta un commit cumulativo V1.1–V1.4 **solo dopo** la chiusura di questi finding e una nuova revisione.

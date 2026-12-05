@@ -1,0 +1,273 @@
+package orchestrator_test
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+)
+
+type recordingJournal struct {
+	*orchestrator.LocalLoopJournal
+	starts, begins, finishes int
+}
+
+func (r *recordingJournal) StartRun(ctx context.Context, runID string, limits orchestrator.Limits, engineOwner, actor, corrID string) error {
+	r.starts++
+	return r.LocalLoopJournal.StartRun(ctx, runID, limits, engineOwner, actor, corrID)
+}
+
+func (r *recordingJournal) BeginTaskAttempt(ctx context.Context, req orchestrator.TaskAttemptRequest) (orchestrator.AttemptStart, error) {
+	r.begins++
+	return r.LocalLoopJournal.BeginTaskAttempt(ctx, req)
+}
+
+func (r *recordingJournal) FinishOfflineTask(ctx context.Context, req orchestrator.FinishOfflineTaskRequest) error {
+	r.finishes++
+	return r.LocalLoopJournal.FinishOfflineTask(ctx, req)
+}
+
+type offlineObservation struct {
+	Result       orchestrator.LoopResult
+	TaskStatus   string
+	AttemptCount int
+	PipeCalls    int
+	TaskEvents   int
+}
+
+func prepareOfflineJournalRun(t *testing.T, runID string) (*storage.DB, orchestrator.LoopConfig, *schedulerPipeline) {
+	t.Helper()
+	ctx := context.Background()
+	db := plannerDB(t)
+	plan, err := contracts.DecodePlan([]byte(plannerPlan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := plannerReq(t.TempDir())
+	req.RunID = runID
+	req.DeterministicPlan = &plan
+	source, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.OfflineScope = &orchestrator.OfflineScope{Workspace: source, Baseline: strings.Repeat("b", 40)}
+	journal := orchestrator.NewLocalLoopJournal(db)
+	res, err := journal.Plan(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.ApprovePlan(ctx, testClock(), req.RunID, res.ApprovalID, "owner", true, "fixture", ""); err != nil {
+		t.Fatal(err)
+	}
+	pipe := &schedulerPipeline{db: db, t: t}
+	cfg := orchestrator.LoopConfig{
+		RunID: req.RunID, RunDir: req.RunDir, MaxAttempts: 1, MaxReplans: 0,
+		Offline: &orchestrator.OfflineExecution{Pipeline: pipe},
+	}
+	return db, cfg, pipe
+}
+
+func observeOfflineLoop(t *testing.T, useJournal bool) offlineObservation {
+	t.Helper()
+	db, cfg, pipe := prepareOfflineJournalRun(t, "run-1")
+	ctx := context.Background()
+	var (
+		out orchestrator.LoopResult
+		err error
+	)
+	if useJournal {
+		rec := &recordingJournal{LocalLoopJournal: orchestrator.NewLocalLoopJournal(db)}
+		out, err = orchestrator.LoopWithJournal(ctx, db, rec, nil, cfg)
+		if rec.starts != 1 || rec.begins != 1 || rec.finishes != 1 {
+			t.Fatalf("offline path did not use the journal: %+v", rec)
+		}
+	} else {
+		out, err = orchestrator.Loop(ctx, db, nil, cfg)
+	}
+	if err != nil {
+		t.Fatalf("loop: %v", err)
+	}
+	tasks, err := db.ListTasks(ctx, db, cfg.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE run_id=? AND task_id IS NOT NULL`, cfg.RunID).Scan(&events); err != nil {
+		t.Fatal(err)
+	}
+	return offlineObservation{
+		Result: out, TaskStatus: tasks[0].Status,
+		AttemptCount: tasks[0].AttemptCount, PipeCalls: pipe.calls, TaskEvents: events,
+	}
+}
+
+func TestLoopWithJournalMatchesLoopOfflinePipeline(t *testing.T) {
+	legacy := observeOfflineLoop(t, false)
+	journal := observeOfflineLoop(t, true)
+	if legacy != journal {
+		t.Fatalf("Loop and LoopWithJournal diverged:\nlegacy=%+v\njournal=%+v", legacy, journal)
+	}
+	if legacy.TaskStatus != "verifying" || legacy.PipeCalls != 1 || legacy.Result.Completed {
+		t.Fatalf("unexpected offline observation: %+v", legacy)
+	}
+}
+
+func prepareRunningJournalTask(t *testing.T) (*storage.DB, *orchestrator.LocalLoopJournal, string, string) {
+	t.Helper()
+	db, cfg, _ := prepareOfflineJournalRun(t, "run-1")
+	ctx := context.Background()
+	journal := orchestrator.NewLocalLoopJournal(db)
+	if err := journal.StartRun(ctx, cfg.RunID, orchestrator.Limits{MaxAttempts: 1}, "engine", "orchestrator", "corr"); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := db.ListTasks(ctx, db, cfg.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskID := tasks[0].ID
+	if err := journal.MarkTaskReady(ctx, taskID, "orchestrator", "corr"); err != nil {
+		t.Fatal(err)
+	}
+	return db, journal, cfg.RunID, taskID
+}
+
+func countEvents(t *testing.T, db *storage.DB, runID, eventType string) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM events WHERE run_id=? AND type=?`, runID, eventType).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func seedCompletedExecution(t *testing.T, db *storage.DB, runID string, result storage.ExecutionResult) {
+	t.Helper()
+	err := db.Transact(context.Background(), func(ctx context.Context, c storage.Conn) error {
+		if _, err := c.ExecContext(ctx, `INSERT INTO execution_intents(id,run_id,workspace,phase,revision,outcome,evidence,created_at,updated_at) VALUES(?,?,?,'settled',4,'completed',?,'now','now')`, result.IntentID, runID, "workspace", result.Evidence); err != nil {
+			return err
+		}
+		if _, err := c.ExecContext(ctx, `INSERT INTO execution_attempt_claims(attempt_id,intent_id,run_id,created_at) VALUES(?,?,?,'now')`, result.AttemptID, result.IntentID, runID); err != nil {
+			return err
+		}
+		_, err := c.ExecContext(ctx, `INSERT INTO execution_results(intent_id,attempt_id,candidate_ref,candidate_commit,output_hash,evidence,created_at) VALUES(?,?,?,?,?,?,'now')`, result.IntentID, result.AttemptID, result.CandidateRef, result.CandidateCommit, result.OutputHash, result.Evidence)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seedAbortedExecution(t *testing.T, db *storage.DB, runID, intentID, attemptID string) {
+	t.Helper()
+	err := db.Transact(context.Background(), func(ctx context.Context, c storage.Conn) error {
+		if _, err := c.ExecContext(ctx, `INSERT INTO execution_intents(id,run_id,workspace,phase,revision,outcome,evidence,created_at,updated_at) VALUES(?,?,?,'settled',4,'aborted','evidence','now','now')`, intentID, runID, "workspace"); err != nil {
+			return err
+		}
+		_, err := c.ExecContext(ctx, `INSERT INTO execution_attempt_claims(attempt_id,intent_id,run_id,created_at) VALUES(?,?,?,'now')`, attemptID, intentID, runID)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoopJournalBeginFinishAtomic(t *testing.T) {
+	ctx := context.Background()
+	db, journal, runID, taskID := prepareRunningJournalTask(t)
+	request := orchestrator.TaskAttemptRequest{RunID: runID, TaskID: taskID, MaxAttempts: 1, CorrelationID: "corr"}
+	start, err := journal.BeginTaskAttempt(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if start.AttemptID == "" || start.N != 1 {
+		t.Fatalf("attempt: %+v", start)
+	}
+	if _, err := journal.BeginTaskAttempt(ctx, request); err == nil {
+		t.Fatal("second begin must be refused")
+	}
+	if n, err := db.CountAttempts(ctx, db, taskID); err != nil || n != 1 {
+		t.Fatalf("attempts after duplicate begin: %d %v", n, err)
+	}
+	if n := countEvents(t, db, runID, orchestrator.EventTaskRunning); n != 1 {
+		t.Fatalf("task.running events = %d, want 1", n)
+	}
+
+	result := storage.ExecutionResult{
+		IntentID: "intent-finish", AttemptID: start.AttemptID,
+		CandidateRef: "ref", CandidateCommit: "commit",
+		OutputHash: strings.Repeat("a", 64), Evidence: "evidence",
+	}
+	seedCompletedExecution(t, db, runID, result)
+	finish := orchestrator.FinishOfflineTaskRequest{
+		RunID: runID, TaskID: taskID, AttemptID: start.AttemptID,
+		N: start.N, Result: result, CorrelationID: "corr",
+	}
+	if err := journal.FinishOfflineTask(ctx, finish); err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.FinishOfflineTask(ctx, finish); !errors.Is(err, storage.ErrIntentConflict) {
+		t.Fatalf("second finish = %v, want intent conflict", err)
+	}
+	if n, err := db.CountAttempts(ctx, db, taskID); err != nil || n != 1 {
+		t.Fatalf("attempts after duplicate finish: %d %v", n, err)
+	}
+	task, err := db.GetTask(ctx, db, taskID)
+	if err != nil || task.Status != "verifying" || task.AttemptCount != 1 {
+		t.Fatalf("task after finish: %+v %v", task, err)
+	}
+	if n := countEvents(t, db, runID, orchestrator.EventTaskVerifying); n != 1 {
+		t.Fatalf("task.verifying events = %d, want 1", n)
+	}
+}
+
+func TestLoopJournalFinishAbortAtomic(t *testing.T) {
+	ctx := context.Background()
+	db, journal, runID, taskID := prepareRunningJournalTask(t)
+	start, err := journal.BeginTaskAttempt(ctx, orchestrator.TaskAttemptRequest{RunID: runID, TaskID: taskID, MaxAttempts: 1, CorrelationID: "corr"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedAbortedExecution(t, db, runID, "intent-abort", start.AttemptID)
+	task, err := db.GetTask(ctx, db, taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt, err := db.GetAttempt(ctx, db, taskID, task.AttemptCount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := orchestrator.FinishOfflineAbortRequest{
+		RunID: runID, Task: task, Attempt: attempt,
+		IntentID: "intent-abort", CorrelationID: "corr",
+	}
+	if err := journal.FinishOfflineAbort(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	// The same abort committed twice is a no-op, never a duplicate event.
+	current, err := db.GetTask(ctx, db, taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Task = current
+	if err := journal.FinishOfflineAbort(ctx, request); err != nil {
+		t.Fatalf("idempotent abort: %v", err)
+	}
+	if n, err := db.CountAttempts(ctx, db, taskID); err != nil || n != 1 {
+		t.Fatalf("attempts after abort: %d %v", n, err)
+	}
+	if current.Status != "blocked" || current.AttemptCount != 1 {
+		t.Fatalf("task after abort: %+v", current)
+	}
+	attempt, err = db.GetAttempt(ctx, db, taskID, current.AttemptCount)
+	if err != nil || attempt.Status != "unknown" {
+		t.Fatalf("attempt after abort: %+v %v", attempt, err)
+	}
+	if n := countEvents(t, db, runID, orchestrator.EventTaskBlocked); n != 1 {
+		t.Fatalf("task.blocked events = %d, want 1", n)
+	}
+}

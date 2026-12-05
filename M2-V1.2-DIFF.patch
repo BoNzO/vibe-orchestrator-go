@@ -1,0 +1,1372 @@
+--- a/internal/runtimeauthority/bidirectional.go
++++ b/internal/runtimeauthority/bidirectional.go
+@@ -10,6 +10,7 @@
+ 	"errors"
+ 	"fmt"
+ 	"io"
++	"strings"
+ 	"sync"
+ 	"sync/atomic"
+ )
+@@ -31,18 +32,27 @@
+ )
+ 
+ type wireRequest struct {
+-	Version int    `json:"version"`
+-	ID      string `json:"id"`
+-	Op      string `json:"op"`
+-	Guest   Guest  `json:"guest"`
++	Version          int    `json:"version"`
++	ID               string `json:"id"`
++	Op               string `json:"op"`
++	Guest            Guest  `json:"guest"`
++	IntentID         string `json:"intent_id,omitempty"`
++	Revision         int64  `json:"revision,omitempty"`
++	Kind             string `json:"kind,omitempty"`
++	Resource         string `json:"resource,omitempty"`
++	ExpectedIdentity string `json:"expected_identity,omitempty"`
++	Identity         string `json:"identity,omitempty"`
++	Outcome          string `json:"outcome,omitempty"`
++	Evidence         string `json:"evidence,omitempty"`
+ }
+ 
+ type wireResponse struct {
+-	Version int    `json:"version"`
+-	ID      string `json:"id"`
+-	Op      string `json:"op"`
+-	OK      bool   `json:"ok"`
+-	Error   string `json:"error,omitempty"`
++	Version  int    `json:"version"`
++	ID       string `json:"id"`
++	Op       string `json:"op"`
++	OK       bool   `json:"ok"`
++	Error    string `json:"error,omitempty"`
++	Revision int64  `json:"revision,omitempty"`
+ }
+ 
+ // GuestClient sends correlated session-validation requests to the trusted host
+@@ -51,10 +61,11 @@
+ type GuestClient struct {
+ 	transport io.ReadWriteCloser
+ 	reader    *bufio.Reader
+-	mu        sync.Mutex
++	sem       chan struct{}
+ 	prefix    string
+ 	seq       uint64
+ 	closed    atomic.Bool
++	closedCh  chan struct{}
+ 	closeOnce sync.Once
+ 	closeErr  error
+ }
+@@ -62,6 +73,9 @@
+ // NewGuestClient creates a client over an exclusive bidirectional transport.
+ // A nil transport is rejected; the caller must not share the transport with
+ // another client because responses are correlated by request ID, not stream.
++// The transport contract is explicit: Close must interrupt blocked Read and
++// Write calls. The net.Pipe transport pins that contract in tests; it is not
++// inferred for arbitrary io.ReadWriteCloser implementations.
+ func NewGuestClient(transport io.ReadWriteCloser) (*GuestClient, error) {
+ 	if transport == nil {
+ 		return nil, fmt.Errorf("%w: transport is required", ErrProtocol)
+@@ -70,10 +84,14 @@
+ 	if _, err := rand.Read(nonce[:]); err != nil {
+ 		return nil, err
+ 	}
++	sem := make(chan struct{}, 1)
++	sem <- struct{}{}
+ 	return &GuestClient{
+ 		transport: transport,
+ 		reader:    bufio.NewReader(transport),
++		sem:       sem,
+ 		prefix:    hex.EncodeToString(nonce[:]),
++		closedCh:  make(chan struct{}),
+ 	}, nil
+ }
+ 
+@@ -81,36 +99,60 @@
+ // returns nil only for a correlated successful response. Timeouts and transport
+ // failures close the client, so a later request cannot reuse a stale success.
+ func (c *GuestClient) ValidateSession(ctx context.Context, guest Guest) error {
++	response, err := c.roundTrip(ctx, func(id string) wireRequest {
++		return wireRequest{Version: ProtocolVersion, ID: id, Op: opValidateSession, Guest: guest}
++	})
++	if err != nil {
++		return err
++	}
++	return responseOK(response)
++}
++
++func (c *GuestClient) acquire(ctx context.Context) error {
++	select {
++	case <-c.sem:
++		return nil
++	case <-ctx.Done():
++		return ctx.Err()
++	case <-c.closedCh:
++		return ErrSessionClosed
++	}
++}
++
++func (c *GuestClient) release() {
++	select {
++	case c.sem <- struct{}{}:
++	default:
++	}
++}
++
++func (c *GuestClient) roundTrip(ctx context.Context, build func(string) wireRequest) (wireResponse, error) {
+ 	if c == nil || c.transport == nil {
+-		return fmt.Errorf("%w: client is not initialized", ErrProtocol)
++		return wireResponse{}, fmt.Errorf("%w: client is not initialized", ErrProtocol)
+ 	}
+ 	if ctx == nil {
+-		return fmt.Errorf("%w: context is required", ErrProtocol)
++		return wireResponse{}, fmt.Errorf("%w: context is required", ErrProtocol)
+ 	}
+-	c.mu.Lock()
+-	defer c.mu.Unlock()
++	if err := c.acquire(ctx); err != nil {
++		return wireResponse{}, err
++	}
++	defer c.release()
+ 	if c.closed.Load() {
+-		return ErrSessionClosed
++		return wireResponse{}, ErrSessionClosed
+ 	}
+ 	if err := ctx.Err(); err != nil {
+ 		_ = c.close()
+-		return err
++		return wireResponse{}, err
+ 	}
+-
+ 	c.seq++
+-	request := wireRequest{
+-		Version: ProtocolVersion,
+-		ID:      fmt.Sprintf("%s:%d", c.prefix, c.seq),
+-		Op:      opValidateSession,
+-		Guest:   guest,
+-	}
++	request := build(fmt.Sprintf("%s:%d", c.prefix, c.seq))
+ 	raw, err := json.Marshal(request)
+ 	if err != nil {
+-		return fmt.Errorf("%w: encode request: %v", ErrProtocol, err)
++		return wireResponse{}, fmt.Errorf("%w: encode request: %v", ErrProtocol, err)
+ 	}
+ 	if len(raw) > maxSessionFrame {
+ 		_ = c.close()
+-		return fmt.Errorf("%w: request exceeds frame limit", ErrProtocol)
++		return wireResponse{}, fmt.Errorf("%w: request exceeds frame limit", ErrProtocol)
+ 	}
+ 
+ 	done := make(chan struct{})
+@@ -131,36 +173,47 @@
+ 	if err := writeFrame(c.transport, append(raw, '\n')); err != nil {
+ 		_ = c.close()
+ 		if ctxErr := ctx.Err(); ctxErr != nil {
+-			return ctxErr
++			return wireResponse{}, ctxErr
+ 		}
+-		return fmt.Errorf("%w: write request: %v", ErrSessionClosed, err)
++		return wireResponse{}, fmt.Errorf("%w: write request: %v", ErrSessionClosed, err)
+ 	}
+ 	frame, err := readFrame(c.reader)
+ 	if err != nil {
+ 		_ = c.close()
+ 		if ctxErr := ctx.Err(); ctxErr != nil {
+-			return ctxErr
++			return wireResponse{}, ctxErr
+ 		}
+-		return fmt.Errorf("%w: read response: %v", ErrSessionClosed, err)
++		return wireResponse{}, fmt.Errorf("%w: read response: %v", ErrSessionClosed, err)
+ 	}
+ 	var response wireResponse
+ 	if err := decodeStrict(frame, &response); err != nil {
+ 		_ = c.close()
+-		return fmt.Errorf("%w: decode response: %v", ErrProtocol, err)
++		return wireResponse{}, fmt.Errorf("%w: decode response: %v", ErrProtocol, err)
+ 	}
+ 	if response.Version != ProtocolVersion || response.ID != request.ID || response.Op != request.Op {
+ 		_ = c.close()
+-		return fmt.Errorf("%w: uncorrelated response", ErrProtocol)
++		return wireResponse{}, fmt.Errorf("%w: uncorrelated response", ErrProtocol)
+ 	}
+ 	if response.OK && response.Error != "" {
+ 		_ = c.close()
+-		return fmt.Errorf("%w: contradictory response", ErrProtocol)
++		return wireResponse{}, fmt.Errorf("%w: contradictory response", ErrProtocol)
+ 	}
++	if !response.OK && response.Error == "" {
++		_ = c.close()
++		return wireResponse{}, fmt.Errorf("%w: denied without reason", ErrProtocol)
++	}
++	if err := ctx.Err(); err != nil {
++		_ = c.close()
++		return wireResponse{}, err
++	}
++	if c.closed.Load() {
++		return wireResponse{}, ErrSessionClosed
++	}
++	return response, nil
++}
++
++func responseOK(response wireResponse) error {
+ 	if !response.OK {
+-		if response.Error == "" {
+-			_ = c.close()
+-			return fmt.Errorf("%w: denied without reason", ErrProtocol)
+-		}
+ 		return fmt.Errorf("%w: %s", ErrUnauthorized, response.Error)
+ 	}
+ 	return nil
+@@ -172,91 +225,24 @@
+ 	if c == nil {
+ 		return nil
+ 	}
+-	c.closed.Store(true)
+ 	return c.close()
+ }
+ 
+ func (c *GuestClient) close() error {
++	c.closed.Store(true)
+ 	c.closeOnce.Do(func() {
++		close(c.closedCh)
+ 		c.closeErr = c.transport.Close()
+ 	})
+ 	return c.closeErr
+ }
+ 
+ // ServeHostAuthority dispatches guest requests against the existing host
+-// authority. It is the only host-side operation in V1.1: validate the session
+-// binding. Context cancellation closes the transport so a blocked read or write
+-// cannot outlive the dispatcher.
++// authority. V1.2 callers use ServeHostAuthorityWithJournal to authorize
++// durable intent/effect operations; this compatibility entry point exposes
++// session validation only.
+ func ServeHostAuthority(ctx context.Context, transport io.ReadWriteCloser, store *Store) error {
+-	if transport == nil || store == nil {
+-		return fmt.Errorf("%w: transport and authority are required", ErrProtocol)
+-	}
+-	if ctx == nil {
+-		return fmt.Errorf("%w: context is required", ErrProtocol)
+-	}
+-	done := make(chan struct{})
+-	watcherDone := make(chan struct{})
+-	go func() {
+-		defer close(watcherDone)
+-		select {
+-		case <-ctx.Done():
+-			_ = transport.Close()
+-		case <-done:
+-		}
+-	}()
+-	defer func() {
+-		close(done)
+-		<-watcherDone
+-		_ = transport.Close()
+-	}()
+-
+-	if err := ctx.Err(); err != nil {
+-		return err
+-	}
+-
+-	scanner := bufio.NewScanner(transport)
+-	scanner.Buffer(make([]byte, 4096), maxSessionFrame)
+-	for scanner.Scan() {
+-		frame := append([]byte(nil), scanner.Bytes()...)
+-		var request wireRequest
+-		if err := decodeStrict(frame, &request); err != nil {
+-			return fmt.Errorf("%w: decode request: %v", ErrProtocol, err)
+-		}
+-		if request.Version != ProtocolVersion || request.ID == "" || len(request.ID) > maxSessionID {
+-			return fmt.Errorf("%w: invalid request envelope", ErrProtocol)
+-		}
+-		response := wireResponse{Version: ProtocolVersion, ID: request.ID, Op: request.Op}
+-		switch request.Op {
+-		case opValidateSession:
+-			if err := store.ValidateGuest(request.Guest); err != nil {
+-				response.Error = "unauthorized"
+-			} else {
+-				response.OK = true
+-			}
+-		default:
+-			response.Error = "unknown_operation"
+-		}
+-		raw, err := json.Marshal(response)
+-		if err != nil {
+-			return fmt.Errorf("%w: encode response: %v", ErrProtocol, err)
+-		}
+-		if err := writeFrame(transport, append(raw, '\n')); err != nil {
+-			if ctxErr := ctx.Err(); ctxErr != nil {
+-				return ctxErr
+-			}
+-			return fmt.Errorf("%w: write response: %v", ErrSessionClosed, err)
+-		}
+-	}
+-	if err := scanner.Err(); err != nil {
+-		if ctxErr := ctx.Err(); ctxErr != nil {
+-			return ctxErr
+-		}
+-		return fmt.Errorf("%w: read request: %v", ErrProtocol, err)
+-	}
+-	if err := ctx.Err(); err != nil {
+-		return err
+-	}
+-	return nil
++	return ServeHostAuthorityWithJournal(ctx, transport, store, nil)
+ }
+ 
+ func writeFrame(w io.Writer, frame []byte) error {
+@@ -341,10 +327,11 @@
+ 				if !ok {
+ 					return fmt.Errorf("%w: object key is not a string", ErrProtocol)
+ 				}
+-				if _, duplicate := keys[key]; duplicate {
++				normalized := strings.ToLower(key)
++				if _, duplicate := keys[normalized]; duplicate {
+ 					return fmt.Errorf("%w: duplicate key %q", ErrProtocol, key)
+ 				}
+-				keys[key] = struct{}{}
++				keys[normalized] = struct{}{}
+ 				if err := value(); err != nil {
+ 					return err
+ 				}
+--- a/internal/runtimeauthority/bidirectional_internal_test.go
++++ b/internal/runtimeauthority/bidirectional_internal_test.go
+@@ -163,6 +163,8 @@
+ 	malformed := map[string]string{
+ 		"empty object":    `{}`,
+ 		"duplicate id":    `{"version":1,"id":"a","id":"b","op":"validate_session"}`,
++		"case duplicate":  `{"version":1,"id":"a","ID":"b","op":"validate_session","guest":{}}`,
++		"guest duplicate": `{"version":1,"id":"a","op":"validate_session","guest":{"Token":"x","token":"y"}}`,
+ 		"unknown field":   `{"version":1,"id":"a","op":"validate_session","guest":{},"extra":true}`,
+ 		"trailing value":  `{"version":1,"id":"a","op":"validate_session","guest":{}} true`,
+ 		"invalid version": `{"version":2,"id":"a","op":"validate_session","guest":{}}`,
+@@ -220,6 +222,9 @@
+ 		"duplicate response field": func(id string) string {
+ 			return fmt.Sprintf(`{"version":1,"id":%q,"op":"validate_session","ok":true,"ok":false,"error":"denied"}`, id)
+ 		},
++		"case duplicate response field": func(id string) string {
++			return fmt.Sprintf(`{"version":1,"id":%q,"op":"validate_session","ok":true,"OK":false,"error":"denied"}`, id)
++		},
+ 	}
+ 	for name, respond := range cases {
+ 		t.Run(name, func(t *testing.T) {
+@@ -296,7 +301,126 @@
+ 	first, second := <-ids, <-ids
+ 	if first == "" || second == "" || first == second {
+ 		t.Fatalf("request IDs are not unique: %q %q", first, second)
++	}
++}
++
++func TestGuestClientSecondCallerHonorsItsDeadline(t *testing.T) {
++	clientConn, serverConn := net.Pipe()
++	defer func() { _ = serverConn.Close() }()
++	client, err := NewGuestClient(clientConn)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = client.Close() }()
++	firstDone := make(chan error, 1)
++	go func() { firstDone <- client.ValidateSession(context.Background(), Guest{}) }()
++	deadline := time.Now().Add(time.Second)
++	for len(client.sem) != 0 && time.Now().Before(deadline) {
++		time.Sleep(time.Millisecond)
++	}
++	if len(client.sem) != 0 {
++		t.Fatal("first request did not acquire the client")
++	}
++	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
++	defer cancel()
++	if err := client.ValidateSession(ctx, Guest{}); !errors.Is(err, context.DeadlineExceeded) {
++		t.Fatalf("second caller exceeded its deadline: %v", err)
++	}
++	_ = client.Close()
++	select {
++	case err := <-firstDone:
++		if err == nil {
++			t.Fatal("first request succeeded after close")
++		}
++	case <-time.After(time.Second):
++		t.Fatal("first request did not stop after close")
++	}
++}
++
++func TestSessionTransportCloseInterruptsBlockedIO(t *testing.T) {
++	t.Run("read", func(t *testing.T) {
++		client, server := net.Pipe()
++		defer func() { _ = server.Close() }()
++		done := make(chan error, 1)
++		go func() {
++			_, err := client.Read(make([]byte, 1))
++			done <- err
++		}()
++		time.Sleep(10 * time.Millisecond)
++		if err := client.Close(); err != nil {
++			t.Fatal(err)
++		}
++		select {
++		case err := <-done:
++			if err == nil {
++				t.Fatal("read survived transport close")
++			}
++		case <-time.After(time.Second):
++			t.Fatal("transport close did not interrupt blocked read")
++		}
++	})
++
++	t.Run("write", func(t *testing.T) {
++		client, server := net.Pipe()
++		defer func() { _ = server.Close() }()
++		done := make(chan error, 1)
++		go func() {
++			_, err := client.Write([]byte("blocked"))
++			done <- err
++		}()
++		time.Sleep(10 * time.Millisecond)
++		if err := client.Close(); err != nil {
++			t.Fatal(err)
++		}
++		select {
++		case err := <-done:
++			if err == nil {
++				t.Fatal("write survived transport close")
++			}
++		case <-time.After(time.Second):
++			t.Fatal("transport close did not interrupt blocked write")
++		}
++	})
++}
++
++func TestGuestClientDoesNotReturnSuccessAfterCancellation(t *testing.T) {
++	clientConn, serverConn := net.Pipe()
++	defer func() { _ = serverConn.Close() }()
++	requestRead := make(chan struct{})
++	release := make(chan struct{})
++	go func() {
++		reader := bufio.NewReader(serverConn)
++		line, err := reader.ReadBytes('\n')
++		if err != nil {
++			return
++		}
++		var request wireRequest
++		if json.Unmarshal(line, &request) != nil {
++			return
++		}
++		close(requestRead)
++		<-release
++		response, _ := json.Marshal(wireResponse{Version: ProtocolVersion, ID: request.ID, Op: request.Op, OK: true})
++		_, _ = serverConn.Write(append(response, '\n'))
++	}()
++	client, err := NewGuestClient(clientConn)
++	if err != nil {
++		t.Fatal(err)
+ 	}
++	defer func() { _ = client.Close() }()
++	ctx, cancel := context.WithCancel(context.Background())
++	done := make(chan error, 1)
++	go func() { done <- client.ValidateSession(ctx, Guest{}) }()
++	select {
++	case <-requestRead:
++	case <-time.After(time.Second):
++		t.Fatal("request was not sent")
++	}
++	cancel()
++	close(release)
++	if err := <-done; !errors.Is(err, context.Canceled) {
++		t.Fatalf("cancelled request returned success or wrong error: %v", err)
++	}
+ }
+ 
+ func TestGuestClientTimeoutAndLossFailClosed(t *testing.T) {
+--- a/internal/runtimeauthority/authority.go
++++ b/internal/runtimeauthority/authority.go
+@@ -349,15 +349,49 @@
+ 	Token      string
+ }
+ 
++// ValidateGuest fails closed when the host authority is missing, inconsistent,
++// stale, bound to another journal/VM/instance, or not active.
+ func (s *Store) ValidateGuest(g Guest) error {
+-	r, err := s.Load()
++	f, err := s.lock()
++	if err != nil {
++		return err
++	}
++	defer func() { _ = unlock(f) }()
++	r, err := s.loadUnlocked()
++	if err != nil {
++		return err
++	}
++	return validateGuestRecord(s.ContinuityPath, r, g)
++}
++
++// AuthorizeGuest validates the guest binding while holding the host authority
++// lock and runs action before releasing it. Fencing uses the same lock, so an
++// authorization either completes before the fence intent is durable or fails
++// after fencing/revocation; there is no validate-then-mutate race window.
++func (s *Store) AuthorizeGuest(g Guest, action func() error) error {
++	f, err := s.lock()
+ 	if err != nil {
++		return err
++	}
++	defer func() { _ = unlock(f) }()
++	r, err := s.loadUnlocked()
++	if err != nil {
++		return err
++	}
++	if err := validateGuestRecord(s.ContinuityPath, r, g); err != nil {
+ 		return err
+ 	}
++	if action != nil {
++		return action()
++	}
++	return nil
++}
++
++func validateGuestRecord(continuityPath string, r Record, g Guest) error {
+ 	if g.DomainRoot != r.DomainRoot || g.Journal != r.Journal || g.VMName != r.VMName || g.MachineID != r.MachineID || g.InstanceID != r.InstanceID || g.Epoch != r.Epoch {
+ 		return ErrStale
+ 	}
+-	if err := checkContinuity(s.ContinuityPath, r.Journal, r.ContinuityToken); err != nil {
++	if err := checkContinuity(continuityPath, r.Journal, r.ContinuityToken); err != nil {
+ 		return err
+ 	}
+ 	if r.State != StateActive {
+--- /dev/null
++++ b/internal/runtimeauthority/enforcement.go
+@@ -0,0 +1,317 @@
++package runtimeauthority
++
++import (
++	"bufio"
++	"context"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"path/filepath"
++
++	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
++)
++
++const (
++	opAuthorizeAdmission = "authorize_admission"
++	opAuthorizeEffect    = "authorize_effect"
++	opObserveEffect      = "observe_effect"
++	opSettle             = "settle"
++)
++
++var (
++	ErrEffectConflict = errors.New("runtimeauthority: effect authorization conflict")
++	ErrSettlement     = errors.New("runtimeauthority: settlement denied")
++)
++
++// AdmissionRequest authorizes one existing checkpointed intent. Revision is the
++// current durable intent revision; the host returns the new revision.
++type AdmissionRequest struct {
++	IntentID string
++	Revision int64
++}
++
++type AdmissionGrant struct {
++	IntentID string
++	Revision int64
++}
++
++// EffectRequest binds one expected effect to an authorized intent. The returned
++// revision is the one-shot expected-effect revision used by ObserveEffect.
++type EffectRequest struct {
++	IntentID         string
++	Kind             string
++	Resource         string
++	ExpectedIdentity string
++}
++
++type EffectGrant struct {
++	IntentID string
++	Kind     string
++	Resource string
++	Revision int64
++}
++
++type EffectObservation struct {
++	IntentID string
++	Kind     string
++	Resource string
++	Revision int64
++	Identity string
++}
++
++type SettlementRequest struct {
++	IntentID string
++	Revision int64
++	Outcome  string
++	Evidence string
++}
++
++type SettlementGrant struct {
++	IntentID string
++	Revision int64
++}
++
++// EffectJournal is the minimal durable host-side surface consumed by the
++// trusted dispatcher. Implementations must apply their operations atomically
++// with the existing intent/effect journal; the protocol never treats a guest
++// claim as settlement proof.
++type EffectJournal interface {
++	JournalPath() string
++	AuthorizeAdmission(context.Context, string, int64) (int64, error)
++	AuthorizeEffect(context.Context, string, string, string, string) (int64, error)
++	ObserveEffect(context.Context, string, string, string, int64, string) (int64, error)
++	Settle(context.Context, string, int64, string, string) (int64, error)
++}
++
++// StorageJournal adapts the existing SQLite intent/effect journal. Path must be
++// the same canonical journal path bound into the host authority record.
++type StorageJournal struct {
++	db   *storage.DB
++	path string
++}
++
++func NewStorageJournal(db *storage.DB, path string) (*StorageJournal, error) {
++	if db == nil || path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path {
++		return nil, fmt.Errorf("%w: invalid storage journal", ErrProtocol)
++	}
++	return &StorageJournal{db: db, path: path}, nil
++}
++
++func (j *StorageJournal) JournalPath() string { return j.path }
++
++func (j *StorageJournal) AuthorizeAdmission(ctx context.Context, intentID string, revision int64) (int64, error) {
++	i, err := j.db.AuthorizeExecutionIntent(ctx, intentID, revision)
++	return i.Revision, err
++}
++
++func (j *StorageJournal) AuthorizeEffect(ctx context.Context, intentID, kind, resource, expected string) (int64, error) {
++	e, err := j.db.AuthorizeExecutionEffect(ctx, intentID, kind, resource, expected)
++	return e.Revision, err
++}
++
++func (j *StorageJournal) ObserveEffect(ctx context.Context, intentID, kind, resource string, revision int64, identity string) (int64, error) {
++	e, err := j.db.RecordExecutionEffect(ctx, intentID, kind, resource, revision, identity)
++	return e.Revision, err
++}
++
++func (j *StorageJournal) Settle(ctx context.Context, intentID string, revision int64, outcome, evidence string) (int64, error) {
++	i, err := j.db.SettleExecutionIntent(ctx, intentID, revision, "authorized", outcome, evidence)
++	return i.Revision, err
++}
++
++func (c *GuestClient) AuthorizeAdmission(ctx context.Context, guest Guest, request AdmissionRequest) (AdmissionGrant, error) {
++	response, err := c.roundTrip(ctx, func(id string) wireRequest {
++		return wireRequest{Version: ProtocolVersion, ID: id, Op: opAuthorizeAdmission, Guest: guest, IntentID: request.IntentID, Revision: request.Revision}
++	})
++	if err != nil {
++		return AdmissionGrant{}, err
++	}
++	if err := responseOK(response); err != nil {
++		return AdmissionGrant{}, err
++	}
++	if response.Revision < 1 {
++		return AdmissionGrant{}, fmt.Errorf("%w: missing admission revision", ErrProtocol)
++	}
++	return AdmissionGrant{IntentID: request.IntentID, Revision: response.Revision}, nil
++}
++
++func (c *GuestClient) AuthorizeEffect(ctx context.Context, guest Guest, request EffectRequest) (EffectGrant, error) {
++	response, err := c.roundTrip(ctx, func(id string) wireRequest {
++		return wireRequest{Version: ProtocolVersion, ID: id, Op: opAuthorizeEffect, Guest: guest,
++			IntentID: request.IntentID, Kind: request.Kind, Resource: request.Resource, ExpectedIdentity: request.ExpectedIdentity}
++	})
++	if err != nil {
++		return EffectGrant{}, err
++	}
++	if err := responseOK(response); err != nil {
++		return EffectGrant{}, err
++	}
++	if response.Revision < 1 {
++		return EffectGrant{}, fmt.Errorf("%w: missing effect revision", ErrProtocol)
++	}
++	return EffectGrant{IntentID: request.IntentID, Kind: request.Kind, Resource: request.Resource, Revision: response.Revision}, nil
++}
++
++func (c *GuestClient) ObserveEffect(ctx context.Context, guest Guest, observation EffectObservation) (int64, error) {
++	response, err := c.roundTrip(ctx, func(id string) wireRequest {
++		return wireRequest{Version: ProtocolVersion, ID: id, Op: opObserveEffect, Guest: guest,
++			IntentID: observation.IntentID, Kind: observation.Kind, Resource: observation.Resource,
++			Revision: observation.Revision, Identity: observation.Identity}
++	})
++	if err != nil {
++		return 0, err
++	}
++	if err := responseOK(response); err != nil {
++		return 0, err
++	}
++	return response.Revision, nil
++}
++
++func (c *GuestClient) Settle(ctx context.Context, guest Guest, request SettlementRequest) (SettlementGrant, error) {
++	response, err := c.roundTrip(ctx, func(id string) wireRequest {
++		return wireRequest{Version: ProtocolVersion, ID: id, Op: opSettle, Guest: guest,
++			IntentID: request.IntentID, Revision: request.Revision, Outcome: request.Outcome, Evidence: request.Evidence}
++	})
++	if err != nil {
++		return SettlementGrant{}, err
++	}
++	if err := responseOK(response); err != nil {
++		return SettlementGrant{}, err
++	}
++	return SettlementGrant{IntentID: request.IntentID, Revision: response.Revision}, nil
++}
++
++// FenceWithRevocation persists the fencing intent and invokes the mandatory
++// grant revocation only when the journal is the one bound to the authority
++// record. A nil revoker is rejected rather than silently skipping revocation.
++func FenceWithRevocation(ctx context.Context, store *Store, journal EffectJournal, epoch uint64, reason string, revoke func(context.Context) error) (Record, error) {
++	if store == nil || journal == nil || revoke == nil || ctx == nil {
++		return Record{}, fmt.Errorf("%w: fencing requires authority, journal and revocation", ErrUnauthorized)
++	}
++	record, err := store.Load()
++	if err != nil {
++		return Record{}, err
++	}
++	if filepath.Clean(record.Journal) != filepath.Clean(journal.JournalPath()) {
++		return Record{}, fmt.Errorf("%w: journal is not bound to authority", ErrUnauthorized)
++	}
++	return store.RequestFenceWithRevocation(epoch, reason, revoke)
++}
++
++// ServeHostAuthorityWithJournal extends the V1.1 dispatcher with the minimum
++// durable operations. Every operation validates the guest binding while
++// holding the host authority lock; fencing therefore cannot interleave a new
++// authorization after it has entered fence_requested.
++func ServeHostAuthorityWithJournal(ctx context.Context, transport io.ReadWriteCloser, store *Store, journal EffectJournal) error {
++	if transport == nil || store == nil {
++		return fmt.Errorf("%w: transport and authority are required", ErrProtocol)
++	}
++	if ctx == nil {
++		return fmt.Errorf("%w: context is required", ErrProtocol)
++	}
++	done := make(chan struct{})
++	watcherDone := make(chan struct{})
++	go func() {
++		defer close(watcherDone)
++		select {
++		case <-ctx.Done():
++			_ = transport.Close()
++		case <-done:
++		}
++	}()
++	defer func() {
++		close(done)
++		<-watcherDone
++		_ = transport.Close()
++	}()
++
++	if err := ctx.Err(); err != nil {
++		return err
++	}
++	scanner := bufio.NewScanner(transport)
++	scanner.Buffer(make([]byte, 4096), maxSessionFrame)
++	for scanner.Scan() {
++		frame := append([]byte(nil), scanner.Bytes()...)
++		var request wireRequest
++		if err := decodeStrict(frame, &request); err != nil {
++			return fmt.Errorf("%w: decode request: %v", ErrProtocol, err)
++		}
++		if request.Version != ProtocolVersion || request.ID == "" || len(request.ID) > maxSessionID {
++			return fmt.Errorf("%w: invalid request envelope", ErrProtocol)
++		}
++		response := dispatchRequest(ctx, store, journal, request)
++		raw, err := json.Marshal(response)
++		if err != nil {
++			return fmt.Errorf("%w: encode response: %v", ErrProtocol, err)
++		}
++		if err := writeFrame(transport, append(raw, '\n')); err != nil {
++			if ctxErr := ctx.Err(); ctxErr != nil {
++				return ctxErr
++			}
++			return fmt.Errorf("%w: write response: %v", ErrSessionClosed, err)
++		}
++	}
++	if err := scanner.Err(); err != nil {
++		if ctxErr := ctx.Err(); ctxErr != nil {
++			return ctxErr
++		}
++		return fmt.Errorf("%w: read request: %v", ErrProtocol, err)
++	}
++	if err := ctx.Err(); err != nil {
++		return err
++	}
++	return nil
++}
++
++func dispatchRequest(ctx context.Context, store *Store, journal EffectJournal, request wireRequest) wireResponse {
++	response := wireResponse{Version: ProtocolVersion, ID: request.ID, Op: request.Op}
++	if request.Op != opValidateSession && request.Op != opAuthorizeAdmission && request.Op != opAuthorizeEffect && request.Op != opObserveEffect && request.Op != opSettle {
++		response.Error = "unknown_operation"
++		return response
++	}
++	if request.Op == opValidateSession {
++		if err := store.AuthorizeGuest(request.Guest, nil); err != nil {
++			response.Error = "unauthorized"
++			return response
++		}
++		response.OK = true
++		return response
++	}
++	if journal == nil {
++		response.Error = "journal_unavailable"
++		return response
++	}
++	err := store.AuthorizeGuest(request.Guest, func() error {
++		if filepath.Clean(journal.JournalPath()) != filepath.Clean(request.Guest.Journal) {
++			return ErrUnauthorized
++		}
++		switch request.Op {
++		case opAuthorizeAdmission:
++			revision, err := journal.AuthorizeAdmission(ctx, request.IntentID, request.Revision)
++			response.Revision = revision
++			return err
++		case opAuthorizeEffect:
++			revision, err := journal.AuthorizeEffect(ctx, request.IntentID, request.Kind, request.Resource, request.ExpectedIdentity)
++			response.Revision = revision
++			return err
++		case opObserveEffect:
++			revision, err := journal.ObserveEffect(ctx, request.IntentID, request.Kind, request.Resource, request.Revision, request.Identity)
++			response.Revision = revision
++			return err
++		case opSettle:
++			revision, err := journal.Settle(ctx, request.IntentID, request.Revision, request.Outcome, request.Evidence)
++			response.Revision = revision
++			return err
++		default:
++			return ErrProtocol
++		}
++	})
++	if err != nil {
++		response.Revision = 0
++		response.Error = "denied"
++		return response
++	}
++	response.OK = true
++	return response
++}
+--- /dev/null
++++ b/internal/runtimeauthority/enforcement_internal_test.go
+@@ -0,0 +1,314 @@
++package runtimeauthority
++
++import (
++	"context"
++	"net"
++	"os"
++	"path/filepath"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
++)
++
++func enforcementFixture(t *testing.T) (*Store, CreateRequest, Record, string, storage.ExecutionIntent, *StorageJournal, string) {
++	t.Helper()
++	ctx := context.Background()
++	dir := t.TempDir()
++	journalPath := filepath.Join(dir, "state.db")
++	db, err := storage.Open(journalPath, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = db.Close() })
++	if err := db.Migrate(ctx); err != nil {
++		t.Fatal(err)
++	}
++	if err := db.CreateRun(ctx, db, "run-1", "created", "source-hash", "prd.md"); err != nil {
++		t.Fatal(err)
++	}
++	domain := filepath.Join(dir, "domain")
++	if err := os.Mkdir(domain, 0o700); err != nil {
++		t.Fatal(err)
++	}
++	intent, err := db.PrepareExecutionIntent(ctx, "intent-1", "run-1", domain)
++	if err != nil {
++		t.Fatal(err)
++	}
++	intent, err = db.RecordIntentCheckpoint(ctx, intent.ID, intent.Revision, "refs/vibe/checkpoints/run-1/intent-1", strings.Repeat("a", 40))
++	if err != nil {
++		t.Fatal(err)
++	}
++	continuity := filepath.Join(dir, "continuity.json")
++	if err := os.WriteFile(continuity, []byte(`{"version":1,"domains":[]}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	store := NewStore(filepath.Join(dir, "authority.json"))
++	store.ContinuityPath = continuity
++	req := CreateRequest{DomainRoot: domain, Journal: journalPath, VMName: "vm-1", MachineID: "machine-1", InstanceID: "instance-1"}
++	record, token, err := store.Create(req)
++	if err != nil {
++		t.Fatal(err)
++	}
++	journal, err := NewStorageJournal(db, journalPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return store, req, record, token, intent, journal, dir
++}
++
++func startEnforcementDispatcher(t *testing.T, store *Store, journal EffectJournal) *authorityHarness {
++	t.Helper()
++	client, server := net.Pipe()
++	h := &authorityHarness{conn: client, done: make(chan error, 1)}
++	go func() { h.done <- ServeHostAuthorityWithJournal(context.Background(), server, store, journal) }()
++	t.Cleanup(func() {
++		_ = client.Close()
++		_ = h.wait(t, time.Second)
++	})
++	return h
++}
++
++func TestAuthorityEnforcementLifecycle(t *testing.T) {
++	ctx := context.Background()
++	store, req, record, token, intent, journal, _ := enforcementFixture(t)
++	h := startEnforcementDispatcher(t, store, journal)
++	client, err := NewGuestClient(h.conn)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = client.Close() }()
++	guest := validGuest(req, record, token)
++
++	admission, err := client.AuthorizeAdmission(ctx, guest, AdmissionRequest{IntentID: intent.ID, Revision: intent.Revision})
++	if err != nil {
++		t.Fatalf("admission: %v", err)
++	}
++	if admission.Revision != intent.Revision+1 {
++		t.Fatalf("admission revision = %d, want %d", admission.Revision, intent.Revision+1)
++	}
++	if persisted, err := journal.db.GetExecutionIntent(ctx, intent.ID); err != nil || persisted.Phase != "authorized" {
++		t.Fatalf("admission not durable: %+v %v", persisted, err)
++	}
++
++	effect := EffectRequest{IntentID: intent.ID, Kind: "runtime", Resource: "start:container-1", ExpectedIdentity: "image-digest"}
++	grant, err := client.AuthorizeEffect(ctx, guest, effect)
++	if err != nil {
++		t.Fatalf("effect authorization: %v", err)
++	}
++	if grant.Revision < 1 {
++		t.Fatalf("effect revision = %d", grant.Revision)
++	}
++	if _, err := client.AuthorizeEffect(ctx, guest, effect); err == nil {
++		t.Fatal("duplicate effect authorization was accepted")
++	}
++	effects, err := journal.db.ListExecutionEffects(ctx, intent.ID)
++	if err != nil || len(effects) != 1 || effects[0].State != "expected" {
++		t.Fatalf("effect rows after duplicate: %+v %v", effects, err)
++	}
++
++	settlement := SettlementRequest{IntentID: intent.ID, Revision: admission.Revision, Outcome: "reconciled", Evidence: strings.Repeat("e", 64)}
++	if _, err := client.Settle(ctx, guest, settlement); err == nil {
++		t.Fatal("settlement accepted with an unobserved effect")
++	}
++	effects, err = journal.db.ListExecutionEffects(ctx, intent.ID)
++	if err != nil || len(effects) != 1 || effects[0].State != "expected" {
++		t.Fatalf("unobserved effect changed: %+v %v", effects, err)
++	}
++
++	observedRevision, err := client.ObserveEffect(ctx, guest, EffectObservation{IntentID: intent.ID, Kind: effect.Kind, Resource: effect.Resource, Revision: grant.Revision, Identity: "container-1-observed"})
++	if err != nil {
++		t.Fatalf("observe: %v", err)
++	}
++	if observedRevision != grant.Revision+1 {
++		t.Fatalf("observed revision = %d, want %d", observedRevision, grant.Revision+1)
++	}
++	if _, err := client.Settle(ctx, guest, settlement); err != nil {
++		t.Fatalf("settlement after observation: %v", err)
++	}
++	settled, err := journal.db.GetExecutionIntent(ctx, intent.ID)
++	if err != nil || settled.Phase != "settled" || settled.Outcome != "reconciled" {
++		t.Fatalf("settlement not durable: %+v %v", settled, err)
++	}
++}
++
++func TestAuthorityEnforcementRejectsMismatchedIntentAndJournal(t *testing.T) {
++	ctx := context.Background()
++	for name, mutate := range map[string]func(*EffectRequest, *Guest){
++		"intent":   func(r *EffectRequest, _ *Guest) { r.IntentID = "other-intent" },
++		"journal":  func(_ *EffectRequest, g *Guest) { g.Journal = filepath.Join(t.TempDir(), "other.db") },
++		"domain":   func(_ *EffectRequest, g *Guest) { g.DomainRoot = filepath.Join(t.TempDir(), "other-domain") },
++		"token":    func(_ *EffectRequest, g *Guest) { g.Token = "wrong" },
++		"instance": func(_ *EffectRequest, g *Guest) { g.InstanceID = "other-instance" },
++	} {
++		t.Run(name, func(t *testing.T) {
++			store, req, record, token, intent, journal, _ := enforcementFixture(t)
++			h := startEnforcementDispatcher(t, store, journal)
++			client, err := NewGuestClient(h.conn)
++			if err != nil {
++				t.Fatal(err)
++			}
++			defer func() { _ = client.Close() }()
++			guest := validGuest(req, record, token)
++			admission, err := client.AuthorizeAdmission(ctx, guest, AdmissionRequest{IntentID: intent.ID, Revision: intent.Revision})
++			if err != nil {
++				t.Fatal(err)
++			}
++			request := EffectRequest{IntentID: intent.ID, Kind: "runtime", Resource: "start:container-1", ExpectedIdentity: "image-digest"}
++			mutate(&request, &guest)
++			if _, err := client.AuthorizeEffect(ctx, guest, request); err == nil {
++				t.Fatal("mismatched authorization was accepted")
++			}
++			effects, err := journal.db.ListExecutionEffects(ctx, intent.ID)
++			if err != nil || len(effects) != 0 {
++				t.Fatalf("mismatch created an effect: %+v %v", effects, err)
++			}
++			_ = admission
++		})
++	}
++}
++
++func TestAuthorityEnforcementRevokedSessionCannotAuthorize(t *testing.T) {
++	ctx := context.Background()
++	store, req, record, token, intent, journal, _ := enforcementFixture(t)
++	h := startEnforcementDispatcher(t, store, journal)
++	client, err := NewGuestClient(h.conn)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = client.Close() }()
++	guest := validGuest(req, record, token)
++	if _, err := store.RequestFence(record.Epoch, "test"); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := client.AuthorizeAdmission(ctx, guest, AdmissionRequest{IntentID: intent.ID, Revision: intent.Revision}); err == nil {
++		t.Fatal("retired session authorized admission")
++	}
++	if effects, err := journal.db.ListExecutionEffects(ctx, intent.ID); err != nil || len(effects) != 0 {
++		t.Fatalf("retired session created effects: %+v %v", effects, err)
++	}
++}
++
++func TestAuthorityEnforcementLostChannelBeforeAuthorizationFailsClosed(t *testing.T) {
++	store, req, record, token, intent, journal, _ := enforcementFixture(t)
++	_ = journal
++	clientConn, serverConn := net.Pipe()
++	_ = serverConn.Close()
++	client, err := NewGuestClient(clientConn)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = client.Close() }()
++	if _, err := client.AuthorizeAdmission(context.Background(), validGuest(req, record, token), AdmissionRequest{IntentID: intent.ID, Revision: intent.Revision}); err == nil {
++		t.Fatal("lost channel authorized admission")
++	}
++	if persisted, err := store.Load(); err != nil || persisted.State != StateActive {
++		t.Fatalf("lost channel changed authority: %+v %v", persisted, err)
++	}
++}
++
++func TestAuthorityEnforcementLostChannelDoesNotReplay(t *testing.T) {
++	ctx := context.Background()
++	store, req, record, token, intent, journal, _ := enforcementFixture(t)
++	h := startEnforcementDispatcher(t, store, journal)
++	client, err := NewGuestClient(h.conn)
++	if err != nil {
++		t.Fatal(err)
++	}
++	guest := validGuest(req, record, token)
++	if _, err := client.AuthorizeAdmission(ctx, guest, AdmissionRequest{IntentID: intent.ID, Revision: intent.Revision}); err != nil {
++		t.Fatal(err)
++	}
++	effect := EffectRequest{IntentID: intent.ID, Kind: "runtime", Resource: "start:container-1", ExpectedIdentity: "image-digest"}
++	if _, err := client.AuthorizeEffect(ctx, guest, effect); err != nil {
++		t.Fatal(err)
++	}
++	_ = client.Close()
++	if err := h.wait(t, 2*time.Second); err != nil {
++		t.Fatal(err)
++	}
++
++	recovery := startEnforcementDispatcher(t, store, journal)
++	recoveryClient, err := NewGuestClient(recovery.conn)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = recoveryClient.Close() }()
++	if _, err := recoveryClient.AuthorizeEffect(ctx, guest, effect); err == nil {
++		t.Fatal("lost authorization was replayed")
++	}
++	effects, err := journal.db.ListExecutionEffects(ctx, intent.ID)
++	if err != nil || len(effects) != 1 || effects[0].State != "expected" {
++		t.Fatalf("replay changed expected effect: %+v %v", effects, err)
++	}
++}
++
++func TestFenceWithRevocationIsMandatoryAndJournalBound(t *testing.T) {
++	ctx := context.Background()
++	store, req, record, token, intent, journal, dir := enforcementFixture(t)
++	guest := validGuest(req, record, token)
++	wrong, err := NewStorageJournal(journal.db, filepath.Join(dir, "other.db"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := FenceWithRevocation(ctx, store, wrong, record.Epoch, "test", func(context.Context) error { return nil }); err == nil {
++		t.Fatal("fence accepted a foreign journal")
++	}
++	if _, err := FenceWithRevocation(ctx, store, journal, record.Epoch, "test", nil); err == nil {
++		t.Fatal("fence accepted a missing revocation")
++	}
++	var revoked atomic.Int32
++	fenced, err := FenceWithRevocation(ctx, store, journal, record.Epoch, "test", func(context.Context) error {
++		revoked.Add(1)
++		return nil
++	})
++	if err != nil || fenced.State != StateFenceRequested || revoked.Load() != 1 {
++		t.Fatalf("fence: %+v revoked=%d err=%v", fenced, revoked.Load(), err)
++	}
++	if err := store.AuthorizeGuest(guest, func() error { return nil }); err == nil {
++		t.Fatal("authorization succeeded after fencing")
++	}
++	_ = intent
++}
++
++func TestConcurrentFenceCannotInterleaveNewAuthorization(t *testing.T) {
++	store, req, record, token, _, _, _ := enforcementFixture(t)
++	guest := validGuest(req, record, token)
++	entered := make(chan struct{})
++	release := make(chan struct{})
++	authDone := make(chan error, 1)
++	go func() {
++		authDone <- store.AuthorizeGuest(guest, func() error {
++			close(entered)
++			<-release
++			return nil
++		})
++	}()
++	select {
++	case <-entered:
++	case <-time.After(time.Second):
++		t.Fatal("authorization did not start")
++	}
++	fenceDone := make(chan error, 1)
++	go func() {
++		_, err := store.RequestFence(record.Epoch, "concurrent")
++		fenceDone <- err
++	}()
++	select {
++	case err := <-fenceDone:
++		t.Fatalf("fence completed while authorization held the authority lock: %v", err)
++	case <-time.After(25 * time.Millisecond):
++	}
++	close(release)
++	if err := <-authDone; err != nil {
++		t.Fatalf("pre-fence authorization: %v", err)
++	}
++	if err := <-fenceDone; err != nil {
++		t.Fatalf("fence after authorization: %v", err)
++	}
++	if err := store.AuthorizeGuest(guest, func() error { return nil }); err == nil {
++		t.Fatal("new authorization succeeded after concurrent fencing")
++	}
++}
+--- a/internal/storage/effects.go
++++ b/internal/storage/effects.go
+@@ -84,6 +84,51 @@
+ 	return result, err
+ }
+ 
++// AuthorizeExecutionEffect durably authorizes exactly one expected effect on an
++// already-authorized intent. Unlike ExpectExecutionEffect, an exact retry is
++// not accepted: the caller cannot mint a second authorization for the same
++// resource or reuse a lost authorization response. The expected row itself is
++// the one-shot capability; a lost acknowledgment leaves it reconcilable.
++func (db *DB) AuthorizeExecutionEffect(ctx context.Context, intentID, kind, resource, expectedIdentity string) (ExecutionEffect, error) {
++	if !validLedgerText(intentID) || !validEffectKind(kind) || !validLedgerText(resource) || !validLedgerText(expectedIdentity) {
++		return ExecutionEffect{}, errors.New("storage: invalid authorized effect")
++	}
++	var result ExecutionEffect
++	err := db.Transact(ctx, func(ctx context.Context, c Conn) error {
++		var blocked int
++		if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open')`).Scan(&blocked); err != nil {
++			return err
++		}
++		if blocked != 0 {
++			return ErrExecutionQuarantined
++		}
++		var runID, phase string
++		if err := c.QueryRowContext(ctx, `SELECT run_id,phase FROM execution_intents WHERE id=?`, intentID).Scan(&runID, &phase); err != nil {
++			return err
++		}
++		if phase != "authorized" {
++			return ErrIntentConflict
++		}
++		res, err := c.ExecContext(ctx, `INSERT INTO execution_effects(intent_id,kind,resource,expected_identity,state,revision,created_at,updated_at) VALUES(?,?,?,?,'expected',1,?,?) ON CONFLICT(intent_id,kind,resource) DO NOTHING`, intentID, kind, resource, expectedIdentity, db.now(), db.now())
++		if err != nil {
++			return err
++		}
++		n, err := res.RowsAffected()
++		if err != nil {
++			return err
++		}
++		if n != 1 {
++			return ErrIntentConflict
++		}
++		result, err = scanEffect(c.QueryRowContext(ctx, `SELECT `+effectColumns+` FROM execution_effects WHERE intent_id=? AND kind=? AND resource=?`, intentID, kind, resource))
++		if err != nil {
++			return err
++		}
++		return db.auditEffect(ctx, c, runID, result)
++	})
++	return result, err
++}
++
+ // RecordExecutionEffect attaches the immutable identity by revision CAS. A
+ // response lost after commit is resolved by reading the row, never replaying.
+ func (db *DB) RecordExecutionEffect(ctx context.Context, intentID, kind, resource string, revision int64, identity string) (ExecutionEffect, error) {
+--- a/internal/storage/intents.go
++++ b/internal/storage/intents.go
+@@ -221,6 +221,9 @@
+ 		if to != "settled" {
+ 			query += ` AND NOT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_effects WHERE kind='runtime' AND state='expected')`
+ 		} else {
++			if outcome != "aborted" {
++				query += ` AND NOT EXISTS(SELECT 1 FROM execution_effects WHERE intent_id=execution_intents.id AND state='expected')`
++			}
+ 			query += ` AND NOT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=execution_intents.id AND state<>'revoked') AND NOT EXISTS(SELECT 1 FROM gateway_requests WHERE intent_id=execution_intents.id AND state<>'observed')`
+ 		}
+ 		res, err := c.ExecContext(ctx, query, to, ref, ref, commit, commit, outcome, evidence, db.now(), id, revision, from)
+@@ -233,6 +236,15 @@
+ 		}
+ 		if n != 1 {
+ 			if to == "settled" {
++				if outcome != "aborted" {
++					var effects int
++					if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_effects WHERE intent_id=? AND state='expected')`, id).Scan(&effects); err != nil {
++						return err
++					}
++					if effects != 0 {
++						return ErrExecutionQuarantined
++					}
++				}
+ 				var blocked int
+ 				if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=? AND state<>'revoked' UNION ALL SELECT 1 FROM gateway_requests WHERE intent_id=? AND state<>'observed')`, id, id).Scan(&blocked); err != nil {
+ 					return err
+--- a/docs/en/INVARIANTS.md
++++ b/docs/en/INVARIANTS.md
+@@ -63,7 +63,8 @@
+ | I56 | authz | A guest controller is bound to one host authority generation, VM identity and journal identity; stale epoch/token, replaced journals and missing host state fail closed. Fencing intent is persisted before any backend mutation, termination requires a trusted backend probe, and reopening requires complete evidence plus owner approval but never grants admission by itself. | `runtimeauthority/authority.go`, `verification/authority_runtime.go` | `TestGuestBindingAndStaleGeneration`, `TestFenceTerminationRecoveryAndReopen`, `TestPersistCrashKeepsPreviousGeneration`, `TestConcurrentCreateHasSingleAuthority`, `TestAuthorityRuntimeRejectsStaleGeneration` |
+ | I57 | gate | For hardened offline runs, the existing scheduler completes verification through the trusted pipeline: task manifest + attestation before reviewer approval, a fresh run-scope manifest before completion, and no legacy host gate. Legacy offline runs keep the explicit stop. | `orchestrator/loop.go`, `orchestrator/hardened_execution.go` | `TestHardenedSchedulerE2E` |
+ | I58 | gate | In the hardened scheduler path every gate result is bound to its own policy check command, and the dependency identity is derived from declared trusted dependency files (never an arbitrary string); material dependency changes therefore invalidate applicability. | `orchestrator/hardened_execution.go`, `verification/dependency.go` | `TestHardenedSchedulerE2E` |
+-| I59 | authz | The trusted host↔guest session protocol accepts only correlated, bounded, well-formed `validate_session` requests; duplicate or unknown fields, stale or mismatched identity, malformed or oversized frames, timeout, EOF and transport loss fail closed, and a successful validation never authorizes admission or a runtime effect. | `runtimeauthority/bidirectional.go` | `TestGuestDispatcherRoundTrip`, `TestGuestDispatcherRejectsInvalidBinding`, `TestGuestDispatcherRejectsMalformedAndUnknownOperation`, `TestGuestDispatcherRejectsOversizedFrame`, `TestGuestClientRejectsContradictoryOrUncorrelatedResponses`, `TestGuestClientRejectsOversizedResponse`, `TestGuestClientUsesUniqueCorrelatedRequestIDs`, `TestGuestClientTimeoutAndLossFailClosed`, `TestHostDispatcherCancellationInterruptsBlockedRead` |
++| I59 | authz | The trusted host↔guest session protocol accepts only correlated, bounded, well-formed `validate_session` requests; duplicate or unknown fields, stale or mismatched identity, malformed or oversized frames, timeout, EOF and transport loss fail closed, and a successful validation never authorizes admission or a runtime effect. | `runtimeauthority/bidirectional.go` | `TestGuestDispatcherRoundTrip`, `TestGuestDispatcherRejectsInvalidBinding`, `TestGuestDispatcherRejectsMalformedAndUnknownOperation`, `TestGuestDispatcherRejectsOversizedFrame`, `TestGuestClientRejectsContradictoryOrUncorrelatedResponses`, `TestGuestClientRejectsOversizedResponse`, `TestGuestClientUsesUniqueCorrelatedRequestIDs`, `TestGuestClientTimeoutAndLossFailClosed`, `TestHostDispatcherCancellationInterruptsBlockedRead`, `TestGuestClientSecondCallerHonorsItsDeadline`, `TestSessionTransportCloseInterruptsBlockedIO`, `TestGuestClientDoesNotReturnSuccessAfterCancellation` |
++| I60 | authz | Authority enforcement holds the host authority lock across admission, effect authorization, observation and settlement; a one-shot expected effect cannot be replayed, settlement is refused while any effect remains expected, and fencing or revocation cannot interleave a new authorization. | `runtimeauthority/enforcement.go`, `runtimeauthority/authority.go`, `storage/effects.go`, `storage/intents.go` | `TestAuthorityEnforcementLifecycle`, `TestAuthorityEnforcementRejectsMismatchedIntentAndJournal`, `TestAuthorityEnforcementRevokedSessionCannotAuthorize`, `TestAuthorityEnforcementLostChannelBeforeAuthorizationFailsClosed`, `TestAuthorityEnforcementLostChannelDoesNotReplay`, `TestFenceWithRevocationIsMandatoryAndJournalBound`, `TestConcurrentFenceCannotInterleaveNewAuthorization` |
+ 
+ ## Coverage ratchet
+ 
+--- a/docs/it/INVARIANTS.md
++++ b/docs/it/INVARIANTS.md
+@@ -68,7 +68,8 @@
+ | I56 | authz | Un controller guest è legato a una generazione host, a un'identità VM e a un'identità journal; epoch/token stale, journal sostituiti e stato host mancante falliscono chiusi. L'intento di fencing è persistito prima di ogni mutazione backend, la terminazione richiede una probe backend trusted, e la riapertura richiede evidenza completa più approvazione owner ma non concede da sola l'ammissione. | `runtimeauthority/authority.go`, `verification/authority_runtime.go` | `TestGuestBindingAndStaleGeneration`, `TestFenceTerminationRecoveryAndReopen`, `TestPersistCrashKeepsPreviousGeneration`, `TestConcurrentCreateHasSingleAuthority`, `TestAuthorityRuntimeRejectsStaleGeneration` |
+ | I57 | gate | Per le run offline hardened, lo scheduler esistente completa la verifica tramite la pipeline trusted: manifest task + attestation prima dell'approvazione reviewer, manifest run-scope fresco prima del completamento e nessun gate host legacy. Le run offline legacy mantengono lo stop esplicito. | `orchestrator/loop.go`, `orchestrator/hardened_execution.go` | `TestHardenedSchedulerE2E` |
+ | I58 | gate | Nel percorso scheduler hardened ogni gate result è legato al comando del proprio policy check, e l'identità delle dipendenze deriva dai file trusted dichiarati (mai da una stringa arbitraria); una modifica materiale delle dipendenze invalida quindi l'applicabilità. | `orchestrator/hardened_execution.go`, `verification/dependency.go` | `TestHardenedSchedulerE2E` |
+-| I59 | authz | Il protocollo di sessione trusted host↔guest accetta solo richieste `validate_session` correlate, limitate e ben formate; campi duplicati o sconosciuti, identità obsolete o non corrispondenti, frame malformati o sovradimensionati, timeout, EOF e perdita del trasporto falliscono chiusi, e una validazione riuscita non autorizza mai admission o effetti runtime. | `runtimeauthority/bidirectional.go` | `TestGuestDispatcherRoundTrip`, `TestGuestDispatcherRejectsInvalidBinding`, `TestGuestDispatcherRejectsMalformedAndUnknownOperation`, `TestGuestDispatcherRejectsOversizedFrame`, `TestGuestClientRejectsContradictoryOrUncorrelatedResponses`, `TestGuestClientRejectsOversizedResponse`, `TestGuestClientUsesUniqueCorrelatedRequestIDs`, `TestGuestClientTimeoutAndLossFailClosed`, `TestHostDispatcherCancellationInterruptsBlockedRead` |
++| I59 | authz | Il protocollo di sessione trusted host↔guest accetta solo richieste `validate_session` correlate, limitate e ben formate; campi duplicati o sconosciuti, identità obsolete o non corrispondenti, frame malformati o sovradimensionati, timeout, EOF e perdita del trasporto falliscono chiusi, e una validazione riuscita non autorizza mai admission o effetti runtime. | `runtimeauthority/bidirectional.go` | `TestGuestDispatcherRoundTrip`, `TestGuestDispatcherRejectsInvalidBinding`, `TestGuestDispatcherRejectsMalformedAndUnknownOperation`, `TestGuestDispatcherRejectsOversizedFrame`, `TestGuestClientRejectsContradictoryOrUncorrelatedResponses`, `TestGuestClientRejectsOversizedResponse`, `TestGuestClientUsesUniqueCorrelatedRequestIDs`, `TestGuestClientTimeoutAndLossFailClosed`, `TestHostDispatcherCancellationInterruptsBlockedRead`, `TestGuestClientSecondCallerHonorsItsDeadline`, `TestSessionTransportCloseInterruptsBlockedIO`, `TestGuestClientDoesNotReturnSuccessAfterCancellation` |
++| I60 | authz | L'enforcement dell'authority mantiene il lock host attraverso admission, autorizzazione effetti, osservazione e settlement; un effetto atteso one-shot non può essere replicato, il settlement è rifiutato finché resta un effetto atteso, e fencing o revoca non possono interporsi a una nuova autorizzazione. | `runtimeauthority/enforcement.go`, `runtimeauthority/authority.go`, `storage/effects.go`, `storage/intents.go` | `TestAuthorityEnforcementLifecycle`, `TestAuthorityEnforcementRejectsMismatchedIntentAndJournal`, `TestAuthorityEnforcementRevokedSessionCannotAuthorize`, `TestAuthorityEnforcementLostChannelBeforeAuthorizationFailsClosed`, `TestAuthorityEnforcementLostChannelDoesNotReplay`, `TestFenceWithRevocationIsMandatoryAndJournalBound`, `TestConcurrentFenceCannotInterleaveNewAuthorization` |
+ 
+ ## Ratchet della copertura
+ 
+--- a/docs/en/PROJECT-CONTRACT.md
++++ b/docs/en/PROJECT-CONTRACT.md
+@@ -11,7 +11,7 @@
+ |---|---|---|---|
+ | S1 | Mandatory gate command, with no skippable step | `make check` (format, build, vet, golangci-lint, staticcheck, deadcode, docs contract, UI tests, `-race`, coverage ratchet, gitleaks, govulncheck) | `scripts/check`, CI runs the same script |
+ | S2 | Pinned toolchain (same locally and in CI) | Go 1.27 in CI (module requires 1.23), golangci-lint v2.15.0, staticcheck 2026.2.2 | `go.mod`, `Makefile` (`tools`), `.github/workflows/ci.yml` |
+-| S3 | Invariants, each with a category and at least one existing test | 59 invariants, all eight categories covered | `docs/en/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
++| S3 | Invariants, each with a category and at least one existing test | 60 invariants, all eight categories covered | `docs/en/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
+ | S4 | Coverage floor and ratchet policy | floor 79%, no production function at 0%, floor never decreases | `.quality/coverage-floor`, `scripts/check`, `scripts/coverage-ratchet`, CI |
+ | S5 | Accepted risks register | 13 documented tradeoffs, closed by definition | `docs/en/ACCEPTED-RISKS.md`, `TestQualityContract` |
+ | S6 | Manual smoke procedure for what tests cannot cover | real-agent single-run procedure with triage | `docs/en/SMOKE.md` |
+--- a/docs/it/PROJECT-CONTRACT.md
++++ b/docs/it/PROJECT-CONTRACT.md
+@@ -11,7 +11,7 @@
+ |---|---|---|---|
+ | S1 | Comando di gate obbligatorio, senza step saltabili | `make check` (format, build, vet, golangci-lint, staticcheck, deadcode, contract docs, test UI, `-race`, ratchet copertura, gitleaks, govulncheck) | `scripts/check`, la CI esegue lo stesso script |
+ | S2 | Toolchain pinnata (identica in locale e CI) | Go 1.27 in CI (il modulo richiede 1.23), golangci-lint v2.15.0, staticcheck 2026.2.2 | `go.mod`, `Makefile` (`tools`), `.github/workflows/ci.yml` |
+-| S3 | Invarianti, ognuno con categoria e almeno un test esistente | 59 invarianti, tutte le otto categorie coperte | `docs/it/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
++| S3 | Invarianti, ognuno con categoria e almeno un test esistente | 60 invarianti, tutte le otto categorie coperte | `docs/it/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
+ | S4 | Soglia di copertura e politica di ratchet | soglia 79%, nessuna funzione di produzione a 0%, soglia mai decrescente | `.quality/coverage-floor`, `scripts/check`, `scripts/coverage-ratchet`, CI |
+ | S5 | Registro dei rischi accettati | 13 tradeoff documentati, chiusi per definizione | `docs/it/ACCEPTED-RISKS.md`, `TestQualityContract` |
+ | S6 | Procedura smoke manuale per ciò che i test non coprono | procedura con agente reale a run singola con triage | `docs/it/SMOKE.md` |
+--- /dev/null
++++ b/M2-V1.2-REPORT.md
+@@ -0,0 +1,70 @@
++# M2-V1.2 — Authority Enforcement
++
++## Scope
++
++Incrementale rispetto a M2-V1.1. Nessuna run nella VM, nessuna chiamata provider, nessuna modifica ai journal/authority operativi e nessun commit.
++
++## Implementazione
++
++- `runtimeauthority/enforcement.go`: operazioni `authorize_admission`, `authorize_effect`, `observe_effect`, `settle`; `StorageJournal` adapter sul journal SQLite esistente; `FenceWithRevocation` con journal binding e revoca obbligatoria.
++- `runtimeauthority/authority.go`: `AuthorizeGuest` esegue validazione e azione sotto lo stesso lock host usato dal fencing.
++- `runtimeauthority/bidirectional.go`: chiusura centralizzata, semaforo context-aware, controllo cancellazione prima del successo, rifiuto chiavi JSON equivalenti, claim esplicito del contratto `Close` del trasporto.
++- `storage/effects.go`: `AuthorizeExecutionEffect` one-shot, richiede intent `authorized` e non accetta replay esatto.
++- `storage/intents.go`: settlement `reconciled` rifiutato con effetti ancora `expected`; l'abort preservato resta compatibile.
++
++## Interfacce
++
++```go
++type EffectJournal interface {
++    JournalPath() string
++    AuthorizeAdmission(ctx, intentID string, revision int64) (int64, error)
++    AuthorizeEffect(ctx, intentID, kind, resource, expected string) (int64, error)
++    ObserveEffect(ctx, intentID, kind, resource string, revision int64, identity string) (int64, error)
++    Settle(ctx, intentID string, revision int64, outcome, evidence string) (int64, error)
++}
++
++func ServeHostAuthorityWithJournal(ctx, transport io.ReadWriteCloser, store *Store, journal EffectJournal) error
++func FenceWithRevocation(ctx, store *Store, journal EffectJournal, epoch uint64, reason string, revoke func(context.Context) error) (Record, error)
++```
++
++`ValidateSession` resta solo validazione del binding: non autorizza admission o effetti.
++
++## Ordine durevole
++
++| Fase | Autorità / journal | Regola |
++|---|---|---|
++| Validazione sessione | authority host | guest, VM, machine, instance, epoch, token, journal, continuity e stato `active` |
++| Admission | intent CAS | solo `checkpointed -> authorized`; revision richiesta |
++| Autorizzazione effetto | effect journal | intent `authorized`; insert `expected` una sola volta; revision restituita |
++| Mutazione | guest | fuori dal protocollo; nessun replay automatico |
++| Osservazione | effect CAS | solo `expected -> observed` con la revision dell'autorizzazione |
++| Settlement | intent CAS | `reconciled` rifiutato se esiste un effetto `expected`; `aborted` preserva gli effetti |
++| Fencing / revoca | authority lock | stato `fence_requested` ed epoch avanzata prima della revoca; nuove autorizzazioni bloccate |
++
++`FenceWithRevocation` richiede journal coincidente con l'authority e un revoker non nil; non è possibile omettere la revoca.
++
++## Regressioni
++
++- `TestAuthorityEnforcementLifecycle`: admission, effetto specifico, duplicato rifiutato, settlement rifiutato prima dell'osservazione, osservazione e settlement.
++- `TestAuthorityEnforcementRejectsMismatchedIntentAndJournal`: intent, journal, dominio, token e instance errati.
++- `TestAuthorityEnforcementRevokedSessionCannotAuthorize`.
++- `TestAuthorityEnforcementLostChannelBeforeAuthorizationFailsClosed`.
++- `TestAuthorityEnforcementLostChannelDoesNotReplay`.
++- `TestFenceWithRevocationIsMandatoryAndJournalBound`.
++- `TestConcurrentFenceCannotInterleaveNewAuthorization`.
++
++Step 0:
++- `TestGuestClientSecondCallerHonorsItsDeadline`.
++- `TestSessionTransportCloseInterruptsBlockedIO` (read/write).
++- `TestGuestClientDoesNotReturnSuccessAfterCancellation`.
++- Casi aggiuntivi per chiavi JSON case-equivalenti.
++
++## Esito
++
++- Test mirati runtimeauthority: GREEN.
++- Test mirati storage: GREEN.
++- Test concorrenti/race runtimeauthority: GREEN.
++- `make check`: **GATE GREEN**, coverage **79.1%**, nessuna funzione produttiva a 0%.
++- RED osservato durante l'implementazione: compilazione fallita per `ServeHostAuthorityWithJournal`/`AuthorizeExecutionEffect` assenti prima del relativo codice.
++
++Non dichiaro V1 completa: restano V1.3/V1.4 e la validazione live della VM.

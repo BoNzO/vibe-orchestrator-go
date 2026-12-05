@@ -2,7 +2,6 @@ package podmanruntime
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strings"
 
@@ -21,7 +20,7 @@ import (
 // abort/recover outcome.
 //
 // Ledger discipline: durable effect, grant and incident state is read from
-// the launcher journal (l.db, the same store l.effects writes to);
+// the launcher journal (l.journal, the same store l.effects writes to);
 // quarantine is recorded through l.effects.QuarantineEffect; relay stop and
 // removal go through runtime.mutate so they are journaled like the happy
 // path. States are read first and only missing transitions are written, so
@@ -70,13 +69,13 @@ func (l *OfflineLauncher) M2Reconcile(ctx context.Context, i recovery.Intent) (s
 func (l *OfflineLauncher) m2Reconcile(ctx context.Context, i recovery.Intent) (string, error) {
 	recovery.Transition(ctx, "before.m2.reconcile")
 	defer recovery.Transition(ctx, "after.m2.reconcile")
-	if l == nil || l.runtime == nil || l.effects == nil || l.m2 == nil || l.db == nil {
+	if l == nil || l.runtime == nil || l.effects == nil || l.m2 == nil || l.journal == nil {
 		return "", errors.New("M2 reconcile: unavailable")
 	}
 	if i.ID == "" || i.RunID == "" || i.Workspace == "" {
 		return "", errors.New("M2 reconcile: invalid intent identity")
 	}
-	effects, err := l.db.ListExecutionEffects(ctx, i.ID)
+	effects, err := l.journal.ListExecutionEffects(ctx, i.ID)
 	if err != nil {
 		return "", err
 	}
@@ -224,18 +223,11 @@ func remoteRelayBranch(stopped bool) string {
 
 // m2grant reads the durable grant state and its pending requests.
 func (l *OfflineLauncher) m2grant(ctx context.Context, intentID string) (hasGrant bool, state string, pending int, err error) {
-	if err := l.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gateway_authorizations WHERE intent_id=?)`, intentID).Scan(&hasGrant); err != nil {
+	st, err := l.journal.GatewayState(ctx, intentID)
+	if err != nil {
 		return false, "", 0, err
 	}
-	if hasGrant {
-		if err := l.db.QueryRowContext(ctx, `SELECT state FROM gateway_authorizations WHERE intent_id=?`, intentID).Scan(&state); err != nil {
-			return false, "", 0, err
-		}
-	}
-	if err := l.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_requests WHERE intent_id=? AND state IN ('expected','uncertain')`, intentID).Scan(&pending); err != nil {
-		return false, "", 0, err
-	}
-	return hasGrant, state, pending, nil
+	return st.HasGrant, st.State, st.Pending, nil
 }
 
 // m2scan inventories the dedicated domain like Runtime.Inventory but stays
@@ -330,7 +322,7 @@ func (l *OfflineLauncher) m2revokeGrant(ctx context.Context, i recovery.Intent) 
 		}
 	}
 	recovery.Transition(ctx, "before.m2.revoke")
-	revErr := l.db.RevokeGateway(ctx, i.ID)
+	revErr := l.journal.RevokeGateway(ctx, i.ID)
 	recovery.Transition(ctx, "after.m2.revoke")
 	if revErr != nil {
 		if errors.Is(revErr, storage.ErrGatewayUncertain) {
@@ -406,7 +398,7 @@ func (l *OfflineLauncher) m2containGrant(ctx context.Context, i recovery.Intent)
 		return nil
 	}
 	recovery.Transition(ctx, "before.m2.revoke")
-	revErr := l.db.RevokeGatewayActive(ctx, i.ID)
+	revErr := l.journal.RevokeGatewayActive(ctx, i.ID)
 	recovery.Transition(ctx, "after.m2.revoke")
 	if revErr == nil || errors.Is(revErr, storage.ErrGatewayUncertain) {
 		return nil
@@ -429,20 +421,12 @@ func (l *OfflineLauncher) m2quarantineContained(ctx context.Context, i recovery.
 // writing only a missing transition: reruns return the same verdict without
 // new effects. A different open incident conflicts instead of overwriting.
 func (l *OfflineLauncher) m2quarantine(ctx context.Context, intentID, code, verdict string) (string, error) {
-	var existing string
-	err := l.db.QueryRowContext(ctx, `SELECT code FROM execution_incidents WHERE intent_id=? AND status='open'`, intentID).Scan(&existing)
-	switch {
-	case err == nil:
-		if existing == code {
-			return verdict, nil
-		}
-		return "", errors.New("M2 reconcile: conflicting quarantine")
-	case errors.Is(err, sql.ErrNoRows):
-		if err := l.effects.QuarantineEffect(ctx, intentID, code); err != nil {
-			return "", err
-		}
-		return verdict, nil
-	default:
+	incident, err := l.journal.OpenExecutionIncident(ctx, intentID, code)
+	if err != nil {
 		return "", err
 	}
+	if incident.Code != code || incident.Status != "open" {
+		return "", errors.New("M2 reconcile: conflicting quarantine")
+	}
+	return verdict, nil
 }

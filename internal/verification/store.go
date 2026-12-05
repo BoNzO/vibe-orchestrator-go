@@ -343,6 +343,9 @@ func RecordWaiver(ctx context.Context, db *storage.DB, runID, criterionID, reaso
 // run: any open run incident or account-domain incident blocks it. It is
 // read-only and never clears or resets quarantine.
 func AdmitDomain(ctx context.Context, db *storage.DB, runID string) error {
+	if err := pendingRuntimeEffects(ctx, db); err != nil {
+		return err
+	}
 	domainOpen, err := db.OpenDomainIncidentCount(ctx)
 	if err != nil {
 		return err

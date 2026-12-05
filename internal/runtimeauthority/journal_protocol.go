@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/discovery"
@@ -41,6 +42,20 @@ type HostJournal interface {
 
 var _ HostJournal = (*StorageJournal)(nil)
 
+// HostLoopHandler serves the controller loop-command surface on the host. It is
+// invoked only inside the existing AuthorizeGuest/journal binding: a loop call
+// never bypasses the guest validation that protects every other journal
+// operation.
+type HostLoopHandler interface {
+	HandleLoopCommand(ctx context.Context, method string, payload json.RawMessage) (any, error)
+}
+
+// loopCommandHandler exposes the optional handler installed with
+// StorageJournal.WithLoopCommandHandler.
+type loopCommandHandler interface {
+	LoopCommandHandler() HostLoopHandler
+}
+
 func (j *StorageJournal) local() sqlitejournal.Journal { return sqlitejournal.Journal{DB: j.db} }
 func (j *StorageJournal) Pending(ctx context.Context) ([]recovery.Intent, error) {
 	return j.local().Pending(ctx)
@@ -70,6 +85,13 @@ func (j *StorageJournal) QuarantineEffect(ctx context.Context, id, code string) 
 	return j.local().QuarantineEffect(ctx, id, code)
 }
 func (j *StorageJournal) AuditIdle(ctx context.Context, source string) error {
+	if j.resourcePath != nil {
+		mapped, err := j.resourcePath(source)
+		if err != nil {
+			return err
+		}
+		source = mapped
+	}
 	if j.auditIdle == nil {
 		return j.local().AuditIdle(ctx, source)
 	}
@@ -147,9 +169,35 @@ func (j *StorageJournal) WithAuditIdle(fn func(context.Context, string) error) *
 	return j
 }
 
+// WithLoopCommandHandler installs the optional controller loop surface. Loop
+// methods are dispatched under the same AuthorizeGuest/journal binding as every
+// other journal method; an unset handler fails closed.
+func (j *StorageJournal) WithLoopCommandHandler(handler HostLoopHandler) *StorageJournal {
+	j.loopHandler = handler
+	return j
+}
+
+// LoopCommandHandler exposes the installed loop handler to the journal
+// dispatcher.
+func (j *StorageJournal) LoopCommandHandler() HostLoopHandler { return j.loopHandler }
+
 // dispatchJournalCall decodes a whitelisted typed payload and returns its
 // response. It runs under the caller's AuthorizeGuest guard.
 func dispatchJournalCall(ctx context.Context, j HostJournal, method string, payload json.RawMessage) (any, error) {
+	if strings.HasPrefix(method, "loop_") {
+		provider, ok := j.(loopCommandHandler)
+		if !ok || provider.LoopCommandHandler() == nil {
+			return nil, fmt.Errorf("%w: loop command handler is not configured", ErrProtocol)
+		}
+		return provider.LoopCommandHandler().HandleLoopCommand(ctx, method, payload)
+	}
+	if strings.HasPrefix(method, "m2_") {
+		provider, ok := j.(m2CommandHandler)
+		if !ok || provider.M2CommandHandler() == nil {
+			return nil, &M2Error{Code: m2CodeUnavailable, Err: fmt.Errorf("%w: m2 command handler is not configured", ErrProtocol)}
+		}
+		return provider.M2CommandHandler().HandleM2Command(ctx, method, payload)
+	}
 	switch method {
 	case "pending":
 		var r struct{}

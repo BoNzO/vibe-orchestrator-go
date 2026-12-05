@@ -65,3 +65,48 @@ continuity registry or provider credential.
 - No second scheduler, admission authority, ledger or continuity copy.
 - No host fallback if the VM, authority file or identity is unavailable.
 - No migration of operational journals or registry in this mission.
+
+### Guest entry over authority stdio
+
+`vibe offline run-plan --authority-stdio --authority-config /private/guest.json`
+uses the same guest composition as `vibe-phaseb --guest --config /private/guest.json`.
+The private configuration must include the host-issued `journal_ref`. The guest
+sends that logical reference and no physical SQLite path. Missing references are
+rejected before transport. Local offline flags cannot be combined with this mode.
+The scheduler uses `RemoteLoopJournal` and the pipeline uses `RemoteJournal`.
+Stdout is reserved for the authority protocol; run results are written to stderr.
+The configuration remains a private phase-B configuration; it must not be logged.
+The host must serve `ServeHostAuthorityWithJournal` on the other end of the stream.
+This entry alone does not make the legacy phase-B fixture copy script a split
+host/VM deployment: that script still requires a separate deployment correction.
+
+### Remote synthetic M2 execution
+
+- The M2 launcher consumes `M2Gateway` (authorize/summary/revoke) and
+  `M2Journal` (effects, gateway state, revocation, incident) interfaces. The
+  local constructors keep the same `BoundToJournal` checks; the guest uses the
+  remote constructors with typed adapters over the authority session.
+- The typed authority methods are `m2_authorize`, `m2_summary`, `m2_revoke`,
+  `m2_gateway_state`, `m2_revoke_gateway`, `m2_revoke_gateway_active` and
+  `m2_open_incident`. The host adapter receives the DB and gateway through the
+  controller services; no handle crosses the session.
+- The gateway listener remains host-only loopback. The pinned relay is mounted
+  from `/fence/vibe-m2-relay`; the relay reaches the host listener through the
+  libkrun `host.containers.internal` alias. No public bind or published port is
+  introduced.
+- The host composition supplies a deterministic, network-free synthetic
+  `http.RoundTripper` covering the title request, the tool-call turn and the
+  final answer, with SSE usage, `billing_source` and `[DONE]`.
+- Host completion now verifies: run completed, exactly one `run.completed`,
+  observed M2 usage, every grant revoked, no pending/uncertain request, observed
+  candidate/output and no open incident or expected effect.
+
+### Reuse an existing experimental VM
+
+`VIBE_PHASEB_REUSE_VM=1` uses the existing `vibe-m2-exp-20261202` VM without
+`podman machine init` or `rm`. The script verifies the single `/fence` mount,
+ARM64 rootless Podman, the pinned images and the controller/relay binaries
+inside the VM. Images are transferred only when absent. The operational default
+VM is stopped only when needed and restored on exit. The database, authority
+and continuity registry stay outside the `/fence` mount. This is live
+preparation; no live VM run is part of V1.4.

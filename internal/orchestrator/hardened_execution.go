@@ -9,18 +9,14 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
-func offlineSchedulerReview(ctx context.Context, db *storage.DB, runner AgentRunner, cfg LoopConfig, taskID, attemptID string, out *LoopResult) (bool, error) {
-	run, err := db.GetRun(ctx, db, cfg.RunID)
-	if err != nil {
-		return false, err
-	}
-	if !run.Hardened {
+func offlineSchedulerReview(ctx context.Context, db *storage.DB, journal LoopJournal, runner AgentRunner, cfg LoopConfig, hardened bool, taskID, attemptID string, out *LoopResult) (bool, error) {
+	if !hardened {
 		return stopOfflineReview(out)
 	}
-	if err := verifyHardenedTask(ctx, db, cfg, taskID, attemptID); err != nil {
+	if err := journal.VerifyTask(ctx, cfg, taskID, attemptID); err != nil {
 		return false, err
 	}
-	return reviewStep(ctx, db, runner, cfg, taskID, attemptID, out)
+	return reviewStep(ctx, db, journal, runner, cfg, taskID, attemptID, out)
 }
 
 func hardenedDeps(cfg LoopConfig) (verification.Runtime, string, error) {
@@ -47,6 +43,10 @@ func verifyHardenedTask(ctx context.Context, db *storage.DB, cfg LoopConfig, tas
 		return err
 	}
 	candidate, err := verification.LatestCandidate(ctx, db, cfg.RunID)
+	if err != nil {
+		return err
+	}
+	candidate.Workspace, err = verificationWorkspace(cfg, candidate.Workspace)
 	if err != nil {
 		return err
 	}
@@ -134,6 +134,10 @@ func verifyHardenedRunScope(ctx context.Context, db *storage.DB, cfg LoopConfig)
 	if head.Commit != candidate.Commit {
 		return fmt.Errorf("orchestrator: latest candidate %s is not the authorized integrated head %s", candidate.Commit, head.Commit)
 	}
+	candidate.Workspace, err = verificationWorkspace(cfg, candidate.Workspace)
+	if err != nil {
+		return err
+	}
 	dependency, err := verification.DependencyIdentityAtCommit(candidate.Workspace, candidate.Commit, cfg.Offline.DependencyPaths)
 	if err != nil {
 		return err
@@ -166,4 +170,11 @@ func verifyHardenedRunScope(ctx context.Context, db *storage.DB, cfg LoopConfig)
 	}
 	_, err = verification.RecordAttestation(ctx, db, cfg.RunID, protectedHash, dependency, runtime.Identity())
 	return err
+}
+
+func verificationWorkspace(cfg LoopConfig, logical string) (string, error) {
+	if cfg.Offline != nil && cfg.Offline.WorkspacePath != nil {
+		return cfg.Offline.WorkspacePath(logical)
+	}
+	return logical, nil
 }

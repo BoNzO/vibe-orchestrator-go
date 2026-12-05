@@ -256,6 +256,9 @@ func TestExecutionCloneCheckoutBase(t *testing.T) {
 	if err := workspace.CreateExecutionClone(context.Background(), source.Root(), dest, base); err != nil {
 		t.Fatal(err)
 	}
+	if info, err := os.Stat(dest); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("execution clone permissions: %v %v", info, err)
+	}
 	if got := wtGit(t, dest, "rev-parse", "HEAD"); got != base {
 		t.Fatalf("clone head=%s want base", got)
 	}
@@ -267,5 +270,43 @@ func TestExecutionCloneCheckoutBase(t *testing.T) {
 	}
 	if got := wtGit(t, source.Root(), "rev-parse", "HEAD"); got != next {
 		t.Fatalf("authoritative source changed: %s", got)
+	}
+}
+
+func TestJournalInventoryDoesNotRewriteSharedIndex(t *testing.T) {
+	_, source, head := wtRepo(t)
+	root := source.Root()
+	index := filepath.Join(root, ".git", "index")
+	before, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An atomic replacement with identical bytes invalidates cached inode/stat
+	// data, just as access from the other side of a shared VM mount does.
+	files := strings.Fields(wtGit(t, root, "ls-files"))
+	if len(files) == 0 {
+		t.Fatal("fixture has no tracked file")
+	}
+	path := filepath.Join(root, files[0])
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	temp := path + ".replacement"
+	if err := os.WriteFile(temp, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(temp, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := workspace.VerifyJournaledCheckpoints(context.Background(), root, nil, head); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("read-only journal inventory rewrote shared index")
 	}
 }

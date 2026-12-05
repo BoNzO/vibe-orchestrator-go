@@ -47,6 +47,47 @@ func guest(req CreateRequest, r Record, token string) Guest {
 	return Guest{DomainRoot: req.DomainRoot, Journal: req.Journal, VMName: req.VMName, MachineID: req.MachineID, InstanceID: req.InstanceID, Epoch: r.Epoch, Token: token}
 }
 
+func logicalGuest(r Record, token string) Guest {
+	return Guest{DomainRef: r.DomainRef, JournalRef: r.JournalRef, VMName: r.VMName, MachineID: r.MachineID, InstanceID: r.InstanceID, Epoch: r.Epoch, Token: token}
+}
+
+func TestGuestAcceptsLogicalDomainAndJournalBinding(t *testing.T) {
+	s, req, r, token := fixture(t)
+	if r.DomainRef == "" || r.DomainRef == r.DomainRoot || r.JournalRef == "" {
+		t.Fatalf("create did not issue stable logical references: %+v", r)
+	}
+	if err := s.ValidateGuest(logicalGuest(r, token)); err != nil {
+		t.Fatalf("logical binding rejected: %v", err)
+	}
+	for name, mutate := range map[string]func(*Guest){
+		"domain-ref":  func(g *Guest) { g.DomainRef = "wrong-domain" },
+		"journal-ref": func(g *Guest) { g.JournalRef = "wrong-journal" },
+		"physical":    func(g *Guest) { g.DomainRoot = "/tmp/other" },
+	} {
+		g := logicalGuest(r, token)
+		mutate(&g)
+		if err := s.ValidateGuest(g); err == nil {
+			t.Fatalf("%s mismatch accepted", name)
+		}
+	}
+	// Legacy physical binding still works when no logical reference is sent.
+	if err := s.ValidateGuest(guest(req, r, token)); err != nil {
+		t.Fatalf("legacy physical binding rejected: %v", err)
+	}
+}
+
+func TestCreateUsesStableDomainRef(t *testing.T) {
+	s, req, r, _ := fixture(t)
+	_ = s
+	other := domainRef(req.DomainRoot)
+	if r.DomainRef != other {
+		t.Fatalf("domain ref = %q, want %q", r.DomainRef, other)
+	}
+	if domainRef("/tmp/x") == domainRef("/tmp/y") {
+		t.Fatal("domain refs are not domain-specific")
+	}
+}
+
 func TestGuestBindingAndStaleGeneration(t *testing.T) {
 	s, req, r, token := fixture(t)
 	if err := s.ValidateGuest(guest(req, r, token)); err != nil {

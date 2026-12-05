@@ -22,18 +22,112 @@ import (
 type Runtime struct {
 	effects            EffectLedger
 	binary, connection string
+	machine            string
+	storage            StorageConfig
 	timeout            time.Duration
 }
 
 var _ recovery.Runtime = (*Runtime)(nil)
 var fullID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+// StorageConfig pins a dedicated local Podman graphroot and runroot. Both are
+// empty for the machine/default domain; a guest that must not share the
+// operational domain sets both to private, non-overlapping directories.
+type StorageConfig struct {
+	Root    string
+	RunRoot string
+}
+
+// Empty reports whether no custom storage domain is configured.
+func (s StorageConfig) Empty() bool { return s.Root == "" && s.RunRoot == "" }
+
+// Validate enforces the dedicated-storage contract: both paths or neither,
+// absolute canonical private directories, non-overlapping, and only for a
+// local connection. The directories must already exist: the runtime never
+// creates Podman storage roots.
+func (s StorageConfig) Validate(connection string) error {
+	if s.Empty() {
+		return nil
+	}
+	if s.Root == "" || s.RunRoot == "" {
+		return errors.New("podman recovery: storage root and runroot must both be set")
+	}
+	if connection != "" {
+		return errors.New("podman recovery: custom storage requires a local connection")
+	}
+	for _, dir := range []string{s.Root, s.RunRoot} {
+		if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+			return errors.New("podman recovery: storage path must be absolute and canonical")
+		}
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil || resolved != dir {
+			return errors.New("podman recovery: storage path must be canonical")
+		}
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+			return errors.New("podman recovery: storage path must be a private directory")
+		}
+	}
+	if within(s.Root, s.RunRoot) || within(s.RunRoot, s.Root) {
+		return errors.New("podman recovery: storage root and runroot overlap")
+	}
+	return nil
+}
+
+// within reports whether child is parent or lives below it.
+func within(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
 // New pins an absolute trusted CLI and a named connection (empty for local Linux).
 func New(binary, connection string, timeout time.Duration) (*Runtime, error) {
+	return NewWithStorage(binary, connection, StorageConfig{}, timeout)
+}
+
+// NewWithStorage pins a trusted CLI plus an optional dedicated local storage
+// domain. The storage flags are applied to every Podman command, including the
+// launcher's `start --attach`, so no operation can fall back to the default
+// operational graphroot.
+func NewWithStorage(binary, connection string, storage StorageConfig, timeout time.Duration) (*Runtime, error) {
 	if !filepath.IsAbs(binary) || filepath.Clean(binary) != binary || strings.HasPrefix(connection, "-") || strings.TrimSpace(connection) != connection || timeout < 3*time.Second || timeout > 5*time.Minute {
 		return nil, errors.New("podman recovery: invalid configuration")
 	}
-	return &Runtime{binary: binary, connection: connection, timeout: timeout}, nil
+	if err := storage.Validate(connection); err != nil {
+		return nil, err
+	}
+	return &Runtime{binary: binary, connection: connection, storage: storage, timeout: timeout}, nil
+}
+
+// commandPrefix is the single source of truth for the global Podman flags.
+// Every command, including the attached launcher start, must go through it.
+func (r *Runtime) commandPrefix() []string {
+	prefix := []string{"--remote=false"}
+	if r.connection != "" {
+		prefix = []string{"--connection", r.connection}
+	}
+	if r.storage.Root != "" {
+		prefix = append(prefix, "--root", r.storage.Root, "--runroot", r.storage.RunRoot)
+	}
+	return prefix
+}
+
+// execCommand builds an invocation with the global prefix already applied.
+func (r *Runtime) execCommand(ctx context.Context, args ...string) *exec.Cmd {
+	argv := append(r.commandPrefix(), args...)
+	if r.machine != "" {
+		remote := append([]string{"/usr/bin/podman"}, argv...)
+		for i, arg := range remote {
+			remote[i] = "'" + strings.ReplaceAll(arg, "'", "'\"'\"'") + "'"
+		}
+		argv = []string{"machine", "ssh", r.machine, "--", strings.Join(remote, " ")}
+	}
+	cmd := exec.CommandContext(ctx, r.binary, argv...)
+	cmd.WaitDelay = time.Second
+	return cmd
 }
 
 // limitedBuffer bounds command output without exposing inspect data or stderr.
@@ -74,13 +168,8 @@ func (r *Runtime) commandWithEnvFile(ctx context.Context, content string, args .
 func (r *Runtime) runCommand(ctx context.Context, files []*os.File, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	prefix := []string{"--remote=false"}
-	if r.connection != "" {
-		prefix = []string{"--connection", r.connection}
-	}
-	cmd := exec.CommandContext(ctx, r.binary, append(prefix, args...)...)
+	cmd := r.execCommand(ctx, args...)
 	cmd.ExtraFiles = files
-	cmd.WaitDelay = time.Second
 	var out, stderr limitedBuffer
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
@@ -200,10 +289,33 @@ func (r *Runtime) requireRootless(ctx context.Context) error {
 	return nil
 }
 
+// requireStorage proves the runtime is rootless and, when a dedicated storage
+// domain is pinned, that Podman actually uses the requested graphroot/runroot.
+// A mismatch (or a rootful daemon) fails closed instead of silently acting on
+// the operational domain.
+func (r *Runtime) requireStorage(ctx context.Context) error {
+	if r.storage.Root == "" {
+		return r.requireRootless(ctx)
+	}
+	raw, err := r.command(ctx, "info", "--format", "{{.Store.GraphRoot}}|{{.Store.RunRoot}}|{{.Host.Security.Rootless}}")
+	if err != nil {
+		return err
+	}
+	parts := strings.Split(strings.TrimSpace(string(raw)), "|")
+	if len(parts) != 3 {
+		return errors.New("podman recovery: storage attestation invalid")
+	}
+	graph, run, rootless := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), strings.TrimSpace(parts[2])
+	if filepath.Clean(graph) != r.storage.Root || filepath.Clean(run) != r.storage.RunRoot || rootless != "true" {
+		return errors.New("podman recovery: storage attestation mismatch")
+	}
+	return nil
+}
+
 // Inventory lists all containers, not just running or labeled ones. Unknown
 // containers block recovery rather than being ignored in this dedicated domain.
 func (r *Runtime) Inventory(ctx context.Context) ([]recovery.Worker, error) {
-	if err := r.requireRootless(ctx); err != nil {
+	if err := r.requireStorage(ctx); err != nil {
 		return nil, err
 	}
 	raw, err := r.command(ctx, "ps", "--all", "--quiet", "--no-trunc", "--sync")
@@ -241,7 +353,7 @@ func (r *Runtime) Inventory(ctx context.Context) ([]recovery.Worker, error) {
 // live container. Stop's grace timeout is followed by Podman's forced kill.
 // A fresh inspect must confirm inactivity; callers must inventory again.
 func (r *Runtime) Stop(ctx context.Context, w recovery.Worker) error {
-	if err := r.requireRootless(ctx); err != nil {
+	if err := r.requireStorage(ctx); err != nil {
 		return err
 	}
 	c, err := r.inspect(ctx, w.ID)
@@ -323,7 +435,11 @@ func (r *Runtime) mutate(ctx context.Context, w recovery.Worker, operation strin
 		return nil, err
 	}
 	recovery.Transition(ctx, "after.runtime."+operation)
-	if err = r.effects.ObserveEffect(ctx, w.IntentID, "runtime", resource, w.ID); err != nil {
+	identity, identityErr := mutationIdentity(ctx, operation, w.ID, out, r.networkIdentity)
+	if identityErr != nil {
+		return nil, identityErr
+	}
+	if err = r.effects.ObserveEffect(ctx, w.IntentID, "runtime", resource, identity); err != nil {
 		return nil, err
 	}
 	return out, nil

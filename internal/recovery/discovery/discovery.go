@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -138,11 +139,32 @@ func (d *Discovery) AuditIdle(ctx context.Context, source string) error {
 	}
 	if len(history) != 0 {
 		last := history[len(history)-1]
-		if last.Workspace != source || last.Phase != "settled" {
+		if last.Phase != "settled" {
 			return errors.New("discovery: historical workspace or phase mismatch")
 		}
 		_, err := d.discover(ctx, last, false, "")
-		return err
+		if err != nil {
+			return err
+		}
+		if last.Workspace == source {
+			return nil
+		}
+		if err := privateRoot(source); err != nil {
+			return err
+		}
+		if overlap(source, last.Workspace) || overlap(source, d.root) || overlap(source, filepath.Dir(d.observer.StagePath("idle-preflight"))) {
+			return errors.New("discovery: separate source overlaps historical effects")
+		}
+		for n := len(history) - 2; n >= 0; n-- {
+			if history[n].Workspace == source {
+				if history[n].Phase != "settled" {
+					return errors.New("discovery: source has unresolved historical intent")
+				}
+				_, err := d.discover(ctx, history[n], false, "")
+				return err
+			}
+		}
+		return workspace.VerifyJournaledCheckpoints(ctx, source, nil, "")
 	}
 	stage := d.observer.StagePath("idle-preflight")
 	parent := filepath.Dir(stage)
@@ -196,11 +218,11 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 	known := make(map[string]recovery.Intent, len(history))
 	ledger := make(map[string]map[string]Effect, len(history))
 	foundCurrent := false
-	checkpoints := make([]workspace.Checkpoint, 0, len(history))
+	checkpointsByWorkspace := make(map[string][]workspace.Checkpoint)
 	var unrecordedCheckpoints []workspace.Checkpoint
 	var results []Result
 	for _, past := range history {
-		if past.ID == "" || known[past.ID].ID != "" || past.Workspace != i.Workspace {
+		if past.ID == "" || known[past.ID].ID != "" || past.Workspace == "" {
 			return resolver.Inventory{}, errors.New("discovery: ambiguous intent history")
 		}
 		known[past.ID] = past
@@ -210,11 +232,11 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		}
 		ledger[past.ID] = make(map[string]Effect, len(effects))
 		for _, effect := range effects {
-			if effect.Kind == "runtime" && (effect.State != "observed" || effect.Identity == "") {
+			if effect.Kind == "runtime" && !acknowledgedRuntimeEffect(past, effect) {
 				return resolver.Inventory{}, errors.New("discovery: remote operation lacks acknowledgement; fencing required")
 			}
 			key := effect.Kind + "\x00" + effect.Resource
-			if ledger[past.ID][key].Kind != "" || effect.Resource == "" || (effect.State != "expected" && effect.State != "observed") {
+			if ledger[past.ID][key].Kind != "" || effect.Resource == "" || (effect.State != "expected" && effect.State != "observed" && effect.State != "absent") {
 				return resolver.Inventory{}, errors.New("discovery: invalid effect ledger")
 			}
 			ledger[past.ID][key] = effect
@@ -227,7 +249,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			if cp.Kind != "checkpoint" || cp.ExpectedIdentity != past.CheckpointCommit || cp.State != "observed" || cp.Identity != past.CheckpointCommit {
 				return resolver.Inventory{}, errors.New("discovery: checkpoint not bound to effect ledger")
 			}
-			checkpoints = append(checkpoints, workspace.Checkpoint{Ref: past.CheckpointRef, Commit: past.CheckpointCommit})
+			checkpointsByWorkspace[past.Workspace] = append(checkpointsByWorkspace[past.Workspace], workspace.Checkpoint{Ref: past.CheckpointRef, Commit: past.CheckpointCommit})
 		} else if past.Phase == "prepared" || past.Phase == "settled" {
 			ref, err := workspace.ExpectedCheckpointRef(past.RunID, past.ID)
 			if err != nil {
@@ -242,7 +264,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 					return resolver.Inventory{}, errors.New("discovery: unrecorded checkpoint changed")
 				}
 				if present {
-					checkpoints = append(checkpoints, workspace.Checkpoint{Ref: ref, Commit: cp.ExpectedIdentity})
+					checkpointsByWorkspace[past.Workspace] = append(checkpointsByWorkspace[past.Workspace], workspace.Checkpoint{Ref: ref, Commit: cp.ExpectedIdentity})
 				}
 				if present && cp.State == "expected" {
 					unrecordedCheckpoints = append(unrecordedCheckpoints, workspace.Checkpoint{Ref: ref, Commit: cp.ExpectedIdentity})
@@ -265,7 +287,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			if err := workspace.VerifyCandidateCommit(ctx, past.Workspace, past.RunID, claim.CandidateRef, claim.CandidateCommit, past.CheckpointCommit); err != nil {
 				return resolver.Inventory{}, err
 			}
-			checkpoints = append(checkpoints, workspace.Checkpoint{Ref: claim.CandidateRef, Commit: claim.CandidateCommit})
+			checkpointsByWorkspace[past.Workspace] = append(checkpointsByWorkspace[past.Workspace], workspace.Checkpoint{Ref: claim.CandidateRef, Commit: claim.CandidateCommit})
 			results = append(results, claim)
 		}
 		currentCandidates := 0
@@ -325,7 +347,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 				if err := workspace.VerifyCandidateScope(ctx, past.Workspace, past.CheckpointCommit, commit, allowed); err != nil {
 					return resolver.Inventory{}, err
 				}
-				checkpoints = append(checkpoints, workspace.Checkpoint{Ref: effect.Resource, Commit: commit})
+				checkpointsByWorkspace[past.Workspace] = append(checkpointsByWorkspace[past.Workspace], workspace.Checkpoint{Ref: effect.Resource, Commit: commit})
 				if err := d.journal.ObserveEffect(ctx, past.ID, "candidate", effect.Resource, commit); err != nil {
 					return resolver.Inventory{}, err
 				}
@@ -339,7 +361,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			if err := workspace.VerifyCandidateCommit(ctx, past.Workspace, past.RunID, effect.Resource, effect.Identity, past.CheckpointCommit); err != nil {
 				return resolver.Inventory{}, err
 			}
-			checkpoints = append(checkpoints, workspace.Checkpoint{Ref: effect.Resource, Commit: effect.Identity})
+			checkpointsByWorkspace[past.Workspace] = append(checkpointsByWorkspace[past.Workspace], workspace.Checkpoint{Ref: effect.Resource, Commit: effect.Identity})
 		}
 	}
 	if !foundCurrent {
@@ -406,8 +428,19 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			return resolver.Inventory{}, errors.New("discovery: observed staging missing")
 		}
 	}
-	if err := workspace.VerifyJournaledCheckpoints(ctx, i.Workspace, checkpoints, expectedHead); err != nil {
-		return resolver.Inventory{}, err
+	for root, checkpoints := range checkpointsByWorkspace {
+		head := ""
+		if root == i.Workspace {
+			head = expectedHead
+		}
+		if err := workspace.VerifyJournaledCheckpoints(ctx, root, checkpoints, head); err != nil {
+			return resolver.Inventory{}, fmt.Errorf("discovery: checkpoint audit %s (%d refs): %w", root, len(checkpoints), err)
+		}
+	}
+	if _, ok := checkpointsByWorkspace[i.Workspace]; !ok {
+		if err := workspace.VerifyJournaledCheckpoints(ctx, i.Workspace, nil, expectedHead); err != nil {
+			return resolver.Inventory{}, err
+		}
 	}
 	for _, cp := range unrecordedCheckpoints {
 		if err := d.journal.ObserveEffect(ctx, i.ID, "checkpoint", cp.Ref, cp.Commit); err != nil {
@@ -497,6 +530,25 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		return resolver.Inventory{}, err
 	}
 	return resolver.Inventory{Roots: roots, Effects: id}, nil
+}
+
+func acknowledgedRuntimeEffect(i recovery.Intent, e Effect) bool {
+	if e.State == "observed" {
+		return e.Identity != ""
+	}
+	if e.State != "absent" || !strings.HasPrefix(e.Identity, "sha256:") || len(e.Identity) != 71 {
+		return false
+	}
+	if _, err := hex.DecodeString(strings.TrimPrefix(e.Identity, "sha256:")); err != nil {
+		return false
+	}
+	h := sha256.Sum256([]byte(i.ID))
+	suffix := hex.EncodeToString(h[:12])
+	name, relay := "vibe-m2-"+suffix, "vibe-m2-relay-"+suffix
+	return (e.Resource == "network:"+name && e.ExpectedIdentity == "internal-bridge") ||
+		(e.Resource == "network-create:"+name && e.ExpectedIdentity == name) ||
+		(e.Resource == "relay:"+relay && strings.HasPrefix(e.ExpectedIdentity, "sha256:") && len(e.ExpectedIdentity) == 71) ||
+		(e.Resource == "relay-create:"+relay && e.ExpectedIdentity == relay)
 }
 
 func (d *Discovery) verifyOutputs(ctx context.Context, parent string, history []recovery.Intent, ledger map[string]map[string]Effect) ([]capturedOutput, error) {

@@ -1,0 +1,797 @@
+--- /dev/null
++++ b/internal/runtimeauthority/bidirectional.go
+@@ -0,0 +1,387 @@
++package runtimeauthority
++
++import (
++	"bufio"
++	"bytes"
++	"context"
++	"crypto/rand"
++	"encoding/hex"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"sync"
++	"sync/atomic"
++)
++
++// ProtocolVersion identifies the trusted host/guest session protocol. V1.1
++// only validates the session binding; admission and effect authorization are
++// deliberately outside this protocol.
++const ProtocolVersion = 1
++
++const (
++	opValidateSession = "validate_session"
++	maxSessionFrame   = 64 << 10
++	maxSessionID      = 128
++)
++
++var (
++	ErrProtocol      = errors.New("runtimeauthority: session protocol error")
++	ErrSessionClosed = errors.New("runtimeauthority: session closed")
++)
++
++type wireRequest struct {
++	Version int    `json:"version"`
++	ID      string `json:"id"`
++	Op      string `json:"op"`
++	Guest   Guest  `json:"guest"`
++}
++
++type wireResponse struct {
++	Version int    `json:"version"`
++	ID      string `json:"id"`
++	Op      string `json:"op"`
++	OK      bool   `json:"ok"`
++	Error   string `json:"error,omitempty"`
++}
++
++// GuestClient sends correlated session-validation requests to the trusted host
++// authority. It intentionally exposes no operation that authorizes an effect:
++// a successful ValidateSession only proves the session binding.
++type GuestClient struct {
++	transport io.ReadWriteCloser
++	reader    *bufio.Reader
++	mu        sync.Mutex
++	prefix    string
++	seq       uint64
++	closed    atomic.Bool
++	closeOnce sync.Once
++	closeErr  error
++}
++
++// NewGuestClient creates a client over an exclusive bidirectional transport.
++// A nil transport is rejected; the caller must not share the transport with
++// another client because responses are correlated by request ID, not stream.
++func NewGuestClient(transport io.ReadWriteCloser) (*GuestClient, error) {
++	if transport == nil {
++		return nil, fmt.Errorf("%w: transport is required", ErrProtocol)
++	}
++	var nonce [16]byte
++	if _, err := rand.Read(nonce[:]); err != nil {
++		return nil, err
++	}
++	return &GuestClient{
++		transport: transport,
++		reader:    bufio.NewReader(transport),
++		prefix:    hex.EncodeToString(nonce[:]),
++	}, nil
++}
++
++// ValidateSession asks the host authority to validate the guest binding. It
++// returns nil only for a correlated successful response. Timeouts and transport
++// failures close the client, so a later request cannot reuse a stale success.
++func (c *GuestClient) ValidateSession(ctx context.Context, guest Guest) error {
++	if c == nil || c.transport == nil {
++		return fmt.Errorf("%w: client is not initialized", ErrProtocol)
++	}
++	if ctx == nil {
++		return fmt.Errorf("%w: context is required", ErrProtocol)
++	}
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if c.closed.Load() {
++		return ErrSessionClosed
++	}
++	if err := ctx.Err(); err != nil {
++		_ = c.close()
++		return err
++	}
++
++	c.seq++
++	request := wireRequest{
++		Version: ProtocolVersion,
++		ID:      fmt.Sprintf("%s:%d", c.prefix, c.seq),
++		Op:      opValidateSession,
++		Guest:   guest,
++	}
++	raw, err := json.Marshal(request)
++	if err != nil {
++		return fmt.Errorf("%w: encode request: %v", ErrProtocol, err)
++	}
++	if len(raw) > maxSessionFrame {
++		_ = c.close()
++		return fmt.Errorf("%w: request exceeds frame limit", ErrProtocol)
++	}
++
++	done := make(chan struct{})
++	watcherDone := make(chan struct{})
++	go func() {
++		defer close(watcherDone)
++		select {
++		case <-ctx.Done():
++			_ = c.close()
++		case <-done:
++		}
++	}()
++	defer func() {
++		close(done)
++		<-watcherDone
++	}()
++
++	if err := writeFrame(c.transport, append(raw, '\n')); err != nil {
++		_ = c.close()
++		if ctxErr := ctx.Err(); ctxErr != nil {
++			return ctxErr
++		}
++		return fmt.Errorf("%w: write request: %v", ErrSessionClosed, err)
++	}
++	frame, err := readFrame(c.reader)
++	if err != nil {
++		_ = c.close()
++		if ctxErr := ctx.Err(); ctxErr != nil {
++			return ctxErr
++		}
++		return fmt.Errorf("%w: read response: %v", ErrSessionClosed, err)
++	}
++	var response wireResponse
++	if err := decodeStrict(frame, &response); err != nil {
++		_ = c.close()
++		return fmt.Errorf("%w: decode response: %v", ErrProtocol, err)
++	}
++	if response.Version != ProtocolVersion || response.ID != request.ID || response.Op != request.Op {
++		_ = c.close()
++		return fmt.Errorf("%w: uncorrelated response", ErrProtocol)
++	}
++	if response.OK && response.Error != "" {
++		_ = c.close()
++		return fmt.Errorf("%w: contradictory response", ErrProtocol)
++	}
++	if !response.OK {
++		if response.Error == "" {
++			_ = c.close()
++			return fmt.Errorf("%w: denied without reason", ErrProtocol)
++		}
++		return fmt.Errorf("%w: %s", ErrUnauthorized, response.Error)
++	}
++	return nil
++}
++
++// Close closes the trusted transport and interrupts a blocked request. It is
++// safe to call more than once.
++func (c *GuestClient) Close() error {
++	if c == nil {
++		return nil
++	}
++	c.closed.Store(true)
++	return c.close()
++}
++
++func (c *GuestClient) close() error {
++	c.closeOnce.Do(func() {
++		c.closeErr = c.transport.Close()
++	})
++	return c.closeErr
++}
++
++// ServeHostAuthority dispatches guest requests against the existing host
++// authority. It is the only host-side operation in V1.1: validate the session
++// binding. Context cancellation closes the transport so a blocked read or write
++// cannot outlive the dispatcher.
++func ServeHostAuthority(ctx context.Context, transport io.ReadWriteCloser, store *Store) error {
++	if transport == nil || store == nil {
++		return fmt.Errorf("%w: transport and authority are required", ErrProtocol)
++	}
++	if ctx == nil {
++		return fmt.Errorf("%w: context is required", ErrProtocol)
++	}
++	done := make(chan struct{})
++	watcherDone := make(chan struct{})
++	go func() {
++		defer close(watcherDone)
++		select {
++		case <-ctx.Done():
++			_ = transport.Close()
++		case <-done:
++		}
++	}()
++	defer func() {
++		close(done)
++		<-watcherDone
++		_ = transport.Close()
++	}()
++
++	if err := ctx.Err(); err != nil {
++		return err
++	}
++
++	scanner := bufio.NewScanner(transport)
++	scanner.Buffer(make([]byte, 4096), maxSessionFrame)
++	for scanner.Scan() {
++		frame := append([]byte(nil), scanner.Bytes()...)
++		var request wireRequest
++		if err := decodeStrict(frame, &request); err != nil {
++			return fmt.Errorf("%w: decode request: %v", ErrProtocol, err)
++		}
++		if request.Version != ProtocolVersion || request.ID == "" || len(request.ID) > maxSessionID {
++			return fmt.Errorf("%w: invalid request envelope", ErrProtocol)
++		}
++		response := wireResponse{Version: ProtocolVersion, ID: request.ID, Op: request.Op}
++		switch request.Op {
++		case opValidateSession:
++			if err := store.ValidateGuest(request.Guest); err != nil {
++				response.Error = "unauthorized"
++			} else {
++				response.OK = true
++			}
++		default:
++			response.Error = "unknown_operation"
++		}
++		raw, err := json.Marshal(response)
++		if err != nil {
++			return fmt.Errorf("%w: encode response: %v", ErrProtocol, err)
++		}
++		if err := writeFrame(transport, append(raw, '\n')); err != nil {
++			if ctxErr := ctx.Err(); ctxErr != nil {
++				return ctxErr
++			}
++			return fmt.Errorf("%w: write response: %v", ErrSessionClosed, err)
++		}
++	}
++	if err := scanner.Err(); err != nil {
++		if ctxErr := ctx.Err(); ctxErr != nil {
++			return ctxErr
++		}
++		return fmt.Errorf("%w: read request: %v", ErrProtocol, err)
++	}
++	if err := ctx.Err(); err != nil {
++		return err
++	}
++	return nil
++}
++
++func writeFrame(w io.Writer, frame []byte) error {
++	for len(frame) > 0 {
++		n, err := w.Write(frame)
++		if err != nil {
++			return err
++		}
++		if n == 0 {
++			return io.ErrShortWrite
++		}
++		frame = frame[n:]
++	}
++	return nil
++}
++
++func readFrame(reader *bufio.Reader) ([]byte, error) {
++	frame := make([]byte, 0, 4096)
++	for {
++		chunk, err := reader.ReadSlice('\n')
++		if len(frame)+len(chunk) > maxSessionFrame {
++			return nil, fmt.Errorf("%w: response exceeds frame limit", ErrProtocol)
++		}
++		frame = append(frame, chunk...)
++		switch {
++		case err == nil:
++			return bytes.TrimSuffix(frame, []byte{'\n'}), nil
++		case errors.Is(err, bufio.ErrBufferFull):
++			continue
++		default:
++			return nil, err
++		}
++	}
++}
++
++// decodeStrict rejects duplicate object keys, unknown fields and trailing
++// values before decoding the frame into dst.
++func decodeStrict(raw []byte, dst any) error {
++	if len(raw) == 0 || len(raw) > maxSessionFrame {
++		return fmt.Errorf("%w: invalid frame length", ErrProtocol)
++	}
++	if err := rejectDuplicateKeys(raw); err != nil {
++		return err
++	}
++	decoder := json.NewDecoder(bytes.NewReader(raw))
++	decoder.DisallowUnknownFields()
++	if err := decoder.Decode(dst); err != nil {
++		return err
++	}
++	var extra any
++	if err := decoder.Decode(&extra); err != io.EOF {
++		if err == nil {
++			return fmt.Errorf("%w: trailing value", ErrProtocol)
++		}
++		return err
++	}
++	return nil
++}
++
++func rejectDuplicateKeys(raw []byte) error {
++	decoder := json.NewDecoder(bytes.NewReader(raw))
++	decoder.UseNumber()
++	var value func() error
++	value = func() error {
++		token, err := decoder.Token()
++		if err != nil {
++			return err
++		}
++		delim, ok := token.(json.Delim)
++		if !ok {
++			return nil
++		}
++		switch delim {
++		case '{':
++			keys := map[string]struct{}{}
++			for decoder.More() {
++				keyToken, err := decoder.Token()
++				if err != nil {
++					return err
++				}
++				key, ok := keyToken.(string)
++				if !ok {
++					return fmt.Errorf("%w: object key is not a string", ErrProtocol)
++				}
++				if _, duplicate := keys[key]; duplicate {
++					return fmt.Errorf("%w: duplicate key %q", ErrProtocol, key)
++				}
++				keys[key] = struct{}{}
++				if err := value(); err != nil {
++					return err
++				}
++			}
++			end, err := decoder.Token()
++			if err != nil {
++				return err
++			}
++			if end != json.Delim('}') {
++				return fmt.Errorf("%w: malformed object", ErrProtocol)
++			}
++		case '[':
++			for decoder.More() {
++				if err := value(); err != nil {
++					return err
++				}
++			}
++			end, err := decoder.Token()
++			if err != nil {
++				return err
++			}
++			if end != json.Delim(']') {
++				return fmt.Errorf("%w: malformed array", ErrProtocol)
++			}
++		default:
++			return fmt.Errorf("%w: unexpected delimiter %q", ErrProtocol, delim)
++		}
++		return nil
++	}
++	if err := value(); err != nil {
++		return err
++	}
++	if _, err := decoder.Token(); err != io.EOF {
++		if err == nil {
++			return fmt.Errorf("%w: trailing value", ErrProtocol)
++		}
++		return err
++	}
++	return nil
++}
+--- /dev/null
++++ b/internal/runtimeauthority/bidirectional_internal_test.go
+@@ -0,0 +1,362 @@
++package runtimeauthority
++
++import (
++	"bufio"
++	"context"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"net"
++	"runtime"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++)
++
++type authorityHarness struct {
++	conn  net.Conn
++	done  chan error
++	once  sync.Once
++	final error
++}
++
++func (h *authorityHarness) wait(t *testing.T, timeout time.Duration) error {
++	t.Helper()
++	h.once.Do(func() {
++		select {
++		case h.final = <-h.done:
++		case <-time.After(timeout):
++			h.final = errors.New("host dispatcher did not stop")
++		}
++	})
++	return h.final
++}
++
++func startAuthorityDispatcher(t *testing.T, store *Store) *authorityHarness {
++	t.Helper()
++	client, server := net.Pipe()
++	h := &authorityHarness{conn: client, done: make(chan error, 1)}
++	go func() { h.done <- ServeHostAuthority(context.Background(), server, store) }()
++	t.Cleanup(func() {
++		_ = client.Close()
++		_ = h.wait(t, time.Second)
++	})
++	return h
++}
++
++func validGuest(req CreateRequest, r Record, token string) Guest {
++	return Guest{
++		DomainRoot: req.DomainRoot,
++		Journal:    req.Journal,
++		VMName:     req.VMName,
++		MachineID:  req.MachineID,
++		InstanceID: req.InstanceID,
++		Epoch:      r.Epoch,
++		Token:      token,
++	}
++}
++
++func readWireResponse(t *testing.T, conn net.Conn) wireResponse {
++	t.Helper()
++	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
++	line, err := bufio.NewReader(conn).ReadBytes('\n')
++	if err != nil {
++		t.Fatalf("read response: %v", err)
++	}
++	var response wireResponse
++	if err := json.Unmarshal(line, &response); err != nil {
++		t.Fatalf("decode response: %v", err)
++	}
++	return response
++}
++
++func writeRaw(t *testing.T, conn net.Conn, raw string) {
++	t.Helper()
++	_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
++	if _, err := io.WriteString(conn, raw+"\n"); err != nil {
++		t.Fatalf("write raw frame: %v", err)
++	}
++}
++
++func waitGoroutines(t *testing.T, max int) {
++	t.Helper()
++	deadline := time.Now().Add(2 * time.Second)
++	for runtime.NumGoroutine() > max && time.Now().Before(deadline) {
++		runtime.Gosched()
++		time.Sleep(10 * time.Millisecond)
++	}
++	if got := runtime.NumGoroutine(); got > max {
++		t.Fatalf("goroutine leak: got %d, want <= %d", got, max)
++	}
++}
++
++func TestGuestDispatcherRoundTrip(t *testing.T) {
++	store, req, record, token := sessionStore(t)
++	h := startAuthorityDispatcher(t, store)
++	client, err := NewGuestClient(h.conn)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = client.Close() }()
++
++	if err := client.ValidateSession(context.Background(), validGuest(req, record, token)); err != nil {
++		t.Fatalf("valid session rejected: %v", err)
++	}
++}
++
++func TestGuestDispatcherRejectsInvalidBinding(t *testing.T) {
++	store, req, record, token := sessionStore(t)
++	h := startAuthorityDispatcher(t, store)
++	client, err := NewGuestClient(h.conn)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = client.Close() }()
++
++	cases := map[string]func(*Guest){
++		"missing":  func(g *Guest) { *g = Guest{} },
++		"epoch":    func(g *Guest) { g.Epoch++ },
++		"token":    func(g *Guest) { g.Token = "wrong" },
++		"vm":       func(g *Guest) { g.VMName = "other-vm" },
++		"machine":  func(g *Guest) { g.MachineID = "other-machine" },
++		"instance": func(g *Guest) { g.InstanceID = "other-instance" },
++		"domain":   func(g *Guest) { g.DomainRoot = "/tmp/other-domain" },
++		"journal":  func(g *Guest) { g.Journal = "/tmp/other-journal" },
++	}
++	for name, mutate := range cases {
++		t.Run(name, func(t *testing.T) {
++			guest := validGuest(req, record, token)
++			mutate(&guest)
++			if err := client.ValidateSession(context.Background(), guest); err == nil {
++				t.Fatal("invalid session authorized")
++			}
++		})
++	}
++
++	if _, err := store.RequestFence(record.Epoch, "test"); err != nil {
++		t.Fatal(err)
++	}
++	if err := client.ValidateSession(context.Background(), validGuest(req, record, token)); err == nil {
++		t.Fatal("retired session authorized")
++	}
++}
++
++func TestGuestDispatcherRejectsMalformedAndUnknownOperation(t *testing.T) {
++	byID := func(req wireRequest) string {
++		raw, _ := json.Marshal(req)
++		return string(raw)
++	}
++
++	t.Run("unknown operation", func(t *testing.T) {
++		store, req, record, token := sessionStore(t)
++		h := startAuthorityDispatcher(t, store)
++		request := wireRequest{Version: ProtocolVersion, ID: "raw:1", Op: "execute_effect", Guest: validGuest(req, record, token)}
++		writeRaw(t, h.conn, byID(request))
++		response := readWireResponse(t, h.conn)
++		if response.OK || response.ID != request.ID || response.Error != "unknown_operation" {
++			t.Fatalf("unexpected response: %+v", response)
++		}
++	})
++
++	malformed := map[string]string{
++		"empty object":    `{}`,
++		"duplicate id":    `{"version":1,"id":"a","id":"b","op":"validate_session"}`,
++		"unknown field":   `{"version":1,"id":"a","op":"validate_session","guest":{},"extra":true}`,
++		"trailing value":  `{"version":1,"id":"a","op":"validate_session","guest":{}} true`,
++		"invalid version": `{"version":2,"id":"a","op":"validate_session","guest":{}}`,
++	}
++	for name, raw := range malformed {
++		t.Run(name, func(t *testing.T) {
++			store, _, _, _ := sessionStore(t)
++			h := startAuthorityDispatcher(t, store)
++			defer func() { _ = h.conn.Close() }()
++			if _, err := io.WriteString(h.conn, raw+"\n"); err != nil {
++				t.Fatalf("write malformed frame: %v", err)
++			}
++			_ = h.conn.SetReadDeadline(time.Now().Add(2 * time.Second))
++			_, err := bufio.NewReader(h.conn).ReadBytes('\n')
++			if err == nil {
++				t.Fatal("malformed request received a response instead of rejection")
++			}
++			if err := h.wait(t, 2*time.Second); err == nil {
++				t.Fatal("dispatcher accepted malformed request")
++			}
++		})
++	}
++}
++
++func TestGuestDispatcherRejectsOversizedFrame(t *testing.T) {
++	store, _, _, _ := sessionStore(t)
++	h := startAuthorityDispatcher(t, store)
++	defer func() { _ = h.conn.Close() }()
++	_ = h.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
++	_, _ = io.WriteString(h.conn, strings.Repeat("x", maxSessionFrame+1)+"\n")
++	_ = h.conn.SetReadDeadline(time.Now().Add(2 * time.Second))
++	_, _ = bufio.NewReader(h.conn).ReadBytes('\n')
++	if err := h.wait(t, 2*time.Second); err == nil {
++		t.Fatal("oversized frame accepted")
++	}
++}
++
++func TestGuestClientRejectsContradictoryOrUncorrelatedResponses(t *testing.T) {
++	cases := map[string]func(string) string{
++		"wrong id": func(string) string {
++			return `{"version":1,"id":"other","op":"validate_session","ok":true}`
++		},
++		"wrong op": func(id string) string {
++			return fmt.Sprintf(`{"version":1,"id":%q,"op":"other","ok":true}`, id)
++		},
++		"ok with error": func(id string) string {
++			return fmt.Sprintf(`{"version":1,"id":%q,"op":"validate_session","ok":true,"error":"denied"}`, id)
++		},
++		"denied without error": func(id string) string {
++			return fmt.Sprintf(`{"version":1,"id":%q,"op":"validate_session","ok":false}`, id)
++		},
++		"unknown response field": func(id string) string {
++			return fmt.Sprintf(`{"version":1,"id":%q,"op":"validate_session","ok":true,"extra":true}`, id)
++		},
++		"duplicate response field": func(id string) string {
++			return fmt.Sprintf(`{"version":1,"id":%q,"op":"validate_session","ok":true,"ok":false,"error":"denied"}`, id)
++		},
++	}
++	for name, respond := range cases {
++		t.Run(name, func(t *testing.T) {
++			clientConn, serverConn := net.Pipe()
++			defer func() { _ = serverConn.Close() }()
++			go func() {
++				line, err := bufio.NewReader(serverConn).ReadBytes('\n')
++				if err != nil {
++					return
++				}
++				var request wireRequest
++				_ = json.Unmarshal(line, &request)
++				_, _ = io.WriteString(serverConn, respond(request.ID)+"\n")
++			}()
++			client, err := NewGuestClient(clientConn)
++			if err != nil {
++				t.Fatal(err)
++			}
++			defer func() { _ = client.Close() }()
++			if err := client.ValidateSession(context.Background(), Guest{}); err == nil {
++				t.Fatal("contradictory response authorized")
++			}
++		})
++	}
++}
++
++func TestGuestClientRejectsOversizedResponse(t *testing.T) {
++	clientConn, serverConn := net.Pipe()
++	defer func() { _ = serverConn.Close() }()
++	go func() {
++		_, _ = bufio.NewReader(serverConn).ReadBytes('\n')
++		_, _ = io.WriteString(serverConn, strings.Repeat("x", maxSessionFrame+1)+"\n")
++	}()
++	client, err := NewGuestClient(clientConn)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = client.Close() }()
++	if err := client.ValidateSession(context.Background(), Guest{}); err == nil {
++		t.Fatal("oversized response authorized")
++	}
++}
++
++func TestGuestClientUsesUniqueCorrelatedRequestIDs(t *testing.T) {
++	clientConn, serverConn := net.Pipe()
++	defer func() { _ = serverConn.Close() }()
++	ids := make(chan string, 2)
++	go func() {
++		reader := bufio.NewReader(serverConn)
++		for i := 0; i < 2; i++ {
++			line, err := reader.ReadBytes('\n')
++			if err != nil {
++				return
++			}
++			var request wireRequest
++			if json.Unmarshal(line, &request) != nil {
++				return
++			}
++			ids <- request.ID
++			response, _ := json.Marshal(wireResponse{Version: ProtocolVersion, ID: request.ID, Op: request.Op, OK: true})
++			_, _ = serverConn.Write(append(response, '\n'))
++		}
++	}()
++	client, err := NewGuestClient(clientConn)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = client.Close() }()
++	for i := 0; i < 2; i++ {
++		if err := client.ValidateSession(context.Background(), Guest{}); err != nil {
++			t.Fatal(err)
++		}
++	}
++	first, second := <-ids, <-ids
++	if first == "" || second == "" || first == second {
++		t.Fatalf("request IDs are not unique: %q %q", first, second)
++	}
++}
++
++func TestGuestClientTimeoutAndLossFailClosed(t *testing.T) {
++	t.Run("timeout", func(t *testing.T) {
++		clientConn, serverConn := net.Pipe()
++		defer func() { _ = serverConn.Close() }()
++		before := runtime.NumGoroutine()
++		client, err := NewGuestClient(clientConn)
++		if err != nil {
++			t.Fatal(err)
++		}
++		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
++		defer cancel()
++		if err := client.ValidateSession(ctx, Guest{}); err == nil {
++			t.Fatal("timeout treated as authorization")
++		}
++		if err := client.ValidateSession(context.Background(), Guest{}); err == nil {
++			t.Fatal("closed client authorized a later request")
++		}
++		if err := client.Close(); err != nil {
++			t.Fatal(err)
++		}
++		waitGoroutines(t, before+1)
++	})
++
++	t.Run("transport loss", func(t *testing.T) {
++		clientConn, serverConn := net.Pipe()
++		client, err := NewGuestClient(clientConn)
++		if err != nil {
++			t.Fatal(err)
++		}
++		_ = serverConn.Close()
++		if err := client.ValidateSession(context.Background(), Guest{}); err == nil {
++			t.Fatal("lost transport treated as authorization")
++		}
++		if err := client.ValidateSession(context.Background(), Guest{}); err == nil {
++			t.Fatal("lost client authorized a later request")
++		}
++		if err := client.Close(); err != nil {
++			t.Fatal(err)
++		}
++	})
++}
++
++func TestHostDispatcherCancellationInterruptsBlockedRead(t *testing.T) {
++	store, _, _, _ := sessionStore(t)
++	clientConn, serverConn := net.Pipe()
++	defer func() { _ = clientConn.Close() }()
++	before := runtime.NumGoroutine()
++	ctx, cancel := context.WithCancel(context.Background())
++	done := make(chan error, 1)
++	go func() { done <- ServeHostAuthority(ctx, serverConn, store) }()
++	cancel()
++	select {
++	case err := <-done:
++		if !errors.Is(err, context.Canceled) {
++			t.Fatalf("dispatcher cancellation: %v", err)
++		}
++	case <-time.After(2 * time.Second):
++		t.Fatal("dispatcher blocked read did not observe cancellation")
++	}
++	waitGoroutines(t, before+1)
++}
+--- a/docs/en/INVARIANTS.md
++++ b/docs/en/INVARIANTS.md
+@@ -63,6 +63,7 @@
+ | I56 | authz | A guest controller is bound to one host authority generation, VM identity and journal identity; stale epoch/token, replaced journals and missing host state fail closed. Fencing intent is persisted before any backend mutation, termination requires a trusted backend probe, and reopening requires complete evidence plus owner approval but never grants admission by itself. | `runtimeauthority/authority.go`, `verification/authority_runtime.go` | `TestGuestBindingAndStaleGeneration`, `TestFenceTerminationRecoveryAndReopen`, `TestPersistCrashKeepsPreviousGeneration`, `TestConcurrentCreateHasSingleAuthority`, `TestAuthorityRuntimeRejectsStaleGeneration` |
+ | I57 | gate | For hardened offline runs, the existing scheduler completes verification through the trusted pipeline: task manifest + attestation before reviewer approval, a fresh run-scope manifest before completion, and no legacy host gate. Legacy offline runs keep the explicit stop. | `orchestrator/loop.go`, `orchestrator/hardened_execution.go` | `TestHardenedSchedulerE2E` |
+ | I58 | gate | In the hardened scheduler path every gate result is bound to its own policy check command, and the dependency identity is derived from declared trusted dependency files (never an arbitrary string); material dependency changes therefore invalidate applicability. | `orchestrator/hardened_execution.go`, `verification/dependency.go` | `TestHardenedSchedulerE2E` |
++| I59 | authz | The trusted host↔guest session protocol accepts only correlated, bounded, well-formed `validate_session` requests; duplicate or unknown fields, stale or mismatched identity, malformed or oversized frames, timeout, EOF and transport loss fail closed, and a successful validation never authorizes admission or a runtime effect. | `runtimeauthority/bidirectional.go` | `TestGuestDispatcherRoundTrip`, `TestGuestDispatcherRejectsInvalidBinding`, `TestGuestDispatcherRejectsMalformedAndUnknownOperation`, `TestGuestDispatcherRejectsOversizedFrame`, `TestGuestClientRejectsContradictoryOrUncorrelatedResponses`, `TestGuestClientRejectsOversizedResponse`, `TestGuestClientUsesUniqueCorrelatedRequestIDs`, `TestGuestClientTimeoutAndLossFailClosed`, `TestHostDispatcherCancellationInterruptsBlockedRead` |
+ 
+ ## Coverage ratchet
+ 
+--- a/docs/it/INVARIANTS.md
++++ b/docs/it/INVARIANTS.md
+@@ -68,6 +68,7 @@
+ | I56 | authz | Un controller guest è legato a una generazione host, a un'identità VM e a un'identità journal; epoch/token stale, journal sostituiti e stato host mancante falliscono chiusi. L'intento di fencing è persistito prima di ogni mutazione backend, la terminazione richiede una probe backend trusted, e la riapertura richiede evidenza completa più approvazione owner ma non concede da sola l'ammissione. | `runtimeauthority/authority.go`, `verification/authority_runtime.go` | `TestGuestBindingAndStaleGeneration`, `TestFenceTerminationRecoveryAndReopen`, `TestPersistCrashKeepsPreviousGeneration`, `TestConcurrentCreateHasSingleAuthority`, `TestAuthorityRuntimeRejectsStaleGeneration` |
+ | I57 | gate | Per le run offline hardened, lo scheduler esistente completa la verifica tramite la pipeline trusted: manifest task + attestation prima dell'approvazione reviewer, manifest run-scope fresco prima del completamento e nessun gate host legacy. Le run offline legacy mantengono lo stop esplicito. | `orchestrator/loop.go`, `orchestrator/hardened_execution.go` | `TestHardenedSchedulerE2E` |
+ | I58 | gate | Nel percorso scheduler hardened ogni gate result è legato al comando del proprio policy check, e l'identità delle dipendenze deriva dai file trusted dichiarati (mai da una stringa arbitraria); una modifica materiale delle dipendenze invalida quindi l'applicabilità. | `orchestrator/hardened_execution.go`, `verification/dependency.go` | `TestHardenedSchedulerE2E` |
++| I59 | authz | Il protocollo di sessione trusted host↔guest accetta solo richieste `validate_session` correlate, limitate e ben formate; campi duplicati o sconosciuti, identità obsolete o non corrispondenti, frame malformati o sovradimensionati, timeout, EOF e perdita del trasporto falliscono chiusi, e una validazione riuscita non autorizza mai admission o effetti runtime. | `runtimeauthority/bidirectional.go` | `TestGuestDispatcherRoundTrip`, `TestGuestDispatcherRejectsInvalidBinding`, `TestGuestDispatcherRejectsMalformedAndUnknownOperation`, `TestGuestDispatcherRejectsOversizedFrame`, `TestGuestClientRejectsContradictoryOrUncorrelatedResponses`, `TestGuestClientRejectsOversizedResponse`, `TestGuestClientUsesUniqueCorrelatedRequestIDs`, `TestGuestClientTimeoutAndLossFailClosed`, `TestHostDispatcherCancellationInterruptsBlockedRead` |
+ 
+ ## Ratchet della copertura
+ 
+--- a/docs/en/PROJECT-CONTRACT.md
++++ b/docs/en/PROJECT-CONTRACT.md
+@@ -11,7 +11,7 @@
+ |---|---|---|---|
+ | S1 | Mandatory gate command, with no skippable step | `make check` (format, build, vet, golangci-lint, staticcheck, deadcode, docs contract, UI tests, `-race`, coverage ratchet, gitleaks, govulncheck) | `scripts/check`, CI runs the same script |
+ | S2 | Pinned toolchain (same locally and in CI) | Go 1.27 in CI (module requires 1.23), golangci-lint v2.15.0, staticcheck 2026.2.2 | `go.mod`, `Makefile` (`tools`), `.github/workflows/ci.yml` |
+-| S3 | Invariants, each with a category and at least one existing test | 58 invariants, all eight categories covered | `docs/en/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
++| S3 | Invariants, each with a category and at least one existing test | 59 invariants, all eight categories covered | `docs/en/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
+ | S4 | Coverage floor and ratchet policy | floor 79%, no production function at 0%, floor never decreases | `.quality/coverage-floor`, `scripts/check`, `scripts/coverage-ratchet`, CI |
+ | S5 | Accepted risks register | 13 documented tradeoffs, closed by definition | `docs/en/ACCEPTED-RISKS.md`, `TestQualityContract` |
+ | S6 | Manual smoke procedure for what tests cannot cover | real-agent single-run procedure with triage | `docs/en/SMOKE.md` |
+--- a/docs/it/PROJECT-CONTRACT.md
++++ b/docs/it/PROJECT-CONTRACT.md
+@@ -11,7 +11,7 @@
+ |---|---|---|---|
+ | S1 | Comando di gate obbligatorio, senza step saltabili | `make check` (format, build, vet, golangci-lint, staticcheck, deadcode, contract docs, test UI, `-race`, ratchet copertura, gitleaks, govulncheck) | `scripts/check`, la CI esegue lo stesso script |
+ | S2 | Toolchain pinnata (identica in locale e CI) | Go 1.27 in CI (il modulo richiede 1.23), golangci-lint v2.15.0, staticcheck 2026.2.2 | `go.mod`, `Makefile` (`tools`), `.github/workflows/ci.yml` |
+-| S3 | Invarianti, ognuno con categoria e almeno un test esistente | 58 invarianti, tutte le otto categorie coperte | `docs/it/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
++| S3 | Invarianti, ognuno con categoria e almeno un test esistente | 59 invarianti, tutte le otto categorie coperte | `docs/it/INVARIANTS.md`, `tests/contract_test.go` (`TestQualityContract`) |
+ | S4 | Soglia di copertura e politica di ratchet | soglia 79%, nessuna funzione di produzione a 0%, soglia mai decrescente | `.quality/coverage-floor`, `scripts/check`, `scripts/coverage-ratchet`, CI |
+ | S5 | Registro dei rischi accettati | 13 tradeoff documentati, chiusi per definizione | `docs/it/ACCEPTED-RISKS.md`, `TestQualityContract` |
+ | S6 | Procedura smoke manuale per ciò che i test non coprono | procedura con agente reale a run singola con triage | `docs/it/SMOKE.md` |

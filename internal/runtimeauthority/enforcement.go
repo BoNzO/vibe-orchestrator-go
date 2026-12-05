@@ -88,10 +88,13 @@ type EffectJournal interface {
 // StorageJournal adapts the existing SQLite intent/effect journal. Path must be
 // the same canonical journal path bound into the host authority record.
 type StorageJournal struct {
-	db        *storage.DB
-	path      string
-	verifier  JournalVerifier
-	auditIdle func(context.Context, string) error
+	db           *storage.DB
+	path         string
+	verifier     JournalVerifier
+	auditIdle    func(context.Context, string) error
+	loopHandler  HostLoopHandler
+	m2Handler    HostM2Handler
+	resourcePath func(string) (string, error)
 }
 
 func NewStorageJournal(db *storage.DB, path string) (*StorageJournal, error) {
@@ -181,11 +184,26 @@ func (j *StorageJournal) ObserveEffect(ctx context.Context, intentID, kind, reso
 	if j.verifier == nil {
 		return 0, fmt.Errorf("%w: effect observation verifier is required", ErrSettlement)
 	}
-	if err := j.verifier.VerifyEffect(ctx, intentID, kind, resource, identity); err != nil {
+	verifiedResource := resource
+	if j.resourcePath != nil && (kind == "output" || kind == "staging") {
+		mapped, err := j.resourcePath(resource)
+		if err != nil {
+			return 0, err
+		}
+		verifiedResource = mapped
+	}
+	if err := j.verifier.VerifyEffect(ctx, intentID, kind, verifiedResource, identity); err != nil {
 		return 0, err
 	}
 	e, err := j.db.RecordExecutionEffect(ctx, intentID, kind, resource, revision, identity)
 	return e.Revision, err
+}
+
+// WithResourcePath installs the trusted guest-to-host artifact mapper used
+// before verification. The durable ledger keeps the logical guest resource.
+func (j *StorageJournal) WithResourcePath(mapper func(string) (string, error)) *StorageJournal {
+	j.resourcePath = mapper
+	return j
 }
 
 func (j *StorageJournal) Settle(ctx context.Context, intentID string, revision int64, outcome, evidence string) (int64, error) {
@@ -413,7 +431,12 @@ func dispatchRequest(ctx context.Context, store *Store, journal EffectJournal, r
 			return nil
 		})
 		if err != nil {
-			response.Error = "denied"
+			if code := protocolCode(err); code != "" {
+				response.Code = code
+				response.Error = err.Error()
+			} else {
+				response.Error = "denied"
+			}
 			return response
 		}
 		response.OK = true

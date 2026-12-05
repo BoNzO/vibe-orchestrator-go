@@ -22,8 +22,10 @@ type Worktree struct {
 // Callers must trust checkout filters and the repository's administrative data.
 // The controller must supply a trusted host environment. GIT_* overrides
 // are stripped; Git hooks, fsmonitor and replacement objects are disabled.
+// Optional index refresh writes are disabled so host inventory cannot replace
+// the index while the guest reads the same repository through a shared mount.
 func gitRun(ctx context.Context, root string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "--no-replace-objects"}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", root, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "--no-replace-objects"}, args...)...)
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(e), "GIT_") {
 			cmd.Env = append(cmd.Env, e)
@@ -287,6 +289,9 @@ func CreateExecutionClone(ctx context.Context, source, destination, baseline str
 		return err
 	}
 	if _, err := gitRun(ctx, filepath.Dir(source), "clone", "--quiet", "--no-hardlinks", "--", source, destination); err != nil {
+		return err
+	}
+	if err := os.Chmod(destination, 0o700); err != nil {
 		return err
 	}
 	// Local clone may omit private checkpoint refs; fetch them explicitly when

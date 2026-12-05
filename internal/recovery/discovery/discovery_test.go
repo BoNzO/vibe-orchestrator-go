@@ -322,6 +322,29 @@ func TestDiscoverySequentialHistory(t *testing.T) {
 	if err := d.AuditIdle(ctx, src); err != nil {
 		t.Fatalf("audit with evolving head: %v", err)
 	}
+	other := filepath.Join(root, "new-source")
+	mkdir(t, other)
+	git(t, other, "init", "-q")
+	git(t, other, "config", "user.name", "Fixture")
+	git(t, other, "config", "user.email", "fixture@example.invalid")
+	write(t, filepath.Join(other, "app"), "fresh")
+	git(t, other, "add", "app")
+	git(t, other, "commit", "-qm", "fresh")
+	if err := d.AuditIdle(ctx, other); err != nil {
+		t.Fatalf("audit separate clean source with settled historical execution workspace: %v", err)
+	}
+	fresh := recovery.Intent{ID: "fresh-intent", RunID: "fresh-run", Workspace: other, Phase: "prepared", Revision: 1}
+	j.rows = []recovery.Intent{fresh}
+	j.history = []recovery.Intent{first, fresh}
+	if _, err := d.Discover(ctx, fresh); err != nil {
+		t.Fatalf("discover intent on separate source with settled history: %v", err)
+	}
+	fresh.Phase = "settled"
+	j.rows = nil
+	j.history = []recovery.Intent{first, fresh}
+	if err := d.AuditIdle(ctx, src); err != nil {
+		t.Fatalf("audit return to historical workspace after separate source: %v", err)
+	}
 	if err := os.Rename(hiddenSecond, o.StagePath(second.ID)); err != nil {
 		t.Fatal(err)
 	}

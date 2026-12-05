@@ -30,7 +30,10 @@ func NewRemoteJournal(client *runtimeauthority.GuestClient, guest runtimeauthori
 }
 
 func (j *RemoteJournal) call(ctx context.Context, method string, req, out any) error {
-	return j.client.JournalCall(ctx, j.guest, method, req, out)
+	if err := j.client.JournalCall(ctx, j.guest, method, req, out); err != nil {
+		return fmt.Errorf("offline remote journal %s: %w", method, err)
+	}
+	return nil
 }
 func (j *RemoteJournal) Pending(ctx context.Context) ([]recovery.Intent, error) {
 	var out []recovery.Intent
@@ -93,21 +96,54 @@ func (j *RemoteJournal) ExpectEffect(ctx context.Context, id, kind, resource, ex
 	return nil
 }
 func (j *RemoteJournal) ObserveEffect(ctx context.Context, id, kind, resource, identity string) error {
+	key := effectKey(id, kind, resource)
 	j.mu.Lock()
-	rev, ok := j.effects[effectKey(id, kind, resource)]
+	rev, ok := j.effects[key]
 	j.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("offline remote journal: effect %s has no authorization", effectKey(id, kind, resource))
+		// A lost ExpectEffect response leaves the host with a durable expected
+		// row but this guest without the revision. Recover it from the ledger
+		// instead of failing the effect forever; an observed row with the same
+		// identity means the mutation already happened and is idempotent.
+		effects, err := j.ListExecutionEffects(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, e := range effects {
+			if e.Kind != kind || e.Resource != resource {
+				continue
+			}
+			switch e.State {
+			case "expected":
+				rev, ok = e.Revision, true
+			case "observed":
+				if e.Identity != identity {
+					return fmt.Errorf("offline remote journal: effect %s was observed with another identity", key)
+				}
+				return nil
+			}
+			if ok {
+				break
+			}
+		}
+	}
+	if !ok {
+		return fmt.Errorf("offline remote journal: effect %s has no authorization", key)
 	}
 	var out struct{ Revision int64 }
 	if err := j.call(ctx, "observe", struct {
 		IntentID, Kind, Resource, Identity string
 		Revision                           int64
 	}{id, kind, resource, identity, rev}, &out); err != nil {
+		// Drop the cached revision: a retry must re-read the durable ledger,
+		// which resolves both a lost response and an observed row.
+		j.mu.Lock()
+		delete(j.effects, key)
+		j.mu.Unlock()
 		return err
 	}
 	j.mu.Lock()
-	delete(j.effects, effectKey(id, kind, resource))
+	delete(j.effects, key)
 	j.mu.Unlock()
 	return nil
 }

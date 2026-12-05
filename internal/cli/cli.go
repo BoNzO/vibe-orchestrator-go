@@ -163,6 +163,7 @@ Commands:
   prd convert --prd F [--out F]   rewrite an unoptimized PRD into the platform format
   run     --run ID     drive the serial loop to completion
   offline run-plan      schedule an owner-approved deterministic plan in the isolated M1 pipeline
+    --authority-stdio --authority-config F  run the remote-journal guest controller
   offline execute       retired: use the authorized run-plan/resume lifecycle
   offline resume        recover an authorized offline run without overriding scope or invocation
   offline recover-result   verify a settled offline attempt after controller restart

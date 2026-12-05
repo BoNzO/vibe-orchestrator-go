@@ -169,6 +169,106 @@ func TestProductVerifierRejectsMissingReplacedOrForeignArtifacts(t *testing.T) {
 	}
 }
 
+func TestProductVerifierMapsGuestArtifactsAndRejectsEscape(t *testing.T) {
+	ctx := context.Background()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run", "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	proofs := filepath.Join(root, "proofs")
+	if err := os.MkdirAll(proofs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	intent, err := db.PrepareExecutionIntent(ctx, "intent", "run", "/fence")
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, err = db.RecordIntentCheckpoint(ctx, intent.ID, intent.Revision, "refs/vibe/checkpoints/run/intent", strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AuthorizeExecutionIntent(ctx, intent.ID, intent.Revision); err != nil {
+		t.Fatal(err)
+	}
+	artifact := filepath.Join(root, "output.jsonl")
+	if err := os.WriteFile(artifact, []byte("output\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("output\n"))
+	logical := "/fence/output.jsonl"
+	if _, err := db.ExpectExecutionEffect(ctx, intent.ID, "output", logical, hex.EncodeToString(sum[:])); err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := NewProductVerifier(db, proofs, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifier.WithGuestMapping("/fence", root); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := verifier.MapResource(logical); err != nil || got != artifact {
+		t.Fatalf("mapping = %q, %v", got, err)
+	}
+	if err := verifier.VerifyEffect(ctx, intent.ID, "output", logical, hex.EncodeToString(sum[:])); err != nil {
+		t.Fatalf("mapped artifact rejected: %v", err)
+	}
+	// StorageJournal maps resources before invoking the verifier; the durable
+	// ledger still holds the logical guest path.
+	if err := verifier.VerifyEffect(ctx, intent.ID, "output", artifact, hex.EncodeToString(sum[:])); err != nil {
+		t.Fatalf("pre-mapped artifact rejected: %v", err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		raw, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git: %v: %s", err, raw)
+		}
+		return strings.TrimSpace(string(raw))
+	}
+	git("init", "-q")
+	git("add", "output.jsonl")
+	git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "candidate")
+	commit := git("rev-parse", "HEAD")
+	ref := "refs/vibe/candidates/run/intent"
+	git("update-ref", ref, commit)
+	if _, err := db.ExpectExecutionEffect(ctx, intent.ID, "candidate", ref, commit); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifier.VerifyEffect(ctx, intent.ID, "candidate", ref, commit); err != nil {
+		t.Fatalf("mapped candidate rejected: %v", err)
+	}
+	if err := verifier.VerifyEffect(ctx, intent.ID, "candidate", ref, strings.Repeat("f", 40)); err == nil {
+		t.Fatal("altered candidate accepted")
+	}
+
+	for _, escape := range []string{"/fence/../outside", "/fence//etc/passwd", "/fence/../../etc/passwd", "/outside-host-roots"} {
+		if _, err := verifier.MapResource(escape); err == nil {
+			t.Fatalf("escape %q accepted", escape)
+		}
+	}
+	link := filepath.Join(root, "linked-output.jsonl")
+	if err := os.Symlink("/etc/passwd", link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExpectExecutionEffect(ctx, intent.ID, "output", "/fence/linked-output.jsonl", strings.Repeat("0", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifier.VerifyEffect(ctx, intent.ID, "output", "/fence/linked-output.jsonl", strings.Repeat("0", 64)); err == nil {
+		t.Fatal("symlinked artifact accepted")
+	}
+}
+
 func TestProductPipelineUsesHostGuestAuthority(t *testing.T) {
 	ctx := context.Background()
 	root, err := filepath.EvalSymlinks(t.TempDir())

@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibe — Mission Control (V2 proposal)</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  :root{
+    color-scheme:dark;
+    --bg:#141618;--rail:#191c1f;--panel:#1b1e21;--line:#303438;
+    --muted:#929ba4;--soft:#6f7881;--text:#e5e9ec;
+    --green:#73d6a5;--amber:#e3b879;--blue:#8eb8ef;--red:#e28f8f;
+    --green-bg:#183126;--green-line:#2f5b45;--amber-bg:#352c1a;--amber-line:#6b5633;
+    --blue-bg:#1c2a3d;--blue-line:#35516f;--red-bg:#351d20;--red-line:#663535;
+  }
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;-webkit-font-smoothing:antialiased}
+  button,input,select{font:inherit;color:inherit}
+  button{background:none;border:0;cursor:pointer;text-align:left}
+  button:hover{background:#ffffff09}
+  button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+  .skip{position:absolute;left:-9999px;top:8px;z-index:200;background:var(--panel);border:1px solid var(--line);padding:8px 12px;border-radius:6px}
+  .skip:focus{left:12px}
+  .muted{color:var(--muted)}.soft{color:var(--soft)}.sp{flex:1}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+  .app{height:100dvh;display:grid;grid-template-rows:48px minmax(0,1fr) 30px}
+  /* header */
+  .top,.foot{display:flex;align-items:center;gap:14px;padding:0 14px;background:var(--rail);border-bottom:1px solid var(--line);min-width:0}
+  .top{position:relative}
+  .brand{font-size:17px;font-weight:780;letter-spacing:-.6px;display:flex;align-items:center;gap:7px;white-space:nowrap}
+  .brand i{font-style:normal;color:var(--green)}
+  .badge{font-size:10px;letter-spacing:.6px;color:var(--amber);border:1px solid var(--amber-line);background:var(--amber-bg);padding:3px 7px;border-radius:4px;white-space:nowrap}
+  .hbtn{border:1px solid var(--line);background:#121416;border-radius:5px;padding:6px 10px;font-size:11.5px;color:var(--muted);white-space:nowrap}
+  .hbtn:hover{color:var(--text);border-color:#454b52}
+  .iconbtn{display:none;border:1px solid var(--line);border-radius:5px;padding:6px 9px;font-size:12px}
+  .local{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+  .dot.green{background:var(--green)}.dot.amber{background:var(--amber)}.dot.blue{background:var(--blue)}.dot.red{background:var(--red)}
+  /* body */
+  .body{display:grid;grid-template-columns:var(--left,258px) 5px minmax(0,1fr) 5px var(--right,304px);min-height:0}
+  .rail,.inspect{background:var(--rail);overflow:auto;padding:12px;min-width:0}
+  .rail{border-right:1px solid var(--line)}
+  .inspect{border-left:1px solid var(--line);padding:14px}
+  .split{cursor:col-resize;background:#111315;touch-action:none}
+  .split:hover,.split.dragging{background:var(--blue)}
+  .label{font-size:9.5px;font-weight:800;letter-spacing:1.3px;text-transform:uppercase;color:var(--soft);margin:16px 2px 8px}
+  .search{width:100%;background:#121416;border:1px solid var(--line);padding:8px 9px;border-radius:5px;margin:8px 0 4px;font-size:12px}
+  .nav{width:100%;padding:8px 9px;border-radius:5px;display:flex;gap:8px;align-items:center;font-size:12.5px;min-width:0}
+  .nav.sel{background:#30383e;color:#fff}
+  .nav small{display:block;color:var(--soft);font-size:10.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nav .nm{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .indent{padding-left:20px}.indent2{padding-left:38px}
+  .countchip{margin-left:auto;font-size:10px;color:var(--amber);border:1px solid var(--amber-line);background:var(--amber-bg);border-radius:999px;padding:0 6px}
+  /* work */
+  .work{display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto;min-width:0;min-height:0;background:var(--bg)}
+  .head{padding:14px 18px 0;min-width:0}
+  .crumb{font-size:11px;color:var(--soft);display:flex;gap:6px;align-items:center;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .head h1{font-size:22px;letter-spacing:-.7px;margin:6px 0 7px;font-weight:720;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .head .sub{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .status{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:3px 9px;font-size:11px}
+  .status.green{border-color:var(--green-line);background:var(--green-bg);color:var(--green)}
+  .status.amber{border-color:var(--amber-line);background:var(--amber-bg);color:var(--amber)}
+  .tabs{display:flex;gap:2px;padding:12px 18px 0;border-bottom:1px solid var(--line);overflow-x:auto}
+  .tab{padding:9px 12px;font-size:12px;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap;border-radius:5px 5px 0 0}
+  .tab.on{color:var(--text);border-bottom-color:var(--blue)}
+  .replay{display:flex;align-items:center;gap:10px;padding:8px 18px;border-bottom:1px solid var(--line);background:var(--amber-bg);color:var(--amber);font-size:11.5px}
+  .replay.hidden{display:none}
+  .view{overflow:auto;padding:14px 18px;min-height:0}
+  .view h2{font-size:14px;margin:0 0 10px;letter-spacing:-.2px}
+  .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:10.5px;color:var(--muted);margin:0 0 10px}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  /* activity */
+  .event{display:flex;gap:11px;padding:11px 0;border-bottom:1px solid #24282b;min-width:0}
+  .event:last-child{border-bottom:0}
+  .avatar{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;background:#202529;border:1px solid #3a4147;color:#cfd5da;flex:none}
+  .avatar.owner{border-color:var(--green-line);background:var(--green-bg);color:var(--green)}
+  .avatar.runtime{border-color:var(--blue-line);background:var(--blue-bg);color:var(--blue)}
+  .avatar.agent{border-color:var(--amber-line);background:var(--amber-bg);color:var(--amber)}
+  .ev-body{min-width:0;flex:1}
+  .ev-top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+  .ev-top b{font-size:12px}
+  .ev-top time{font-size:10.5px;color:var(--soft)}
+  .prov{font-size:9.5px;letter-spacing:.3px;border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--muted);white-space:nowrap}
+  .prov.owner{border-color:var(--green-line);background:var(--green-bg);color:var(--green)}
+  .prov.runtime{border-color:var(--blue-line);background:var(--blue-bg);color:var(--blue)}
+  .prov.agent{border-color:var(--amber-line);background:var(--amber-bg);color:var(--amber)}
+  .prov.controller{background:#22272b;color:#aab2b9}
+  .ev-body p{margin:5px 0 0;font-size:12.5px;line-height:1.55;color:#c7cdd2;overflow-wrap:anywhere}
+  .ev-body .title{font-weight:650;color:var(--text)}
+  .tool{margin-top:7px;font:10.5px/1.6 ui-monospace,monospace;color:#aeb8bf;border:1px solid var(--line);background:#121416;border-radius:5px;padding:5px 8px;display:inline-block;overflow-wrap:anywhere}
+  .banner{display:flex;align-items:center;gap:10px;border:1px solid var(--amber-line);background:var(--amber-bg);border-radius:7px;padding:10px 12px;margin-bottom:12px;font-size:12px;color:#e8d5b3}
+  .banner b{color:var(--amber)}
+  /* tasks */
+  .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+  .lane{min-width:0}
+  .lane h3{font-size:9.5px;letter-spacing:1px;text-transform:uppercase;color:var(--soft);margin:0 0 7px;display:flex;justify-content:space-between}
+  .task{width:100%;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:9px;margin-bottom:7px;min-width:0;border-left:3px solid #4a5056}
+  .task:hover{border-color:#4a5056}
+  .task.sel{border-color:var(--blue);background:#1a222c}
+  .task.park{border-left-color:var(--red)}.task.run{border-left-color:var(--blue)}
+  .task.rev{border-left-color:var(--amber)}.task.done{border-left-color:var(--green)}
+  .task small{display:block;font-size:10px;color:var(--soft);margin-bottom:4px}
+  .task .tt{font-size:12px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+  .task .meta{display:flex;align-items:center;gap:6px;margin-top:7px;font-size:10px;color:var(--muted)}
+  .agent-ico{width:17px;height:17px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;border:1px solid #3a4147;background:#202529;color:#cfd5da;flex:none}
+  .agent-ico.x{border-color:var(--blue-line);background:var(--blue-bg);color:var(--blue)}
+  .agent-ico.y{border-color:var(--green-line);background:var(--green-bg);color:var(--green)}
+  .agent-ico.r{border-color:var(--amber-line);background:var(--amber-bg);color:var(--amber)}
+  /* changes */
+  .diff{border:1px solid var(--line);border-radius:7px;background:#101214;overflow:hidden}
+  .diff-head{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:11.5px;background:#171b1e;flex-wrap:wrap}
+  .diff-body{max-height:360px;overflow:auto;font:11px/1.65 ui-monospace,monospace}
+  .dline{display:flex;white-space:pre;min-width:max-content}
+  .dline .ln{width:44px;text-align:right;color:var(--soft);padding-right:10px;flex:none;user-select:none}
+  .dline .tx{flex:1;padding-right:12px}
+  .dline.add{background:#16261f;color:#bfe8d4}.dline.del{background:#2a1a1d;color:#efc3c3}
+  .dline.hunk{background:#1a2026;color:#9fb4c9}
+  /* evidence */
+  .ev-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .ev-card{border:1px solid var(--line);background:var(--panel);border-radius:7px;padding:12px;min-width:0}
+  .ev-card .k{font-size:9.5px;letter-spacing:1.1px;text-transform:uppercase;color:var(--soft);font-weight:800}
+  .ev-card .v{font-size:12.5px;font-weight:650;margin-top:6px;overflow-wrap:anywhere}
+  .ev-card .h{font:10.5px/1.5 ui-monospace,monospace;color:#aeb8bf;margin-top:4px;overflow-wrap:anywhere}
+  .ev-card .na{color:var(--amber);font-size:11px;margin-top:4px}
+  /* timeline */
+  .tl{list-style:none;margin:0;padding:0}
+  .tl li{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid #24282b}
+  .tl li:last-child{border-bottom:0}
+  .tl .t{font:10.5px ui-monospace,monospace;color:var(--soft);width:58px;flex:none;padding-top:2px}
+  .tl .mk{width:8px;height:8px;border-radius:50%;background:#4a5056;flex:none;margin-top:5px}
+  .tl .mk.owner{background:var(--green)}.tl .mk.runtime{background:var(--blue)}
+  .tl .mk.agent{background:var(--amber)}.tl .mk.controller{background:#8a939b}
+  .tl .c{flex:1;min-width:0}
+  .tl .c b{font-size:12px}
+  .tl .c p{margin:2px 0 0;font-size:11.5px;color:var(--muted);overflow-wrap:anywhere}
+  .tl .btn{font-size:10.5px;border:1px solid var(--line);border-radius:4px;padding:3px 7px;color:var(--muted)}
+  /* bottom console */
+  .bottom{border-top:1px solid var(--line);background:#101214;min-height:0}
+  .consolehead{display:flex;align-items:center;gap:10px;padding:6px 12px;font-size:11px;color:var(--muted)}
+  .consolehead button{font-size:11px;color:var(--muted);padding:2px 4px;border-radius:4px}
+  .logs{max-height:150px;overflow:auto;padding:0 12px 9px;font:10.5px/1.7 ui-monospace,monospace;color:#aeb8bf}
+  .logs.hidden{display:none}
+  .logs .row{display:flex;gap:9px;padding:1px 0;overflow-wrap:anywhere}
+  .logs .lt{color:#6f7b86;flex:none}.logs .lx{color:#8eb8ef;flex:none;width:78px}.logs .lm{flex:1;white-space:pre-wrap}
+  .logs .err .lm{color:#e8a3a3}
+  /* inspector */
+  .ins-sec{border-bottom:1px solid #24282b;padding:0 0 12px;margin:0 0 12px}
+  .ins-sec:last-child{border-bottom:0;margin-bottom:0;padding-bottom:0}
+  .ins-sec h3{font-size:9.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--soft);margin:0 0 8px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+  .kv{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;padding:3px 0}
+  .kv span{color:var(--muted)}.kv b{font-weight:600;text-align:right;overflow-wrap:anywhere}
+  .kv b.na{color:var(--amber);font-weight:600}
+  .ins-note{font-size:10.5px;color:var(--soft);line-height:1.55;margin:6px 0 0}
+  .ins-link{font-size:11px;color:var(--blue);padding:2px 0}
+  .ins-link:hover{text-decoration:underline}
+  /* status bar */
+  .foot{border-bottom:0;border-top:1px solid var(--line);font-size:10.5px;color:var(--muted);gap:18px;overflow:hidden;white-space:nowrap}
+  .foot .seg{display:flex;align-items:center;gap:6px}
+  .foot .hist{color:var(--amber)}
+  /* modal + drawer */
+  .overlay{position:fixed;inset:0;background:#0009;z-index:80;display:flex;align-items:center;justify-content:center;padding:20px}
+  .overlay.hidden{display:none}
+  .modal{width:min(620px,100%);max-height:80dvh;overflow:auto;background:var(--panel);border:1px solid #3a4147;border-radius:10px;padding:18px;box-shadow:0 24px 90px #000b}
+  .modal h2{margin:0 0 8px;font-size:16px}
+  .modal pre{white-space:pre-wrap;overflow-wrap:anywhere;font:11.5px/1.6 ui-monospace,monospace;color:#c7cdd2;background:#121416;border:1px solid var(--line);border-radius:6px;padding:10px}
+  .drawer{position:fixed;top:48px;right:0;bottom:30px;width:min(440px,100vw);background:var(--rail);border-left:1px solid var(--line);z-index:70;overflow:auto;padding:16px;box-shadow:-20px 0 60px #0007}
+  .drawer.hidden{display:none}
+  .drawer h2{font-size:15px;margin:0 0 4px}
+  .drawer h3{font-size:9.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--soft);margin:16px 0 7px}
+  .drawer p,.drawer li{font-size:11.5px;line-height:1.6;color:var(--muted)}
+  .drawer ul{margin:0;padding-left:16px}
+  .drawer .close{float:right;border:1px solid var(--line);border-radius:5px;padding:4px 9px;font-size:11px}
+  table.ds{width:100%;border-collapse:collapse;font-size:11px}
+  table.ds th,table.ds td{text-align:left;padding:4px 6px;border-bottom:1px solid #24282b;vertical-align:top}
+  table.ds th{color:var(--soft);font-weight:600;font-size:9.5px;text-transform:uppercase;letter-spacing:.6px}
+  /* responsive */
+  @media(max-width:1100px){.body{grid-template-columns:var(--left,230px) 5px minmax(0,1fr)}.inspect,.split[data-side=right]{display:none}.inspect.open{display:block;position:fixed;top:48px;right:0;bottom:30px;width:min(340px,100vw);z-index:60;box-shadow:-20px 0 60px #0007}.iconbtn{display:inline-block}}
+  @media(max-width:820px){.body{grid-template-columns:minmax(0,1fr)}.rail,.split{display:none}.rail.open{display:block;position:fixed;top:48px;left:0;bottom:30px;width:min(300px,86vw);z-index:65;box-shadow:20px 0 60px #0007}.brand small,.local,.hide-sm{display:none}.board{grid-template-columns:repeat(2,minmax(0,1fr))}.ev-grid{grid-template-columns:minmax(0,1fr)}}
+  @media(max-width:520px){.board{grid-template-columns:minmax(0,1fr)}}
+  @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#view">Vai al workspace</a>
+<div class="app">
+  <header class="top">
+    <button class="iconbtn" id="railToggle" aria-label="Apri Project Explorer">☰</button>
+    <span class="brand"><i>◈</i> vibe <span class="muted" style="font-weight:500;font-size:12px">Mission Control</span></span>
+    <span class="badge">PROTOTIPO · DATI DEMO</span>
+    <span class="sp"></span>
+    <span class="local hide-sm"><span class="dot green"></span> Local workspace</span>
+    <button class="hbtn" id="notesToggle">Design notes</button>
+    <button class="iconbtn" id="insToggle">Inspector</button>
+  </header>
+
+  <div class="body" id="layout">
+    <aside class="rail" id="rail" aria-label="Project Explorer">
+      <input class="search" id="search" placeholder="Cerca run o agente…" aria-label="Cerca run o agente">
+      <div class="label">Workspace</div>
+      <button class="nav" data-page="Overview">⌂ <span class="nm">Overview</span></button>
+      <button class="nav" data-page="Attention">◉ <span class="nm">Needs attention</span><span class="countchip">1</span></button>
+      <div class="label">Projects</div>
+      <div class="nav" style="cursor:default">⌄ <span class="nm">vibe-orchestrator-go</span></div>
+      <div id="tree" role="tree" aria-label="Project tree"></div>
+      <div class="label">Environment</div>
+      <div class="nav muted" style="cursor:default">◈ <span class="nm">Local · rootless Podman</span></div>
+      <div class="nav muted" style="cursor:default">▤ <span class="nm">SQLite journal</span></div>
+    </aside>
+    <div class="split" data-side="left" aria-hidden="true"></div>
+
+    <main class="work">
+      <div class="head">
+        <div class="crumb" id="crumb"></div>
+        <h1 id="title"></h1>
+        <div class="sub" id="subtitle"></div>
+      </div>
+      <div class="tabs" id="tabs" role="tablist" aria-label="Workspace views"></div>
+      <div class="replay hidden" id="replayBar" role="status">Historical event inspection · solo lettura <button class="hbtn" id="liveReturn">Torna alla vista corrente</button></div>
+      <div class="view" id="view" role="tabpanel" tabindex="0"></div>
+      <div class="bottom">
+        <div class="consolehead">
+          <button id="consoleToggle" aria-expanded="true" aria-controls="logs">⌄ Runtime console</button>
+          <span class="sp"></span>
+          <span class="muted" id="consoleStatus">demo · non live</span>
+        </div>
+        <div class="logs" id="logs" aria-live="polite"></div>
+      </div>
+    </main>
+
+    <div class="split" data-side="right" aria-hidden="true"></div>
+    <aside class="inspect" id="inspect" aria-label="Inspector"></aside>
+  </div>
+
+  <footer class="foot">
+    <span class="seg"><span class="dot green"></span> Demo locale</span>
+    <span class="seg">Writer <b id="writerFoot" style="color:var(--text)">0 / 1</b></span>
+    <span class="seg">Quarantine <b id="quarFoot" style="color:var(--green)">clean</b></span>
+    <span class="seg hide-sm">Budget <b id="budgetFoot" style="color:var(--text)">28%</b></span>
+    <span class="sp"></span>
+    <span class="seg" id="sseFoot"><span class="dot amber"></span> SSE demo · non connesso</span>
+    <span class="seg hist hidden" id="histFoot">◷ vista storica</span>
+  </footer>
+</div>
+
+<div class="overlay hidden" id="overlay" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal">
+    <h2 id="modalTitle"></h2>
+    <div id="modalText"></div>
+    <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px"><button class="hbtn" id="closeModal">Chiudi</button></div>
+  </div>
+</div>
+
+<div class="drawer hidden" id="notes" role="dialog" aria-modal="false" aria-labelledby="notesTitle">
+  <button class="close" id="notesClose">Chiudi</button>
+  <h2 id="notesTitle">Design notes · V2</h2>
+  <p>Mockup di proposta (dati demo). Nessuna implementazione produttiva: il riferimento <code>vibe-mission-control-v2.html</code> è visuale/funzionale, non codice da copiare.</p>
+  <h3>Principi</h3>
+  <ul>
+    <li>Agent Development Environment full-screen, non dashboard amministrativa.</li>
+    <li>Tre pannelli ridimensionabili; console tecnica in basso; status bar compatta.</li>
+    <li>Il journal è la fonte; l'interfaccia legge e non scrive stato dei task.</li>
+  </ul>
+  <h3>Navigazione</h3>
+  <p>Project → Run → Agent session, con Overview e Needs attention in cima. Gli ID tecnici restano consultabili senza dominare (sottotitolo/riga secondaria).</p>
+  <h3>Schede</h3>
+  <p>Activity (default), Tasks (Kanban read-only), Changes (candidato Git), Evidence (prove autorevoli), Timeline (cronologia; ispezione storica read-only).</p>
+  <h3>Provenienza in Activity</h3>
+  <p>Quattro classi, mai confuse: <span class="prov agent">Agent claim</span> dichiarazione dell'agente (non autorevole); <span class="prov runtime">Observed · runtime</span>; <span class="prov">Controller transition</span>; <span class="prov owner">Owner decision</span>. Derivabili da tipo evento + actor, senza migrazione.</p>
+  <h3>Fonti dati (read-only)</h3>
+  <table class="ds"><thead><tr><th>Vista</th><th>Fonte</th></tr></thead><tbody>
+    <tr><td>Activity</td><td>events + SSE <code>/runs/{id}/events/stream</code></td></tr>
+    <tr><td>Tasks</td><td>report/tasks esistenti</td></tr>
+    <tr><td>Changes</td><td>nuovo <code>GET /runs/{id}/changes</code> (diff del candidato, file attesi, read-only)</td></tr>
+    <tr><td>Evidence</td><td>nuovo <code>GET /runs/{id}/evidence</code> (execution_results + manifest)</td></tr>
+    <tr><td>Timeline</td><td>nuovo <code>GET /runs/{id}/chronology</code> (eventi + effetti/risultati)</td></tr>
+    <tr><td>Inspector</td><td><code>GET /runs/{id}/board</code> (contesto run/task/agente)</td></tr>
+  </tbody></table>
+  <h3>Acceptance</h3>
+  <ul>
+    <li>Desktop/laptop/schermi ridotti; pannelli nascondibili e ridimensionabili.</li>
+    <li>Accessibilità: focus visibile, tab con frecce/Home/End, Escape chiude modale/drawer, skip link, aria-live.</li>
+    <li>Rendering sicuro: output agentico sempre escapato (textContent), mai HTML grezzo.</li>
+    <li>SSE: riconnessione con fallback; badge live/historical distinto.</li>
+    <li>Nessun pulsante inattivo o controllo ingannevole; nessuna approvazione implicita; nessun drag che cambi stato.</li>
+  </ul>
+  <h3>ADR</h3>
+  <p>0001 autorità, 0002 SQLite fonte, 0003 adapter/gate, 0007 dashboard loopback, 0013 plan gating, 0017 run control, 0021 isolamento, 0026 replay/fencing read-only: tutti preservati.</p>
+  <h3>Roadmap</h3>
+  <p>Post-M2: shell ADE e viste read-only. M3: Changes/Evidence legati alla verifica. M4: preset, parking, watchdog. v2: parallel audit, cross-run. Nessuna è release blocker.</p>
+  <p class="ins-note">Decisioni owner già acquisite: profili Reviewer in AgentsConfig, orchestration config-level, un solo payload <code>/board</code>, Parallel Audit v2, shell V2 a tre pannelli con console in basso.</p>
+</div>
+
+<script>
+"use strict";
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const runs = [
+  { id: "run_7f3a", name: "Execution integrity", state: "Needs attention", statusClass: "amber", task: "T-03", budget: 28, writer: "0 / 1", quarantine: "clean",
+    agents: [
+      { id: "P", role: "Planner", state: "Plan authorized", model: "deepseek-v4.1-flash" },
+      { id: "D", role: "Developer", state: "Stopped · candidate retained", model: "deepseek-v4.1-flash" },
+      { id: "R", role: "Reviewer", state: "Waiting for verification", model: "deepseek-v4.1-flash" }
+    ] },
+  { id: "run_51e0", name: "Offline fixture validation", state: "Execution completed", statusClass: "green", task: "T-01", budget: null, writer: "0 / 1", quarantine: "clean",
+    agents: [{ id: "D", role: "Developer", state: "Stopped", model: "fixture" }] }
+];
+const tasks = [
+  { id: "T-04", title: "Add API handler", lane: "Ready", agent: "D", cls: "", state: "pending" },
+  { id: "T-03", title: "Journal identity check", lane: "Verifying", agent: "D", cls: "rev", state: "acceptance pending" },
+  { id: "T-01", title: "Pin image digest", lane: "Approved", agent: "D", cls: "done", state: "approved" },
+  { id: "T-02", title: "Harden config validation", lane: "Verifying", agent: "R", cls: "rev", state: "review" }
+];
+const events = [
+  { t: "10:00:02", actor: "Owner", kind: "owner", title: "Plan authorized", body: "Plan v3 authorized. Scope and acceptance criteria frozen.", prov: "Owner decision" },
+  { t: "10:00:04", actor: "Planner", kind: "agent", title: "Task brief", body: "Implement the journal identity check inside internal/storage.", prov: "Agent claim" },
+  { t: "10:00:07", actor: "Controller", kind: "controller", title: "Admission granted", body: "Checkpoint verified. One isolated writer authorized.", prov: "Controller transition" },
+  { t: "10:01:32", actor: "Developer", kind: "agent", title: "Candidate ready", body: "Added journal identity validation and regression tests.", prov: "Agent claim", tool: "internal/storage/domain.go · candidate a77b…4a0" },
+  { t: "10:01:34", actor: "Controller", kind: "runtime", title: "Worker terminated", body: "Candidate and output retained; runtime termination observed.", prov: "Observed · runtime" },
+  { t: "10:01:48", actor: "Reviewer", kind: "agent", title: "Finding submitted", body: "Check replacement of the journal at the same path.", prov: "Agent claim · advisory" },
+  { t: "10:01:49", actor: "Controller", kind: "controller", title: "Verification pending", body: "Task is verifying. Acceptance has not been granted.", prov: "Controller transition" }
+];
+const diff = [
+  { kind: "hunk", ln: "", tx: "@@ internal/storage/domain.go · candidate a77b…4a0 @@" },
+  { kind: "", ln: "41", tx: " func (db *DB) BindDomain(ctx context.Context, path string) error {" },
+  { kind: "add", ln: "42", tx: "+    if err := verifyJournalIdentity(path); err != nil {" },
+  { kind: "add", ln: "43", tx: "+        return fmt.Errorf(\"journal identity: %w\", err)" },
+  { kind: "add", ln: "44", tx: "+    }" },
+  { kind: "", ln: "45", tx: "     if err := db.persistAuthority(ctx, path); err != nil {" },
+  { kind: "del", ln: "46", tx: "-        return err" },
+  { kind: "add", ln: "46", tx: "+        return fmt.Errorf(\"persist authority: %w\", err)" }
+];
+const evidence = [
+  { k: "Checkpoint", v: "refs/vibe/checkpoints/run_7f3a/...", h: "8c41…9ad2" },
+  { k: "Candidate", v: "internal/storage/domain.go", h: "a77b…4a0" },
+  { k: "Settlement", v: "completed", h: "0246…1c26" },
+  { k: "Manifest", v: "preservation verified", h: "sha256 · canonical" }
+];
+const timeline = events.map((e) => ({ ...e }));
+const tabs = ["Activity", "Tasks", "Changes", "Evidence", "Timeline"];
+let run = runs[0], tab = "Activity", agent = null, task = null, historical = null;
+
+const $ = (id) => document.getElementById(id);
+
+function renderTree() {
+  const q = $("search").value.toLowerCase();
+  const match = (s) => s.toLowerCase().includes(q);
+  $("tree").innerHTML = runs.filter((r) => match(r.name + " " + r.id + " " + r.agents.map((a) => a.role + " " + a.model).join(" "))).map((r) =>
+    '<button class="nav node indent' + (r === run && !agent ? " sel" : "") + '" role="treeitem" aria-selected="' + (r === run && !agent) + '" data-run="' + esc(r.id) + '">' +
+      '<span class="dot ' + (r.statusClass === "green" ? "green" : "amber") + '"></span>' +
+      '<span class="nm">' + esc(r.name) + '<small>' + esc(r.state) + " · " + esc(r.id) + "</small></span>" +
+    "</button>" +
+    r.agents.map((a) =>
+      '<button class="nav node indent2' + (r === run && agent === a.role ? " sel" : "") + '" role="treeitem" aria-selected="' + (r === run && agent === a.role) + '" data-run="' + esc(r.id) + '" data-agent="' + esc(a.role) + '">' +
+        '<span class="agent-ico ' + (a.id === "D" ? "y" : a.id === "R" ? "r" : "x") + '">' + esc(a.id) + "</span>" +
+        '<span class="nm">' + esc(a.role) + "<small>" + esc(a.state) + "</small></span>" +
+      "</button>"
+    ).join("")
+  ).join("");
+}
+
+function renderTabs() {
+  $("tabs").innerHTML = tabs.map((t) =>
+    '<button class="tab' + (tab === t ? " on" : "") + '" role="tab" aria-selected="' + (tab === t) + '" tabindex="' + (tab === t ? "0" : "-1") + '" data-tab="' + esc(t) + '">' + esc(t) + "</button>"
+  ).join("");
+}
+
+function renderActivity() {
+  const shown = agent ? events.filter((e) => e.actor === agent) : events;
+  const banner = run === runs[0]
+    ? '<div class="banner"><b>Verification pending</b><div class="muted">Candidate retained. No approval has been recorded. Agent claims are not evidence.</div></div>'
+    : "";
+  const legend = '<div class="legend"><span><i class="dot amber"></i>Agent claim</span><span><i class="dot blue"></i>Observed · runtime</span><span><i class="dot" style="background:#8a939b"></i>Controller transition</span><span><i class="dot green"></i>Owner decision</span></div>';
+  return banner + legend + shown.map((e) =>
+    '<article class="event"><span class="avatar ' + e.kind + '">' + esc(e.actor[0]) + "</span>" +
+      '<div class="ev-body"><div class="ev-top"><b>' + esc(e.actor) + "</b><time>" + esc(e.t) + '</time><span class="prov ' + e.kind + '">' + esc(e.prov) + "</span></div>" +
+      '<p><span class="title">' + esc(e.title) + "</span><br>" + esc(e.body) + "</p>" +
+      (e.tool ? '<div class="tool">' + esc(e.tool) + "</div>" : "") +
+      "</div></article>"
+  ).join("") || '<p class="muted">Nessun evento per questo agente.</p>';
+}
+
+function renderTasks() {
+  const lanes = ["Ready", "Verifying", "Approved"];
+  return '<h2>Task board · read-only</h2><p class="ins-note">Kanban di sola lettura: click seleziona il task nell\'inspector; nessun drag modifica lo stato.</p>' +
+    '<div class="board">' + lanes.map((lane) => {
+      const items = tasks.filter((t) => t.lane === lane);
+      return '<div class="lane"><h3>' + esc(lane) + " <span>" + items.length + "</span></h3>" +
+        items.map((t) => '<button class="task ' + t.cls + (task === t.id ? " sel" : "") + '" data-task="' + esc(t.id) + '">' +
+          "<small>" + esc(t.id) + " · " + esc(t.state) + "</small>" +
+          '<div class="tt">' + esc(t.title) + "</div>" +
+          '<div class="meta"><span class="agent-ico ' + (t.agent === "D" ? "y" : t.agent === "R" ? "r" : "x") + '">' + esc(t.agent) + "</span>" + esc(t.id) + "</div>" +
+        "</button>").join("") + "</div>";
+    }).join("") + "</div>";
+}
+
+function renderChanges() {
+  return '<h2>Changes · candidate</h2><p class="ins-note">Diff del candidato Git, sola lettura. Nessun file fuori dagli expected_files.</p>' +
+    '<div class="diff"><div class="diff-head"><span class="mono">candidate a77b…4a0</span><span class="muted">internal/storage/domain.go</span><span class="sp"></span><span class="status green">verified import</span></div>' +
+    '<div class="diff-body">' + diff.map((d) => '<div class="dline ' + d.kind + '"><span class="ln">' + esc(d.ln) + '</span><span class="tx">' + esc(d.tx) + "</span></div>").join("") + "</div></div>";
+}
+
+function renderEvidence() {
+  return '<h2>Evidence · autorevole</h2><p class="ins-note">Prove prodotte dal controller: checkpoint, candidato, ricevuta di settlement, manifest. I campi assenti sono “non disponibile”, mai inventati.</p>' +
+    '<div class="ev-grid">' + evidence.map((e) => '<div class="ev-card"><div class="k">' + esc(e.k) + '</div><div class="v">' + esc(e.v) + '</div><div class="h">' + esc(e.h) + "</div></div>").join("") +
+    '<div class="ev-card"><div class="k">Verification</div><div class="v">pending</div><div class="na">accettazione non registrata</div></div>' +
+    "</div>";
+}
+
+function renderTimeline() {
+  return '<h2>Timeline</h2><p class="ins-note">Cronologia degli eventi. “Ispeziona” apre il dettaglio in sola lettura e attiva la vista storica; nessuna riesecuzione.</p><ul class="tl">' +
+    timeline.map((e, i) => '<li><span class="t">' + esc(e.t) + '</span><span class="mk ' + e.kind + '"></span><div class="c"><b>' + esc(e.title) + '</b><p>' + esc(e.actor) + " · " + esc(e.prov) + '</p></div><button class="btn" data-history="' + i + '">Ispeziona</button></li>').join("") +
+    "</ul>";
+}
+
+function renderView() {
+  if (tab === "Activity") return renderActivity();
+  if (tab === "Tasks") return renderTasks();
+  if (tab === "Changes") return renderChanges();
+  if (tab === "Evidence") return renderEvidence();
+  return renderTimeline();
+}
+
+function renderInspector() {
+  const t = tasks.find((x) => x.id === task) || null;
+  const a = agent ? run.agents.find((x) => x.role === agent) : null;
+  const budget = run.budget === null ? '<b class="na">non disponibile</b>' : "<b>" + run.budget + "%</b>";
+  const sections = [
+    '<div class="ins-sec"><h3>Run</h3>' +
+      '<div class="kv"><span>Status</span><b>' + esc(run.state) + "</b></div>" +
+      '<div class="kv"><span>Writer</span><b>' + esc(run.writer) + "</b></div>" +
+      '<div class="kv"><span>Quarantine</span><b style="color:var(--green)">' + esc(run.quarantine) + "</b></div>" +
+      '<div class="kv"><span>Budget</span>' + budget + "</div>" +
+      '<p class="ins-note">Writer, quarantine e budget devono venire dal journal/gateway; i valori mancanti restano non disponibili.</p>' +
+    "</div>"
+  ];
+  if (t) {
+    sections.push('<div class="ins-sec"><h3>Task ' + esc(t.id) + '</h3>' +
+      '<div class="kv"><span>Title</span><b>' + esc(t.title) + "</b></div>" +
+      '<div class="kv"><span>Lane</span><b>' + esc(t.lane) + "</b></div>" +
+      '<div class="kv"><span>Agent</span><b>' + esc(t.agent) + "</b></div>" +
+      '<div class="kv"><span>Acceptance</span><b class="' + (t.lane === "Approved" ? "" : "na") + '">' + esc(t.state) + "</b></div>" +
+      '<button class="ins-link" data-tab="Evidence">Apri Evidence</button>' +
+    "</div>");
+  }
+  if (a) {
+    sections.push('<div class="ins-sec"><h3>Agent ' + esc(a.role) + '</h3>' +
+      '<div class="kv"><span>Model</span><b class="mono">' + esc(a.model) + "</b></div>" +
+      '<div class="kv"><span>State</span><b>' + esc(a.state) + "</b></div>" +
+      '<div class="kv"><span>Authority</span><b class="na">advisory</b></div>' +
+      '<p class="ins-note">Le dichiarazioni dell\'agente non sono evidenze né approvazioni.</p>' +
+    "</div>");
+  }
+  sections.push('<div class="ins-sec"><h3>Evidence</h3>' +
+    '<div class="kv"><span>Checkpoint</span><b class="mono">8c41…9ad2</b></div>' +
+    '<div class="kv"><span>Candidate</span><b class="mono">a77b…4a0</b></div>' +
+    '<div class="kv"><span>Incidents</span><b>nessuno</b></div>' +
+    '<button class="ins-link" data-tab="Evidence">Dettaglio prove</button></div>');
+  $("inspect").innerHTML = sections.join("");
+}
+
+function render() {
+  renderTree();
+  $("crumb").textContent = "vibe-orchestrator-go / " + run.id + (agent ? " / " + agent : "") + (task ? " / " + task : "");
+  $("title").textContent = agent || run.name;
+  $("subtitle").innerHTML = '<span class="status ' + run.statusClass + '"><span class="dot ' + (run.statusClass === "green" ? "green" : "amber") + '"></span>' + esc(run.state) + "</span>" +
+    '<span class="muted">· ' + esc(run.task) + " · " + (run === runs[0] ? "execution retained, acceptance pending" : "offline execution only") + "</span>";
+  renderTabs();
+  $("replayBar").classList.toggle("hidden", historical === null);
+  $("histFoot").classList.toggle("hidden", historical === null);
+  $("view").innerHTML = renderView();
+  renderInspector();
+  $("writerFoot").textContent = run.writer;
+  $("quarFoot").textContent = run.quarantine;
+  $("budgetFoot").textContent = run.budget === null ? "n/d" : run.budget + "%";
+}
+
+function openModal(title, html) {
+  $("modalTitle").textContent = title;
+  $("modalText").innerHTML = html;
+  $("overlay").classList.remove("hidden");
+  $("closeModal").focus();
+}
+function closeModal() { $("overlay").classList.add("hidden"); }
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.run) {
+    run = runs.find((r) => r.id === b.dataset.run);
+    agent = b.dataset.agent || null;
+    task = null; historical = null; tab = "Activity"; render();
+    $("rail").classList.remove("open");
+  } else if (b.dataset.tab) {
+    tab = b.dataset.tab; historical = null; render();
+  } else if (b.dataset.task) {
+    task = b.dataset.task; render();
+  } else if (b.dataset.history !== undefined) {
+    const ev = timeline[Number(b.dataset.history)];
+    historical = Number(b.dataset.history);
+    render();
+    openModal(ev.t + " · " + ev.title, '<pre>' + esc(ev.actor + " · " + ev.prov + "\n\n" + ev.body) + "</pre>");
+  } else if (b.dataset.page) {
+    agent = null; historical = null;
+    if (b.dataset.page === "Attention") { run = runs[0]; tab = "Activity"; render(); }
+    else { render(); $("title").textContent = "Workspace overview"; $("view").innerHTML = '<h2>Runs</h2>' + runs.map((r) => '<div class="kv"><span>' + esc(r.name) + '</span><b>' + esc(r.state) + '</b></div>').join(""); }
+  } else if (b.id === "closeModal") { closeModal(); }
+  else if (b.id === "liveReturn") { historical = null; render(); }
+  else if (b.id === "consoleToggle") {
+    const hidden = $("logs").classList.toggle("hidden");
+    $("consoleToggle").textContent = (hidden ? "›" : "⌄") + " Runtime console";
+    $("consoleToggle").setAttribute("aria-expanded", String(!hidden));
+  } else if (b.id === "railToggle") { $("rail").classList.toggle("open"); }
+  else if (b.id === "insToggle") { $("inspect").classList.toggle("open"); }
+  else if (b.id === "notesToggle") { $("notes").classList.remove("hidden"); }
+  else if (b.id === "notesClose") { $("notes").classList.add("hidden"); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (!$("overlay").classList.contains("hidden")) closeModal();
+    else if (!$("notes").classList.contains("hidden")) $("notes").classList.add("hidden");
+    else { $("rail").classList.remove("open"); $("inspect").classList.remove("open"); }
+  }
+});
+$("search").addEventListener("input", renderTree);
+$("tabs").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+  e.preventDefault();
+  const i = tabs.indexOf(tab);
+  const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : e.key === "ArrowRight" ? (i + 1) % tabs.length : (i - 1 + tabs.length) % tabs.length;
+  tab = tabs[next]; render(); $("tabs").querySelector('[data-tab="' + tab + '"]').focus();
+});
+document.querySelectorAll(".split").forEach((el) => {
+  el.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add("dragging");
+    const move = (m) => {
+      const r = $("layout").getBoundingClientRect();
+      if (el.dataset.side === "left") $("layout").style.setProperty("--left", Math.max(180, Math.min(420, m.clientX - r.left)) + "px");
+      else $("layout").style.setProperty("--right", Math.max(220, Math.min(460, r.right - m.clientX)) + "px");
+    };
+    const up = () => { el.classList.remove("dragging"); el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up); };
+    el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+  });
+});
+const consoleLogs = [
+  ["10:00:07", "controller", "admission.granted intent=…7f3a writer=1"],
+  ["10:01:32", "agent", "tool: edit internal/storage/domain.go"],
+  ["10:01:34", "runtime", "worker.terminated exit=0 container=observed"],
+  ["10:01:49", "controller", "task.verifying acceptance=pending"]
+];
+$("logs").innerHTML = consoleLogs.map(([t, x, m]) => '<div class="row"><span class="lt">' + t + '</span><span class="lx">' + x + '</span><span class="lm">' + esc(m) + "</span></div>").join("");
+render();
+</script>
+</body>
+</html>
