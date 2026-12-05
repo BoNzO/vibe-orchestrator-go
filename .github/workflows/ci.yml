@@ -48,7 +48,12 @@ jobs:
         shell: pwsh
       - run: go build ./...
       - run: go vet ./...
-      - run: go test -count=1 ./...
+      # The full behavioural gate runs in the check job with the pinned Unix
+      # toolchain. Windows verifies compilation of every test package and the
+      # Windows file-identity/locking boundary; the rest of the suite assumes
+      # POSIX permissions or executable shell fixtures (ADR 0028).
+      - run: go test -run '^$' ./...
+      - run: go test -count=1 -run '^(TestWindowsJournalIdentityBindsFile|TestWindowsContinuityIdentityAndLock)$' ./internal/runtimeauthority ./internal/cli
 
   gitleaks:
     runs-on: ubuntu-latest

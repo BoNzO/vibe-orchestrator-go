@@ -10,7 +10,7 @@
 # evidence never enter the VM. Evidence is hashes/status only.
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 action=${1:?usage: run-live-fixture.sh prepare|build|verify|run|evidence|negative|cleanup}
 fixture=${VIBE_PHASEB_ROOT:?set VIBE_PHASEB_ROOT to a new private directory}
 config_input=${VIBE_PHASEB_CONFIG_INPUT:-$fixture/phaseb.json}
