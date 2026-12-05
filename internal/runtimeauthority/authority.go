@@ -18,7 +18,6 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -195,11 +194,7 @@ func journalIdentity(path string) (uint64, uint64, error) {
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return 0, 0, fmt.Errorf("runtimeauthority: journal is not a regular file")
 	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, 0, fmt.Errorf("runtimeauthority: journal identity unavailable")
-	}
-	return uint64(st.Dev), st.Ino, nil
+	return journalFileIdentity(path, info)
 }
 
 func (s *Store) lock() (*os.File, error) {

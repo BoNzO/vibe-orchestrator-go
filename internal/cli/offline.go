@@ -19,7 +19,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/gateway"
@@ -501,8 +500,7 @@ func privateCredentialMode(info os.FileInfo) error {
 	if info.Size() < 1 || info.Size() > 4096 {
 		return errors.New("credential must be 1..4096 bytes")
 	}
-	owner, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || int(owner.Uid) != os.Getuid() {
+	if !credentialOwnedByCurrentUser(info) {
 		return errors.New("credential must be owned by the current account")
 	}
 	return nil

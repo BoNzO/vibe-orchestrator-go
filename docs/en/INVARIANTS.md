@@ -94,6 +94,8 @@ renegotiated explicitly (ADR) before the code changes.
 | I74 | isolation | Restoring owner-protected checks preserves owner execute permission while denying group and other access, so trusted executable checks can run from the isolated snapshot. | `verification/runner.go` | `TestRestoreProtectedExecutableCheck` |
 | I75 | isolation | The disposable verification transport first confirms an exact copy of the trusted inputs, then grants the rootless container only the read and existing execute access it needs; mutation after execution remains quarantined. | `verification/transport.go` | `TestTransportVerifierUsesMappedSnapshot` |
 | I76 | isolation | Verification accepts Podman's inspected image identity with or without the `sha256:` prefix only when the digest exactly matches the pinned image; all other container policy checks remain mandatory. | `verification/podman_runtime.go` | `TestPodmanRuntimeExecutesInsidePinnedContainer` |
+| I77 | authz | The host authority binds the journal to the operating system's file identity: device and inode on Unix, volume and file ID on Windows; a file changed between inspection and opening is refused. | `runtimeauthority/journal_identity_unix.go`, `runtimeauthority/journal_identity_windows.go` | `TestWindowsJournalIdentityBindsFile` |
+| I78 | authz | Continuity uses an OS-specific file lock and journal identity; Windows credential files fail closed until ACL ownership can be checked rather than treating POSIX mode as ownership. | `cli/os_identity_unix.go`, `cli/os_identity_windows.go` | `TestWindowsContinuityIdentityAndLock` |
 
 ## How to use this list
 

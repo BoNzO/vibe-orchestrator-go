@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
@@ -78,7 +77,7 @@ func acquireContinuityLock(domainRoot string) (*continuityLock, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := continuityLockFile(f); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
@@ -86,7 +85,7 @@ func acquireContinuityLock(domainRoot string) (*continuityLock, error) {
 }
 
 func (l *continuityLock) release() error {
-	ferr := syscall.Flock(int(l.f.Fd()), syscall.LOCK_UN)
+	ferr := continuityUnlockFile(l.f)
 	cerr := l.f.Close()
 	return errors.Join(ferr, cerr)
 }
@@ -99,11 +98,7 @@ func identityOf(path string) (uint64, uint64, error) {
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return 0, 0, errors.New("offline: journal is not a regular file")
 	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, 0, errors.New("offline: journal identity unavailable")
-	}
-	return uint64(st.Dev), st.Ino, nil
+	return continuityFileIdentity(path, info)
 }
 
 func loadContinuity(path string) (continuityRegistry, error) {

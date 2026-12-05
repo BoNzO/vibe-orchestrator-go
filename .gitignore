@@ -36,6 +36,8 @@ Thumbs.db
 *.db-wal
 *.db-shm
 .vibe-execution-domain/
+.vibe-execution-continuity.json
+.vibe-execution-continuity.lock
 /.vibe-m2-*/
 /vibe-phaseb
 /vibe-phaseb-init
