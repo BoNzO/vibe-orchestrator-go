@@ -96,7 +96,9 @@ if [ "$FAST" -eq 1 ]; then FLAGS="-count=1"; else FLAGS="-race -count=1"; fi
 if go test $FLAGS -timeout=30m -coverpkg=./... -coverprofile="$COVER" ./... >"$LOGDIR/test.log" 2>&1; then
   ok "tests"; tail -4 "$LOGDIR/test.log"
 else
-  ko "tests"; tail -30 "$LOGDIR/test.log"
+  ko "tests"
+  grep -n -A 8 -B 2 -E '^--- FAIL:|^FAIL[[:space:]]|panic:|^fatal error:' "$LOGDIR/test.log" | head -150 || true
+  tail -30 "$LOGDIR/test.log"
 fi
 
 # Coverage ratchet: new production code must ship with tests, and no
