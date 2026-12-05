@@ -56,6 +56,7 @@ Un task è fatto quando valgono tutte queste condizioni:
 - Valida l'intero comando di un gate obbligatorio, inclusi gli argomenti; rifiuta le opzioni che disattivano controlli richiesti.
 - Quando CLI e HTTP espongono la stessa operazione, condividi il relativo controllo di sicurezza e testa il contratto dati usato dal browser, inclusi campi JSON, tipi di eventi SSE e cursori.
 - Quando simuli un provider di modello per una CLI reale, separa le chiamate ausiliarie (senza tool offerti, es. il titolo di sessione) dai turni dell’agente e rispondi sempre nella forma di stream richiesta dalla CLI; altrimenti l’harness misura il mock, non la CLI.
+- Nelle fixture live, fissa l'identità della VM prima di creare l'authority e verifica i permessi dei file e gli ID rispetto all'output reale del runtime.
 
 ## Riferimenti
 

@@ -57,6 +57,7 @@ A task is done when all of the following hold:
 - Validate the entire command for a mandatory gate, including its arguments; reject flags that disable required checks.
 - When CLI and HTTP expose the same operation, share its safety guard and test the data contract consumed by the browser, including JSON fields, SSE event types and cursors.
 - When mocking a model provider for a real CLI, separate auxiliary calls (no tools offered, e.g. the session title) from agent turns, and always answer in the stream shape the CLI requires; otherwise the harness measures the mock, not the CLI.
+- In live fixtures, fix the VM identity before creating authority, and verify file permissions and runtime IDs against the real runtime output.
 
 ## Reference
 
