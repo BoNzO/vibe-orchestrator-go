@@ -2,7 +2,7 @@
 
 **Accettazione tecnica M1:** 2026-11-28, approvata dall'Architect nel perimetro offline personal-first verificato. È l'accettazione della milestone, non della release hardened v1 né del prodotto. Il [report finale M1](../../../M1-FINAL-REPORT.md) contiene la matrice requisito/test/evidenza e l'output completo dell'ultimo `make check`: **GATE GREEN, coverage 80,8%, floor 79%**.
 
-Le decisioni D1–D52 e gli ADR 0020–0026 restano vincolanti. [HARDENING-SPEC](../../en/grill/HARDENING-SPEC.md) e [RELEASE-ACCEPTANCE](../../en/grill/RELEASE-ACCEPTANCE.md) restano obiettivi normativi invariati.
+Le decisioni D1–D65 sono registrate come obiettivi di disegno; la revisione 1.2 non estende l'accettazione tecnica M1. Gli ADR esistenti 0020–0028 restano intatti; i nuovi ADR di hardening 0029–0036 descrivono modifiche future. [HARDENING-SPEC](../../en/grill/HARDENING-SPEC.md) e [RELEASE-ACCEPTANCE](../../en/grill/RELEASE-ACCEPTANCE.md) sono stati aggiornati con i requisiti H08–H20. La [verifica di compatibilità](../../en/grill/V1.2-INTEGRATION.md) elenca le possibili modifiche incompatibili.
 
 | Requisito | Stato attuale | Evidenza M1 accettata | Lavoro residuo |
 |---|---|---|---|
@@ -15,3 +15,7 @@ Le decisioni D1–D52 e gli ADR 0020–0026 restano vincolanti. [HARDENING-SPEC]
 | H07 — policy di release | Pendente fino a M5 | Gate e test della milestone M1 accettati | Benchmark e criteri di accettazione indipendenti restano obbligatori |
 
 **Limiti conservati:** nessun fencing remoto verificato; nessuna adozione automatica di journal legacy non registrati; l'autorità locale copre controller cooperanti dello stesso account OS; nessuna garanzia contro il rollback simultaneo di tutte le risorse attendibili. L'incertezza remota resta in quarantena indefinitamente senza fencing verificato secondo ADR 0026 ed è un blocker di release dove la recovery è obbligatoria. M2–M5 non sono implementate né validate da questa accettazione M1. Nessun criterio di release è stato modificato.
+
+## Stato degli obiettivi aggiunti nella revisione 1.2
+
+H08–H20 (D53–D65) sono concordati come obiettivi di disegno. Questa integrazione documentale non ne attesta l'implementazione né la verifica indipendente. Le evidenze M1 sopra riportate restano valide nel loro perimetro; il benchmark diagnostico B non cambia le soglie originali A/C.

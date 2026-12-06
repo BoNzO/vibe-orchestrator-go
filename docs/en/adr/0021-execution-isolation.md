@@ -16,3 +16,6 @@ ADR 0003, 0011, 0018 in affected clauses. Historical contracts remain recorded; 
 
 ## Traceability
 D3, D9, D19, D29, D32–34, D40, D42, D48–50. See ../grill/HARDENING-SPEC.md and ../grill/CONTRACT-CONFLICTS.md.
+
+## v1.2 refinement
+D62/D64 add effective snapshot and capability checks (ADR 0034).

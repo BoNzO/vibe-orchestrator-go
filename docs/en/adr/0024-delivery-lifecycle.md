@@ -16,3 +16,6 @@ ADR 0019 and integration-related PRD clauses. Historical contracts remain record
 
 ## Traceability
 D24–25, D30, D38. See ../grill/HARDENING-SPEC.md and ../grill/CONTRACT-CONFLICTS.md.
+
+## v1.2 refinement
+D59–D62 require typed provenance, operation, accounting and config references in receipts (ADRs 0032–0034).

@@ -1,6 +1,6 @@
 # Hardened v1 release acceptance
 
-Status: not evaluated. All checkboxes are intentionally open. The original PRD §14, RELEASE.md, `make check`, live OpenCode contract and coverage ratchet remain applicable where not superseded. No tests were run during this documentation task.
+Status: hardened v1 release not evaluated. All release checkboxes remain open; the narrower accepted M1 evidence is recorded in [STATUS.md](STATUS.md). The original PRD §14, RELEASE.md, `make check`, live OpenCode contract and coverage ratchet remain applicable where not superseded. Documentation checks validate this merge, not the new runtime requirements.
 
 ## Technical release blockers (D46)
 - [ ] Concurrent execution: two engines targeting identical, aliased or overlapping workspaces cannot both write; isolated worktrees safe; orphan processes cannot outlive ownership.
@@ -13,8 +13,30 @@ Status: not evaluated. All checkboxes are intentionally open. The original PRD �
 - [ ] Artifact deletion: active or orphan execution refused; only retained undelivered changes protected by explicit destructive confirmation; original workspace and audit intact.
 - [ ] Existing regression, race, coverage floor (79% or raised baseline), zero uncovered production functions, lint, docs, security, live CLI and packaging checks pass; unsupported execution environments fail closed.
 
-## Empirical benchmark (D13,D22,D52)
-Five distinct real PRDs, three repetitions per PRD (15 Vibe runs plus 15 matched direct OpenCode runs). Owner establishes independent acceptance criteria before execution. Same baseline source, requirements, models and evaluation criteria for each pair; record tooling/version/environment differences. Record every run including failed/aborted runs. Owner assesses acceptance using protected tests and manual inspection where needed. Do not use architect self-assessment as ground truth.
+## Additional acceptance tests (D53–D57)
+These are proposed concrete test cases for approved decisions, not existing test names or new numerical benchmark thresholds.
+
+- [ ] D53: same material inputs generate same role manifest identity/order; role differences match policy; authorized discovery expands only requested sources; mandatory context survives truncation or execution blocks; changed source/policy/version changes identity; trace distinguishes supplied from observed-read sources; repo text cannot change trusted rules.
+- [ ] D54: derive contract from approved PlanTask without parallel state; reject missing/mismatched version or altered criteria; reject agent attempts to edit contract or claim completion without actual required evidence; preserve mandatory gate, scope, requirement coverage and typed supervisor approval; material changes go through owner authorization.
+- [ ] D55: M0 capability inventory reviewed; mediated actions reject unknown operation, invalid arguments, forbidden paths and role violations before effect; bounded timeout and audit outcome; unmediated operations denied by outer enforcement where required; missing isolation fails closed; no secret exposure or permission expansion from model output.
+- [ ] D56: repeated implementation symptom under equivalent conditions cannot launch unchanged strategy automatically; different exit codes or source hashes alone do not prove novelty; same exit code alone does not establish recurrence; recorded strategy and rationale required; transient infrastructure retries remain bounded with backoff and accounting; integrity failure stops; no unauthorized budget increase or silent budget reduction. Fingerprint collisions/ambiguous classification tested.
+- [ ] D57: recurring failure produces traceable owner-reviewed proposal with affected invariant and regression case; unapproved change cannot alter trusted policy; approved fix has failing-before/passing-after evidence and full regression; status remains proposed/agreed/implemented/verified distinct. No autonomous harness edits.
+- [ ] Receipt is a concise projection of recorded source/evidence/outcomes, not agent claims; unknown/unobserved data explicitly identified; review prompts request concrete disconfirming scenarios without inventing findings.
+
+## Additional acceptance tests (D58–D65)
+All pending; concrete proposed test cases, not test names already implemented.
+
+- [ ] D58: owner-approved immutable invariants; independent verifier context and protected hidden tests; concurrency/property/fault injection suite; all preregistered applicable critical canary mutants detected on disposable copies or INCONCLUSIVE; record manual-only defects, regressions and repeat affected checks. Example mutants: missing lock, missing budget guard, stale evidence, bypassed gate, early ownership release, omitted Git/SQLite reconciliation, accepted claim, unguarded sole-copy deletion. Exact set approved before tests.
+- [ ] D59: claims cannot pass deterministic blockers; verified results carry check/version/digest and applicable manifest; model verdict issuance distinguished from content truth; human waiver/acceptance recorded separately; legacy/untyped, stale, skipped or errored evidence rejected for mandatory checks.
+- [ ] D60: simultaneous same logical invocation/digest creates one local claim/dispatch in controlled non-ambiguous test; duplicate in progress and terminal returns recorded status; mismatched digest rejected; crash before/after dispatch, uncertain external outcome and fenced stale worker cannot blindly redispatch; authorized new attempt has new identity; no external exactly-once assertion.
+- [ ] D61: concurrent reservations cannot overspend deterministic test units; reserve and claim atomic before dispatch; duplicate reconciliation cannot double release/charge; uncertain usage retained conservatively, store unavailable fails closed; owner increases audited; recovery allocation available; estimates/unknowns explicitly labeled.
+- [ ] D62: same effective config canonical digest; global edits do not silently change active run; material authorized changes produce new identity and invalidate affected evidence; revoked security policy blocks despite pin; raw secret sentinel absent from snapshot/receipt; verify precedence.
+- [ ] D63: repeated normalized failure without observed progress stops automatic repair; partial measurable improvement can justify bounded changed strategy; identical exit code alone insufficient; changed hash alone insufficient; delta feedback bounded and sanitized; ambiguous contract escalates, transient retry bounded, integrity failure stops; no reset of budget/deadline.
+- [ ] D64: registry versioned and records capability provenance; unknown/unsupported required capability denied, optional unavailable reported; material changes require re-probe; declared support alone does not establish sandbox enforcement.
+- [ ] D65: matched competent B baseline documented, isolated evaluator and arm contexts, hidden-test protection and preregistered protocol; report all A/B/C results and controlled ablations with limitations, no invented thresholds. Original A/C release criteria unchanged.
+
+## Empirical benchmark (D13,D22,D52,D65)
+Five distinct real PRDs, three repetitions per PRD (15 Vibe runs plus 15 matched direct OpenCode runs). Owner establishes independent acceptance criteria before execution. Same baseline source, requirements, models and evaluation criteria for each pair; record tooling/version/environment differences. Record every run including failed/aborted runs. Owner assesses acceptance using protected tests and manual inspection where needed. Add a matched OpenCode-with-competent-guardrails B arm for diagnosis: 15 proposed B runs, 45 A/B/C runs total, with no B-vs-C numerical release threshold. Keep the original A/C thresholds unchanged. Preregister and isolate arms, evaluator, hidden tests, budgets and exclusions; report all runs and measurement provenance. Do not use architect self-assessment as ground truth.
 
 | Metric | Agreed threshold | Result |
 |---|---|---|
@@ -27,6 +49,10 @@ Five distinct real PRDs, three repetitions per PRD (15 Vibe runs plus 15 matched
 
 ### Proposed measurement operationalization — confirm before collecting results
 Functional acceptance: fulfilled independent criteria / all required criteria, including failed runs; also report whole-project acceptance separately. Waived criteria are not fulfilled. Recovery: cases reaching specified safe recovery outcome / injected cases; report blocked cases separately and count a block as success only when predefined as expected. Critical false approval: approval that independent assessment finds critically wrong. Count unplanned owner interventions consistently, excluding initial plan and final acceptance but reporting those separately. Time saved: 1 − aggregate elapsed Vibe time / aggregate elapsed baseline time, same start/end policy and failure time included; record active owner time separately. Cost per accepted requirement: total measured provider cost (including failures) / accepted requirements; report other costs separately. Zero denominator or unknown costs means metric not demonstrably passed. These operational definitions are proposed refinements, not additional owner-settled decisions. Freeze exact denominators, failure rules, severity rubric, corpus, recovery cases and run order before the experiment. Store raw observations, paired run IDs, evidence hashes and owner verdicts. Zero observed false approvals does not prove absence of future false approvals.
+
+## Diagnostic ablations (D65)
+
+Compare selective context vs full authorized context, failure-aware vs ordinary bounded retry, optional Reviewer R on/off, replanning on/off and full governance vs competent scripts. Use separately isolated benchmark environments; never disable required production isolation, hard ceilings or protected final acceptance. Preregister comparable budgets, sample size, model/settings, evaluation and run order. Report raw observations including failures, uncertainty and confounders. Do not equate aggregate gain with individual feature effect. Separate evaluator/harness errors from product failures with explicit inclusion/exclusion rules. No new numeric thresholds approved.
 
 ## Sign-off
 - [ ] Feasibility and M1–M5 evidence reviewed.

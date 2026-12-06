@@ -16,3 +16,6 @@ ADR 0008, 0014 and freeze/release clauses. Historical contracts remain recorded;
 
 ## Traceability
 D1, D5–6, D13, D22, D31, D39, D46–47, D50–52. See ../grill/HARDENING-SPEC.md and ../grill/CONTRACT-CONFLICTS.md.
+
+## v1.2 refinement
+D58 and D65 add oracle validation and diagnostic B/ablation arm; unchanged original thresholds (ADRs 0032,0036).

@@ -16,3 +16,6 @@ ADR 0003, 0004 in affected clauses. Historical contracts remain recorded; migrat
 
 ## Traceability
 D2, D10–11, D14, D17–18, D21, D26–28, D35, D43, D49. See ../grill/HARDENING-SPEC.md and ../grill/CONTRACT-CONFLICTS.md.
+
+## v1.2 refinement
+D58/D59 strengthen independent verification and evidence typing; D62 binds material configuration (ADRs 0032,0034).

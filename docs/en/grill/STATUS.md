@@ -2,7 +2,7 @@
 
 **M1 technical acceptance:** 2026-11-28, approved by the Architect for the verified personal-first offline scope. This is milestone acceptance, not hardened v1 release or product acceptance. The [M1 final report](../../../M1-FINAL-REPORT.md) contains the requirement/test/evidence matrix and full final `make check` output: **GATE GREEN, 80.8% coverage, 79% floor**.
 
-All D1–D52 decisions and ADR 0020–0026 remain binding. [HARDENING-SPEC](HARDENING-SPEC.md) and [RELEASE-ACCEPTANCE](RELEASE-ACCEPTANCE.md) remain unchanged normative targets.
+D1–D65 are recorded as agreed design decisions; this does not extend the M1 technical acceptance. Existing ADRs 0020–0028 remain intact; new hardening ADRs 0029–0036 describe future target changes. [HARDENING-SPEC](HARDENING-SPEC.md) and [RELEASE-ACCEPTANCE](RELEASE-ACCEPTANCE.md) now include the revision 1.2 targets, while preserving the original release thresholds.
 
 | Requirement | Current status | Accepted M1 evidence | Remaining work |
 |---|---|---|---|
@@ -15,3 +15,23 @@ All D1–D52 decisions and ADR 0020–0026 remain binding. [HARDENING-SPEC](HARD
 | H07 — release policy | Pending M5 | M1 gate and milestone tests accepted | Release benchmark and independent acceptance criteria remain mandatory |
 
 **Boundaries retained:** no verified remote fencing; no automatic adoption of unregistered legacy journals; local authority covers cooperating controllers under one OS account; no guarantee against simultaneous rollback of all trusted resources. Remote uncertainty remains quarantined indefinitely without verified fencing under ADR 0026 and is a release blocker wherever recovery is mandatory. M2–M5 are neither implemented nor validated by this M1 acceptance. No release criteria were changed.
+
+## Revision 1.2 target status (D53–D65)
+
+The imported overlay was written against the original baseline and assessed no implementation. The statuses below do not erase the accepted M1 evidence above. No H08–H20 requirement is claimed complete or independently verified by this documentation integration.
+
+| Requirement | Design agreed | Implementation | Independent verification |
+|---|---|---|---|
+| H08 | Yes, D53 | Not assessed against current implementation | Pending |
+| H09 | Yes, D54 | Not assessed against current implementation | Pending |
+| H10 | Yes, D55 | Not assessed against current implementation | Pending |
+| H11 | Yes, D56 | Not assessed against current implementation | Pending |
+| H12 | Yes, D57 | Not assessed against current implementation | Pending |
+| H13 | Yes, D58 | Not assessed against current implementation | Pending |
+| H14 | Yes, D59 | Not assessed against current implementation | Pending |
+| H15 | Yes, D60 | Not assessed against current implementation | Pending |
+| H16 | Yes, D61 | Not assessed against current implementation | Pending |
+| H17 | Yes, D62 | Not assessed against current implementation | Pending |
+| H18 | Yes, D63 | Not assessed against current implementation | Pending |
+| H19 | Yes, D64 | Not assessed against current implementation | Pending |
+| H20 | Yes, D65 | Not assessed against current implementation | Pending |

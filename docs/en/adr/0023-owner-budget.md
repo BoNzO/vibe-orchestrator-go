@@ -16,3 +16,6 @@ ADR 0016 in affected clauses. Historical contracts remain recorded; migrate test
 
 ## Traceability
 D5, D12, D20, D41, D45. See ../grill/HARDENING-SPEC.md and ../grill/CONTRACT-CONFLICTS.md.
+
+## v1.2 refinement
+D61 reservation/reconciliation and D63 no-progress stop refine budget policy (ADRs 0033,0035).

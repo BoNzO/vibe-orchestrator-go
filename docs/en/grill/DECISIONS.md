@@ -1,6 +1,6 @@
-# Design interview — settled decisions (all seven rounds)
+# Hardening design decisions — revision 1.2
 
-Owner-approved direction for v1 hardening; implementation and verification pending. Owner confirmed the interview complete on 2026-11-24. See HARDENING-SPEC.md and CONTRACT-CONFLICTS.md for explicit target-contract supersession; no implementation or verification is asserted.
+Owner-approved direction for v1 hardening: D01–D52 from the 2026-11-24 interview, plus D53–D65 from the supplied v1.2 design. These decisions are target contracts, not claims that the current implementation meets them. The accepted M1 scope and later progress are recorded in [STATUS.md](STATUS.md). See [HARDENING-SPEC.md](HARDENING-SPEC.md) and [CONTRACT-CONFLICTS.md](CONTRACT-CONFLICTS.md) for target-contract changes.
 
 1. Personal-first; reusable platform later.
 2. Task approval, run completion and product acceptance are distinct.
@@ -56,3 +56,18 @@ Owner-approved direction for v1 hardening; implementation and verification pendi
 50. Initial feasibility milestone required; reopen affected decisions if mandatory guarantees cannot be achieved.
 51. Version hardening specification, explicitly supersede conflicting contracts; distinguish agreed, implemented and verified.
 52. Withhold hardened release if benchmarks fail; investigate and simplify rather than retrospectively lowering thresholds.
+
+53. **D53** — Context Manifest: selective, deterministic, role-specific context with progressive disclosure.
+54. **D54** — Executable Task Contract: derive from existing plan; verifiable completion conditions not modifiable by agents.
+55. **D55** — Tool Policy Boundary: authorize operations independently of model, within Execution Boundary, conditional on feasibility.
+56. **D56** — Failure-Aware Retry: identify recurring errors and require a different corrective strategy for repeated implementation failures.
+57. **D57** — Harness Improvement Loop: turn recurring failures into owner-authorized improvement proposals, deterministic checks and regression tests.
+
+58. **D58** — Independent Correctness Oracle: Owner-approved invariants, independent suite, property testing, fault injection and critical canary mutants to validate the checks.
+59. **D59** — Evidence Provenance: Distinguish verified evidence, claimed assertions and human decisions; claims cannot satisfy mandatory deterministic checks.
+60. **D60** — Idempotent Agent Invocation: Durable operation identity, atomic deduplication and reconciliation of uncertain outcomes without promising external exactly-once execution.
+61. **D61** — Budget Reservation and Reconciliation: Atomically reserve resources before dispatch, reconcile consumption and conservatively handle uncertain reservations.
+62. **D62** — Immutable Configuration Snapshot: Versioned identity of effective configuration, policies, agent profiles and execution environment.
+63. **D63** — No-Progress Repair Stop: Selective Delta Feedback and stop automatic retries when recurring errors show no observable progress.
+64. **D64** — Execution Capability Registry: Minimal inventory of actual OpenCode, gateway and sandbox capabilities with provenance and explicit unknown state.
+65. **D65** — Competent Baseline Benchmark: Diagnostic comparison with OpenCode plus competent guardrails, independent evaluator, isolated experiments and ablation testing.

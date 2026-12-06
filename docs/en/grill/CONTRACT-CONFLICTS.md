@@ -1,6 +1,6 @@
 # Existing-contract conflict register
 
-Baseline: original attached repository, English docs; corresponding Italian docs must be updated in lockstep. These are target-contract amendments, not findings that existing code already enforces them. Existing invariants are changed only with ADR + failing regression + implementation + passing test. Status of every row: agreed / implementation and verification pending.
+Baseline: original attached repository, English docs; corresponding Italian docs must be updated alongside implementation. These are target-contract amendments, not findings that existing code already enforces them. Some earlier rows have evidence in the accepted M1 offline scope; see [STATUS.md](STATUS.md). New D53–D65 rows are agreed targets whose implementation and verification are not asserted here. Existing invariants change only with ADR, failing regression, implementation and passing test.
 
 | Existing contract / source | Target replacement or refinement | Decisions / ADR |
 |---|---|---|
@@ -20,3 +20,26 @@ Baseline: original attached repository, English docs; corresponding Italian docs
 
 ## Migration guard
 Before each implementation change, amend affected existing ADR/invariant wording and bilingual docs, add named failing tests, and update config/schema/CLI/API contracts as applicable. Keep I7 requirement coverage, I17 job failure visibility and other non-conflicting invariants. Review accepted risks involving ignored files, no-op rework, run-scoped files in worktree, legacy DB, conversion fidelity and log parsing against new isolation and provenance requirements; do not silently delete risk entries. Existing historical ADR files are retained; new ADRs supersede only the listed clauses for the target design. No test names for future checks are asserted to exist.
+
+## Revision 1.2: additional target conflicts (D53–D57)
+
+| Current contract / source | Target amendment | Decisions / ADR |
+|---|---|---|
+| I11; planner.go, developer.go, reviewer.go; prompt tests | Add deterministic role manifest and readable authorized discovery; retain mandatory context and untrusted-data instruction | D53 / 0029 |
+| PlanTask in contracts/types.go; BuildTaskPrompt; I2,I3,I6; ADR 0004 | Derive immutable executable contract from existing approved plan; bind evidence and machine-checkable completion; preserve all guards | D54 / 0029 |
+| ADR 0003: explicit argv, allowlisted verification, restricted agent permissions; developer.go says shell read-only Git | Add model-independent tool authorization where feasible, not an unrestricted shell; no bypass of container or existing allowlists; explicitly renegotiate only if needed for D34 | D55 / 0030 |
+| ADR 0004 explicitly says same gate exit code does not shorten retry budget; I9/ADR 0016 | Keep exit-code rule and budgets; recurring normalized implementation failures require changed strategy before automatic retry, not automatic budget reduction | D56 / 0031 |
+| ADR 0014 convergent quality process; INVARIANTS.md failing-test-first rule | Formalize lightweight owner-authorized failure-to-regression proposal, no autonomous policy changes | D57 / 0031 |
+
+## Revision 1.2: governance refinements
+
+| Existing authority / contract | Amendment | Decisions / ADR |
+|---|---|---|
+| I2/I6/I13, ADR 0004; target H04/H06 | Independent protected oracle and typed evidence; retain X verdict and current deterministic guards; do not upgrade historical claims | D58–59 / 0032 |
+| I5/I8, ADR 0002/0011; target H02 | Durable invocation identity, atomic claim, uncertain dispatch reconciliation; preserve workspace ownership | D60 / 0033 |
+| I9, ADR 0016; target H05 | Atomic reservation under owner ceiling; conservative reconciliation, not reset of additive task allocation | D61 / 0033 |
+| Existing config and ADR 0003; H03/H04/H08 | Immutable effective settings and capability evidence, revocation wins, no weakening of required isolation | D62,D64 / 0034 |
+| ADR 0004 same exit-code rule; H11 | Observable-progress stop independent of identical exit code; no silent cap change | D63 / 0035 |
+| Release/freeze and H07 | Independent oracle, additional diagnostic competent baseline and ablations, original A/C thresholds unchanged | D58,D65 / 0032,0036 |
+
+These refinements were mapped by the supplied archive to an older baseline. Review current code and contracts before each database/schema/API migration; additional regression names are not yet selected. Do not import the source PRD's T0 trust assumptions, remote caller namespace or product scope.

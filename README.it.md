@@ -4,7 +4,9 @@ Boilerplate Go per sviluppo assistito da AI con OpenCode.
 Default: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 test ermetici, docs bilingui (EN/IT).
 
-[English](README.md) · Ultimo aggiornamento: 2026-12-05
+[English](README.md) · Ultimo aggiornamento: 2026-12-06
+
+La [revisione 1.2 del disegno di hardening](docs/en/grill/README-HARDENING.md) aggiunge le decisioni obiettivo D53–D65 e i requisiti H08–H20. La [verifica di compatibilità](docs/en/grill/V1.2-INTEGRATION.md) documenta la rinumerazione degli ADR e le modifiche potenzialmente incompatibili; questi documenti non estendono l'accettazione M1 né attestano l'implementazione runtime.
 
 M2 Security Isolation è in corso. Il percorso provider reale OpenCode Go è implementato, disabilitato di default e verificato per una run bounded il 2026-12-01 (3 richieste, allowance inclusa, candidato ed evidenza); il [report M2](M2-FINAL-REPORT.md) registra evidenze, deviazioni di protocollo e gap residui. La release M2 resta NO-GO per traffico non ristretto. Un registro di continuità a livello account applica ADR 0026: reset del dominio, nuova directory o nuovo journal non possono aggirare incidenti irrisolti, e `vibe offline contain --db JOURNAL` registra il contenimento senza risolverlo. Gli ingressi agentici generali CLI/Web restano fail-closed.
 
