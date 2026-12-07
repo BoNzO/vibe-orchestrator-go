@@ -3,7 +3,9 @@
 package main
 
 import (
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -16,6 +18,17 @@ func main() {
 	port, err := strconv.Atoi(os.Getenv("VIBE_GATEWAY_PORT"))
 	if err != nil || port < 1 || port > 65535 {
 		log.Fatal("relay: invalid trusted gateway port")
+	}
+	if os.Getenv("VIBE_RELAY_PROBE") == "1" {
+		// The probe runs on the same guest network as the relay and proves the
+		// host gateway is reachable before any agent starts.
+		conn, err := net.DialTimeout("tcp", "host.containers.internal:"+strconv.Itoa(port), 5*time.Second)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "relay: gateway unreachable:", err)
+			os.Exit(3)
+		}
+		_ = conn.Close()
+		os.Exit(0)
 	}
 	relay, err := gateway.NewFixedRelay("http://host.containers.internal:"+strconv.Itoa(port), nil)
 	if err != nil {

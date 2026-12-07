@@ -1,9 +1,12 @@
 package podmanruntime
 
 import (
+	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTranslateVolumesUsesGuestPathsOnly(t *testing.T) {
@@ -52,5 +55,21 @@ func TestStdoutTailIsBounded(t *testing.T) {
 	}
 	if len(stdoutTail(strings.Repeat("y", 400))) != len(" stdout=")+200 {
 		t.Fatal("tail not bounded")
+	}
+}
+
+func TestProbeGatewayFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	relay := dir + "/relay"
+	if err := os.WriteFile(relay, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := New("/bin/sh", "", 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &OfflineLauncher{runtime: rt, root: dir, image: OpenCodeM2ImageID, m2: &m2Profile{relayBinary: relay, port: 1}}
+	if err := l.probeGateway(context.Background(), "net"); err == nil {
+		t.Fatal("probe must fail when the transport command fails")
 	}
 }
