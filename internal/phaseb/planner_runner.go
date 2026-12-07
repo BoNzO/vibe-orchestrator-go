@@ -21,11 +21,25 @@ import (
 // The plan intent is prepared, checkpointed and authorized so the gateway can
 // reserve one bounded grant, then settled with the captured output hash.
 func newIsolatedPlanner(c Config, launcher *podmanruntime.OfflineLauncher, db *storage.DB, runDir string) (orchestrator.AgentRunner, error) {
-	if launcher == nil || db == nil {
-		return nil, errors.New("phaseb: isolated planner requires launcher and journal")
-	}
 	if c.PlannerAgent != "plan" || c.PlannerModel == "" || c.PlanSchema == "" {
 		return nil, errors.New("phaseb: isolated planner incomplete")
+	}
+	return newIsolatedAgent(c, launcher, db, runDir, podmanruntime.ReadOnlyPlanner, c.PlannerModel)
+}
+
+// newIsolatedReviewer wires reviewer R to the same read-only launcher. The
+// role label and the prompt distinguish it from X; both use OpenCode's
+// read-only plan agent.
+func newIsolatedReviewer(c Config, launcher *podmanruntime.OfflineLauncher, db *storage.DB, runDir string) (orchestrator.AgentRunner, error) {
+	if c.ReviewerAgent != "plan" || c.ReviewerModel == "" {
+		return nil, errors.New("phaseb: isolated reviewer incomplete")
+	}
+	return newIsolatedAgent(c, launcher, db, runDir, podmanruntime.ReadOnlyReviewer, c.ReviewerModel)
+}
+
+func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *storage.DB, runDir string, role podmanruntime.ReadOnlyRole, model string) (orchestrator.AgentRunner, error) {
+	if launcher == nil || db == nil {
+		return nil, errors.New("phaseb: isolated agent requires launcher and journal")
 	}
 	base, err := filepath.EvalSymlinks(runDir)
 	if err != nil || base != runDir {
@@ -49,17 +63,19 @@ func newIsolatedPlanner(c Config, launcher *podmanruntime.OfflineLauncher, db *s
 		intent := recovery.Intent{ID: intentID, RunID: c.RunID, Workspace: c.Source, Phase: "authorized", Revision: 3}
 		cfg.Executable, cfg.WorkDir, cfg.SessionID = "", "", ""
 		cfg.Env, cfg.OnStart, cfg.OnActivity = nil, nil, nil
-		cfg.Agent = "plan"
-		cfg.Model = c.PlannerModel
+		cfg.Model = model
 		cfg.Message = strings.ReplaceAll(cfg.Message, runDir, "/workspace")
 		cfg.Timeout = time.Minute
 		cfg.MaxOutputBytes = 8 << 20
-		out, err = launcher.LaunchReadOnly(ctx, intent, podmanruntime.ReadOnlyPlanner, base, cfg)
+		// OpenCode's read-only primary agent is "plan" for both roles; the
+		// container role label distinguishes X from R.
+		cfg.Agent = "plan"
+		out, err = launcher.LaunchReadOnly(ctx, intent, role, base, cfg)
 		if err != nil {
-			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "planner launch failed")
+			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "agent launch failed")
 			return opencode.Outcome{}, err
 		}
-		if _, err := db.SettleExecutionIntent(ctx, intentID, 3, "authorized", "reconciled", "plan:"+out.OutputHash); err != nil {
+		if _, err := db.SettleExecutionIntent(ctx, intentID, 3, "authorized", "reconciled", string(role)+":"+out.OutputHash); err != nil {
 			return opencode.Outcome{}, err
 		}
 		return out, nil

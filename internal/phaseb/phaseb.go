@@ -86,6 +86,8 @@ type Config struct {
 	PlannerAgent      string                `json:"planner_agent,omitempty"`
 	PlannerModel      string                `json:"planner_model,omitempty"`
 	PlanSchema        string                `json:"plan_schema,omitempty"`
+	ReviewerAgent     string                `json:"reviewer_agent,omitempty"`
+	ReviewerModel     string                `json:"reviewer_model,omitempty"`
 	Criteria          verification.Criteria `json:"criteria"`
 	Policy            verification.Policy   `json:"policy"`
 	Agent             string                `json:"agent"`
@@ -136,6 +138,12 @@ var newPodmanVerification = func(podman, image string, ledger verification.Runti
 // the M2 launcher in the dedicated VM; tests inject a stub runner.
 var newPlannerRunner = func(c Config, launcher *podmanruntime.OfflineLauncher, db *storage.DB, runDir string) (orchestrator.AgentRunner, error) {
 	return newIsolatedPlanner(c, launcher, db, runDir)
+}
+
+// newReviewerRunner builds the isolated read-only reviewer (R). It is only used
+// when ReviewerAgent is configured; otherwise the fixture oracle stays.
+var newReviewerRunner = func(c Config, launcher *podmanruntime.OfflineLauncher, db *storage.DB, runDir string) (orchestrator.AgentRunner, error) {
+	return newIsolatedReviewer(c, launcher, db, runDir)
 }
 
 var newHostAudit = func(journal discovery.Journal, launcher offline.Launcher, records string) (func(context.Context, string) error, error) {
@@ -209,6 +217,9 @@ func (c Config) Validate() error {
 		}
 	} else if c.PlannerAgent != "plan" || c.PlannerModel == "" || c.PlanSchema == "" {
 		return errors.New("phaseb: incomplete planner configuration")
+	}
+	if c.ReviewerAgent != "" && (c.ReviewerAgent != "plan" || c.ReviewerModel == "") {
+		return errors.New("phaseb: incomplete reviewer configuration")
 	}
 	for _, p := range c.DependencyPaths {
 		if p == "" || filepath.IsAbs(p) || strings.Contains(p, "..") {
@@ -451,7 +462,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
-	loop := orchestrator.LoopConfig{RunID: c.RunID, RunDir: c.runDir(), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.Model, DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: false, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: time.Minute, TimeoutGate: time.Minute, TimeoutReview: time.Minute, TimeoutPlan: time.Minute, MaxOutputBytes: 8 << 20, MaxAttempts: 1, MaxReplans: 1, CorrelationID: "phaseb", Offline: offlineExec}
+	loop := orchestrator.LoopConfig{RunID: c.RunID, RunDir: c.runDir(), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.Model, DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: c.ReviewerAgent != "", ReviewerAgent: c.ReviewerAgent, ReviewerModel: c.ReviewerModel, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: time.Minute, TimeoutGate: time.Minute, TimeoutReview: time.Minute, TimeoutPlan: time.Minute, MaxOutputBytes: 8 << 20, MaxAttempts: 1, MaxReplans: 1, CorrelationID: "phaseb", Offline: offlineExec}
 
 	verifier, err := offline.NewProductVerifier(db, c.Proofs, c.Stages, c.Root)
 	if err != nil {
@@ -478,7 +489,14 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 	storageJournal.WithAuditIdle(auditIdle)
 	services := controller.HostLoopServices{
 		Review: func(ctx context.Context, req orchestrator.ReviewRequest) (orchestrator.ReviewOutcome, error) {
-			return orchestrator.RunTaskReviews(ctx, db, syntheticSupervisor{db: db, request: req, workspace: verifier.MapWorkspace}, req)
+			if c.ReviewerAgent == "" {
+				return orchestrator.RunTaskReviews(ctx, db, syntheticSupervisor{db: db, request: req, workspace: verifier.MapWorkspace}, req)
+			}
+			reviewer, err := newReviewerRunner(c, launcher, db, c.runDir())
+			if err != nil {
+				return orchestrator.ReviewOutcome{}, err
+			}
+			return orchestrator.RunTaskReviews(ctx, db, reviewer, req)
 		},
 		Clock: clock.System{},
 		PlanRequest: func(runID string) (orchestrator.PlanRequest, bool) {

@@ -96,3 +96,34 @@ func TestIsolatedPlannerFailsClosedWithoutDependencies(t *testing.T) {
 		t.Fatal("writer planner accepted")
 	}
 }
+
+func TestValidateReviewerConfiguration(t *testing.T) {
+	cfg, _ := fixture(t)
+	cfg.ReviewerAgent = "plan"
+	cfg.ReviewerModel = "vibe-fixture/review"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("read-only reviewer rejected: %v", err)
+	}
+	cfg.ReviewerAgent = "build"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("writer agent accepted as reviewer")
+	}
+	cfg.ReviewerAgent = "plan"
+	cfg.ReviewerModel = ""
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("reviewer without model accepted")
+	}
+}
+
+func TestIsolatedReviewerFailsClosedWithoutDependencies(t *testing.T) {
+	cfg, _ := fixture(t)
+	cfg.ReviewerAgent = "plan"
+	cfg.ReviewerModel = "vibe-fixture/review"
+	if _, err := newIsolatedReviewer(cfg, nil, nil, t.TempDir()); err == nil {
+		t.Fatal("reviewer without launcher accepted")
+	}
+	cfg.ReviewerAgent = "build"
+	if _, err := newIsolatedReviewer(cfg, nil, nil, t.TempDir()); err == nil {
+		t.Fatal("writer reviewer accepted")
+	}
+}
