@@ -95,7 +95,7 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "agent launch failed")
 			return opencode.Outcome{}, err
 		}
-		if _, err := db.SettleExecutionIntent(ctx, intentID, 3, "authorized", "reconciled", string(role)+":"+out.OutputHash); err != nil {
+		if _, err := db.SettleExecutionIntent(ctx, intentID, 3, "authorized", "completed", string(role)+":"+out.OutputHash); err != nil {
 			return opencode.Outcome{}, err
 		}
 		return out, nil
