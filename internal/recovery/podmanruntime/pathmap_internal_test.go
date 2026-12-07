@@ -25,10 +25,10 @@ func TestTranslateVolumesUsesGuestPathsOnly(t *testing.T) {
 	if args[1] != "--volume=/fence/stage:/workspace:ro" {
 		t.Fatalf("volume: %q", args[1])
 	}
-	if args[2] != "--label=io.vibe.stage=/host/stage" {
-		t.Fatalf("label must stay host-side: %q", args[2])
+	if args[2] != "--label=io.vibe.stage=/fence/stage" {
+		t.Fatalf("stage label must be guest-side: %q", args[2])
 	}
-	if len(got) != 1 || got[0] != "/host/stage" {
+	if len(got) != 2 || got[0] != "/host/stage" || got[1] != "/host/stage" {
 		t.Fatalf("mapped: %v", got)
 	}
 	if _, err := l.translateVolumes([]string{"--volume=relative:/w"}); err == nil {

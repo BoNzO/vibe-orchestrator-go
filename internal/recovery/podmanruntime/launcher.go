@@ -64,14 +64,26 @@ func (l *OfflineLauncher) guestPath(p string) (string, error) {
 	return l.launchPath(p)
 }
 
-// translateVolumes rewrites the source of each --volume argument through the
-// guest map; everything else is preserved byte for byte.
+// translateVolumes rewrites the source of each --volume argument and the
+// workspace/stage label values through the guest map. Bind sources and the
+// inventory labels must agree on the same guest paths; everything else is
+// preserved byte for byte.
 func (l *OfflineLauncher) translateVolumes(args []string) ([]string, error) {
 	if l.launchPath == nil {
 		return args, nil
 	}
 	out := make([]string, 0, len(args))
 	for _, a := range args {
+		for _, prefix := range []string{"--label=io.vibe.workspace=", "--label=io.vibe.stage="} {
+			if rest, ok := strings.CutPrefix(a, prefix); ok {
+				v, err := l.guestPath(rest)
+				if err != nil {
+					return nil, err
+				}
+				a = prefix + v
+				break
+			}
+		}
 		if rest, ok := strings.CutPrefix(a, "--volume="); ok {
 			parts := strings.SplitN(rest, ":", 3)
 			if len(parts) < 2 {
