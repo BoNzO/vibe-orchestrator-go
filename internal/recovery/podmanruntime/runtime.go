@@ -174,7 +174,7 @@ func (r *Runtime) runCommand(ctx context.Context, files []*os.File, args ...stri
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("podman recovery: %s command failed: %w", args[0], err)
+		return nil, fmt.Errorf("podman recovery: %s command failed%s: %w", args[0], diagnostic(stderr.buf.String()), err)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -443,4 +443,20 @@ func (r *Runtime) mutate(ctx context.Context, w recovery.Worker, operation strin
 		return nil, err
 	}
 	return out, nil
+}
+
+// diagnostic returns a bounded, secret-free tail of a failed command's stderr.
+// Ephemeral provider configuration is truncated before it can reach the error.
+func diagnostic(stderr string) string {
+	if i := strings.Index(stderr, "OPENCODE_CONFIG_CONTENT="); i >= 0 {
+		stderr = stderr[:i]
+	}
+	stderr = strings.Join(strings.Fields(stderr), " ")
+	if len(stderr) > 200 {
+		stderr = stderr[:200]
+	}
+	if stderr == "" {
+		return ""
+	}
+	return ": " + stderr
 }
