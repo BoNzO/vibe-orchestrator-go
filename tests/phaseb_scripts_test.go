@@ -3,14 +3,11 @@
 package contract_test
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/BoNzO/vibe-boilerplate-go/internal/phaseb"
 )
 
 func phaseBScript(t *testing.T, name string) string {
@@ -296,69 +293,23 @@ func TestPhaseBScriptsShellcheck(t *testing.T) {
 	}
 }
 
-// The prepared fixture must keep the real journal, authority and continuity
-// outside the /fence upload, while both the host and guest configs validate.
-func TestPhaseBFixtureKeepsHostStateOutsideFence(t *testing.T) {
+// Preparation stops before creating authority: only a live VM observation can
+// supply the machine and incarnation IDs used by the host and guest configs.
+func TestPhaseBPreparationDefersHostAuthorityUntilLiveVM(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
-	}
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go not installed")
 	}
 	root := filepath.Join(t.TempDir(), "fixture")
 	prepare := exec.Command("sh", filepath.Join("..", "scripts", "phase-b", "prepare-fixture.sh"), root)
 	if out, err := prepare.CombinedOutput(); err != nil {
 		t.Fatalf("prepare-fixture: %v\n%s", err, out)
 	}
-	hidden := strings.Repeat("a", 64)
-	inner := exec.Command("go", "test", "-count=1", "-run", "^TestInit$", "./tests/phasebinit/")
-	inner.Dir = ".."
-	inner.Env = append(os.Environ(),
-		"VIBE_PHASEB_ROOT_INIT="+root,
-		"VIBE_PHASEB_VM_INIT=vibe-phaseb-test",
-		"VIBE_PHASEB_PODMAN_INIT=/usr/bin/podman",
-		"VIBE_DEVELOPER_IMAGE_ID=sha256:"+hidden,
-		"VIBE_VERIFIER_IMAGE_ID=sha256:"+strings.Repeat("b", 64),
-		"VIBE_RELAY_HASH="+strings.Repeat("c", 64),
-	)
-	if out, err := inner.CombinedOutput(); err != nil {
-		t.Fatalf("fixture init: %v\n%s", err, out)
+	if info, err := os.Stat(filepath.Join(root, "source", ".git")); err != nil || !info.IsDir() {
+		t.Fatalf("fixture source missing: %v", err)
 	}
-
-	upload := filepath.Join(root, "upload")
-	cfg, err := phaseb.Load(filepath.Join(root, "phaseb.json"))
-	if err != nil {
-		t.Fatalf("host config: %v", err)
-	}
-	if cfg.Root != root || cfg.GuestConfig != "/fence/guest-config.json" {
-		t.Fatalf("host config root=%q guest_config=%q", cfg.Root, cfg.GuestConfig)
-	}
-	guest, err := phaseb.LoadGuest(filepath.Join(root, "guest-config.json"))
-	if err != nil {
-		t.Fatalf("guest config: %v", err)
-	}
-	if guest.Root != "/fence" || guest.Authority != "" || guest.Continuity != "" {
-		t.Fatalf("guest config leaked host roots: %+v", guest)
-	}
-	raw, err := json.Marshal(guest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, forbidden := range []string{root, "authority.json", "continuity.json", "state.db"} {
-		if strings.Contains(string(raw), forbidden) {
-			t.Fatalf("guest config leaked host state %q: %s", forbidden, raw)
-		}
-	}
-
-	for _, path := range []string{cfg.Authority, cfg.Continuity, filepath.Join(root, "state.db")} {
-		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() {
-			t.Fatalf("host state %s is not a regular file: %v", path, err)
-		}
-	}
-	for _, path := range []string{cfg.Authority, cfg.Continuity, filepath.Join(root, "state.db")} {
-		if strings.HasPrefix(path, upload+string(filepath.Separator)) {
-			t.Fatalf("host state %q must stay outside the /fence upload", path)
+	for _, name := range []string{"state.db", "authority.json", "continuity.json", "phaseb.json", "guest-config.json"} {
+		if _, err := os.Lstat(filepath.Join(root, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s created before live VM identity: %v", name, err)
 		}
 	}
 }
@@ -428,6 +379,37 @@ func TestPhaseBStagePreservesExistingArtifacts(t *testing.T) {
 	}
 	if out, err := exec.Command(cmd.Path, cmd.Args[1:]...).CombinedOutput(); err == nil || !strings.Contains(string(out), "symlink") {
 		t.Fatalf("symlink not rejected: %v %s", err, out)
+	}
+}
+
+func TestPhaseBStageWaitsForRuntimeBoundConfig(t *testing.T) {
+	fixture, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"source", "protected", "control", "stages", "records", "proofs", "bin"} {
+		if err := os.MkdirAll(filepath.Join(fixture, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{"bin/vibe-m2-relay", "bin/vibe-phaseb"} {
+		if err := os.WriteFile(filepath.Join(fixture, file), []byte("binary"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := phaseBScriptFunc(t, phaseBScript(t, "run-live-fixture.sh"), "stage_upload")
+	cmd := exec.Command("sh", "-eu", "-c", "fixture=$1\nupload=$2\nstage_upload() {\n"+body+"\n}\nstage_upload", "stage-test", fixture, upload)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("early stage: %v %s", err, out)
+	}
+	for _, name := range []string{"guest-config.json", "review.schema.json", "state.db", "authority.json"} {
+		if _, err := os.Lstat(filepath.Join(upload, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s staged before runtime identity: %v", name, err)
+		}
 	}
 }
 

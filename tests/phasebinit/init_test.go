@@ -3,9 +3,11 @@ package phasebinit_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -16,8 +18,92 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
-// TestInit is the fixture preparation harness invoked by
-// scripts/phase-b/run-live-fixture.sh. It creates only test authority/config.
+var runtimeID = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func verifiedFixtureIdentity(ctx context.Context, root, vm string, observer runtimeauthority.HostObserver) (string, string, error) {
+	for _, entry := range []struct {
+		path string
+		mode os.FileMode
+	}{
+		{root, 0o700},
+		{filepath.Join(root, "state.db"), 0o600},
+		{filepath.Join(root, "continuity.json"), 0o600},
+	} {
+		info, err := os.Lstat(entry.path)
+		if err != nil {
+			return "", "", err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != entry.mode || (entry.mode == 0o700 && !info.IsDir()) || (entry.mode == 0o600 && !info.Mode().IsRegular()) {
+			return "", "", fmt.Errorf("fixture: unsafe state permissions or type: %s", entry.path)
+		}
+	}
+	if observer == nil {
+		return "", "", fmt.Errorf("fixture: host VM observer unavailable")
+	}
+	o, err := observer.Observe(ctx, vm)
+	if err != nil {
+		return "", "", err
+	}
+	if o.VMName != vm || !runtimeID.MatchString(o.MachineID) || !runtimeID.MatchString(o.InstanceID) || o.MachineID == o.InstanceID ||
+		o.MachineState != "running" || !o.ProcessAlive || !o.SocketReachable || o.RunningWorkers != 0 {
+		return "", "", fmt.Errorf("fixture: VM identity or isolation not attested by runtime")
+	}
+	return o.MachineID, o.InstanceID, nil
+}
+
+type identityObserver struct {
+	state runtimeauthority.HostObservation
+}
+
+func (o identityObserver) Observe(context.Context, string) (runtimeauthority.HostObservation, error) {
+	return o.state, nil
+}
+
+func TestFixtureIdentityRequiresRealFormatAndPrivateState(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Chmod(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{"state.db": []byte("journal"), "continuity.json": []byte(`{"version":1,"domains":[]}`)} {
+		if err := os.WriteFile(filepath.Join(root, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vm := "fixture-vm"
+	good := runtimeauthority.HostObservation{VMName: vm, MachineID: strings.Repeat("a", 64), InstanceID: strings.Repeat("b", 64), MachineState: "running", ProcessAlive: true, SocketReachable: true, RestartPoliciesVerified: true}
+	if _, _, err := verifiedFixtureIdentity(context.Background(), root, vm, identityObserver{state: good}); err != nil {
+		t.Fatal(err)
+	}
+	initial := good
+	initial.RestartPoliciesVerified = false
+	if _, _, err := verifiedFixtureIdentity(context.Background(), root, vm, identityObserver{state: initial}); err != nil {
+		t.Fatalf("initial fixture rejected for unavailable restart proof: %v", err)
+	}
+	for name, alter := range map[string]func(*runtimeauthority.HostObservation){
+		"placeholder machine":  func(o *runtimeauthority.HostObservation) { o.MachineID = vm },
+		"placeholder instance": func(o *runtimeauthority.HostObservation) { o.InstanceID = "phaseb-instance" },
+		"other VM":             func(o *runtimeauthority.HostObservation) { o.VMName = "other" },
+		"worker":               func(o *runtimeauthority.HostObservation) { o.RunningWorkers = 1 },
+		"no socket":            func(o *runtimeauthority.HostObservation) { o.SocketReachable = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := good
+			alter(&bad)
+			if _, _, err := verifiedFixtureIdentity(context.Background(), root, vm, identityObserver{state: bad}); err == nil {
+				t.Fatal("invalid live identity accepted")
+			}
+		})
+	}
+	if err := os.Chmod(filepath.Join(root, "continuity.json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := verifiedFixtureIdentity(context.Background(), root, vm, identityObserver{state: good}); err == nil {
+		t.Fatal("public continuity file accepted")
+	}
+}
+
+// TestInit runs only after the dedicated VM has started. It binds the test
+// authority and both configs to the identity observed from the real runtime.
 func TestInit(t *testing.T) {
 	root := os.Getenv("VIBE_PHASEB_ROOT_INIT")
 	if root == "" {
@@ -63,9 +149,16 @@ func TestInit(t *testing.T) {
 	}
 	store := runtimeauthority.NewStore(filepath.Join(abs, "authority.json"))
 	store.ContinuityPath = cont
-	rec, token, err := store.Create(runtimeauthority.CreateRequest{DomainRoot: abs, Journal: journal, VMName: vm, MachineID: vm, InstanceID: "phaseb-instance"})
+	machineID, instanceID, err := verifiedFixtureIdentity(context.Background(), abs, vm, runtimeauthority.NewRealPodmanObserver(podman))
 	if err != nil {
 		t.Fatal(err)
+	}
+	rec, token, err := store.Create(runtimeauthority.CreateRequest{DomainRoot: abs, Journal: journal, VMName: vm, MachineID: machineID, InstanceID: instanceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(store.Path); err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		t.Fatalf("fixture authority permissions: %v", err)
 	}
 	head, err := exec.Command("git", "-C", filepath.Join(abs, "source"), "rev-parse", "HEAD").Output()
 	if err != nil {
@@ -95,7 +188,7 @@ func TestInit(t *testing.T) {
 		RelayBinary: filepath.Join(abs, "vibe-m2-relay"), RelayHash: relayHash,
 		SyntheticUpstream: "http://127.0.0.1:9",
 		Authority:         filepath.Join(abs, "authority.json"), Continuity: cont,
-		VMName: vm, MachineID: vm, InstanceID: "phaseb-instance",
+		VMName: vm, MachineID: machineID, InstanceID: instanceID,
 		Epoch: rec.Epoch, DomainRef: rec.DomainRef, JournalRef: rec.JournalRef, GuestToken: token,
 		ReviewSchema: filepath.Join(abs, "review.schema.json"),
 		GateCommand:  []string{"./scripts/check"}, Baseline: strings.TrimSpace(string(head)),

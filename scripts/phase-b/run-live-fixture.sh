@@ -229,6 +229,10 @@ for source_name, target_name in files.items():
     source, target = (guest_binary if source_name == "bin/vibe-phaseb" else fixture / source_name), upload / target_name
     check_path(source)
     check_path(target)
+    if source_name in ("review.schema.json", "guest-config.json") and not source.exists():
+        if target.exists():
+            raise SystemExit("stale staged fixture config: %s" % target)
+        continue
     if not source.is_file() or (target.exists() and not target.is_file()):
         raise SystemExit("invalid staging file: %s" % source)
     if target.parent.exists() and not target.parent.is_dir():
@@ -547,7 +551,6 @@ PY
 case "$action" in
 prepare)
   "$root/scripts/phase-b/prepare-fixture.sh" "$fixture"
-  (cd "$root" && VIBE_PHASEB_ROOT_INIT="$fixture" VIBE_PHASEB_VM_INIT="$vm" VIBE_PHASEB_PODMAN_INIT="${VIBE_PODMAN_BIN:-/usr/bin/podman}" go test -count=1 -run '^TestInit$' ./tests/phasebinit/)
   ;;
 build)
   "$root/scripts/phase-b/build-controller.sh" "$fixture/bin/vibe-phaseb"
@@ -563,6 +566,7 @@ verify)
   ;;
 run)
   require_auth
+  [ ! -e "$fixture/authority.json" ] || { echo "fixture authority already exists; refusing to rebind it" >&2; exit 1; }
   if [ "$reuse" = "1" ]; then
     # Reuse an existing VM that already has the pinned images. The VM is
     # verified inside itself; no host image check is assumed.
@@ -574,6 +578,9 @@ run)
     stage_upload
     start_isolated_vm
   fi
+  relay_hash=$(hash_file "$fixture/bin/vibe-m2-relay" | awk '{print $1}')
+  (cd "$root" && VIBE_PHASEB_ROOT_INIT="$fixture" VIBE_PHASEB_VM_INIT="$vm" VIBE_PHASEB_PODMAN_INIT="${VIBE_PODMAN_BIN:-$(command -v podman)}" VIBE_RELAY_HASH="$relay_hash" go test -count=1 -run '^TestInit$' ./tests/phasebinit/)
+  stage_upload
   upload_guest
   [ -x "$host_binary" ] || { echo "host controller missing; run build first" >&2; exit 1; }
   # Host state stays at $fixture; artifacts live in the allowlisted upload.
