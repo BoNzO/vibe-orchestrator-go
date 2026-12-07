@@ -152,6 +152,10 @@ import sys
 import tempfile
 
 fixture, upload = map(Path, sys.argv[1:3])
+upload.mkdir(parents=True, exist_ok=True)
+for name in ("review.schema.json", "plan.schema.json"):
+    if (fixture / name).exists():
+        shutil.copy2(fixture / name, upload / name)
 guest_binary = Path(sys.argv[3])
 dirs = ("source", "protected", "control", "stages", "records", "proofs")
 files = {"review.schema.json": "review.schema.json",
@@ -172,9 +176,6 @@ def same_checkout_index():
         return subprocess.check_output(
             ["git", "--no-optional-locks", "-C", str(root), *args],
             stderr=subprocess.DEVNULL)
-    for name in ("review.schema.json", "plan.schema.json"):
-        if (fixture / name).exists():
-            shutil.copy2(fixture / name, upload / name)
     src, dst = fixture / "source", upload / "source"
     try:
         for args in (("rev-parse", "--verify", "HEAD"),

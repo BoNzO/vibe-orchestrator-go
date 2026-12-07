@@ -548,7 +548,7 @@ func TestPhaseBVerifyImagesStripsDigestPrefix(t *testing.T) {
 // schema; prepare must create them before any live phase runs.
 func TestPhaseBPrepareCreatesRuntimeLayout(t *testing.T) {
 	script := phaseBScript(t, "prepare-fixture.sh")
-	for _, want := range []string{"/control", "/stages", "/records", "/proofs", "review.schema.json"} {
+	for _, want := range []string{"/control", "/stages", "/records", "/proofs", "review.schema.json", "plan.schema.json"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("prepare-fixture.sh missing %q", want)
 		}

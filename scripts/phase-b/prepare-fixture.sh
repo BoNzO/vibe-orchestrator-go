@@ -8,6 +8,8 @@ mkdir -m 700 "$fixture"
 mkdir -m 700 "$fixture"/control "$fixture"/stages "$fixture"/records "$fixture"/proofs "$fixture"/run
 printf '{"type":"object","required":["schema_version","task_id","verdict"]}\n' > "$fixture"/review.schema.json
 chmod 600 "$fixture"/review.schema.json
+printf '{"type":"object","required":["schema_version","requirements","tasks"]}\n' > "$fixture"/plan.schema.json
+chmod 600 "$fixture"/plan.schema.json
 cd "$fixture"
 git init -q source
 cd source
