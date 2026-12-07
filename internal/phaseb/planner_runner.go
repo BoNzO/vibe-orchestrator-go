@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
@@ -60,7 +61,8 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		if _, err := db.PrepareExecutionIntent(ctx, intentID, c.RunID, c.Source); err != nil {
 			return out, err
 		}
-		if err := recordIsolatedCheckpoint(ctx, db, c.Source, c.RunID, intentID, c.Baseline); err != nil {
+		cpRef, cpCommit, err := recordIsolatedCheckpoint(ctx, db, c.Source, c.RunID, intentID, c.Baseline)
+		if err != nil {
 			return out, err
 		}
 		if _, err := db.AuthorizeExecutionIntent(ctx, intentID, 2); err != nil {
@@ -95,7 +97,21 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "agent launch failed")
 			return opencode.Outcome{}, err
 		}
-		if _, err := db.SettleExecutionIntent(ctx, intentID, 3, "authorized", "completed", string(role)+":"+out.OutputHash); err != nil {
+		// The read-only output is the verified artifact: the controller decodes
+		// the role contract before closing, then completes through the same
+		// audited result protocol as the worker (settle -> bind -> verify).
+		if err := verifyRoleOutput(role, out.Result.Text()); err != nil {
+			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "role contract rejected")
+			return opencode.Outcome{}, err
+		}
+		if _, err := db.SettleExecutionIntent(ctx, intentID, 3, "authorized", "reconciled", out.OutputHash); err != nil {
+			return opencode.Outcome{}, err
+		}
+		result := storage.ExecutionResult{IntentID: intentID, CandidateRef: cpRef, CandidateCommit: cpCommit, OutputHash: out.OutputHash, Evidence: out.OutputHash}
+		if err := db.BindExecutionResult(ctx, result); err != nil {
+			return opencode.Outcome{}, err
+		}
+		if err := db.CompleteVerifiedExecutionResult(ctx, result, 4); err != nil {
 			return opencode.Outcome{}, err
 		}
 		return out, nil
@@ -221,34 +237,52 @@ func copyTrusted(from, to string) error {
 // recordIsolatedCheckpoint leaves the same durable ledger shape admission
 // produces: a journaled git ref plus an expected+observed checkpoint effect
 // bound to the recorded commit.
-func recordIsolatedCheckpoint(ctx context.Context, db *storage.DB, source, runID, intentID, baseline string) error {
+func recordIsolatedCheckpoint(ctx context.Context, db *storage.DB, source, runID, intentID, baseline string) (string, string, error) {
 	ref, err := workspace.ExpectedCheckpointRef(runID, intentID)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if _, err := db.ExpectExecutionEffect(ctx, intentID, "checkpoint", ref, baseline); err != nil {
-		return err
+		return "", "", err
 	}
 	lease, err := workspace.Acquire(source)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	cp, err := workspace.CreateCheckpoint(ctx, lease, runID, intentID, baseline)
 	releaseErr := lease.Release()
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if releaseErr != nil {
-		return releaseErr
+		return "", "", releaseErr
 	}
 	if cp.Ref != ref {
-		return errors.New("phaseb: checkpoint reference mismatch")
+		return "", "", errors.New("phaseb: checkpoint reference mismatch")
 	}
 	if _, err := db.RecordIntentCheckpoint(ctx, intentID, 1, cp.Ref, cp.Commit); err != nil {
-		return err
+		return "", "", err
 	}
 	if _, err := db.RecordExecutionEffect(ctx, intentID, "checkpoint", cp.Ref, 1, cp.Commit); err != nil {
-		return err
+		return "", "", err
+	}
+	return cp.Ref, cp.Commit, nil
+}
+
+// verifyRoleOutput is the controller-side verification for a read-only intent:
+// the planner must return a schema-valid plan and the reviewer a valid review.
+func verifyRoleOutput(role podmanruntime.ReadOnlyRole, output string) error {
+	switch role {
+	case podmanruntime.ReadOnlyPlanner:
+		if _, err := contracts.DecodePlan([]byte(output)); err != nil {
+			return fmt.Errorf("phaseb: planner output is not a valid plan: %w", err)
+		}
+	case podmanruntime.ReadOnlyReviewer:
+		if _, err := contracts.DecodeReview([]byte(output)); err != nil {
+			return fmt.Errorf("phaseb: reviewer output is not a valid review: %w", err)
+		}
+	default:
+		return errors.New("phaseb: unsupported read-only role")
 	}
 	return nil
 }

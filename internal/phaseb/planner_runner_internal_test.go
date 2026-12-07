@@ -3,6 +3,7 @@ package phaseb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -196,7 +197,7 @@ func TestRecordIsolatedCheckpointBindsLedger(t *testing.T) {
 	if _, err := db.PrepareExecutionIntent(ctx, "intent-x", "run-x", source); err != nil {
 		t.Fatal(err)
 	}
-	if err := recordIsolatedCheckpoint(ctx, db, source, "run-x", "intent-x", baseline); err != nil {
+	if _, _, err := recordIsolatedCheckpoint(ctx, db, source, "run-x", "intent-x", baseline); err != nil {
 		t.Fatalf("checkpoint: %v", err)
 	}
 	effects, err := db.ListExecutionEffects(ctx, "intent-x")
@@ -292,3 +293,91 @@ func TestGuestToHostMapsFenceOnly(t *testing.T) {
 		}
 	}
 }
+
+// The read-only closing sequence must leave the domain admissible: settle as
+// reconciled (worker protocol), bind the result, then complete. Between settle
+// and complete a new intent is refused, which pins the ordering.
+func TestReadOnlyCompletionDoesNotQuarantineTheDomain(t *testing.T) {
+	ctx := context.Background()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, "source")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", source}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=f", "GIT_AUTHOR_EMAIL=f@x", "GIT_COMMITTER_NAME=f", "GIT_COMMITTER_EMAIL=f@x")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	if err := os.WriteFile(filepath.Join(source, "a.txt"), []byte("a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "a.txt")
+	run("commit", "-qm", "B0")
+	raw, err := exec.Command("git", "-C", source, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline := strings.TrimSpace(string(raw))
+	db, err := storage.Open(filepath.Join(dir, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run-q", "created", "h", "prd"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PrepareExecutionIntent(ctx, "intent-ro", "run-q", source); err != nil {
+		t.Fatal(err)
+	}
+	ref, commit, err := recordIsolatedCheckpoint(ctx, db, source, "run-q", "intent-ro", baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AuthorizeExecutionIntent(ctx, "intent-ro", 2); err != nil {
+		t.Fatal(err)
+	}
+	evidence := strings.Repeat("a", 64)
+	if _, err := db.SettleExecutionIntent(ctx, "intent-ro", 3, "authorized", "reconciled", evidence); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PrepareExecutionIntent(ctx, "intent-next", "run-q", source); !errors.Is(err, storage.ErrExecutionQuarantined) {
+		t.Fatalf("uncompleted reconciled intent must block admission: %v", err)
+	}
+	result := storage.ExecutionResult{IntentID: "intent-ro", CandidateRef: ref, CandidateCommit: commit, OutputHash: evidence, Evidence: evidence}
+	if err := db.BindExecutionResult(ctx, result); err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+	if err := db.CompleteVerifiedExecutionResult(ctx, result, 4); err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	if _, err := db.PrepareExecutionIntent(ctx, "intent-next", "run-q", source); err != nil {
+		t.Fatalf("domain must admit after a completed read-only intent: %v", err)
+	}
+}
+
+func TestVerifyRoleOutputRejectsInvalidContracts(t *testing.T) {
+	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, `{"schema_version":1}`); err == nil {
+		t.Fatal("invalid plan accepted")
+	}
+	if err := verifyRoleOutput(podmanruntime.ReadOnlyReviewer, `{}`); err == nil {
+		t.Fatal("invalid review accepted")
+	}
+	if err := verifyRoleOutput("other", "{}"); err == nil {
+		t.Fatal("unknown role accepted")
+	}
+	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, syntheticPlanJSONForTest); err != nil {
+		t.Fatalf("valid plan rejected: %v", err)
+	}
+}
+
+const syntheticPlanJSONForTest = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"t","acceptance_criteria":"a"}],"tasks":[{"id":"t1","title":"T","description":"d","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["a"],"expected_files":["a.txt"],"verification":["./scripts/check"]}],"risks":[],"open_questions":[]}`

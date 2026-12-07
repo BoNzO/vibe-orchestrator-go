@@ -37,3 +37,7 @@ boundary and was already mandatory for deterministic plans.
   live H.1 proof remain required before H.1 is attested.
 - No existing deterministic-plan behaviour changes: approval, validation and
   persistence paths are shared.
+
+## Addendum: verified closure of read-only intents
+
+X and R do not create a second completion API. Their output is decoded against the role contract (`contracts.DecodePlan`, `contracts.DecodeReview`) by the trusted host controller, settled as `reconciled` with the output hash as evidence, bound as an execution result whose candidate ref is the staged checkpoint and whose candidate commit is the exported snapshot, and then completed through `CompleteVerifiedExecutionResult`. The completion is audited (`execution.result.verified`) and, like the worker, a reconciled-but-uncompleted read-only intent blocks the next admission. This keeps the quarantine invariant untouched.

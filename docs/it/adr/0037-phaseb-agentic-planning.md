@@ -38,3 +38,7 @@ autorizzazione ed era già obbligatoria per i piani deterministici.
   la prova live di H.1 restano necessari prima di attestare H.1.
 - Nessun comportamento esistente dei piani deterministici cambia: approvazione,
   validazione e persistenza sono condivise.
+
+## Addendum: chiusura verificata degli intent read-only
+
+X e R non introducono una seconda API di chiusura. L'output è decodificato sul contratto del ruolo (`contracts.DecodePlan`, `contracts.DecodeReview`) dal controller host fidato, chiuso come `reconciled` con l'hash dell'output come evidence, legato come execution result (candidate ref = checkpoint stagato, candidate commit = snapshot esportato) e infine completato con `CompleteVerifiedExecutionResult`. Il completamento è auditato (`execution.result.verified`) e, come per il worker, un intent read-only reconciled ma non completato blocca la successiva ammissione. L'invariante di quarantena resta intatta.
