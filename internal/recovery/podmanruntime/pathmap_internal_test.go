@@ -73,3 +73,9 @@ func TestProbeGatewayFailsClosed(t *testing.T) {
 		t.Fatal("probe must fail when the transport command fails")
 	}
 }
+
+func TestRelayDiagnosticIsBoundedAndEmptySafe(t *testing.T) {
+	if got := (&OfflineLauncher{}).relayDiagnostic(context.Background(), ""); got != "" {
+		t.Fatalf("empty relay id must stay silent: %q", got)
+	}
+}

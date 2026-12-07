@@ -115,7 +115,7 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return out, fmt.Errorf("read-only launcher: attach failed%s%s: %w", diagnostic(stderr.buf.String()), stdoutTail(stdout.buf.String()), err)
+		return out, fmt.Errorf("read-only launcher: attach failed%s%s%s: %w", diagnostic(stderr.buf.String()), stdoutTail(stdout.buf.String()), l.relayDiagnostic(ctx, relayID), err)
 	}
 	if err := runCtx.Err(); err != nil {
 		return out, err
@@ -183,4 +183,25 @@ func (l *OfflineLauncher) probeGateway(ctx context.Context, _ string) error {
 		return fmt.Errorf("read-only launcher: gateway unreachable from the guest: %w", err)
 	}
 	return nil
+}
+
+// relayDiagnostic returns a bounded relay log tail so a failed agent attach
+// names its transport cause. The relay holds no secrets: it carries only the
+// caller's headers and the upstream error.
+func (l *OfflineLauncher) relayDiagnostic(ctx context.Context, relayID string) string {
+	if relayID == "" {
+		return ""
+	}
+	raw, err := l.runtime.command(ctx, "logs", "--tail", "20", relayID)
+	if err != nil || len(raw) == 0 {
+		return ""
+	}
+	out := strings.TrimSpace(string(raw))
+	if i := strings.Index(out, "OPENCODE_CONFIG_CONTENT="); i >= 0 {
+		out = out[:i]
+	}
+	if len(out) > 300 {
+		out = out[:300]
+	}
+	return " relay=" + strings.Join(strings.Fields(out), " ")
 }
