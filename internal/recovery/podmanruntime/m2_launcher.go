@@ -478,6 +478,9 @@ func m2ConfigFor(intentID, model, relayName, token, editPermission string) (stri
 	}
 	config := map[string]any{
 		"model": model, "autoupdate": false, "share": "disabled", "plugin": []string{},
+		// A custom agent inherits the provider only when its own model is
+		// declared; otherwise opencode fails with ProviderModelNotFoundError.
+		"agent":      map[string]any{strings.TrimPrefix(model, providerID+"/"): map[string]any{"model": model}},
 		"permission": map[string]string{"bash": "deny", "webfetch": "deny", "task": "deny", "skill": "deny", "edit": editPermission, "read": "allow"},
 		"provider":   map[string]any{providerID: map[string]any{"npm": "@ai-sdk/openai-compatible", "name": display, "options": map[string]any{"baseURL": baseURL, "apiKey": token, "headers": map[string]string{"X-Vibe-Intent": intentID}}, "models": map[string]any{modelID: map[string]any{"name": display, "limit": map[string]int{"context": context, "output": output}}}}},
 	}
