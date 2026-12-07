@@ -172,6 +172,9 @@ def same_checkout_index():
         return subprocess.check_output(
             ["git", "--no-optional-locks", "-C", str(root), *args],
             stderr=subprocess.DEVNULL)
+    for name in ("review.schema.json", "plan.schema.json"):
+        if (fixture / name).exists():
+            shutil.copy2(fixture / name, upload / name)
     src, dst = fixture / "source", upload / "source"
     try:
         for args in (("rev-parse", "--verify", "HEAD"),
@@ -579,7 +582,7 @@ run)
     start_isolated_vm
   fi
   relay_hash=$(hash_file "$fixture/bin/vibe-m2-relay" | awk '{print $1}')
-  (cd "$root" && VIBE_PHASEB_ROOT_INIT="$fixture" VIBE_PHASEB_VM_INIT="$vm" VIBE_PHASEB_PODMAN_INIT="${VIBE_PODMAN_BIN:-$(command -v podman)}" VIBE_RELAY_HASH="$relay_hash" go test -count=1 -run '^TestInit$' ./tests/phasebinit/)
+  (cd "$root" && VIBE_PHASEB_ROOT_INIT="$fixture" VIBE_PHASEB_VM_INIT="$vm" VIBE_PHASEB_PODMAN_INIT="${VIBE_PODMAN_BIN:-$(command -v podman)}" VIBE_RELAY_HASH="$relay_hash" VIBE_PHASEB_AGENTIC="${VIBE_PHASEB_AGENTIC:-0}" go test -count=1 -run '^TestInit$' ./tests/phasebinit/)
   stage_upload
   upload_guest
   [ -x "$host_binary" ] || { echo "host controller missing; run build first" >&2; exit 1; }

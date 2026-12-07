@@ -523,3 +523,14 @@ save_pinned_images() {
 		t.Fatalf("reuse depends on stopped default: %v %s", err, raw)
 	}
 }
+
+// The agentic fixture variant uploads the staged plan schema and can be
+// selected without touching the deterministic default.
+func TestPhaseBAgenticFixtureVariant(t *testing.T) {
+	script := phaseBScript(t, "run-live-fixture.sh")
+	for _, want := range []string{"plan.schema.json", "VIBE_PHASEB_AGENTIC"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("run-live-fixture.sh missing %q", want)
+		}
+	}
+}

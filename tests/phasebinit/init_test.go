@@ -104,6 +104,10 @@ func TestFixtureIdentityRequiresRealFormatAndPrivateState(t *testing.T) {
 
 // TestInit runs only after the dedicated VM has started. It binds the test
 // authority and both configs to the identity observed from the real runtime.
+// minimalPlanSchema is the staged plan schema for the agentic variant; the
+// mock upstream supplies a schema-valid plan and the reviewer approves.
+const minimalPlanSchema = `{"type":"object","required":["schema_version","requirements","tasks"]}`
+
 func TestInit(t *testing.T) {
 	root := os.Getenv("VIBE_PHASEB_ROOT_INIT")
 	if root == "" {
@@ -200,6 +204,20 @@ func TestInit(t *testing.T) {
 		}, ProtectedPaths: []string{"scripts/check"}},
 		Agent: "build", Model: "vibe-fixture/synthetic", Message: "Create /workspace/app.txt containing exactly V1_CONTROLLER_IN_VM_OK followed by a newline.",
 		GuestConfig: "/fence/guest-config.json",
+	}
+	// The agentic variant replaces the deterministic plan with isolated X/R
+	// roles answered by the mock upstream (selected by model ID).
+	if os.Getenv("VIBE_PHASEB_AGENTIC") == "1" {
+		schema := filepath.Join(abs, "plan.schema.json")
+		if err := os.WriteFile(schema, []byte(minimalPlanSchema), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg.Plan = nil
+		cfg.PlannerAgent, cfg.PlannerModel, cfg.PlanSchema = "plan", "vibe-fixture/plan", schema
+		cfg.ReviewerAgent, cfg.ReviewerModel = "plan", "vibe-fixture/review"
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("agentic fixture invalid: %v", err)
+		}
 	}
 	raw, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
