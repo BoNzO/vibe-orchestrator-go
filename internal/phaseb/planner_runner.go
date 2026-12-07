@@ -68,14 +68,19 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		cfg.Executable, cfg.WorkDir, cfg.SessionID = "", "", ""
 		cfg.Env, cfg.OnStart, cfg.OnActivity = nil, nil, nil
 		cfg.Model = model
-		stage := base
+		// The bind must be the canonical stage path: the retained inventory
+		// keys ownership on it, so role snapshots are exported there.
+		stage := filepath.Join(c.Stages, intentID)
+		if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
+			return out, err
+		}
 		if role == podmanruntime.ReadOnlyReviewer {
-			stage, cfg.Message, err = reviewStage(ctx, c, db, runDir, cfg.Message)
-			if err != nil {
-				return opencode.Outcome{}, err
-			}
+			cfg.Message, err = reviewStage(ctx, c, db, stage, cfg.Message)
 		} else {
-			cfg.Message = strings.ReplaceAll(cfg.Message, runDir, "/workspace")
+			cfg.Message, err = plannerStage(ctx, c, stage, cfg.Message)
+		}
+		if err != nil {
+			return opencode.Outcome{}, err
 		}
 		cfg.Timeout = time.Minute
 		cfg.MaxOutputBytes = 8 << 20
@@ -98,47 +103,76 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 // copies the review prompt and staged schema into <stage>/.vibe-review. The
 // stage is mounted read-only by the launcher; the message is rewritten so the
 // container reads /workspace/.vibe-review instead of host paths.
-func reviewStage(ctx context.Context, c Config, db *storage.DB, runDir, message string) (string, string, error) {
+func reviewStage(ctx context.Context, c Config, db *storage.DB, stage, message string) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
+		return "", err
+	}
 	cand, err := verification.LatestCandidate(ctx, db, c.RunID)
 	if err != nil {
-		return "", "", fmt.Errorf("phaseb: reviewer candidate unavailable: %w", err)
+		return "", fmt.Errorf("phaseb: reviewer candidate unavailable: %w", err)
 	}
 	promptPath, err := reviewPathArg(message, "instructions in ")
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	schemaPath, err := reviewPathArg(message, "validate against ")
 	if err != nil {
-		return "", "", err
-	}
-	stage, err := os.MkdirTemp(runDir, "review-stage-")
-	if err != nil {
-		return "", "", err
-	}
-	if err := os.Chmod(stage, 0o700); err != nil {
-		return "", "", err
+		return "", err
 	}
 	lease, err := workspace.Acquire(cand.Workspace)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	defer func() { _ = lease.Release() }()
 	limits := workspace.BaselineLimits{MaxFiles: 10000, MaxFileBytes: 16 << 20, MaxTotalBytes: 256 << 20}
 	if _, err := workspace.ExportBaseline(ctx, lease, cand.Commit, stage, limits); err != nil {
-		return "", "", err
+		return "", err
 	}
 	trusted := filepath.Join(stage, ".vibe-review")
 	if err := os.Mkdir(trusted, 0o700); err != nil {
-		return "", "", err
+		return "", err
 	}
 	if err := copyTrusted(promptPath, filepath.Join(trusted, filepath.Base(promptPath))); err != nil {
-		return "", "", err
+		return "", err
 	}
 	if err := copyTrusted(schemaPath, filepath.Join(trusted, filepath.Base(schemaPath))); err != nil {
-		return "", "", err
+		return "", err
 	}
 	rewritten := strings.ReplaceAll(message, filepath.Dir(promptPath), "/workspace/.vibe-review")
-	return stage, rewritten, nil
+	return rewritten, nil
+}
+
+// plannerStage exports the baseline snapshot and the prompt into the canonical
+// stage so the planner reads the same paths the inventory will attest.
+func plannerStage(ctx context.Context, c Config, stage, message string) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
+		return "", err
+	}
+	promptPath, err := reviewPathArg(message, "instructions in ")
+	if err != nil {
+		return "", err
+	}
+	lease, err := workspace.Acquire(c.Source)
+	if err != nil {
+		return "", err
+	}
+	limits := workspace.BaselineLimits{MaxFiles: 10000, MaxFileBytes: 16 << 20, MaxTotalBytes: 256 << 20}
+	_, err = workspace.ExportBaseline(ctx, lease, c.Baseline, stage, limits)
+	releaseErr := lease.Release()
+	if err != nil {
+		return "", err
+	}
+	if releaseErr != nil {
+		return "", releaseErr
+	}
+	target := filepath.Join(stage, "prompts")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		return "", err
+	}
+	if err := copyTrusted(promptPath, filepath.Join(target, filepath.Base(promptPath))); err != nil {
+		return "", err
+	}
+	return strings.ReplaceAll(message, filepath.Dir(promptPath), "/workspace/prompts"), nil
 }
 
 // reviewPathArg extracts the absolute path that follows marker in a prompt

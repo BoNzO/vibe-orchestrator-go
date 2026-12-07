@@ -33,8 +33,8 @@ var readOnlyAgents = map[string]bool{"plan": true}
 // readOnlyCreateArgs builds the `podman create` arguments for an isolated
 // read-only agent. The workspace bind is read-only and the role is labeled;
 // everything else derives from workerPolicy and matches verifySandboxMode.
-func readOnlyCreateArgs(image, name, stage, network, role string, timeout time.Duration, intentID, runID, workspace string, cfg opencode.RunConfig) []string {
-	return []string{"create", "--name=" + name, "--pull=never", "--restart=" + workerPolicy.Restart, "--network=" + network, "--cap-drop=" + strings.Join(workerPolicy.CapDrop, ","), "--security-opt=" + workerPolicy.NoNewPriv, "--read-only", "--http-proxy=false", "--no-healthcheck", "--systemd=false", "--pid=" + workerPolicy.PidMode, "--ipc=" + workerPolicy.IpcMode, "--uts=" + workerPolicy.UtsMode, "--log-driver=k8s-file", "--log-opt=max-size=10mb", "--memory=512m", "--memory-swap=512m", "--cpus=1", "--pids-limit=128", "--timeout=" + strconv.FormatInt(int64((timeout+time.Second-1)/time.Second), 10), "--tmpfs=/tmp:rw,nosuid,nodev,size=128m", "--workdir=/workspace", "--env=HOME=/tmp", "--env=XDG_CONFIG_HOME=/tmp/config", "--env=XDG_DATA_HOME=/tmp/data", "--env=XDG_CACHE_HOME=/tmp/cache", "--env=OPENCODE_DISABLE_MODELS_FETCH=true", "--env=OPENCODE_DISABLE_PROJECT_CONFIG=true", "--env-file=/dev/fd/3", "--label=io.vibe.managed=1", "--label=io.vibe.role=" + role, "--label=io.vibe.intent=" + intentID, "--label=io.vibe.run=" + runID, "--label=io.vibe.workspace=" + workspace, "--label=io.vibe.stage=" + stage, "--volume=" + stage + ":/workspace:ro", image, "--pure", "--print-logs", "run", "--format", "json", "--agent", cfg.Agent, "--model", cfg.Model, "--dir", "/workspace", "--", cfg.Message}
+func readOnlyCreateArgs(image, name, stage, canonical, network, role string, timeout time.Duration, intentID, runID, workspace string, cfg opencode.RunConfig) []string {
+	return []string{"create", "--name=" + name, "--pull=never", "--restart=" + workerPolicy.Restart, "--network=" + network, "--cap-drop=" + strings.Join(workerPolicy.CapDrop, ","), "--security-opt=" + workerPolicy.NoNewPriv, "--read-only", "--http-proxy=false", "--no-healthcheck", "--systemd=false", "--pid=" + workerPolicy.PidMode, "--ipc=" + workerPolicy.IpcMode, "--uts=" + workerPolicy.UtsMode, "--log-driver=k8s-file", "--log-opt=max-size=10mb", "--memory=512m", "--memory-swap=512m", "--cpus=1", "--pids-limit=128", "--timeout=" + strconv.FormatInt(int64((timeout+time.Second-1)/time.Second), 10), "--tmpfs=/tmp:rw,nosuid,nodev,size=128m", "--workdir=/workspace", "--env=HOME=/tmp", "--env=XDG_CONFIG_HOME=/tmp/config", "--env=XDG_DATA_HOME=/tmp/data", "--env=XDG_CACHE_HOME=/tmp/cache", "--env=OPENCODE_DISABLE_MODELS_FETCH=true", "--env=OPENCODE_DISABLE_PROJECT_CONFIG=true", "--env-file=/dev/fd/3", "--label=io.vibe.managed=1", "--label=io.vibe.role=" + role, "--label=io.vibe.intent=" + intentID, "--label=io.vibe.run=" + runID, "--label=io.vibe.workspace=" + workspace, "--label=io.vibe.stage=" + canonical, "--volume=" + stage + ":/workspace:ro", image, "--pure", "--print-logs", "run", "--format", "json", "--agent", cfg.Agent, "--model", cfg.Model, "--dir", "/workspace", "--", cfg.Message}
 }
 
 // LaunchReadOnly runs one isolated read-only agent (X or R) with provider
@@ -88,7 +88,8 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 	if err := l.probeGateway(ctx, network, relayName); err != nil {
 		return out, err
 	}
-	args, err := l.translateVolumes(readOnlyCreateArgs(l.image, name, stage, network, string(role), cfg.Timeout, i.ID, i.RunID, i.Workspace, cfg))
+	canonical := l.StagePath(i.ID)
+	args, err := l.translateVolumes(readOnlyCreateArgs(l.image, name, stage, canonical, network, string(role), cfg.Timeout, i.ID, i.RunID, i.Workspace, cfg))
 	if err != nil {
 		return out, err
 	}
@@ -105,7 +106,7 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 	if err := l.effects.ObserveEffect(ctx, i.ID, "container", name, cid); err != nil {
 		return out, err
 	}
-	if err := l.verifySandboxMode(ctx, cid, stage, network, false, string(role)); err != nil {
+	if err := l.verifySandboxMode(ctx, cid, stage, canonical, network, false, string(role)); err != nil {
 		return out, err
 	}
 	runCtx, cancel := context.WithTimeout(ctx, cfg.Timeout+5*time.Second)
@@ -125,7 +126,7 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 		return out, errors.New("read-only launcher: output limit")
 	}
 	c, err := l.runtime.inspect(ctx, cid)
-	if err != nil || c.State.Status != "exited" || c.Config.Labels["io.vibe.role"] != string(role) || c.Config.Labels["io.vibe.stage"] != stage {
+	if err != nil || c.State.Status != "exited" || c.Config.Labels["io.vibe.role"] != string(role) || c.Config.Labels["io.vibe.stage"] != canonical {
 		return out, errors.New("read-only launcher: terminal identity uncertain")
 	}
 	if active, aerr := c.active(); aerr != nil || active {

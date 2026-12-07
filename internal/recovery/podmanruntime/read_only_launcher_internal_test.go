@@ -45,9 +45,9 @@ func TestReadOnlyPermissionDeniesEdits(t *testing.T) {
 
 func TestReadOnlyCreateArgsUsesReadOnlyBindAndRole(t *testing.T) {
 	cfg := opencode.RunConfig{Agent: "plan", Model: "vibe-fixture/coder", Message: "plan it"}
-	args := readOnlyCreateArgs(OpenCodeM2ImageID, "vibe-plan-x", "/stage/x", "vibe-m2-net", "plan", time.Minute, "intent-x", "run-x", "/ws", cfg)
+	args := readOnlyCreateArgs(OpenCodeM2ImageID, "vibe-plan-x", "/stage/x", "/canonical/x", "vibe-m2-net", "plan", time.Minute, "intent-x", "run-x", "/ws", cfg)
 	joined := strings.Join(args, "\n")
-	for _, want := range []string{"--volume=/stage/x:/workspace:ro", "--label=io.vibe.role=plan", "--network=vibe-m2-net", "--env-file=", "--agent\nplan"} {
+	for _, want := range []string{"--volume=/stage/x:/workspace:ro", "--label=io.vibe.stage=/canonical/x", "--label=io.vibe.role=plan", "--network=vibe-m2-net", "--env-file=", "--agent\nplan"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing %q in %v", want, args)
 		}
@@ -73,7 +73,7 @@ func TestReadOnlySandboxAttestsReadOnlyBind(t *testing.T) {
 	}
 	l.runtime = r
 	stage := filepath.Join(dir, "stage")
-	if err := l.verifySandboxMode(context.Background(), strings.Repeat("e", 64), stage, "vibe-m2-net", false, "plan"); err != nil {
+	if err := l.verifySandboxMode(context.Background(), strings.Repeat("e", 64), stage, stage, "vibe-m2-net", false, "plan"); err != nil {
 		t.Fatalf("valid read-only sandbox rejected: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "inspect.json"), []byte(p03aWorkerRecord(l.image, strings.Repeat("e", 64), stage, "vibe-m2-net", func(o map[string]any) {
@@ -81,7 +81,7 @@ func TestReadOnlySandboxAttestsReadOnlyBind(t *testing.T) {
 	})), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.verifySandboxMode(context.Background(), strings.Repeat("e", 64), stage, "vibe-m2-net", false, "plan"); err == nil {
+	if err := l.verifySandboxMode(context.Background(), strings.Repeat("e", 64), stage, stage, "vibe-m2-net", false, "plan"); err == nil {
 		t.Fatal("writable bind accepted for read-only profile")
 	}
 }
@@ -213,12 +213,14 @@ func TestLaunchReadOnlyCompletesWithMockRelay(t *testing.T) {
 		}),
 		"worker-created.json": p03aWorkerRecord(l.image, workerID, stage, netName, func(o map[string]any) {
 			o["Pod"] = ""
+			p03aLabels(o)["io.vibe.stage"] = l.StagePath(i.ID)
 			o["State"] = map[string]any{"Status": "created", "Pid": 0, "Running": false, "Paused": false, "Restarting": false}
 			p03aCfg(o)["Env"] = []any{"HOME=/tmp", "XDG_CONFIG_HOME=/tmp/config", "XDG_DATA_HOME=/tmp/data", "XDG_CACHE_HOME=/tmp/cache", "OPENCODE_DISABLE_MODELS_FETCH=true", "OPENCODE_DISABLE_PROJECT_CONFIG=true"}
 			p03aLabels(o)["io.vibe.role"] = "plan"
 			o["Mounts"].([]any)[0].(map[string]any)["RW"] = false
 		}),
 		"worker-exited.json": p03aWorkerRecord(l.image, workerID, stage, netName, func(o map[string]any) {
+			p03aLabels(o)["io.vibe.stage"] = l.StagePath(i.ID)
 			o["Pod"] = ""
 			o["State"] = map[string]any{"Status": "exited", "Pid": 0, "Running": false, "Paused": false, "Restarting": false}
 			p03aCfg(o)["Env"] = []any{"HOME=/tmp", "XDG_CONFIG_HOME=/tmp/config", "XDG_DATA_HOME=/tmp/data", "XDG_CACHE_HOME=/tmp/cache", "OPENCODE_DISABLE_MODELS_FETCH=true", "OPENCODE_DISABLE_PROJECT_CONFIG=true"}

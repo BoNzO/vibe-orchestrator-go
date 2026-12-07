@@ -152,7 +152,7 @@ func TestReviewPathArgAndStageFailClosed(t *testing.T) {
 	if err := copyTrusted(cfg.ReviewSchema, filepath.Join(cfg.Root, "copy.out")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := reviewStage(context.Background(), cfg, db, cfg.runDir(), "Read and follow the instructions in "+filepath.Join(cfg.runDir(), "p.md")+". The JSON must validate against "+filepath.Join(cfg.runDir(), "s.json")+"."); err == nil {
+	if _, err := reviewStage(context.Background(), cfg, db, cfg.runDir(), "Read and follow the instructions in "+filepath.Join(cfg.runDir(), "p.md")+". The JSON must validate against "+filepath.Join(cfg.runDir(), "s.json")+"."); err == nil {
 		t.Fatal("review stage without candidate accepted")
 	}
 }
@@ -202,5 +202,58 @@ func TestRecordIsolatedCheckpointBindsLedger(t *testing.T) {
 	effects, err := db.ListExecutionEffects(ctx, "intent-x")
 	if err != nil || len(effects) != 1 || effects[0].Kind != "checkpoint" || effects[0].State != "observed" {
 		t.Fatalf("effects: %+v %v", effects, err)
+	}
+}
+
+func TestPlannerStageExportsBaselineAndPrompt(t *testing.T) {
+	ctx := context.Background()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, "source")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", source}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=f", "GIT_AUTHOR_EMAIL=f@x", "GIT_COMMITTER_NAME=f", "GIT_COMMITTER_EMAIL=f@x")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	if err := os.WriteFile(filepath.Join(source, "a.txt"), []byte("a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "a.txt")
+	run("commit", "-qm", "B0")
+	out, err := exec.Command("git", "-C", source, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDir := filepath.Join(dir, "run")
+	if err := os.MkdirAll(filepath.Join(runDir, "prompts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prompt := filepath.Join(runDir, "prompts", "plan.md")
+	if err := os.WriteFile(prompt, []byte("plan"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stage := filepath.Join(dir, "stages", "intent-p")
+	cfg := Config{Root: dir, RunID: "run-p", Source: source, Stages: filepath.Join(dir, "stages"), Baseline: strings.TrimSpace(string(out))}
+	msg := "Read and follow the instructions in " + prompt + ". Answer."
+	got, err := plannerStage(ctx, cfg, stage, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "/workspace/prompts/plan.md") {
+		t.Fatalf("message not rewritten: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(stage, "prompts", "plan.md")); err != nil {
+		t.Fatalf("prompt not staged: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(stage, "a.txt")); err != nil {
+		t.Fatalf("baseline not exported: %v", err)
 	}
 }

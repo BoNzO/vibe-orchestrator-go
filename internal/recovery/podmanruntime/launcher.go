@@ -419,13 +419,13 @@ func (b *boundedCapture) Write(p []byte) (int, error) {
 // Verify the explicit bind and basic isolation before starting. Runtime and
 // image configuration remain trusted; this is not an independent OCI audit.
 func (l *OfflineLauncher) verifySandbox(ctx context.Context, cid, stage, network string) error {
-	return l.verifySandboxMode(ctx, cid, stage, network, true, "")
+	return l.verifySandboxMode(ctx, cid, stage, stage, network, true, "")
 }
 
 // verifySandboxMode attests the sandbox with an explicit workspace bind mode.
 // bindRW=true is the writer profile; bindRW=false with a role label is the
 // isolated read-only X/R profile.
-func (l *OfflineLauncher) verifySandboxMode(ctx context.Context, cid, stage, network string, bindRW bool, role string) error {
+func (l *OfflineLauncher) verifySandboxMode(ctx context.Context, cid, stage, canonical, network string, bindRW bool, role string) error {
 	if !fullID.MatchString(cid) {
 		return errors.New("offline launcher: sandbox identity missing")
 	}

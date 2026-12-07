@@ -2,6 +2,7 @@ package podmanruntime_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -63,5 +64,34 @@ func TestObserveRetainedMapsHostPathsToGuest(t *testing.T) {
 	write(t, stopped, strings.ReplaceAll(mapped, "/fence/source", "/foreign/source"))
 	if _, err := l.ObserveRetained(ctx, i); err == nil {
 		t.Fatal("foreign workspace accepted")
+	}
+}
+
+// Role containers must export their snapshot into the canonical stage: a
+// foreign mount path is refused even when the label matches, so inventory and
+// attestation can never disagree about where the workspace came from.
+func TestObserveRetainedRejectsForeignMountForCanonicalLabel(t *testing.T) {
+	ctx := context.Background()
+	l, i, lease, d := fakeLauncher(t)
+	if _, err := l.Launch(ctx, i, lease, launchConfig()); err != nil {
+		t.Fatal(err)
+	}
+	stopped := filepath.Join(d, "stopped")
+	raw, err := os.ReadFile(stopped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recs []map[string]any
+	if err := json.Unmarshal(raw, &recs); err != nil {
+		t.Fatal(err)
+	}
+	recs[0]["Mounts"].([]any)[0].(map[string]any)["Source"] = filepath.Join(filepath.Dir(i.Workspace), "run", "review-stage-x")
+	updated, err := json.Marshal(recs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, stopped, string(updated))
+	if _, err := l.ObserveRetained(ctx, i); err == nil {
+		t.Fatal("foreign mount with canonical label was accepted")
 	}
 }
