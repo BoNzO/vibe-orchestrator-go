@@ -618,17 +618,6 @@ if cfg.get("relay_binary"):
     cfg["relay_binary"] = os.path.join(upload, "vibe-m2-relay")
     import hashlib
     cfg["relay_hash"] = hashlib.sha256(open(cfg["relay_binary"], "rb").read()).hexdigest()
-# Podman runs inside the VM, so every bind source must be the guest path.
-# The allowlisted upload is mounted at /fence; schemas stay host-side because
-# the host composes prompts from them.
-fence = "/fence"
-for key in ("source", "control", "stages", "records", "proofs", "protected", "run_dir"):
-    value = cfg.get(key, "")
-    if value == upload or value.startswith(upload + os.sep):
-        cfg[key] = fence + value[len(upload):]
-if cfg.get("relay_binary", "").startswith(upload):
-    cfg["relay_binary"] = fence + cfg["relay_binary"][len(upload):]
-cfg["root"] = fence
 # The reuse VM keeps its dedicated graphroot/runroot, outside /fence. The guest
 # config carries the same paths so no command can fall back to the default
 # operational Podman domain.
