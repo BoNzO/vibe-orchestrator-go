@@ -150,19 +150,31 @@ func (r *Runtime) commandWithEnvFile(ctx context.Context, content string, args .
 	if !strings.HasPrefix(content, "OPENCODE_CONFIG_CONTENT=") || len(content) > 8192 || strings.Count(content, "\n") != 1 || !strings.HasSuffix(content, "\n") || strings.ContainsAny(content, "\r\x00") {
 		return nil, errors.New("podman recovery: invalid ephemeral configuration")
 	}
-	read, write, err := os.Pipe()
+	// Podman reads --env-file on the client at create time. The anonymous
+	// /dev/fd trick is not honored by the VM client, so the file is private,
+	// outside the fixture, and removed as soon as create returns.
+	file, err := os.CreateTemp("", "vibe-env-*")
 	if err != nil {
-		return nil, errors.New("podman recovery: anonymous descriptor unavailable")
+		return nil, errors.New("podman recovery: ephemeral configuration unavailable")
 	}
-	defer func() { _ = read.Close() }()
-	if _, err := write.Write([]byte(content)); err != nil {
-		_ = write.Close()
+	path := file.Name()
+	defer func() { _ = os.Remove(path) }()
+	if _, err := file.WriteString(content); err != nil {
+		_ = file.Close()
 		return nil, errors.New("podman recovery: anonymous configuration write failed")
 	}
-	if err := write.Close(); err != nil {
+	if err := file.Close(); err != nil {
 		return nil, errors.New("podman recovery: anonymous configuration close failed")
 	}
-	return r.runCommand(ctx, []*os.File{read}, args...)
+	replaced := make([]string, len(args))
+	for i, a := range args {
+		if strings.HasPrefix(a, "--env-file=") {
+			replaced[i] = "--env-file=" + path
+			continue
+		}
+		replaced[i] = a
+	}
+	return r.runCommand(ctx, nil, replaced...)
 }
 
 func (r *Runtime) runCommand(ctx context.Context, files []*os.File, args ...string) ([]byte, error) {
