@@ -467,7 +467,11 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		resource := "vibe-" + filepath.Base(c.Stage)
 		effect := ledger[c.IntentID]["container\x00"+resource]
 		if effect.Kind != "container" || effect.ExpectedIdentity == "" {
-			return resolver.Inventory{}, errors.New("discovery: unjournaled container")
+			keys := make([]string, 0, len(ledger[c.IntentID]))
+			for k, v := range ledger[c.IntentID] {
+				keys = append(keys, k+"="+v.Kind+"/"+v.State)
+			}
+			return resolver.Inventory{}, fmt.Errorf("discovery: unjournaled container intent=%s resource=%q stage=%q ledger=%v", c.IntentID, resource, c.Stage, keys)
 		}
 		if effect.State == "expected" {
 			if err := d.journal.ObserveEffect(ctx, c.IntentID, "container", resource, c.ID); err != nil {
