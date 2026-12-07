@@ -293,6 +293,14 @@ cleanup_isolated_vm() {
   rc=$?
   set +e
   if [ "${vm_started:-0}" -eq 1 ]; then
+    # Retained container logs are the only crash evidence once the VM is
+    # removed; capture them before the machine disappears.
+    {
+      for cid in $(guest_podman ps -a --format '{{.ID}}' 2>/dev/null); do
+        echo "=== container $cid"
+        guest_podman logs --tail 120 "$cid" 2>&1
+      done
+    } >"$fixture/failure-logs.txt" 2>&1 || true
     podman machine stop "$vm" >/dev/null 2>&1
   fi
   if [ "${vm_created:-0}" -eq 1 ]; then

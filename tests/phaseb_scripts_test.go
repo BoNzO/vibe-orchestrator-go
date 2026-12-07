@@ -554,3 +554,12 @@ func TestPhaseBPrepareCreatesRuntimeLayout(t *testing.T) {
 		}
 	}
 }
+
+// A failed isolated run must leave container logs behind: the VM is removed by
+// the cleanup trap, so the logs cannot be read afterwards.
+func TestPhaseBCleanupCapturesFailureLogs(t *testing.T) {
+	script := phaseBScript(t, "run-live-fixture.sh")
+	if !strings.Contains(script, "failure-logs.txt") || !strings.Contains(script, "logs --tail") {
+		t.Fatal("cleanup must dump retained container logs")
+	}
+}
