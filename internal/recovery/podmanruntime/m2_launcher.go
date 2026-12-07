@@ -426,7 +426,7 @@ func (l *OfflineLauncher) prepareM2For(ctx context.Context, i recovery.Intent, c
 	stage := l.StagePath(i.ID)
 	// Every isolation flag derives from m2RelayPolicy; verifyM2Relay attests
 	// the same policy from inspect. Keep them linked when changing either.
-	args, err := l.translateVolumes([]string{"create", "--name=" + relayName, "--pull=never", "--restart=" + m2RelayPolicy.Restart, "--network=" + network + ",podman", "--read-only", "--cap-drop=" + strings.Join(m2RelayPolicy.CapDrop, ","), "--security-opt=" + m2RelayPolicy.NoNewPriv, "--http-proxy=false", "--pids-limit=" + strconv.FormatInt(m2RelayPolicy.Pids, 10), "--memory=" + m2RelayPolicy.MemoryArg, "--memory-swap=" + m2RelayPolicy.SwapArg, "--cpus=" + m2RelayPolicy.CpusArg, "--uts=" + m2RelayPolicy.UtsMode, "--timeout=" + strconv.FormatInt(m2RelayTimeoutSecs(cfg.Timeout), 10), "--env=VIBE_GATEWAY_PORT=" + strconv.Itoa(l.m2.port), "--label=io.vibe.managed=relay", "--label=io.vibe.intent=" + i.ID, "--label=io.vibe.run=" + i.RunID, "--label=io.vibe.workspace=" + i.Workspace, "--label=io.vibe.stage=" + stage, "--volume=" + l.m2.relayBinary + ":/relay:ro", "--entrypoint=/relay", l.image})
+	args, err := l.translateVolumes([]string{"create", "--name=" + relayName, "--pull=never", "--restart=" + m2RelayPolicy.Restart, "--network=podman," + network, "--read-only", "--cap-drop=" + strings.Join(m2RelayPolicy.CapDrop, ","), "--security-opt=" + m2RelayPolicy.NoNewPriv, "--http-proxy=false", "--pids-limit=" + strconv.FormatInt(m2RelayPolicy.Pids, 10), "--memory=" + m2RelayPolicy.MemoryArg, "--memory-swap=" + m2RelayPolicy.SwapArg, "--cpus=" + m2RelayPolicy.CpusArg, "--uts=" + m2RelayPolicy.UtsMode, "--timeout=" + strconv.FormatInt(m2RelayTimeoutSecs(cfg.Timeout), 10), "--env=VIBE_GATEWAY_PORT=" + strconv.Itoa(l.m2.port), "--label=io.vibe.managed=relay", "--label=io.vibe.intent=" + i.ID, "--label=io.vibe.run=" + i.RunID, "--label=io.vibe.workspace=" + i.Workspace, "--label=io.vibe.stage=" + stage, "--volume=" + l.m2.relayBinary + ":/relay:ro", "--entrypoint=/relay", l.image})
 	if err != nil {
 		return "", "", "", err
 	}
@@ -606,12 +606,11 @@ func (l *OfflineLauncher) verifyM2Relay(ctx context.Context, id string, i recove
 	if c.HostConfig.PidMode == nil || !isPrivateRelayNS(*c.HostConfig.PidMode) || c.HostConfig.IpcMode == nil || !isPrivateIpcRelayNS(*c.HostConfig.IpcMode) || !isPrivateOrUnsetRelayNS(c.HostConfig.UtsMode) {
 		return errors.New("M2 launcher: relay namespaces mismatch")
 	}
-	// NetworkMode is the first named network or the Podman default ("").
-	// Anything else — host, none — never carries the two networks.
-	// "bridge" is accepted only with the two expected attached networks
-	// below: libkrun Podman reports bridge as the mode even when the
-	// container is attached exclusively to the named networks.
-	if c.HostConfig.NetworkMode == nil || (*c.HostConfig.NetworkMode != "" && *c.HostConfig.NetworkMode != network && *c.HostConfig.NetworkMode != "bridge") {
+	// NetworkMode is the primary (egress) network. It must be the default
+	// "podman" network, Podman's empty default, or libkrun's "bridge" report;
+	// the internal workload network is never primary, otherwise the relay
+	// would lose its route to the host gateway.
+	if c.HostConfig.NetworkMode == nil || (*c.HostConfig.NetworkMode != "" && *c.HostConfig.NetworkMode != "podman" && *c.HostConfig.NetworkMode != "bridge") || *c.HostConfig.NetworkMode == network {
 		return errors.New("M2 launcher: relay network mode mismatch")
 	}
 	// No published ports, explicitly.

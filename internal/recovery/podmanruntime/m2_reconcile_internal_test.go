@@ -198,7 +198,7 @@ func (f *m2rFixture) seedRelay(status string, mutate func(map[string]any)) {
 			"Memory":        134217728,
 			"MemorySwap":    134217728,
 			"NanoCpus":      500000000,
-			"NetworkMode":   f.network,
+			"NetworkMode":   "podman",
 			"PidMode":       "private", "IpcMode": "private", "UtsMode": "private",
 			"Privileged": false, "ReadonlyRootfs": true,
 			"PublishAllPorts": false, "PortBindings": map[string]any{},

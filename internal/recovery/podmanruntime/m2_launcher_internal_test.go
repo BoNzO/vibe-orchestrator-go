@@ -236,7 +236,7 @@ func p03aRelayRecord(l *OfflineLauncher, i recovery.Intent, id, network, relayBi
 			"Memory":        134217728,
 			"MemorySwap":    134217728,
 			"NanoCpus":      500000000,
-			"NetworkMode":   network,
+			"NetworkMode":   "podman",
 			"PidMode":       "private", "IpcMode": "shareable", "UtsMode": "",
 			"Privileged": false, "ReadonlyRootfs": true,
 			"PublishAllPorts": false, "PortBindings": map[string]any{},
@@ -800,4 +800,18 @@ func TestWorkerEnvAttestationPinsEmptyConfigRoots(t *testing.T) {
 			t.Fatalf("unsafe worker environment accepted: %v", env)
 		}
 	}
+}
+
+// The relay must never take the internal workload network as its primary
+// route: that network is internal by design and has no host egress.
+func TestVerifyM2RelayRejectsInternalPrimaryNetwork(t *testing.T) {
+	l, i, network, id, relayBin, dir := p03aRelaySetup(t)
+	payload := p03aRelayRecord(l, i, id, network, relayBin, func(o map[string]any) {
+		p03aHost(o)["NetworkMode"] = network
+	})
+	if err := l.verifyM2Relay(context.Background(), id, i, network); err == nil {
+		t.Fatal("internal primary network accepted")
+	}
+	_ = dir
+	_ = payload
 }
