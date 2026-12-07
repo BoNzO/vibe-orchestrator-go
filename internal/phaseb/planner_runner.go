@@ -58,20 +58,7 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		if _, err := db.PrepareExecutionIntent(ctx, intentID, c.RunID, c.Source); err != nil {
 			return out, err
 		}
-		// The isolated agents bypass admission, so they must still leave the
-		// same durable ledger shape: an expected+observed checkpoint effect
-		// bound to the recorded commit, exactly like the worker pipeline.
-		ref, err := workspace.ExpectedCheckpointRef(c.RunID, intentID)
-		if err != nil {
-			return out, err
-		}
-		if _, err := db.ExpectExecutionEffect(ctx, intentID, "checkpoint", ref, c.Baseline); err != nil {
-			return out, err
-		}
-		if _, err := db.RecordIntentCheckpoint(ctx, intentID, 1, ref, c.Baseline); err != nil {
-			return out, err
-		}
-		if _, err := db.RecordExecutionEffect(ctx, intentID, "checkpoint", ref, 1, c.Baseline); err != nil {
+		if err := recordIsolatedCheckpoint(ctx, db, c.Source, c.RunID, intentID, c.Baseline); err != nil {
 			return out, err
 		}
 		if _, err := db.AuthorizeExecutionIntent(ctx, intentID, 2); err != nil {
@@ -179,4 +166,39 @@ func copyTrusted(from, to string) error {
 		return err
 	}
 	return os.WriteFile(to, raw, 0o600)
+}
+
+// recordIsolatedCheckpoint leaves the same durable ledger shape admission
+// produces: a journaled git ref plus an expected+observed checkpoint effect
+// bound to the recorded commit.
+func recordIsolatedCheckpoint(ctx context.Context, db *storage.DB, source, runID, intentID, baseline string) error {
+	ref, err := workspace.ExpectedCheckpointRef(runID, intentID)
+	if err != nil {
+		return err
+	}
+	if _, err := db.ExpectExecutionEffect(ctx, intentID, "checkpoint", ref, baseline); err != nil {
+		return err
+	}
+	lease, err := workspace.Acquire(source)
+	if err != nil {
+		return err
+	}
+	cp, err := workspace.CreateCheckpoint(ctx, lease, runID, intentID, baseline)
+	releaseErr := lease.Release()
+	if err != nil {
+		return err
+	}
+	if releaseErr != nil {
+		return releaseErr
+	}
+	if cp.Ref != ref {
+		return errors.New("phaseb: checkpoint reference mismatch")
+	}
+	if _, err := db.RecordIntentCheckpoint(ctx, intentID, 1, cp.Ref, cp.Commit); err != nil {
+		return err
+	}
+	if _, err := db.RecordExecutionEffect(ctx, intentID, "checkpoint", cp.Ref, 1, cp.Commit); err != nil {
+		return err
+	}
+	return nil
 }

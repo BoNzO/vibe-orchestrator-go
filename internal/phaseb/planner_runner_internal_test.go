@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
@@ -152,5 +154,53 @@ func TestReviewPathArgAndStageFailClosed(t *testing.T) {
 	}
 	if _, _, err := reviewStage(context.Background(), cfg, db, cfg.runDir(), "Read and follow the instructions in "+filepath.Join(cfg.runDir(), "p.md")+". The JSON must validate against "+filepath.Join(cfg.runDir(), "s.json")+"."); err == nil {
 		t.Fatal("review stage without candidate accepted")
+	}
+}
+
+func TestRecordIsolatedCheckpointBindsLedger(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", source}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=f", "GIT_AUTHOR_EMAIL=f@x", "GIT_COMMITTER_NAME=f", "GIT_COMMITTER_EMAIL=f@x")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	if err := os.WriteFile(filepath.Join(source, "a.txt"), []byte("a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "a.txt")
+	run("commit", "-qm", "B0")
+	out, err := exec.Command("git", "-C", source, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline := strings.TrimSpace(string(out))
+	db, err := storage.Open(filepath.Join(dir, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run-x", "created", "h", "prd"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PrepareExecutionIntent(ctx, "intent-x", "run-x", source); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordIsolatedCheckpoint(ctx, db, source, "run-x", "intent-x", baseline); err != nil {
+		t.Fatalf("checkpoint: %v", err)
+	}
+	effects, err := db.ListExecutionEffects(ctx, "intent-x")
+	if err != nil || len(effects) != 1 || effects[0].Kind != "checkpoint" || effects[0].State != "observed" {
+		t.Fatalf("effects: %+v %v", effects, err)
 	}
 }
