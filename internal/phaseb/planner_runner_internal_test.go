@@ -127,3 +127,30 @@ func TestIsolatedReviewerFailsClosedWithoutDependencies(t *testing.T) {
 		t.Fatal("writer reviewer accepted")
 	}
 }
+
+func TestReviewPathArgAndStageFailClosed(t *testing.T) {
+	if p, err := reviewPathArg("Read and follow the instructions in /a/b/c.md. Answer.", "instructions in "); err != nil || p != "/a/b/c.md" {
+		t.Fatalf("path=%q err=%v", p, err)
+	}
+	if _, err := reviewPathArg("no marker here", "instructions in "); err == nil {
+		t.Fatal("missing marker accepted")
+	}
+	if _, err := reviewPathArg("instructions in relative.md.", "instructions in "); err == nil {
+		t.Fatal("relative path accepted")
+	}
+	cfg, _ := fixture(t)
+	db, err := storage.Open(filepath.Join(cfg.Root, "review.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyTrusted(cfg.ReviewSchema, filepath.Join(cfg.Root, "copy.out")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := reviewStage(context.Background(), cfg, db, cfg.runDir(), "Read and follow the instructions in "+filepath.Join(cfg.runDir(), "p.md")+". The JSON must validate against "+filepath.Join(cfg.runDir(), "s.json")+"."); err == nil {
+		t.Fatal("review stage without candidate accepted")
+	}
+}

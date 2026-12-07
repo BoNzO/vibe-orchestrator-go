@@ -3,6 +3,8 @@ package phaseb
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -13,6 +15,8 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 )
 
 // newIsolatedPlanner wires architect X to the read-only M2 launcher. The run
@@ -64,13 +68,21 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		cfg.Executable, cfg.WorkDir, cfg.SessionID = "", "", ""
 		cfg.Env, cfg.OnStart, cfg.OnActivity = nil, nil, nil
 		cfg.Model = model
-		cfg.Message = strings.ReplaceAll(cfg.Message, runDir, "/workspace")
+		stage := base
+		if role == podmanruntime.ReadOnlyReviewer {
+			stage, cfg.Message, err = reviewStage(ctx, c, db, runDir, cfg.Message)
+			if err != nil {
+				return opencode.Outcome{}, err
+			}
+		} else {
+			cfg.Message = strings.ReplaceAll(cfg.Message, runDir, "/workspace")
+		}
 		cfg.Timeout = time.Minute
 		cfg.MaxOutputBytes = 8 << 20
 		// OpenCode's read-only primary agent is "plan" for both roles; the
 		// container role label distinguishes X from R.
 		cfg.Agent = "plan"
-		out, err = launcher.LaunchReadOnly(ctx, intent, role, base, cfg)
+		out, err = launcher.LaunchReadOnly(ctx, intent, role, stage, cfg)
 		if err != nil {
 			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "agent launch failed")
 			return opencode.Outcome{}, err
@@ -80,4 +92,78 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		}
 		return out, nil
 	}), nil
+}
+
+// reviewStage materializes the latest candidate commit into a private stage and
+// copies the review prompt and staged schema into <stage>/.vibe-review. The
+// stage is mounted read-only by the launcher; the message is rewritten so the
+// container reads /workspace/.vibe-review instead of host paths.
+func reviewStage(ctx context.Context, c Config, db *storage.DB, runDir, message string) (string, string, error) {
+	cand, err := verification.LatestCandidate(ctx, db, c.RunID)
+	if err != nil {
+		return "", "", fmt.Errorf("phaseb: reviewer candidate unavailable: %w", err)
+	}
+	promptPath, err := reviewPathArg(message, "instructions in ")
+	if err != nil {
+		return "", "", err
+	}
+	schemaPath, err := reviewPathArg(message, "validate against ")
+	if err != nil {
+		return "", "", err
+	}
+	stage, err := os.MkdirTemp(runDir, "review-stage-")
+	if err != nil {
+		return "", "", err
+	}
+	if err := os.Chmod(stage, 0o700); err != nil {
+		return "", "", err
+	}
+	lease, err := workspace.Acquire(cand.Workspace)
+	if err != nil {
+		return "", "", err
+	}
+	defer func() { _ = lease.Release() }()
+	limits := workspace.BaselineLimits{MaxFiles: 10000, MaxFileBytes: 16 << 20, MaxTotalBytes: 256 << 20}
+	if _, err := workspace.ExportBaseline(ctx, lease, cand.Commit, stage, limits); err != nil {
+		return "", "", err
+	}
+	trusted := filepath.Join(stage, ".vibe-review")
+	if err := os.Mkdir(trusted, 0o700); err != nil {
+		return "", "", err
+	}
+	if err := copyTrusted(promptPath, filepath.Join(trusted, filepath.Base(promptPath))); err != nil {
+		return "", "", err
+	}
+	if err := copyTrusted(schemaPath, filepath.Join(trusted, filepath.Base(schemaPath))); err != nil {
+		return "", "", err
+	}
+	rewritten := strings.ReplaceAll(message, filepath.Dir(promptPath), "/workspace/.vibe-review")
+	return stage, rewritten, nil
+}
+
+// reviewPathArg extracts the absolute path that follows marker in a prompt
+// message and stops at the sentence terminator.
+func reviewPathArg(message, marker string) (string, error) {
+	i := strings.Index(message, marker)
+	if i < 0 {
+		return "", errors.New("phaseb: review prompt path missing")
+	}
+	rest := message[i+len(marker):]
+	end := len(rest)
+	if k := strings.Index(rest, ". "); k >= 0 {
+		end = k
+	}
+	p := strings.TrimRight(rest[:end], ".")
+	if !filepath.IsAbs(p) {
+		return "", errors.New("phaseb: review prompt path not absolute")
+	}
+	return p, nil
+}
+
+func copyTrusted(from, to string) error {
+	raw, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(to, raw, 0o600)
 }
