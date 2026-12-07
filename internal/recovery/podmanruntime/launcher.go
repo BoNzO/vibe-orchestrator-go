@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -208,6 +209,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 		return out, errors.New("offline launcher: runtime not confirmed idle")
 	}
 	stage := l.StagePath(i.ID)
+	log.Printf("launch: profile=worker intent=%s stage=%s agent=%s", i.ID, stage, cfg.Agent)
 	if err := l.rejectReadOnlyOwnedStage(ctx, stage, i.ID); err != nil {
 		return out, err
 	}

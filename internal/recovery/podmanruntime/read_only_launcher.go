@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -89,6 +90,7 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 		return out, err
 	}
 	canonical := l.StagePath(i.ID)
+	log.Printf("launch: profile=readonly role=%s intent=%s stage=%s canonical=%s agent=%s", role, i.ID, stage, canonical, cfg.Agent)
 	args, err := l.translateVolumes(readOnlyCreateArgs(l.image, name, stage, canonical, network, string(role), cfg.Timeout, i.ID, i.RunID, i.Workspace, cfg))
 	if err != nil {
 		return out, err
