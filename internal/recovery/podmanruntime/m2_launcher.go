@@ -341,7 +341,14 @@ func m2Names(id string) (network, relay string) {
 }
 
 func (l *OfflineLauncher) authorizeM2(i recovery.Intent, cfg opencode.RunConfig) (string, error) {
-	if l.m2 == nil || cfg.Agent != "build" {
+	return l.authorizeM2Role(i, cfg, "build")
+}
+
+// authorizeM2Role reserves a provider grant for one allowed agent. The worker
+// profile admits only "build"; an isolated read-only launch admits only "plan"
+// (OpenCode's read-only primary agent).
+func (l *OfflineLauncher) authorizeM2Role(i recovery.Intent, cfg opencode.RunConfig, agent string) (string, error) {
+	if l.m2 == nil || cfg.Agent != agent {
 		return "", errors.New("M2 launcher: unsupported agent or model")
 	}
 	provider := m2MockProviderID
@@ -388,6 +395,12 @@ func (l *OfflineLauncher) authorizeM2(i recovery.Intent, cfg opencode.RunConfig)
 }
 
 func (l *OfflineLauncher) prepareM2(ctx context.Context, i recovery.Intent, cfg opencode.RunConfig, token string) (network, relayID, envFile string, err error) {
+	return l.prepareM2For(ctx, i, cfg, token, "allow")
+}
+
+// prepareM2For is prepareM2 with an explicit OpenCode edit permission. Read-only
+// launches pass "deny" so the tool itself cannot write even if a mount is wrong.
+func (l *OfflineLauncher) prepareM2For(ctx context.Context, i recovery.Intent, cfg opencode.RunConfig, token, editPermission string) (network, relayID, envFile string, err error) {
 	network, relayName := m2Names(i.ID)
 	if err := l.effects.ExpectEffect(ctx, i.ID, "runtime", "network:"+network, "internal-bridge"); err != nil {
 		return "", "", "", err
@@ -438,11 +451,15 @@ func (l *OfflineLauncher) prepareM2(ctx context.Context, i recovery.Intent, cfg 
 		return "", "", "", err
 	}
 	recovery.Transition(ctx, "after.m2.relay.start")
-	envFile, err = m2Config(i.ID, cfg.Model, relayName, token)
+	envFile, err = m2ConfigFor(i.ID, cfg.Model, relayName, token, editPermission)
 	return network, relayID, envFile, err
 }
 
 func m2Config(intentID, model, relayName, token string) (string, error) {
+	return m2ConfigFor(intentID, model, relayName, token, "allow")
+}
+
+func m2ConfigFor(intentID, model, relayName, token, editPermission string) (string, error) {
 	providerID, display, context, output := m2MockProviderID, "Vibe fixture", 8192, 1024
 	baseURL := "http://" + relayName + ":8080/v1"
 	modelID := strings.TrimPrefix(model, m2MockProviderID+"/")
@@ -458,7 +475,7 @@ func m2Config(intentID, model, relayName, token string) (string, error) {
 	}
 	config := map[string]any{
 		"model": model, "autoupdate": false, "share": "disabled", "plugin": []string{},
-		"permission": map[string]string{"bash": "deny", "webfetch": "deny", "task": "deny", "skill": "deny", "edit": "allow", "read": "allow"},
+		"permission": map[string]string{"bash": "deny", "webfetch": "deny", "task": "deny", "skill": "deny", "edit": editPermission, "read": "allow"},
 		"provider":   map[string]any{providerID: map[string]any{"npm": "@ai-sdk/openai-compatible", "name": display, "options": map[string]any{"baseURL": baseURL, "apiKey": token, "headers": map[string]string{"X-Vibe-Intent": intentID}}, "models": map[string]any{modelID: map[string]any{"name": display, "limit": map[string]int{"context": context, "output": output}}}}},
 	}
 	raw, err := json.Marshal(config)

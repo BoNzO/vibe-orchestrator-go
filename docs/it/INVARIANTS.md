@@ -109,6 +109,7 @@ codice.
 
 | I87 | gate | Lo scope di una run offline autorizza l'esecuzione, non la fonte del piano: il piano può venire da input deterministico del proprietario o da un planner agentico isolato (X) con `Executable` e `Agent` valorizzati, e l'approvazione del proprietario resta obbligatoria. Uno scope offline senza alcuna fonte fallisce chiuso. | `orchestrator/planner.go` | `TestAgenticPlanAllowedWithOfflineScope`, `TestOfflineScopeRequiresPlanSource` |
 
+| I88 | isolation | Un lancio isolato di planner/reviewer ammette solo l'agente OpenCode read-only, monta in sola lettura lo stage pre-esportato, nega le modifiche nella configurazione del container, etichetta il ruolo, attesta il bind read-only dall'inspect e revoca il grant su ogni percorso. | `recovery/podmanruntime/read_only_launcher.go`, `recovery/podmanruntime/launcher.go` | `TestReadOnlyPermissionDeniesEdits`, `TestReadOnlyCreateArgsUsesReadOnlyBindAndRole`, `TestReadOnlySandboxAttestsReadOnlyBind`, `TestLaunchReadOnlyRejectsUnsupportedInputs` |
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante

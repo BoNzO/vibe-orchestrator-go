@@ -374,6 +374,13 @@ func (b *boundedCapture) Write(p []byte) (int, error) {
 // Verify the explicit bind and basic isolation before starting. Runtime and
 // image configuration remain trusted; this is not an independent OCI audit.
 func (l *OfflineLauncher) verifySandbox(ctx context.Context, cid, stage, network string) error {
+	return l.verifySandboxMode(ctx, cid, stage, network, true, "")
+}
+
+// verifySandboxMode attests the sandbox with an explicit workspace bind mode.
+// bindRW=true is the writer profile; bindRW=false with a role label is the
+// isolated read-only X/R profile.
+func (l *OfflineLauncher) verifySandboxMode(ctx context.Context, cid, stage, network string, bindRW bool, role string) error {
 	if !fullID.MatchString(cid) {
 		return errors.New("offline launcher: sandbox identity missing")
 	}
@@ -491,13 +498,16 @@ func (l *OfflineLauncher) verifySandbox(ctx context.Context, cid, stage, network
 		if m.Type != "bind" {
 			continue
 		}
-		if m.Source != stage || m.Destination != "/workspace" || m.RW == nil || !*m.RW {
+		if m.Source != stage || m.Destination != "/workspace" || m.RW == nil || *m.RW != bindRW {
 			return errors.New("offline launcher: unexpected mount")
 		}
 		bind++
 	}
 	if bind != 1 {
 		return errors.New("offline launcher: expected workspace mount missing or duplicated")
+	}
+	if role != "" && (c.Config == nil || c.Config.Labels["io.vibe.role"] != role) {
+		return errors.New("offline launcher: sandbox role mismatch")
 	}
 	return nil
 }

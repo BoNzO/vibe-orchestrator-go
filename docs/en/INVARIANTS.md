@@ -107,6 +107,7 @@ renegotiated explicitly (ADR) before the code changes.
 
 | I87 | gate | An offline run's scope authorizes execution, not the plan source: a plan may come from a deterministic owner input or an isolated agentic planner (X) with `Executable` and `Agent` set, and owner approval is still mandatory. An offline scope with neither source fails closed. | `orchestrator/planner.go` | `TestAgenticPlanAllowedWithOfflineScope`, `TestOfflineScopeRequiresPlanSource` |
 
+| I88 | isolation | An isolated planner/reviewer launch admits only the read-only OpenCode agent, mounts the pre-exported stage read-only, denies edits in the container config, labels the role, attests the read-only bind from inspect, and revokes its grant on every path. | `recovery/podmanruntime/read_only_launcher.go`, `recovery/podmanruntime/launcher.go` | `TestReadOnlyPermissionDeniesEdits`, `TestReadOnlyCreateArgsUsesReadOnlyBindAndRole`, `TestReadOnlySandboxAttestsReadOnlyBind`, `TestLaunchReadOnlyRejectsUnsupportedInputs` |
 ## How to use this list
 
 - A review finding is **actionable** only if it names the invariant it
