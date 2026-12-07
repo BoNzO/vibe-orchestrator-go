@@ -574,7 +574,7 @@ func (l *OfflineLauncher) verifySandboxMode(ctx context.Context, cid, stage, can
 			return err
 		}
 		if m.Source != wantSource || m.Destination != "/workspace" || m.RW == nil || *m.RW != bindRW {
-			return fmt.Errorf("offline launcher: unexpected mount %s: source=%s want=%s rw=%v wantRW=%v", cid, m.Source, wantSource, m.RW != nil && *m.RW, bindRW)
+			return fmt.Errorf("offline launcher: unexpected mount %s: source=%s want=%s rw=%v wantRW=%v role=%q cmd=%v", cid, m.Source, wantSource, m.RW != nil && *m.RW, bindRW, c.Config.Labels["io.vibe.role"], c.Config.Cmd)
 		}
 		bind++
 	}
