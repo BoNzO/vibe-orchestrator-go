@@ -31,6 +31,9 @@ func TestTranslateVolumesUsesGuestPathsOnly(t *testing.T) {
 	if len(got) != 2 || got[0] != "/host/stage" || got[1] != "/host/stage" {
 		t.Fatalf("mapped: %v", got)
 	}
+	if got, err := l.translateVolumes([]string{"--volume=/fence/stage:/workspace:ro"}); err != nil || got[0] != "--volume=/fence/stage:/workspace:ro" {
+		t.Fatalf("guest path must pass through: %q %v", got, err)
+	}
 	if _, err := l.translateVolumes([]string{"--volume=relative:/w"}); err == nil {
 		t.Fatal("mapping failure must propagate")
 	}

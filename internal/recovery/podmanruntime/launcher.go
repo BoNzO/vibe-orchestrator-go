@@ -57,8 +57,15 @@ func (l *OfflineLauncher) WithGuestPaths(mapper func(string) (string, error)) *O
 	return l
 }
 
+// fenceRoot is the guest-visible mount of the fixture (phaseb.GuestFenceRoot).
+const fenceRoot = "/fence"
+
 func (l *OfflineLauncher) guestPath(p string) (string, error) {
 	if l.launchPath == nil {
+		return p, nil
+	}
+	if p == fenceRoot || strings.HasPrefix(p, fenceRoot+"/") {
+		// Already a guest path: mapping must be idempotent across layers.
 		return p, nil
 	}
 	return l.launchPath(p)
