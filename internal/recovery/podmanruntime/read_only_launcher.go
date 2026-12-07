@@ -84,7 +84,10 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 	if err := l.effects.ExpectEffect(ctx, i.ID, "container", name, l.image); err != nil {
 		return out, err
 	}
-	args := readOnlyCreateArgs(l.image, name, stage, network, string(role), cfg.Timeout, i.ID, i.RunID, i.Workspace, cfg)
+	args, err := l.translateVolumes(readOnlyCreateArgs(l.image, name, stage, network, string(role), cfg.Timeout, i.ID, i.RunID, i.Workspace, cfg))
+	if err != nil {
+		return out, err
+	}
 	recovery.Transition(ctx, "before.readonly.create")
 	raw, err := l.runtime.commandWithEnvFile(ctx, envFile, args...)
 	if err != nil {

@@ -34,6 +34,7 @@ type OfflineLauncher struct {
 	limits          workspace.BaselineLimits
 	m2              *m2Profile
 	observationPath func(string) (string, error)
+	launchPath      func(string) (string, error)
 }
 
 // EffectLedger persists expectations before external effects and records
@@ -46,6 +47,47 @@ type EffectLedger interface {
 
 var safeLabel = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 var imageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// WithGuestPaths translates bind sources from host paths to the paths the
+// runtime observes inside the VM. It never touches durable journal identities,
+// labels or files the host reads; only `--volume` sources and the sandbox
+// attestation use it. Identity is the default for local runtimes.
+func (l *OfflineLauncher) WithGuestPaths(mapper func(string) (string, error)) *OfflineLauncher {
+	l.launchPath = mapper
+	return l
+}
+
+func (l *OfflineLauncher) guestPath(p string) (string, error) {
+	if l.launchPath == nil {
+		return p, nil
+	}
+	return l.launchPath(p)
+}
+
+// translateVolumes rewrites the source of each --volume argument through the
+// guest map; everything else is preserved byte for byte.
+func (l *OfflineLauncher) translateVolumes(args []string) ([]string, error) {
+	if l.launchPath == nil {
+		return args, nil
+	}
+	out := make([]string, 0, len(args))
+	for _, a := range args {
+		if rest, ok := strings.CutPrefix(a, "--volume="); ok {
+			parts := strings.SplitN(rest, ":", 3)
+			if len(parts) < 2 {
+				return nil, errors.New("offline launcher: malformed volume")
+			}
+			src, err := l.guestPath(parts[0])
+			if err != nil {
+				return nil, err
+			}
+			parts[0] = src
+			a = "--volume=" + strings.Join(parts, ":")
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
 
 // OpenCodeM2ImageID is the locally verified 1.18.34 ARM64 image identity.
 // The M2 runtime may only use this exact image until a new approved baseline.
@@ -199,7 +241,10 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	// the same policy from inspect. Keep them linked when changing either.
 	// The worker never overrides the image entrypoint (no --entrypoint flag):
 	// the command after the image becomes Config.Cmd, attested by CmdPrefix.
-	args := []string{"create", "--name=vibe-" + filepath.Base(stage), "--pull=never", "--restart=" + workerPolicy.Restart, "--network=" + workerPolicy.NetNone, "--cap-drop=" + strings.Join(workerPolicy.CapDrop, ","), "--security-opt=" + workerPolicy.NoNewPriv, "--read-only", "--image-volume=ignore", "--http-proxy=false", "--no-healthcheck", "--systemd=false", "--pid=" + workerPolicy.PidMode, "--ipc=" + workerPolicy.IpcMode, "--uts=" + workerPolicy.UtsMode, "--log-driver=k8s-file", "--log-opt=max-size=10mb", "--memory=512m", "--memory-swap=512m", "--cpus=1", "--pids-limit=128", "--timeout=" + strconv.FormatInt(int64((cfg.Timeout+time.Second-1)/time.Second), 10), "--tmpfs=/tmp:rw,nosuid,nodev,size=128m", "--workdir=/workspace", "--env=HOME=/tmp", "--env=XDG_CONFIG_HOME=/tmp/config", "--env=XDG_DATA_HOME=/tmp/data", "--env=XDG_CACHE_HOME=/tmp/cache", "--env=OPENCODE_DISABLE_MODELS_FETCH=true", "--label=io.vibe.managed=1", "--label=io.vibe.intent=" + i.ID, "--label=io.vibe.run=" + i.RunID, "--label=io.vibe.workspace=" + i.Workspace, "--label=io.vibe.stage=" + stage, "--volume=" + stage + ":/workspace:rw", l.image, "--pure", "run", "--format", "json", "--agent", cfg.Agent, "--model", cfg.Model, "--dir", "/workspace", "--", cfg.Message}
+	args, err := l.translateVolumes([]string{"create", "--name=vibe-" + filepath.Base(stage), "--pull=never", "--restart=" + workerPolicy.Restart, "--network=" + workerPolicy.NetNone, "--cap-drop=" + strings.Join(workerPolicy.CapDrop, ","), "--security-opt=" + workerPolicy.NoNewPriv, "--read-only", "--image-volume=ignore", "--http-proxy=false", "--no-healthcheck", "--systemd=false", "--pid=" + workerPolicy.PidMode, "--ipc=" + workerPolicy.IpcMode, "--uts=" + workerPolicy.UtsMode, "--log-driver=k8s-file", "--log-opt=max-size=10mb", "--memory=512m", "--memory-swap=512m", "--cpus=1", "--pids-limit=128", "--timeout=" + strconv.FormatInt(int64((cfg.Timeout+time.Second-1)/time.Second), 10), "--tmpfs=/tmp:rw,nosuid,nodev,size=128m", "--workdir=/workspace", "--env=HOME=/tmp", "--env=XDG_CONFIG_HOME=/tmp/config", "--env=XDG_DATA_HOME=/tmp/data", "--env=XDG_CACHE_HOME=/tmp/cache", "--env=OPENCODE_DISABLE_MODELS_FETCH=true", "--label=io.vibe.managed=1", "--label=io.vibe.intent=" + i.ID, "--label=io.vibe.run=" + i.RunID, "--label=io.vibe.workspace=" + i.Workspace, "--label=io.vibe.stage=" + stage, "--volume=" + stage + ":/workspace:rw", l.image, "--pure", "run", "--format", "json", "--agent", cfg.Agent, "--model", cfg.Model, "--dir", "/workspace", "--", cfg.Message})
+	if err != nil {
+		return out, err
+	}
 	if l.m2 != nil {
 		args[slices.Index(args, "--network="+workerPolicy.NetNone)] = "--network=" + m2Network
 		at := slices.Index(args, l.image)
@@ -498,7 +543,11 @@ func (l *OfflineLauncher) verifySandboxMode(ctx context.Context, cid, stage, net
 		if m.Type != "bind" {
 			continue
 		}
-		if m.Source != stage || m.Destination != "/workspace" || m.RW == nil || *m.RW != bindRW {
+		wantSource, err := l.guestPath(stage)
+		if err != nil {
+			return err
+		}
+		if m.Source != wantSource || m.Destination != "/workspace" || m.RW == nil || *m.RW != bindRW {
 			return errors.New("offline launcher: unexpected mount")
 		}
 		bind++

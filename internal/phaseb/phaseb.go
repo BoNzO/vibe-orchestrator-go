@@ -407,16 +407,19 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		return nil, err
 	}
 	if c.PodmanStorageRoot != "" {
-		launcher.WithObservationPaths(func(path string) (string, error) {
+		// One translation for inventory and for launch arguments: podman runs
+		// inside the VM, so binds must be guest paths while host files stay put.
+		guest := func(path string) (string, error) {
 			if !underRoot(c.Root, path) {
-				return "", errors.New("phaseb: observed path outside fixture")
+				return "", errors.New("phaseb: guest path outside fixture")
 			}
 			rel, err := filepath.Rel(c.Root, path)
 			if err != nil {
 				return "", err
 			}
 			return filepath.Join(GuestFenceRoot, rel), nil
-		})
+		}
+		launcher.WithObservationPaths(guest).WithGuestPaths(guest)
 	}
 	pipe, err := offline.New(c.Control, c.Records, c.Proofs, db, rt, launcher, workspace.CandidateLimits{MaxChanges: 100, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20})
 	if err != nil {

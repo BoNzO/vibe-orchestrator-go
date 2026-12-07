@@ -426,7 +426,10 @@ func (l *OfflineLauncher) prepareM2For(ctx context.Context, i recovery.Intent, c
 	stage := l.StagePath(i.ID)
 	// Every isolation flag derives from m2RelayPolicy; verifyM2Relay attests
 	// the same policy from inspect. Keep them linked when changing either.
-	args := []string{"create", "--name=" + relayName, "--pull=never", "--restart=" + m2RelayPolicy.Restart, "--network=" + network + ",podman", "--read-only", "--cap-drop=" + strings.Join(m2RelayPolicy.CapDrop, ","), "--security-opt=" + m2RelayPolicy.NoNewPriv, "--http-proxy=false", "--pids-limit=" + strconv.FormatInt(m2RelayPolicy.Pids, 10), "--memory=" + m2RelayPolicy.MemoryArg, "--memory-swap=" + m2RelayPolicy.SwapArg, "--cpus=" + m2RelayPolicy.CpusArg, "--uts=" + m2RelayPolicy.UtsMode, "--timeout=" + strconv.FormatInt(m2RelayTimeoutSecs(cfg.Timeout), 10), "--env=VIBE_GATEWAY_PORT=" + strconv.Itoa(l.m2.port), "--label=io.vibe.managed=relay", "--label=io.vibe.intent=" + i.ID, "--label=io.vibe.run=" + i.RunID, "--label=io.vibe.workspace=" + i.Workspace, "--label=io.vibe.stage=" + stage, "--volume=" + l.m2.relayBinary + ":/relay:ro", "--entrypoint=/relay", l.image}
+	args, err := l.translateVolumes([]string{"create", "--name=" + relayName, "--pull=never", "--restart=" + m2RelayPolicy.Restart, "--network=" + network + ",podman", "--read-only", "--cap-drop=" + strings.Join(m2RelayPolicy.CapDrop, ","), "--security-opt=" + m2RelayPolicy.NoNewPriv, "--http-proxy=false", "--pids-limit=" + strconv.FormatInt(m2RelayPolicy.Pids, 10), "--memory=" + m2RelayPolicy.MemoryArg, "--memory-swap=" + m2RelayPolicy.SwapArg, "--cpus=" + m2RelayPolicy.CpusArg, "--uts=" + m2RelayPolicy.UtsMode, "--timeout=" + strconv.FormatInt(m2RelayTimeoutSecs(cfg.Timeout), 10), "--env=VIBE_GATEWAY_PORT=" + strconv.Itoa(l.m2.port), "--label=io.vibe.managed=relay", "--label=io.vibe.intent=" + i.ID, "--label=io.vibe.run=" + i.RunID, "--label=io.vibe.workspace=" + i.Workspace, "--label=io.vibe.stage=" + stage, "--volume=" + l.m2.relayBinary + ":/relay:ro", "--entrypoint=/relay", l.image})
+	if err != nil {
+		return "", "", "", err
+	}
 	raw, err := l.runtime.mutate(ctx, relayWorker, "relay-create", args...)
 	if err != nil {
 		return "", "", "", err
