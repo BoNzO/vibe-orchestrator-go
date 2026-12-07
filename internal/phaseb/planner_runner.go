@@ -2,6 +2,8 @@ package phaseb
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -70,7 +72,8 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		cfg.Model = model
 		// The bind must be the canonical stage path: the retained inventory
 		// keys ownership on it, so role snapshots are exported there.
-		stage := filepath.Join(c.Stages, intentID)
+		digest := sha256.Sum256([]byte(intentID))
+		stage := filepath.Join(c.Stages, hex.EncodeToString(digest[:]))
 		if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
 			return out, err
 		}
