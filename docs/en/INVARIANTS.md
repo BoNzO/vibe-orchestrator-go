@@ -105,6 +105,8 @@ renegotiated explicitly (ADR) before the code changes.
 | I85 | budget | The owner-approved OpenCode Go Muse Spark 1.3 Contributor model is admitted only by its exact model ID in the closed real-provider allowlist, with bounded output and a conservative worst-case cost; mock aliases remain excluded. | `recovery/podmanruntime/m2_launcher.go` | `TestApprovedMuseContributorProfile`, `TestM2RealProfileConfigAndBudget` |
 | I86 | recovery | A stopped VM can prove old-incarnation termination without guest SSH or a still-live process ID: the host requires the same machine, absent hypervisor process and dead socket, then records the old incarnation from the durable authority. A running VM still requires a live process incarnation and the worker/restart inventories. | `runtimeauthority/podman_observer.go`, `runtimeauthority/authority.go` | `TestStoppedObserverDoesNotRequireGuestSSH`, `TestTerminationAcceptsAbsentProcessIdentity`, `TestLiveF2Termination` |
 
+| I87 | gate | An offline run's scope authorizes execution, not the plan source: a plan may come from a deterministic owner input or an isolated agentic planner (X) with `Executable` and `Agent` set, and owner approval is still mandatory. An offline scope with neither source fails closed. | `orchestrator/planner.go` | `TestAgenticPlanAllowedWithOfflineScope`, `TestOfflineScopeRequiresPlanSource` |
+
 ## How to use this list
 
 - A review finding is **actionable** only if it names the invariant it

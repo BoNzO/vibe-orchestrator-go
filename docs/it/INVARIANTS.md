@@ -107,6 +107,8 @@ codice.
 - **nessuna funzione di produzione a 0%** — una funzione mai eseguita è
   un invariante che nessuno verifica.
 
+| I87 | gate | Lo scope di una run offline autorizza l'esecuzione, non la fonte del piano: il piano può venire da input deterministico del proprietario o da un planner agentico isolato (X) con `Executable` e `Agent` valorizzati, e l'approvazione del proprietario resta obbligatoria. Uno scope offline senza alcuna fonte fallisce chiuso. | `orchestrator/planner.go` | `TestAgenticPlanAllowedWithOfflineScope`, `TestOfflineScopeRequiresPlanSource` |
+
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante

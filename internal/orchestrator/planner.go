@@ -167,8 +167,11 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 				return err
 			}
 			if req.OfflineScope != nil {
-				if req.DeterministicPlan == nil {
-					return fmt.Errorf("offline scope requires deterministic plan")
+				// The scope authorizes execution; the plan may come from the
+				// deterministic owner input or from an isolated agentic planner
+				// (X). Both paths still require explicit owner approval.
+				if req.DeterministicPlan == nil && (req.Executable == "" || req.Agent == "") {
+					return fmt.Errorf("offline scope requires a plan source")
 				}
 				if err := req.OfflineScope.validate(); err != nil {
 					return err
@@ -178,8 +181,8 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 				}
 			}
 			if req.OfflineInvocation != nil {
-				if req.OfflineScope == nil || req.DeterministicPlan == nil {
-					return fmt.Errorf("offline invocation requires deterministic scope")
+				if req.OfflineScope == nil {
+					return fmt.Errorf("offline invocation requires an offline scope")
 				}
 				v := req.OfflineInvocation
 				if _, err := conn.ExecContext(ctx, `INSERT INTO offline_run_invocations(run_id,run_dir,agent,model,message,timeout_ns,output_limit) VALUES(?,?,?,?,?,?,?)`, req.RunID, runDir, v.Agent, v.Model, v.Message, int64(v.Timeout), v.MaxOutputBytes); err != nil {

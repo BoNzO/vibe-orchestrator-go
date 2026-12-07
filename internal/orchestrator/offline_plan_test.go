@@ -2,10 +2,15 @@ package orchestrator_test
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
-	"testing"
 )
 
 func TestDeterministicPlanUsesLifecycle(t *testing.T) {
@@ -84,5 +89,54 @@ func TestDeterministicPlanScopeFailureRollsBackRun(t *testing.T) {
 				t.Fatalf("partial run: %v", err)
 			}
 		})
+	}
+}
+
+// An agentic planner (X) must be able to produce the plan for an offline run:
+// the scope authorizes execution, not the plan source. Owner approval stays
+// mandatory, so the run must wait in awaiting_plan_approval.
+func TestAgenticPlanAllowedWithOfflineScope(t *testing.T) {
+	db := plannerDB(t)
+	ctx := context.Background()
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := plannerReq(t.TempDir())
+	req.DeterministicPlan = nil
+	req.OfflineScope = &orchestrator.OfflineScope{Workspace: workspace, Baseline: strings.Repeat("a", 40)}
+	req.OfflineInvocation = &opencode.RunConfig{Agent: "developer", Model: "test/model", Message: "implement", Timeout: time.Minute, MaxOutputBytes: 1 << 20}
+	runner := &stubRunner{outcome: okOutcome(plannerPlan)}
+	res, err := orchestrator.PlanRun(ctx, db, runner, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runner.calls != 1 {
+		t.Fatalf("planner runner calls=%d, want 1", runner.calls)
+	}
+	run, err := db.GetRun(ctx, db, req.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != "awaiting_plan_approval" || res.ApprovalID == "" {
+		t.Fatalf("run=%+v result=%+v", run, res)
+	}
+}
+
+// Without a deterministic plan or an agentic planner there is no plan source:
+// the offline scope must still fail closed.
+func TestOfflineScopeRequiresPlanSource(t *testing.T) {
+	db := plannerDB(t)
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := plannerReq(t.TempDir())
+	req.DeterministicPlan = nil
+	req.Executable = ""
+	req.Agent = ""
+	req.OfflineScope = &orchestrator.OfflineScope{Workspace: workspace, Baseline: strings.Repeat("a", 40)}
+	if _, err := orchestrator.PlanRun(context.Background(), db, &stubRunner{}, req); err == nil {
+		t.Fatal("offline scope without plan source accepted")
 	}
 }
