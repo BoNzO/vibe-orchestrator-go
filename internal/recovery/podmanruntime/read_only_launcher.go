@@ -84,7 +84,8 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 	if err := l.effects.ExpectEffect(ctx, i.ID, "container", name, l.image); err != nil {
 		return out, err
 	}
-	if err := l.probeGateway(ctx, network); err != nil {
+	_, relayName := m2Names(i.ID)
+	if err := l.probeGateway(ctx, network, relayName); err != nil {
 		return out, err
 	}
 	args, err := l.translateVolumes(readOnlyCreateArgs(l.image, name, stage, network, string(role), cfg.Timeout, i.ID, i.RunID, i.Workspace, cfg))
@@ -169,7 +170,7 @@ func stdoutTail(out string) string {
 // probeGateway runs the pinned relay in probe mode on the workload network. It
 // proves the agent will reach the host gateway before any agent starts, and
 // fails closed with the transport error when it cannot.
-func (l *OfflineLauncher) probeGateway(ctx context.Context, network string) error {
+func (l *OfflineLauncher) probeGateway(ctx context.Context, network, relayName string) error {
 	relay, err := l.guestPath(l.m2.relayBinary)
 	if err != nil {
 		return err
@@ -179,6 +180,7 @@ func (l *OfflineLauncher) probeGateway(ctx context.Context, network string) erro
 	// the relay will actually use.
 	args := []string{"run", "--rm", "--network=podman," + network, "--entrypoint=/relay",
 		"--env=VIBE_GATEWAY_PORT=" + strconv.Itoa(l.m2.port), "--env=VIBE_RELAY_PROBE=1",
+		"--env=VIBE_PROBE_RELAY=" + relayName,
 		"--volume=" + relay + ":/relay:ro", l.image}
 	if _, err := l.runtime.command(ctx, args...); err != nil {
 		return fmt.Errorf("read-only launcher: gateway unreachable from the guest: %w", err)

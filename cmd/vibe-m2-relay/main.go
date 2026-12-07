@@ -28,6 +28,14 @@ func main() {
 			os.Exit(3)
 		}
 		_ = conn.Close()
+		if target := os.Getenv("VIBE_PROBE_RELAY"); target != "" {
+			conn, err := net.DialTimeout("tcp", target+":8080", 5*time.Second)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "relay: sidecar unreachable:", err)
+				os.Exit(4)
+			}
+			_ = conn.Close()
+		}
 		os.Exit(0)
 	}
 	relay, err := gateway.NewFixedRelay("http://host.containers.internal:"+strconv.Itoa(port), nil)

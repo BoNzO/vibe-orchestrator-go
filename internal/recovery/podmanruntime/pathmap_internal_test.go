@@ -69,7 +69,7 @@ func TestProbeGatewayFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := &OfflineLauncher{runtime: rt, root: dir, image: OpenCodeM2ImageID, m2: &m2Profile{relayBinary: relay, port: 1}}
-	if err := l.probeGateway(context.Background(), "net"); err == nil {
+	if err := l.probeGateway(context.Background(), "net", "relay"); err == nil {
 		t.Fatal("probe must fail when the transport command fails")
 	}
 }
