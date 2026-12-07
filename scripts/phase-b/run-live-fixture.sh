@@ -580,7 +580,20 @@ run)
   else
     "$root/scripts/phase-b/run-live-fixture.sh" verify
     stage_upload
+    # Archives are produced while the operational VM still serves the pinned
+    # images; the isolated guest storage starts empty.
+    mkdir -p "$fixture/images"
+    podman save -o "$fixture/images/developer.tar" "$VIBE_DEVELOPER_IMAGE_ID"
+    podman save -o "$fixture/images/verifier.tar" "$VIBE_VERIFIER_IMAGE_ID"
     start_isolated_vm
+    prepare_reuse_storage
+    for tab in developer verifier; do
+      case "$tab" in developer) id="$VIBE_DEVELOPER_IMAGE_ID" ;; *) id="$VIBE_VERIFIER_IMAGE_ID" ;; esac
+      if ! guest_podman image exists "$id" 2>/dev/null; then
+        guest_podman load < "$fixture/images/$tab.tar" >/dev/null
+      fi
+      guest_podman image exists "$id" >/dev/null || { echo "pinned image not loaded into isolated storage: $id" >&2; exit 1; }
+    done
   fi
   relay_hash=$(hash_file "$fixture/bin/vibe-m2-relay" | awk '{print $1}')
   (cd "$root" && VIBE_PHASEB_ROOT_INIT="$fixture" VIBE_PHASEB_VM_INIT="$vm" VIBE_PHASEB_PODMAN_INIT="${VIBE_PODMAN_BIN:-$(command -v podman)}" VIBE_RELAY_HASH="$relay_hash" VIBE_PHASEB_AGENTIC="${VIBE_PHASEB_AGENTIC:-0}" go test -count=1 -run '^TestInit$' ./tests/phasebinit/)
