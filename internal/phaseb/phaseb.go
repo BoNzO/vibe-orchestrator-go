@@ -411,7 +411,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		// inside the VM, so binds must be guest paths while host files stay put.
 		guest := func(path string) (string, error) {
 			if !underRoot(c.Root, path) {
-				return "", errors.New("phaseb: guest path outside fixture")
+				return "", fmt.Errorf("phaseb: guest path outside fixture: %s", path)
 			}
 			rel, err := filepath.Rel(c.Root, path)
 			if err != nil {
