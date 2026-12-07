@@ -153,7 +153,7 @@ func TestReviewPathArgAndStageFailClosed(t *testing.T) {
 	if err := copyTrusted(cfg.ReviewSchema, filepath.Join(cfg.Root, "copy.out")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reviewStage(context.Background(), cfg, db, "intent-nocand", cfg.runDir(), "Read and follow the instructions in "+filepath.Join(cfg.runDir(), "p.md")+". The JSON must validate against "+filepath.Join(cfg.runDir(), "s.json")+"."); err == nil {
+	if _, _, _, err := reviewStage(context.Background(), cfg, db, "intent-nocand", cfg.runDir(), "Read and follow the instructions in "+filepath.Join(cfg.runDir(), "p.md")+". The JSON must validate against "+filepath.Join(cfg.runDir(), "s.json")+"."); err == nil {
 		t.Fatal("review stage without candidate accepted")
 	}
 }
@@ -464,7 +464,7 @@ func TestReviewStageExportsCandidateAndPrompt(t *testing.T) {
 	cfg := Config{Root: dir, RunID: "run-r", Source: source, Stages: filepath.Join(dir, "stages"), Baseline: baseline}
 	stage := filepath.Join(dir, "stages", "review")
 	msg := "Read and follow the instructions in " + prompt + ". The JSON must validate against " + schema + "."
-	got, err := reviewStage(ctx, cfg, db, "intent-ro", stage, msg)
+	got, candRef, candCommit, err := reviewStage(ctx, cfg, db, "intent-ro", stage, msg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,5 +476,8 @@ func TestReviewStageExportsCandidateAndPrompt(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(stage, "b.txt")); err != nil {
 		t.Fatalf("candidate not exported: %v", err)
+	}
+	if candRef != ref || candCommit != candidate {
+		t.Fatalf("candidate identity: %q %q", candRef, candCommit)
 	}
 }

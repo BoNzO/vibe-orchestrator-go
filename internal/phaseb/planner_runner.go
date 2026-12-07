@@ -61,7 +61,7 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		if _, err := db.PrepareExecutionIntent(ctx, intentID, c.RunID, c.Source); err != nil {
 			return out, err
 		}
-		cpRef, cpCommit, err := recordIsolatedCheckpoint(ctx, db, c.Source, c.RunID, intentID, c.Baseline)
+		_, checkpointCommit, err := recordIsolatedCheckpoint(ctx, db, c.Source, c.RunID, intentID, c.Baseline)
 		if err != nil {
 			return out, err
 		}
@@ -79,8 +79,9 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
 			return out, err
 		}
+		var candRef, candCommit string
 		if role == podmanruntime.ReadOnlyReviewer {
-			cfg.Message, err = reviewStage(ctx, c, db, intentID, stage, cfg.Message)
+			cfg.Message, candRef, candCommit, err = reviewStage(ctx, c, db, intentID, stage, cfg.Message)
 		} else {
 			cfg.Message, err = plannerStage(ctx, c, db, intentID, stage, cfg.Message)
 		}
@@ -104,18 +105,27 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "role contract rejected")
 			return opencode.Outcome{}, err
 		}
-		// The result is bound to a journaled candidate effect: the exported
-		// snapshot is the candidate, so ref and commit equal the checkpoint.
-		if _, err := db.ExpectExecutionEffect(ctx, intentID, "candidate", cpRef, cpCommit); err != nil {
+		if role == podmanruntime.ReadOnlyPlanner {
+			// A planner produces no repository change: there is no candidate
+			// commit ahead of the checkpoint, so the intent closes aborted and
+			// never claims a verified result that Git cannot back.
+			if _, err := db.SettleExecutionIntent(ctx, intentID, 3, "authorized", "aborted", out.OutputHash); err != nil {
+				return opencode.Outcome{}, err
+			}
+			return out, nil
+		}
+		// The reviewer's result is bound to the reviewed candidate commit,
+		// which must descend from the checkpoint (verified by discovery).
+		if _, err := db.ExpectExecutionEffect(ctx, intentID, "candidate", candRef, checkpointCommit); err != nil {
 			return opencode.Outcome{}, err
 		}
-		if _, err := db.RecordExecutionEffect(ctx, intentID, "candidate", cpRef, 1, cpCommit); err != nil {
+		if _, err := db.RecordExecutionEffect(ctx, intentID, "candidate", candRef, 1, candCommit); err != nil {
 			return opencode.Outcome{}, err
 		}
 		if _, err := db.SettleExecutionIntent(ctx, intentID, 3, "authorized", "reconciled", out.OutputHash); err != nil {
 			return opencode.Outcome{}, err
 		}
-		result := storage.ExecutionResult{IntentID: intentID, CandidateRef: cpRef, CandidateCommit: cpCommit, OutputHash: out.OutputHash, Evidence: out.OutputHash}
+		result := storage.ExecutionResult{IntentID: intentID, CandidateRef: candRef, CandidateCommit: candCommit, OutputHash: out.OutputHash, Evidence: out.OutputHash}
 		if err := db.BindExecutionResult(ctx, result); err != nil {
 			return opencode.Outcome{}, err
 		}
@@ -130,49 +140,49 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 // copies the review prompt and staged schema into <stage>/.vibe-review. The
 // stage is mounted read-only by the launcher; the message is rewritten so the
 // container reads /workspace/.vibe-review instead of host paths.
-func reviewStage(ctx context.Context, c Config, db *storage.DB, intentID, stage, message string) (string, error) {
+func reviewStage(ctx context.Context, c Config, db *storage.DB, intentID, stage, message string) (string, string, string, error) {
 	if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	cand, err := verification.LatestCandidate(ctx, db, c.RunID)
 	if err != nil {
-		return "", fmt.Errorf("phaseb: reviewer candidate unavailable: %w", err)
+		return "", "", "", fmt.Errorf("phaseb: reviewer candidate unavailable: %w", err)
 	}
 	promptPath, err := reviewPathArg(message, "instructions in ")
 	if err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	schemaPath, err := reviewPathArg(message, "validate against ")
 	if err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	lease, err := workspace.Acquire(cand.Workspace)
 	if err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	defer func() { _ = lease.Release() }()
 	limits := workspace.BaselineLimits{MaxFiles: 10000, MaxFileBytes: 16 << 20, MaxTotalBytes: 256 << 20}
 	if _, err := db.ExpectExecutionEffect(ctx, intentID, "staging", stage, c.Baseline); err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	if _, err := workspace.ExportBaseline(ctx, lease, cand.Commit, stage, limits); err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	if _, err := db.RecordExecutionEffect(ctx, intentID, "staging", stage, 1, c.Baseline); err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	trusted := filepath.Join(stage, ".vibe-review")
 	if err := os.Mkdir(trusted, 0o700); err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	if err := copyTrusted(promptPath, filepath.Join(trusted, filepath.Base(promptPath))); err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	if err := copyTrusted(schemaPath, filepath.Join(trusted, filepath.Base(schemaPath))); err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	rewritten := strings.ReplaceAll(message, filepath.Dir(promptPath), "/workspace/.vibe-review")
-	return rewritten, nil
+	return rewritten, cand.Ref, cand.Commit, nil
 }
 
 // plannerStage exports the baseline snapshot and the prompt into the canonical
