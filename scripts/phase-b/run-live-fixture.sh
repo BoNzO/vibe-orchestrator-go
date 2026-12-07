@@ -592,7 +592,7 @@ cfg["root"] = upload
 cfg["state_root"] = fixture
 import shutil
 cfg["podman"] = os.environ.get("VIBE_PODMAN_BIN") or shutil.which("podman") or cfg.get("podman", "")
-for key in ("source", "control", "stages", "records", "proofs", "protected", "review_schema", "run_dir"):
+for key in ("source", "control", "stages", "records", "proofs", "protected", "review_schema", "plan_schema", "run_dir"):
     value = cfg.get(key, "")
     if value:
         rel = os.path.relpath(value, fixture)

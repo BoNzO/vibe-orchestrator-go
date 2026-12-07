@@ -99,7 +99,7 @@ func TestPhaseBGuestBinaryUploadUsesVerifiedMountCopy(t *testing.T) {
 
 func TestPhaseBRunAcceptsSeparatePreparedHostConfig(t *testing.T) {
 	script := phaseBScript(t, "run-live-fixture.sh")
-	if !strings.Contains(script, "VIBE_PHASEB_CONFIG_INPUT") || !strings.Contains(script, "VIBE_PHASEB_HOST_BINARY") || !strings.Contains(script, "VIBE_PHASEB_GUEST_BINARY") || !strings.Contains(script, `"run_dir"`) {
+	if !strings.Contains(script, "VIBE_PHASEB_CONFIG_INPUT") || !strings.Contains(script, "VIBE_PHASEB_HOST_BINARY") || !strings.Contains(script, "VIBE_PHASEB_GUEST_BINARY") || !strings.Contains(script, `"run_dir"`) || !strings.Contains(script, `"plan_schema"`) {
 		t.Fatal("live run cannot select a preserved prepared config and current host binary")
 	}
 }
