@@ -1,0 +1,67 @@
+package phaseb
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+)
+
+// newIsolatedPlanner wires architect X to the read-only M2 launcher. The run
+// directory (PRD snapshot, prompt, staged schema) is mounted read-only as the
+// container workspace; host paths in the message are rewritten to /workspace.
+// The plan intent is prepared, checkpointed and authorized so the gateway can
+// reserve one bounded grant, then settled with the captured output hash.
+func newIsolatedPlanner(c Config, launcher *podmanruntime.OfflineLauncher, db *storage.DB, runDir string) (orchestrator.AgentRunner, error) {
+	if launcher == nil || db == nil {
+		return nil, errors.New("phaseb: isolated planner requires launcher and journal")
+	}
+	if c.PlannerAgent != "plan" || c.PlannerModel == "" || c.PlanSchema == "" {
+		return nil, errors.New("phaseb: isolated planner incomplete")
+	}
+	base, err := filepath.EvalSymlinks(runDir)
+	if err != nil || base != runDir {
+		return nil, errors.New("phaseb: planner run directory unavailable")
+	}
+	return opencode.FuncRunner(func(ctx context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
+		var out opencode.Outcome
+		intentID, err := ids.New("intent")
+		if err != nil {
+			return out, err
+		}
+		if _, err := db.PrepareExecutionIntent(ctx, intentID, c.RunID, c.Source); err != nil {
+			return out, err
+		}
+		if _, err := db.RecordIntentCheckpoint(ctx, intentID, 1, "refs/vibe/checkpoints/"+intentID, c.Baseline); err != nil {
+			return out, err
+		}
+		if _, err := db.AuthorizeExecutionIntent(ctx, intentID, 2); err != nil {
+			return out, err
+		}
+		intent := recovery.Intent{ID: intentID, RunID: c.RunID, Workspace: c.Source, Phase: "authorized", Revision: 3}
+		cfg.Executable, cfg.WorkDir, cfg.SessionID = "", "", ""
+		cfg.Env, cfg.OnStart, cfg.OnActivity = nil, nil, nil
+		cfg.Agent = "plan"
+		cfg.Model = c.PlannerModel
+		cfg.Message = strings.ReplaceAll(cfg.Message, runDir, "/workspace")
+		cfg.Timeout = time.Minute
+		cfg.MaxOutputBytes = 8 << 20
+		out, err = launcher.LaunchReadOnly(ctx, intent, podmanruntime.ReadOnlyPlanner, base, cfg)
+		if err != nil {
+			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "planner launch failed")
+			return opencode.Outcome{}, err
+		}
+		if _, err := db.SettleExecutionIntent(ctx, intentID, 3, "authorized", "reconciled", "plan:"+out.OutputHash); err != nil {
+			return opencode.Outcome{}, err
+		}
+		return out, nil
+	}), nil
+}

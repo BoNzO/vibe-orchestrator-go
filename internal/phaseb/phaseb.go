@@ -82,7 +82,10 @@ type Config struct {
 	GateCommand       []string              `json:"gate_command"`
 	Baseline          string                `json:"baseline"`
 	PRD               string                `json:"prd"`
-	Plan              *contracts.Plan       `json:"plan"`
+	Plan              *contracts.Plan       `json:"plan,omitempty"`
+	PlannerAgent      string                `json:"planner_agent,omitempty"`
+	PlannerModel      string                `json:"planner_model,omitempty"`
+	PlanSchema        string                `json:"plan_schema,omitempty"`
 	Criteria          verification.Criteria `json:"criteria"`
 	Policy            verification.Policy   `json:"policy"`
 	Agent             string                `json:"agent"`
@@ -107,6 +110,7 @@ type Composition struct {
 	// composition always sets it; hermetic tests that inject a non-M2 launcher
 	// may disable it explicitly.
 	RequireM2        bool
+	launcher         *podmanruntime.OfflineLauncher
 	server           *http.Server
 	guestInfo        runtimeauthority.Guest
 	guestCmd         *exec.Cmd
@@ -128,6 +132,12 @@ var newPodmanVerification = func(podman, image string, ledger verification.Runti
 // newHostAudit is the host-side historical effect audit used before a new
 // execution. Production uses real discovery; tests may inject a deterministic
 // no-op when no external runtime exists.
+// newPlannerRunner builds the isolated read-only planner (X). Production uses
+// the M2 launcher in the dedicated VM; tests inject a stub runner.
+var newPlannerRunner = func(c Config, launcher *podmanruntime.OfflineLauncher, db *storage.DB, runDir string) (orchestrator.AgentRunner, error) {
+	return newIsolatedPlanner(c, launcher, db, runDir)
+}
+
 var newHostAudit = func(journal discovery.Journal, launcher offline.Launcher, records string) (func(context.Context, string) error, error) {
 	d, err := discovery.New(journal, launcher, records)
 	if err != nil {
@@ -189,8 +199,16 @@ func (c Config) Validate() error {
 	if !safeID.MatchString(c.RunID) || !safeID.MatchString(c.Machine) || !safeID.MatchString(c.VMName) || c.MachineID == "" || c.InstanceID == "" || c.GuestToken == "" || c.Epoch == 0 {
 		return errors.New("phaseb: incomplete authority or VM binding")
 	}
-	if len(c.DependencyPaths) == 0 || len(c.GateCommand) == 0 || c.Agent == "" || c.Model == "" || c.Message == "" || c.Baseline == "" || c.PRD == "" || c.Plan == nil || len(c.Plan.Tasks) == 0 || len(c.Criteria.Requirements) == 0 || len(c.Policy.Checks) == 0 {
+	if len(c.DependencyPaths) == 0 || len(c.GateCommand) == 0 || c.Agent == "" || c.Model == "" || c.Message == "" || c.Baseline == "" || c.PRD == "" || len(c.Criteria.Requirements) == 0 || len(c.Policy.Checks) == 0 {
 		return errors.New("phaseb: incomplete plan/developer configuration")
+	}
+	agentic := c.PlannerAgent != "" || c.PlannerModel != "" || c.PlanSchema != ""
+	if c.Plan != nil {
+		if len(c.Plan.Tasks) == 0 || agentic {
+			return errors.New("phaseb: ambiguous or empty deterministic plan")
+		}
+	} else if c.PlannerAgent != "plan" || c.PlannerModel == "" || c.PlanSchema == "" {
+		return errors.New("phaseb: incomplete planner configuration")
 	}
 	for _, p := range c.DependencyPaths {
 		if p == "" || filepath.IsAbs(p) || strings.Contains(p, "..") {
@@ -519,7 +537,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		return runtimeauthority.SSHGuestCommand(c.Podman, c.Machine, c.RemoteController, "--guest", "--config", guestConfigArg)
 	}
 
-	return &Composition{Config: c, DB: db, Runtime: rt, Pipeline: pipe, Verify: verify, Store: store, Journal: storageJournal, Loop: loop, RequireM2: true, server: server, guestInfo: guest, guestCmd: guestCmd, newGuest: newGuest}, nil
+	return &Composition{Config: c, DB: db, Runtime: rt, Pipeline: pipe, Verify: verify, Store: store, Journal: storageJournal, Loop: loop, RequireM2: true, launcher: launcher, server: server, guestInfo: guest, guestCmd: guestCmd, newGuest: newGuest}, nil
 }
 
 // ServeAuthority serves the trusted host authority over transport for a guest
@@ -546,7 +564,20 @@ func (c *Composition) Seed(ctx context.Context) error {
 	if err := os.Mkdir(runDir, 0o700); err != nil && !os.IsExist(err) {
 		return err
 	}
-	planned, err := orchestrator.PlanRun(ctx, c.DB, nil, orchestrator.PlanRequest{RunID: c.Config.RunID, PRDMarkdown: c.Config.PRD, RunDir: runDir, WorkspaceRoot: c.Config.Root, DeterministicPlan: c.Config.Plan, Hardened: true, OfflineScope: &orchestrator.OfflineScope{Workspace: c.Config.Source, Baseline: c.Config.Baseline}, MaxAttempts: 1, CorrelationID: "phaseb", RequireApproval: true})
+	req := orchestrator.PlanRequest{RunID: c.Config.RunID, PRDMarkdown: c.Config.PRD, RunDir: runDir, WorkspaceRoot: c.Config.Root, Hardened: true, OfflineScope: &orchestrator.OfflineScope{Workspace: c.Config.Source, Baseline: c.Config.Baseline}, MaxAttempts: 1, CorrelationID: "phaseb", RequireApproval: true}
+	var planner orchestrator.AgentRunner
+	if c.Config.Plan != nil {
+		req.DeterministicPlan = c.Config.Plan
+	} else {
+		var err error
+		planner, err = newPlannerRunner(c.Config, c.launcher, c.DB, runDir)
+		if err != nil {
+			return err
+		}
+		req.Agent, req.Model, req.SchemaRef, req.Executable = c.Config.PlannerAgent, c.Config.PlannerModel, c.Config.PlanSchema, c.Config.Podman
+		req.Timeout, req.MaxOutputBytes, req.Env = time.Minute, 8<<20, []string{"PATH=/usr/bin:/bin"}
+	}
+	planned, err := orchestrator.PlanRun(ctx, c.DB, planner, req)
 	if err != nil {
 		return err
 	}
