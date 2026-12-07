@@ -815,3 +815,15 @@ func TestVerifyM2RelayRejectsInternalPrimaryNetwork(t *testing.T) {
 	_ = dir
 	_ = payload
 }
+
+func TestVerifyM2RelayFailsClosedWhenLabelsCannotBeMapped(t *testing.T) {
+	l, i, network, id, relayBin, dir := p03aRelaySetup(t)
+	payload := p03aRelayRecord(l, i, id, network, relayBin, nil)
+	if err := os.WriteFile(filepath.Join(dir, "inspect.json"), []byte(payload), 0600); err != nil {
+		t.Fatal(err)
+	}
+	l.WithGuestPaths(func(string) (string, error) { return "", errors.New("outside fixture") })
+	if err := l.verifyM2Relay(context.Background(), id, i, network); err == nil {
+		t.Fatal("unmappable relay labels accepted")
+	}
+}

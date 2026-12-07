@@ -292,7 +292,11 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 		return out, err
 	}
 	actual, err := c.worker()
-	if err != nil || actual != w || c.Config.Labels["io.vibe.stage"] != stage || (c.State.Status != "created" && c.State.Status != "configured") {
+	wantStage, labelErr := l.guestPath(stage)
+	if labelErr != nil {
+		return out, labelErr
+	}
+	if err != nil || actual != w || c.Config.Labels["io.vibe.stage"] != wantStage || (c.State.Status != "created" && c.State.Status != "configured") {
 		return out, errors.New("offline launcher: unexpected created container")
 	}
 	active, err := c.active()
@@ -352,7 +356,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 		return out, err
 	}
 	actual, err = c.worker()
-	if err != nil || actual != w || c.State.Status != "exited" || c.Config.Labels["io.vibe.stage"] != stage {
+	if err != nil || actual != w || c.State.Status != "exited" || c.Config.Labels["io.vibe.stage"] != wantStage {
 		return out, errors.New("offline launcher: terminal identity uncertain")
 	}
 	active, err = c.active()

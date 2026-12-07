@@ -95,3 +95,12 @@ func TestObserveRetainedRejectsForeignMountForCanonicalLabel(t *testing.T) {
 		t.Fatal("foreign mount with canonical label was accepted")
 	}
 }
+
+func TestLaunchFailsClosedWhenGuestLabelsCannotBeMapped(t *testing.T) {
+	ctx := context.Background()
+	l, i, lease, _ := fakeLauncher(t)
+	l.WithGuestPaths(func(string) (string, error) { return "", errors.New("outside fixture") })
+	if _, err := l.Launch(ctx, i, lease, launchConfig()); err == nil {
+		t.Fatal("unmappable label accepted")
+	}
+}

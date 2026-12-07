@@ -573,7 +573,15 @@ func (l *OfflineLauncher) verifyM2Relay(ctx context.Context, id string, i recove
 	}
 	// Complete label set: managed/intent/run/workspace/stage.
 	lbl := c.Config.Labels
-	if lbl["io.vibe.managed"] != "relay" || lbl["io.vibe.intent"] != i.ID || lbl["io.vibe.run"] != i.RunID || lbl["io.vibe.workspace"] != i.Workspace || lbl["io.vibe.stage"] != l.StagePath(i.ID) {
+	wantStage, err := l.guestPath(l.StagePath(i.ID))
+	if err != nil {
+		return err
+	}
+	wantWorkspace, err := l.guestPath(i.Workspace)
+	if err != nil {
+		return err
+	}
+	if lbl["io.vibe.managed"] != "relay" || lbl["io.vibe.intent"] != i.ID || lbl["io.vibe.run"] != i.RunID || lbl["io.vibe.workspace"] != wantWorkspace || lbl["io.vibe.stage"] != wantStage {
 		return errors.New("M2 launcher: relay labels mismatch")
 	}
 	// Entrypoint is exactly the relay policy value.
