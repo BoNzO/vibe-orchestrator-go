@@ -19,6 +19,78 @@ type proofVerifier struct{ proof Proof }
 
 func (v proofVerifier) Verify(context.Context, Record) (Proof, error) { return v.proof, nil }
 
+type recoveryObserver struct {
+	state HostObservation
+	err   error
+}
+
+func TestTerminationAcceptsAbsentProcessIdentity(t *testing.T) {
+	s, _, r, _ := fixture(t)
+	r, err := s.RequestFenceWithRevocation(r.Epoch, "test", func(context.Context) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminated, err := s.RecordTermination(context.Background(), r.Epoch, fakeBackend{state: BackendState{VMName: r.VMName, MachineID: r.MachineID, MachineState: "stopped"}})
+	if err != nil || terminated.Termination == nil || terminated.Termination.InstanceID != r.InstanceID {
+		t.Fatalf("stopped incarnation proof = %+v, %v", terminated.Termination, err)
+	}
+}
+
+func (o recoveryObserver) Observe(context.Context, string) (HostObservation, error) {
+	return o.state, o.err
+}
+
+func TestRecoveryHoldRequiresCurrentFencedIncarnation(t *testing.T) {
+	s, req, r, _ := fixture(t)
+	good := HostObservation{VMName: r.VMName, MachineID: r.MachineID, InstanceID: "instance-2", MachineState: "running", ProcessAlive: true, SocketReachable: true, RestartPoliciesVerified: true}
+	if _, err := s.VerifyRecoveryHold(context.Background(), recoveryObserver{state: good}); err == nil {
+		t.Fatal("active authority accepted for recovery")
+	}
+	r, err := s.RequestFenceWithRevocation(r.Epoch, "test", func(context.Context) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.VerifyRecoveryHold(context.Background(), recoveryObserver{state: good}); err == nil {
+		t.Fatal("fence request without termination accepted")
+	}
+	r, err = s.RecordTermination(context.Background(), r.Epoch, fakeBackend{state: BackendState{VMName: r.VMName, MachineID: r.MachineID, InstanceID: r.InstanceID, MachineState: "stopped"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err = s.BeginRecovery(r.Epoch, fakeBackend{state: BackendState(good)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*HostObservation){
+		"old instance":   func(o *HostObservation) { o.InstanceID = r.InstanceID },
+		"other instance": func(o *HostObservation) { o.InstanceID = "instance-3" },
+		"other machine":  func(o *HostObservation) { o.MachineID = "other" },
+		"stopped":        func(o *HostObservation) { o.MachineState = "stopped" },
+		"worker":         func(o *HostObservation) { o.RunningWorkers = 1 },
+		"restart":        func(o *HostObservation) { o.RestartPoliciesVerified = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := good
+			mutate(&bad)
+			if _, err := s.VerifyRecoveryHold(context.Background(), recoveryObserver{state: bad}); err == nil {
+				t.Fatal("unsafe observation accepted")
+			}
+		})
+	}
+	if got, err := s.VerifyRecoveryHold(context.Background(), recoveryObserver{state: good}); err != nil || got.RecoveryInstanceID != good.InstanceID {
+		t.Fatalf("recovery hold: %+v %v", got, err)
+	}
+	if err := os.Rename(req.Journal, req.Journal+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(req.Journal, []byte("replacement"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.VerifyRecoveryHold(context.Background(), recoveryObserver{state: good}); err == nil {
+		t.Fatal("replaced journal accepted during recovery")
+	}
+}
+
 func fixture(t *testing.T) (*Store, CreateRequest, Record, string) {
 	t.Helper()
 	dir := t.TempDir()

@@ -58,8 +58,8 @@ type BackendState struct {
 	RestartPoliciesVerified bool
 }
 
-// Backend probes the VM/backend. Only a synthetic implementation ships in tests;
-// production has no authorized probe yet and must fail closed.
+// Backend probes the VM/backend. Production binds a read-only host observer;
+// unknown or contradictory observations fail closed.
 type Backend interface {
 	Probe(ctx context.Context, vmName string) (BackendState, error)
 }
@@ -512,6 +512,9 @@ func (s *Store) RequestFenceWithRevocation(epoch uint64, reason string, revoke f
 }
 
 // RecordTermination probes the backend and stores complete termination evidence.
+// A stopped backend has no live process incarnation to observe; its prior
+// incarnation is taken from the already bound authority after process and
+// socket absence have been verified for the same machine.
 func (s *Store) RecordTermination(ctx context.Context, epoch uint64, backend Backend) (Record, error) {
 	if backend == nil {
 		return Record{}, fmt.Errorf("runtimeauthority: a trusted backend probe is required")
@@ -538,14 +541,14 @@ func (s *Store) RecordTermination(ctx context.Context, epoch uint64, backend Bac
 	if err != nil {
 		return Record{}, fmt.Errorf("runtimeauthority: backend probe: %w", err)
 	}
-	if bs.VMName != r.VMName || bs.MachineID != r.MachineID || bs.InstanceID != r.InstanceID {
+	if bs.VMName != r.VMName || bs.MachineID != r.MachineID || (bs.InstanceID != "" && bs.InstanceID != r.InstanceID) {
 		return Record{}, fmt.Errorf("%w: unexpected backend machine or incarnation identity", ErrIncomplete)
 	}
 	if bs.MachineState != "stopped" || bs.ProcessAlive || bs.SocketReachable {
 		return Record{}, fmt.Errorf("%w: backend not terminated (state=%s alive=%v socket=%v)", ErrIncomplete, bs.MachineState, bs.ProcessAlive, bs.SocketReachable)
 	}
 	r.State = StateBackendTerminated
-	r.Termination = &Termination{VMName: bs.VMName, MachineID: bs.MachineID, InstanceID: bs.InstanceID, MachineState: bs.MachineState, ProcessAlive: bs.ProcessAlive, SocketReachable: bs.SocketReachable, ProbedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	r.Termination = &Termination{VMName: bs.VMName, MachineID: bs.MachineID, InstanceID: r.InstanceID, MachineState: bs.MachineState, ProcessAlive: bs.ProcessAlive, SocketReachable: bs.SocketReachable, ProbedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	if err := s.saveUnlocked(r); err != nil {
 		return Record{}, err
 	}

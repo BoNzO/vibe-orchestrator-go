@@ -24,7 +24,8 @@ type ProcessIdentity struct {
 }
 
 // PodmanObserver implements HostObserver using Podman machine inspect plus
-// injected process/socket/worker/restart probes. It never mutates the VM.
+// injected process/socket/worker/restart probes. Stopped machines do not expose
+// guest worker or unit inventories over SSH. It never mutates the VM.
 type PodmanObserver struct {
 	Run     CommandRunner
 	Process func(ctx context.Context, vm string) (ProcessIdentity, error)
@@ -64,12 +65,21 @@ func (o PodmanObserver) Observe(ctx context.Context, vmName string) (HostObserva
 	if err != nil {
 		return HostObservation{}, err
 	}
-	if strings.TrimSpace(proc.InstanceID) == "" {
-		return HostObservation{}, fmt.Errorf("%w: backend incarnation identity unavailable", ErrIncomplete)
-	}
 	socket, err := o.Socket(ctx, vmName)
 	if err != nil {
 		return HostObservation{}, err
+	}
+	if m.State == "stopped" {
+		if proc.Alive || proc.InstanceID != "" || socket {
+			return HostObservation{}, fmt.Errorf("%w: machine stopped but process/socket still present", ErrIncomplete)
+		}
+		return HostObservation{VMName: m.Name, MachineID: machineID, MachineState: m.State}, nil
+	}
+	if m.State != "running" {
+		return HostObservation{}, fmt.Errorf("%w: unknown machine state %q", ErrIncomplete, m.State)
+	}
+	if !proc.Alive || strings.TrimSpace(proc.InstanceID) == "" {
+		return HostObservation{}, fmt.Errorf("%w: running machine lacks backend incarnation identity", ErrIncomplete)
 	}
 	workers, err := o.Workers(ctx, vmName)
 	if err != nil {
@@ -78,18 +88,6 @@ func (o PodmanObserver) Observe(ctx context.Context, vmName string) (HostObserva
 	restart, err := o.Restart(ctx, vmName)
 	if err != nil {
 		return HostObservation{}, err
-	}
-	switch m.State {
-	case "running":
-		if !proc.Alive {
-			return HostObservation{}, fmt.Errorf("%w: machine running but hypervisor process absent", ErrIncomplete)
-		}
-	case "stopped":
-		if proc.Alive || socket {
-			return HostObservation{}, fmt.Errorf("%w: machine stopped but process/socket still present", ErrIncomplete)
-		}
-	default:
-		return HostObservation{}, fmt.Errorf("%w: unknown machine state %q", ErrIncomplete, m.State)
 	}
 	return HostObservation{VMName: m.Name, MachineID: machineID, InstanceID: proc.InstanceID, MachineState: m.State,
 		ProcessAlive: proc.Alive, SocketReachable: socket, RunningWorkers: workers, RestartPoliciesVerified: restart}, nil

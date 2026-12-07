@@ -16,7 +16,7 @@ type HostObservation struct {
 }
 
 // HostObserver is the only boundary the adapter uses. Tests inject a synthetic
-// observer; production has no authorized observer wired in this mission.
+// observer; the Phase B recovery composition binds read-only host probes.
 type HostObserver interface {
 	Observe(ctx context.Context, vmName string) (HostObservation, error)
 }

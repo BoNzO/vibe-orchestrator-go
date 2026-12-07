@@ -58,6 +58,19 @@ func TestPodmanObserverDistinguishesIncarnationAndFalseState(t *testing.T) {
 	}
 }
 
+func TestStoppedObserverDoesNotRequireGuestSSH(t *testing.T) {
+	o := observer(t, "stopped", ProcessIdentity{}, false, 0)
+	o.Workers = func(context.Context, string) (int, error) { t.Fatal("queried stopped guest workers"); return 0, nil }
+	o.Restart = func(context.Context, string) (bool, error) {
+		t.Fatal("queried stopped guest restart units")
+		return false, nil
+	}
+	got, err := o.Observe(context.Background(), "vm")
+	if err != nil || got.MachineID == "" || got.InstanceID != "" || got.MachineState != "stopped" || got.ProcessAlive || got.SocketReachable {
+		t.Fatalf("stopped observation = %+v, %v", got, err)
+	}
+}
+
 func TestExecCommandRunnerAndConstructor(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sh command fixture unavailable on Windows")

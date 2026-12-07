@@ -17,6 +17,19 @@ import (
 // macOS/libkrun Podman machine. Every probe is a separate read-only command and
 // contradictory/unknown output returns an error, so the observer fails closed.
 func NewRealPodmanObserver(podman string) PodmanObserver {
+	return newRealPodmanObserver(podman, "", "")
+}
+
+// NewRealPodmanObserverWithStorage observes every container in an isolated
+// Podman storage domain. Both paths must be absolute, clean and distinct.
+func NewRealPodmanObserverWithStorage(podman, root, runroot string) (PodmanObserver, error) {
+	if !filepath.IsAbs(root) || !filepath.IsAbs(runroot) || filepath.Clean(root) != root || filepath.Clean(runroot) != runroot || root == runroot {
+		return PodmanObserver{}, fmt.Errorf("%w: invalid Podman storage paths", ErrUnauthorized)
+	}
+	return newRealPodmanObserver(podman, root, runroot), nil
+}
+
+func newRealPodmanObserver(podman, root, runroot string) PodmanObserver {
 	if podman == "" {
 		podman = "podman"
 	}
@@ -26,19 +39,28 @@ func NewRealPodmanObserver(podman string) PodmanObserver {
 		},
 		Process: realProcessProbe,
 		Socket:  realSocketProbe(podman),
-		Workers: realWorkerProbe(podman),
-		Restart: realRestartProbe(podman),
+		Workers: realWorkerProbe(podman, root, runroot),
+		Restart: realRestartProbe(podman, root, runroot),
 	}
 }
 
-// realProcessProbe reads the host process table and requires a live krunkit or
-// gvproxy process attributed to the requested machine. The instance identity is
-// derived from PID and process start time, not from the PID alone.
+func guestPodmanArgs(vm, root, runroot string, args ...string) []string {
+	command := []string{"machine", "ssh", vm, "--", "podman"}
+	if root != "" {
+		command = append(command, "--root", root, "--runroot", runroot)
+	}
+	return append(command, args...)
+}
+
+// realProcessProbe reads the host process table and requires one live krunkit
+// process with the exact VM disk image. The instance identity is derived from
+// PID and process start time, not from the PID alone.
 func realProcessProbe(ctx context.Context, vm string) (ProcessIdentity, error) {
 	raw, err := exec.CommandContext(ctx, "/bin/ps", "-axo", "pid=,lstart=,command=").Output()
 	if err != nil {
 		return ProcessIdentity{}, fmt.Errorf("runtimeauthority: process probe: %w", err)
 	}
+	var found ProcessIdentity
 	for _, line := range strings.Split(string(raw), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 7 {
@@ -48,29 +70,35 @@ func realProcessProbe(ctx context.Context, vm string) (ProcessIdentity, error) {
 		if err != nil || pid <= 0 {
 			continue
 		}
-		exe := filepath.Base(fields[6])
 		argv := fields[6:]
-		if exe != "krunkit" && exe != "gvproxy" {
+		if !krunkitMatchesVM(argv, vm) {
 			continue
 		}
-		exact := false
-		for _, arg := range argv[1:] {
-			if arg == vm {
-				exact = true
-			}
-		}
-		if !exact {
-			continue
-		}
-		// A network helper is not the hypervisor incarnation; do not accept it
-		// as the machine's backend process identity.
-		if exe != "krunkit" {
-			continue
+		if found.Alive {
+			return ProcessIdentity{}, fmt.Errorf("%w: multiple hypervisor processes for VM", ErrIncomplete)
 		}
 		sum := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s", pid, strings.Join(fields[1:6], " "))))
-		return ProcessIdentity{PID: pid, InstanceID: hex.EncodeToString(sum[:]), Alive: true}, nil
+		found = ProcessIdentity{PID: pid, InstanceID: hex.EncodeToString(sum[:]), Alive: true}
 	}
-	return ProcessIdentity{}, nil
+	return found, nil
+}
+
+func krunkitMatchesVM(argv []string, vm string) bool {
+	if len(argv) < 3 || filepath.Base(argv[0]) != "krunkit" || vm == "" {
+		return false
+	}
+	for i := 1; i+1 < len(argv); i++ {
+		if argv[i] != "--device" || !strings.HasPrefix(argv[i+1], "virtio-blk,path=") {
+			continue
+		}
+		path := strings.TrimPrefix(argv[i+1], "virtio-blk,path=")
+		dir := filepath.Dir(path)
+		if filepath.Base(path) == vm+"-arm64.raw" && filepath.Base(dir) == "libkrun" &&
+			filepath.Base(filepath.Dir(dir)) == "machine" && filepath.Base(filepath.Dir(filepath.Dir(dir))) == "podman" {
+			return true
+		}
+	}
+	return false
 }
 
 // realSocketProbe resolves the machine's Podman socket path from a read-only
@@ -96,19 +124,17 @@ func realSocketProbe(podman string) func(context.Context, string) (bool, error) 
 
 // realWorkerProbe counts containers inside the machine through the owner's
 // existing Podman connection. It does not create, start or stop anything.
-func realWorkerProbe(podman string) func(context.Context, string) (int, error) {
+func realWorkerProbe(podman, root, runroot string) func(context.Context, string) (int, error) {
 	return func(ctx context.Context, vm string) (int, error) {
-		out, err := exec.CommandContext(ctx, podman, "machine", "ssh", vm, "--", "podman", "ps", "-a", "--filter", "label=io.vibe.managed=1", "--format", "{{.ID}}").Output()
+		args := []string{"ps", "-aq"}
+		if root == "" {
+			args = []string{"ps", "-aq", "--filter", "label=io.vibe.managed=1"}
+		}
+		out, err := exec.CommandContext(ctx, podman, guestPodmanArgs(vm, root, runroot, args...)...).Output()
 		if err != nil {
 			return 0, fmt.Errorf("runtimeauthority: worker probe: %w", err)
 		}
-		n := 0
-		for _, line := range strings.Split(string(out), "\n") {
-			if strings.TrimSpace(line) != "" {
-				n++
-			}
-		}
-		return n, nil
+		return len(strings.Fields(string(out))), nil
 	}
 }
 
@@ -116,14 +142,14 @@ func realWorkerProbe(podman string) func(context.Context, string) (int, error) {
 // restart policy, the enabled podman restart/auto-update units, and the presence
 // of a VM auto-start mechanism. Unknown answers fail closed. Socket enablement
 // alone is deliberately not accepted as proof.
-func realRestartProbe(podman string) func(context.Context, string) (bool, error) {
+func realRestartProbe(podman, root, runroot string) func(context.Context, string) (bool, error) {
 	return func(ctx context.Context, vm string) (bool, error) {
-		ids, err := exec.CommandContext(ctx, podman, "machine", "ssh", vm, "--", "podman", "ps", "-aq").Output()
+		ids, err := exec.CommandContext(ctx, podman, guestPodmanArgs(vm, root, runroot, "ps", "-aq")...).Output()
 		if err != nil {
 			return false, fmt.Errorf("runtimeauthority: restart inventory: %w", err)
 		}
 		for _, id := range strings.Fields(string(ids)) {
-			out, err := exec.CommandContext(ctx, podman, "machine", "ssh", vm, "--", "podman", "inspect", "--format", "{{.HostConfig.RestartPolicy.Name}}", id).Output()
+			out, err := exec.CommandContext(ctx, podman, guestPodmanArgs(vm, root, runroot, "inspect", "--format", "{{.HostConfig.RestartPolicy.Name}}", id)...).Output()
 			if err != nil {
 				return false, fmt.Errorf("runtimeauthority: restart policy: %w", err)
 			}
@@ -133,15 +159,35 @@ func realRestartProbe(podman string) func(context.Context, string) (bool, error)
 				return false, nil
 			}
 		}
-		units, err := exec.CommandContext(ctx, podman, "machine", "ssh", vm, "--", "systemctl", "list-unit-files", "--state=enabled", "podman*.service").Output()
+		// systemctl exits 1 when a name glob matches no unit files, even though
+		// that is the safe empty result. Query all enabled units instead and
+		// inspect exact unit names from the successful response.
+		units, err := exec.CommandContext(ctx, podman, "machine", "ssh", vm, "--", "systemctl", "list-unit-files", "--state=enabled", "--no-legend").Output()
 		if err != nil {
 			return false, fmt.Errorf("runtimeauthority: restart units: %w", err)
 		}
-		if strings.Contains(string(units), "podman-auto-update.service") || strings.Contains(string(units), "podman-restart.service") {
+		if enabledPodmanRestartUnit(units) {
+			return false, nil
+		}
+		userUnits, err := exec.CommandContext(ctx, podman, "machine", "ssh", vm, "--", "systemctl", "--user", "list-unit-files", "--state=enabled", "--no-legend").Output()
+		if err != nil {
+			return false, fmt.Errorf("runtimeauthority: user restart units: %w", err)
+		}
+		if enabledPodmanRestartUnit(userUnits) {
 			return false, nil
 		}
 		// VM auto-start is owned by the host hypervisor configuration; without
 		// a positively observed value the proof remains incomplete.
 		return false, nil
 	}
+}
+
+func enabledPodmanRestartUnit(units []byte) bool {
+	for _, line := range strings.Split(string(units), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && (fields[0] == "podman-auto-update.service" || fields[0] == "podman-restart.service") {
+			return true
+		}
+	}
+	return false
 }
