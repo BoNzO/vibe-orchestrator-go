@@ -623,7 +623,11 @@ func (l *OfflineLauncher) verifyM2Relay(ctx context.Context, id string, i recove
 		return errors.New("M2 launcher: relay privilege mismatch")
 	}
 	// Exactly one mount: the pinned relay binary at /relay, read-only.
-	if len(c.Mounts) != 1 || c.Mounts[0].Type != "bind" || c.Mounts[0].Source != l.m2.relayBinary || c.Mounts[0].Destination != "/relay" || c.Mounts[0].RW == nil || *c.Mounts[0].RW {
+	wantRelay, err := l.guestPath(l.m2.relayBinary)
+	if err != nil {
+		return err
+	}
+	if len(c.Mounts) != 1 || c.Mounts[0].Type != "bind" || c.Mounts[0].Source != wantRelay || c.Mounts[0].Destination != "/relay" || c.Mounts[0].RW == nil || *c.Mounts[0].RW {
 		return errors.New("M2 launcher: relay mount mismatch")
 	}
 	// Exactly the two expected networks, no more.
