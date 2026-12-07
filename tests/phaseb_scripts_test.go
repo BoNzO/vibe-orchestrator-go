@@ -534,3 +534,12 @@ func TestPhaseBAgenticFixtureVariant(t *testing.T) {
 		}
 	}
 }
+
+// podman image inspect prints the bare digest without the sha256: prefix, so
+// the pinned-image check must compare against the stripped value.
+func TestPhaseBVerifyImagesStripsDigestPrefix(t *testing.T) {
+	script := phaseBScript(t, "verify-images.sh")
+	if !strings.Contains(script, `"${id#sha256:}"`) {
+		t.Fatal("verify-images.sh must strip the sha256: prefix before comparing")
+	}
+}
