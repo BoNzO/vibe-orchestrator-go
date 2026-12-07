@@ -104,6 +104,14 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "role contract rejected")
 			return opencode.Outcome{}, err
 		}
+		// The result is bound to a journaled candidate effect: the exported
+		// snapshot is the candidate, so ref and commit equal the checkpoint.
+		if _, err := db.ExpectExecutionEffect(ctx, intentID, "candidate", cpRef, cpCommit); err != nil {
+			return opencode.Outcome{}, err
+		}
+		if _, err := db.RecordExecutionEffect(ctx, intentID, "candidate", cpRef, 1, cpCommit); err != nil {
+			return opencode.Outcome{}, err
+		}
 		if _, err := db.SettleExecutionIntent(ctx, intentID, 3, "authorized", "reconciled", out.OutputHash); err != nil {
 			return opencode.Outcome{}, err
 		}
