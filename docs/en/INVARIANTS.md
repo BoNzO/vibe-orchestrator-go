@@ -113,6 +113,7 @@ renegotiated explicitly (ADR) before the code changes.
 | I91 | isolation | The isolated reviewer reads the latest candidate commit exported read-only into its own private stage; the review prompt and staged schema are copied into `.vibe-review` inside that stage, and the message is rewritten to the container path. A missing candidate or path fails closed. | `phaseb/planner_runner.go` | `TestReviewPathArgAndStageFailClosed` |
 | I92 | isolation | In host-driven VM mode every bind source passed to podman is the guest translation of a host path under the fixture root; labels, journal identities and files the host reads are never translated. The identity map is the default for local runtimes. | `internal/recovery/podmanruntime/launcher.go` | `TestTranslateVolumesUsesGuestPathsOnly` |
 | I93 | isolation | The relay and the gateway probe share one network tuple with the egress network primary and the internal workload network second; the probe attests the host route before any agent starts, and a relay whose primary network is internal is refused. | `internal/recovery/podmanruntime/m2_launcher.go` | `TestVerifyM2RelayRejectsInternalPrimaryNetwork` |
+| I94 | isolation | One stage belongs to one profile: the worker launch refuses a stage already attested by an isolated read-only profile (plan or review) instead of surfacing a mount mismatch. | `internal/recovery/podmanruntime/launcher.go` | `TestLaunchRejectsStageOwnedByReadOnlyProfile` |
 ## How to use this list
 
 - A review finding is **actionable** only if it names the invariant it

@@ -208,6 +208,9 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 		return out, errors.New("offline launcher: runtime not confirmed idle")
 	}
 	stage := l.StagePath(i.ID)
+	if err := l.rejectReadOnlyOwnedStage(ctx, stage, i.ID); err != nil {
+		return out, err
+	}
 	if err := l.effects.ExpectEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
 		return out, err
 	}
@@ -639,4 +642,32 @@ func oneSession(data []byte, session string) bool {
 		}
 	}
 	return true
+}
+
+// rejectReadOnlyOwnedStage refuses a worker launch whose stage is already
+// attested by an isolated read-only profile. One stage belongs to one profile;
+// a silent mount mismatch would otherwise hide an intent-ownership collision.
+func (l *OfflineLauncher) rejectReadOnlyOwnedStage(ctx context.Context, stage, intentID string) error {
+	want, err := l.guestPath(stage)
+	if err != nil {
+		return err
+	}
+	raw, err := l.runtime.command(ctx, "ps", "--all", "--quiet", "--no-trunc", "--sync")
+	if err != nil {
+		return err
+	}
+	for _, id := range strings.Fields(string(raw)) {
+		c, err := l.runtime.inspect(ctx, id)
+		if err != nil || c.Config == nil {
+			continue
+		}
+		role := c.Config.Labels["io.vibe.role"]
+		if role == "" || c.Config.Labels["io.vibe.stage"] != want {
+			continue
+		}
+		if role == "plan" || role == "review" {
+			return fmt.Errorf("offline launcher: intent already used by a read-only profile (role=%s stage=%s intent=%s want_intent=%s)", role, want, c.Config.Labels["io.vibe.intent"], intentID)
+		}
+	}
+	return nil
 }

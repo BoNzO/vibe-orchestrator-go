@@ -104,3 +104,40 @@ func TestLaunchFailsClosedWhenGuestLabelsCannotBeMapped(t *testing.T) {
 		t.Fatal("unmappable label accepted")
 	}
 }
+
+// A stage attested by a read-only profile can never be driven by the worker
+// profile: the ownership collision must fail loudly, not as a mount mismatch.
+func TestLaunchRejectsStageOwnedByReadOnlyProfile(t *testing.T) {
+	ctx := context.Background()
+	l, i, lease, d := fakeLauncher(t)
+	for _, name := range []string{"created-state", "stopped"} {
+		raw, err := os.ReadFile(filepath.Join(d, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var recs []map[string]any
+		if err := json.Unmarshal(raw, &recs); err != nil {
+			t.Fatal(err)
+		}
+		labels := recs[0]["Config"].(map[string]any)["Labels"].(map[string]any)
+		labels["io.vibe.role"] = "plan"
+		labels["io.vibe.intent"] = "intent-ro"
+		if err := os.WriteFile(filepath.Join(d, name), mustJSON(t, recs), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(d, "created"), "1")
+	write(t, filepath.Join(d, "exited"), "1")
+	if _, err := l.Launch(ctx, i, lease, launchConfig()); err == nil || !strings.Contains(err.Error(), "read-only profile") {
+		t.Fatalf("ownership collision not refused: %v", err)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}

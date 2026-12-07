@@ -115,6 +115,7 @@ codice.
 | I91 | isolation | Il reviewer isolato legge l'ultimo commit candidato esportato in sola lettura nel proprio stage privato; il prompt di review e lo schema stagato sono copiati in `.vibe-review` dentro lo stage e il messaggio è riscritto sul path del container. Un candidato o un path mancante fallisce chiuso. | `phaseb/planner_runner.go` | `TestReviewPathArgAndStageFailClosed` |
 | I92 | isolation | In modalità VM host-driven ogni bind source passato a podman è la traduzione guest di un path host sotto il fixture root; label, identità di journal e file letti dall'host non sono mai tradotti. La mappa identità è il default per i runtime locali. | `internal/recovery/podmanruntime/launcher.go` | `TestTranslateVolumesUsesGuestPathsOnly` |
 | I93 | isolation | Relay e probe del gateway condividono una sola tupla di reti con la rete egress primaria e la rete interna dei workload seconda; il probe attesta la rotta verso l'host prima di ogni agent, e un relay con rete primaria interna è rifiutato. | `internal/recovery/podmanruntime/m2_launcher.go` | `TestVerifyM2RelayRejectsInternalPrimaryNetwork` |
+| I94 | isolation | Uno stage appartiene a un solo profilo: il lancio worker rifiuta uno stage già attestato da un profilo isolato read-only (plan o review) invece di produrre un mismatch di mount. | `internal/recovery/podmanruntime/launcher.go` | `TestLaunchRejectsStageOwnedByReadOnlyProfile` |
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante
