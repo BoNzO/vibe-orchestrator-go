@@ -71,9 +71,15 @@ read-only con il registry di continuità esistente, binding guest token/epoch/jo
 VM/machine, intento di fencing prima della mutazione, macchina a stati termination/
 recovery/reconciliation, separazione macchina-vs-incarnazione, `Reopen` seguito da
 `Activate` esplicito che richiede continuità pulita, e revoca grant sul gateway reale
-alla richiesta di fence. Trasporto cross-VM, observer backend di produzione, enforcement
-live dell'epoch e riconciliazione storica NON sono implementati o dimostrati. Vedi
-`M2-FENCING-IMPLEMENTATION-REPORT.md`.
+alla richiesta di fence. Il trasporto cross-VM e l'osservatore backend di
+produzione in sola lettura sono ora implementati per il percorso sperimentale
+Phase B. Un test live con journal sintetico ha osservato terminazione della VM,
+revoca del grant gateway e rifiuto della vecchia epoch guest attraverso una nuova
+incarnazione. Questo non prova la prevenzione dell'avvio automatico host, non
+riconcilia i container conservati o i journal storici e non dimostra l'enforcement
+dell'epoch in tutti gli ingressi di prodotto. L'accettazione F.2 completa resta
+pendente; vedi la sezione 20 di `M2-FINAL-REPORT.md`. Il precedente
+`M2-FENCING-IMPLEMENTATION-REPORT.md` resta una fotografia datata.
 
 ## Supersessione
 

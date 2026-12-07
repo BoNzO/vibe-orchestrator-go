@@ -2,7 +2,7 @@
 
 **M1 technical acceptance:** 2026-11-28, approved by the Architect for the verified personal-first offline scope. This is milestone acceptance, not hardened v1 release or product acceptance. The [M1 final report](../../../M1-FINAL-REPORT.md) contains the requirement/test/evidence matrix and full final `make check` output: **GATE GREEN, 80.8% coverage, 79% floor**.
 
-D1–D65 are recorded as agreed design decisions; this does not extend the M1 technical acceptance. Existing ADRs 0020–0028 remain intact; new hardening ADRs 0029–0036 describe future target changes. [HARDENING-SPEC](HARDENING-SPEC.md) and [RELEASE-ACCEPTANCE](RELEASE-ACCEPTANCE.md) now include the revision 1.2 targets, while preserving the original release thresholds.
+D1–D65 are recorded as agreed design decisions; this does not extend the M1 technical acceptance. Existing ADRs 0020–0028 remain in place (0020–0025 received v1.2 refinement notes); new hardening ADRs 0029–0036 describe future target changes. [HARDENING-SPEC](HARDENING-SPEC.md) and [RELEASE-ACCEPTANCE](RELEASE-ACCEPTANCE.md) now include the revision 1.2 targets, while preserving the original release thresholds.
 
 | Requirement | Current status | Accepted M1 evidence | Remaining work |
 |---|---|---|---|
@@ -19,6 +19,8 @@ D1–D65 are recorded as agreed design decisions; this does not extend the M1 te
 ## Revision 1.2 target status (D53–D65)
 
 The imported overlay was written against the original baseline and assessed no implementation. The statuses below do not erase the accepted M1 evidence above. No H08–H20 requirement is claimed complete or independently verified by this documentation integration.
+
+**Current priority:** native Linux/Windows host portability is secondary. Pre-commit validates the current host and the required security invariants; platform-specific builds and live fixtures are separate checks. This does not relax the Linux guest isolation required by H03.
 
 | Requirement | Design agreed | Implementation | Independent verification |
 |---|---|---|---|

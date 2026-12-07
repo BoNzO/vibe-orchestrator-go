@@ -70,9 +70,14 @@ integration with the existing continuity registry, guest token/epoch/journal/VM/
 binding, fencing intent before mutation, termination/recovery/reconciliation state
 machine, machine-versus-incarnation separation, `Reopen` followed by an explicit
 `Activate` that requires clean continuity, and real-gateway grant revocation on fence
-request. The cross-VM transport, production backend observer, live epoch enforcement
-and historical reconciliation are NOT implemented or NOT demonstrated. See
-`M2-FENCING-IMPLEMENTATION-REPORT.md`.
+request. The cross-VM transport and read-only production backend observer are now
+implemented for the experimental Phase B path. An opt-in synthetic-journal
+test has observed live VM termination, gateway grant revocation and old guest
+epoch rejection across a new VM incarnation. This does not establish host VM
+auto-start prevention, reconcile the retained containers or historical
+journals, or prove all product ingress paths enforce the epoch. F.2 full
+acceptance remains pending; see `M2-FINAL-REPORT.md` section 20. The earlier
+`M2-FENCING-IMPLEMENTATION-REPORT.md` remains a dated implementation snapshot.
 
 ## Supersession
 

@@ -1,6 +1,6 @@
 # M2 Security Isolation — final report
 
-**Status: real-provider path VERIFIED for one bounded run; authority continuity FIXED and the affected account domain is contained; M2 release remains NO-GO for unrestricted traffic** (full hostile matrix and ADR 0026 remote fencing are NOT DEMONSTRATED). Updated 2026-12-01. Accepted M1 baseline: `a1995e088594eae98b83f85b47677eab5fd98fd1`.
+**Status: real-provider path VERIFIED for one bounded run; authority continuity FIXED and the affected account domain is contained; M2 release remains NO-GO for unrestricted traffic** (full hostile matrix and ADR 0026 remote fencing are NOT DEMONSTRATED). Updated 2026-12-07. Accepted M1 baseline: `a1995e088594eae98b83f85b47677eab5fd98fd1`.
 
 No commit, merge, push or deploy was made. No further real provider call is authorized. The temporary `provider.key` was removed on 2026-12-01 after verifying its identity, ownership and that no process held it.
 
@@ -273,3 +273,25 @@ Status boundary remains:
 - M2 remains **NO-GO**; no D50 reopening (no technical impossibility established).
 
 M2-FINAL-DIFF.patch now contains the product fencing changes and regression tests; evidence/VM data are excluded.
+
+## 18. Host restart and dedicated-storage probe (2026-12-07)
+
+The authorized experimental VM `vibe-m2-v14f5-1205` was restarted and observed `running` from the host while a persistent host session kept its proxy available. The live observer read the actual runtime identity (both IDs matched lowercase hex64), and the dedicated Podman graphroot/runroot contained **three retained stopped containers**. Their restart policies were all `no`; the enabled guest system and user systemd inventories contained no Podman restart or auto-update unit. The user inventory contained `podman.socket`, which is socket activation and does not attest to container or VM restart. The host launchd job inventory and standard LaunchAgent/Daemon plist scan found no Podman entry, but these observations do not prove all possible host auto-start mechanisms absent. The production probe correctly reported `restart_verified=false`.
+
+The Phase B recovery observer now uses the configured dedicated storage paths and counts every retained container. The prior default-store, managed-label count of zero was insufficient and is superseded for Phase B recovery. The live regression observed `workers=3`, so this VM cannot satisfy the recovery hold's zero-worker condition. No retained container, journal incident, grant or authority was changed by the probe. F.2 and H.1–H.5 remain open; **M2 remains NO-GO**.
+
+## 19. Next real-provider profile (2026-12-07)
+
+The owner approved OpenCode Go's `muse-spark-1.3-contributor` for the remaining M2 probes. The exact model ID is now in the closed real-provider allowlist with a 256-token output cap and a conservative four-request worst-case cost of USD 0.1051. No request has been sent under this approval. The owner supplied a Console screenshot showing Go Extra Usage OFF and the required data-training setting ON; the available browser session itself was not authenticated. The public usage API and post-response `billing_source` do not expose or replace the Extra Usage setting. A USD 0 budget scoped to the identity of the test key would add a second server-side block for paid usage without affecting unrelated workspace traffic; its scope and state have not yet been evidenced. Only synthetic fixture material may be sent. Keep real-provider execution disabled until the owner supplies scoped-budget evidence and an owner-only credential path for the existing key-file launcher.
+
+After the storage-probe and model-allowlist changes, `make check` passed with 79.1% coverage against the 79% floor and no uncovered production function. The opt-in f5 live observer passed with `workers=3` and `restart_verified=false`. These results do not change the M2 NO-GO verdict.
+
+## 20. F.2 live termination and generation proof (2026-12-07)
+
+The production host observer can now inspect a stopped VM without attempting guest SSH or demanding an incarnation ID from an absent hypervisor process. `RecordTermination` binds the observed stopped machine, absent process and dead socket to the old incarnation already stored in the durable authority. Regression tests first failed on both missing paths, then passed after the change.
+
+An opt-in live test on `vibe-m2-v14f5-1205` created a new private synthetic SQLite journal and authority at `/private/tmp/vibe-m2-f2-live-496621780`, with a real gateway authorization row. It recorded a fence intent, revoked the grant in SQLite, verified the revoked grant could not reserve another request, and rejected the old guest epoch. It then stopped the experimental VM, recorded termination from the real host observer, restarted the same machine, observed a different process incarnation, and entered `recovery_hold`. The private fixture and its evidence were retained. No provider request, historical-journal write, container deletion or admission reopening occurred.
+
+The live recovery guard correctly refused this fixture: the dedicated storage still contains three retained containers and host auto-start remains unverified (`restart_verified=false`). This demonstrates F.2 termination, grant revocation and epoch retirement on a fresh synthetic journal; **F.2 full release acceptance remains open** until restart prevention and retained-effect reconciliation are independently proven. H.1–H.5 remain open, so M2 remains **NO-GO**.
+
+The post-change `make check` gate passed: coverage 79.1% against the 79% floor, with no uncovered production function. The live test is opt-in and was run separately on the named experimental VM.

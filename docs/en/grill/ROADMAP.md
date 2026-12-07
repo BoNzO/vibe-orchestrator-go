@@ -2,6 +2,8 @@
 
 M1 has technical acceptance for its documented offline scope; later milestones and hardened release remain pending. Newly introduced D54/D60 M1 targets are not retroactively included in that acceptance and need separate evidence. M0 is a prerequisite feasibility spike, not an additional product feature. Execute sequentially, preserving existing regression gates. No milestone alone authorizes a hardened release.
 
+Current development priority is the active host and isolated guest path. Native-host portability across Linux and Windows is secondary and is not a pre-commit criterion. The pre-commit hook runs the full gate on the developer's current host; separate CI/release checks cover platform builds. The Linux guest isolation and fail-closed security boundary remain required for the hardened execution path. Cross-platform path-rejection tests remain in the gate because they enforce input safety, not native-host support.
+
 | Milestone | Work | Exit evidence |
 |---|---|---|
 | M0 — feasibility | Disposable Podman/OpenCode/gateway proof of concept; read/write mounts, shared Git metadata protection, registry/network restrictions, termination, protected tests; inventory actual tool mediation (D55) | Real CLI invocation with chosen provider; demonstrable denied host/metadata/credential access and unauthorized network; orphan cleanup; disposable trusted test run; documented mediation limits and owner go/no-go |
@@ -25,4 +27,4 @@ At each boundary: baseline tests; accepted ADR and conflict amendments; failing 
 | M4 | D61 atomic reservation and D63 no-progress stop | Concurrent quota tests, crash/reconcile/unknown usage, selective feedback, no-progress stop and bounded changed strategy |
 | M5 | D65 competent baseline and ablations | Original A/C thresholds; independent evaluation and B diagnostic report; controlled ablations and documented limitations |
 
-D58 verification applies from M0, and D60 dispatch implementation must account for reservation interfaces before M4; until reservation is implemented no claim of resource safety. D62 snapshot identity is needed by early operations even if full policy enforcement is delivered at M2. No production release at intermediate stages.
+D58 verification applies from M0, and D60 dispatch implementation must account for reservation interfaces before M4; until reservation is implemented no claim of resource safety. D62 snapshot identity is needed by early operations even if full policy enforcement is delivered at M2. M0/M1 targets added by revision 1.2 require supplemental evidence; they do not retroactively alter the accepted M1 offline scope. No production release at intermediate stages.

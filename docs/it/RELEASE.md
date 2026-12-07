@@ -1,6 +1,6 @@
 # Processo di release
 
-**Vale per:** Vibe Development Platform v1 (Go 1.23+, Linux/macOS/Windows)
+**Vale per:** Vibe Development Platform v1 (Go 1.23+; build multipiattaforma, esecuzione supportata Linux-first secondo il confine dell'ADR 0028)
 
 Una release è un set di binari versionati e riproducibili più
 l'evidenza di accettazione che la checklist PRD tiene. Nessun passo
@@ -20,10 +20,11 @@ git status --short          # deve essere pulito
 make check                  # format, build, vet, lint, docs, test -race, secret, vuln
 ```
 
-`make check` esegue già la suite ermetica, il contratto docs, i test
-UI dashboard (`node --test tests/web_ui.test.cjs`) e, quando i tool
-esistono, `golangci-lint`, `gitleaks` e `govulncheck`. La CI ripete
-gli stessi gate su Ubuntu e Windows più `govulncheck` pinnato.
+`make check` esegue la suite ermetica, il contratto docs, i test
+UI dashboard (`node --test tests/web_ui.test.cjs`), `golangci-lint`,
+`gitleaks` e `govulncheck`; se manca un tool pinnato, il gate fallisce.
+La CI esegue il gate completo su Ubuntu. Il job Windows compila, esegue vet,
+compila tutti i test ed esegue i test specifici dell'identità dei file (ADR 0028).
 
 ## 3. Accettazione di release (§14 PRD)
 
@@ -38,7 +39,7 @@ gli stessi gate su Ubuntu e Windows più `govulncheck` pinnato.
 | 7 | Scope/cancellazioni/deploy richiedono approval | config vieta auto commit/push/deploy; skip `TestSkipFlow` |
 | 8 | Dashboard mostra stato + auth sulle mutazioni | test `internal/web` (401/403/decision/skip/stream) + `web_ui.test.cjs` |
 | 9 | Il report ha evidenze + requisiti aperti | asserzioni JSON/MD di `report` in `TestE2EFullRun` |
-| 10 | Gate unit/integration/contract/race/security | `make check` + CI (Ubuntu + Windows) |
+| 10 | Gate unit/integration/contract/race/security | `make check` + CI Ubuntu; su Windows compilazione, vet e test specifici dell'identità |
 
 ## 4. Build della distribuzione
 

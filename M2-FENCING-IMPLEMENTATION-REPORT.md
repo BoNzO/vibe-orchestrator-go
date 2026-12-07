@@ -304,3 +304,12 @@ revocation stays pending, incomplete/fabricated reconciliation rejected, false s
 success and unexpected incarnation rejected, real gateway stale token 401, red
 manifest blocks approval, stale manifest blocks completion, hardened completion with an
 empty legacy gate succeeds (no host gate).
+
+# Later implementation note (2026-12-07)
+
+This report records an earlier partial implementation state. The experimental
+Phase B path now has a cross-VM authority transport and a read-only production
+backend observer. A fresh synthetic-journal F.2 live test proved grant revocation,
+old-epoch rejection, VM termination and new-incarnation recovery hold. Host
+auto-start prevention, retained-effect reconciliation and historical settlement
+remain unproven; M2 is still NO-GO. See `M2-FINAL-REPORT.md` section 20.
