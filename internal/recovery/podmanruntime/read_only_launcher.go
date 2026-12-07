@@ -169,12 +169,14 @@ func stdoutTail(out string) string {
 // probeGateway runs the pinned relay in probe mode on the workload network. It
 // proves the agent will reach the host gateway before any agent starts, and
 // fails closed with the transport error when it cannot.
-func (l *OfflineLauncher) probeGateway(ctx context.Context, network string) error {
+func (l *OfflineLauncher) probeGateway(ctx context.Context, _ string) error {
 	relay, err := l.guestPath(l.m2.relayBinary)
 	if err != nil {
 		return err
 	}
-	args := []string{"run", "--rm", "--network=" + network, "--entrypoint=/relay",
+	// The private network is internal by design: the probe uses the same
+	// default network the relay joins for its host leg.
+	args := []string{"run", "--rm", "--network=podman", "--entrypoint=/relay",
 		"--env=VIBE_GATEWAY_PORT=" + strconv.Itoa(l.m2.port), "--env=VIBE_RELAY_PROBE=1",
 		"--volume=" + relay + ":/relay:ro", l.image}
 	if _, err := l.runtime.command(ctx, args...); err != nil {
