@@ -59,7 +59,12 @@ func MainWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	comp, err := Compose(ctx, cfg)
+	var comp *Composition
+	if *reconcileNetwork || *reconcileAbsentNetwork || *reconcileAbsentRelay {
+		comp, err = ComposeRecovery(ctx, cfg)
+	} else {
+		comp, err = Compose(ctx, cfg)
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -34,6 +33,9 @@ func (c *Composition) ReconcileAbsentNetwork(ctx context.Context, preserved stri
 }
 
 func (c *Composition) reconcileNetwork(ctx context.Context, absent bool, preserved string) (storage.NetworkRecoveryProof, error) {
+	if err := c.requireRecoveryHold(ctx); err != nil {
+		return storage.NetworkRecoveryProof{}, err
+	}
 	intents, err := c.DB.ExecutionIntentsForRun(ctx, c.Config.RunID)
 	if err != nil {
 		return storage.NetworkRecoveryProof{}, err
@@ -95,28 +97,14 @@ func (c *Composition) reconcileNetwork(ctx context.Context, absent bool, preserv
 		return storage.NetworkRecoveryProof{}, err
 	}
 	raw = append(raw, '\n')
-	dir := filepath.Join(c.Config.stateRoot(), "reconciliation")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return storage.NetworkRecoveryProof{}, err
-	}
-	path := filepath.Join(dir, "network-"+hex.EncodeToString(h[:])+".json")
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	digest, err := persistRecoveryEvidence(c.Config.stateRoot(), "network", i.ID, raw)
 	if err != nil {
 		return storage.NetworkRecoveryProof{}, err
 	}
-	if _, err = f.Write(raw); err != nil {
-		_ = f.Close()
+	proof := storage.NetworkRecoveryProof{IntentID: i.ID, NetworkName: name, NetworkID: id, IncidentRevision: incidents[0].Revision, EvidenceSHA256: digest}
+	if err := c.requireRecoveryHold(ctx); err != nil {
 		return storage.NetworkRecoveryProof{}, err
 	}
-	if err = f.Sync(); err != nil {
-		_ = f.Close()
-		return storage.NetworkRecoveryProof{}, err
-	}
-	if err = f.Close(); err != nil {
-		return storage.NetworkRecoveryProof{}, err
-	}
-	digest := sha256.Sum256(raw)
-	proof := storage.NetworkRecoveryProof{IntentID: i.ID, NetworkName: name, NetworkID: id, IncidentRevision: incidents[0].Revision, EvidenceSHA256: hex.EncodeToString(digest[:])}
 	if absent {
 		err = c.DB.ReconcileAbsentNetwork(ctx, proof)
 	} else {

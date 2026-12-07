@@ -106,11 +106,12 @@ type Composition struct {
 	// RequireM2 enforces the M2 completion invariants. The real phase-B
 	// composition always sets it; hermetic tests that inject a non-M2 launcher
 	// may disable it explicitly.
-	RequireM2 bool
-	server    *http.Server
-	guestInfo runtimeauthority.Guest
-	guestCmd  *exec.Cmd
-	newGuest  func() (*exec.Cmd, error)
+	RequireM2        bool
+	server           *http.Server
+	guestInfo        runtimeauthority.Guest
+	guestCmd         *exec.Cmd
+	newGuest         func() (*exec.Cmd, error)
+	recoveryObserver runtimeauthority.HostObserver
 }
 
 // prevalidatedAuthority is used only inside the host authority dispatcher,

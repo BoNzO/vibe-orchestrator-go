@@ -110,6 +110,72 @@ func TestPhaseBGuestHelper(t *testing.T) {
 	os.Exit(0)
 }
 
+func TestRecoveryCompositionRejectsActiveAuthorityBeforeOpeningJournal(t *testing.T) {
+	cfg, _ := fixture(t)
+	cfg.PodmanStorageRoot = filepath.Join(cfg.Root, "graph")
+	cfg.PodmanRunRoot = filepath.Join(cfg.Root, "runroot")
+	if _, err := ComposeRecovery(context.Background(), cfg); err == nil || !strings.Contains(err.Error(), "recovery hold") {
+		t.Fatalf("active authority admitted or wrong failure: %v", err)
+	}
+	// The fixture journal is deliberately not SQLite. A journal-open error here
+	// would mean the authority guard ran after opening the database.
+}
+
+func TestRecoveryCompositionRequiresDedicatedStorage(t *testing.T) {
+	cfg, _ := fixture(t)
+	if _, err := ComposeRecovery(context.Background(), cfg); err == nil || !strings.Contains(err.Error(), "invalid Podman storage paths") {
+		t.Fatalf("recovery accepted missing dedicated storage: %v", err)
+	}
+}
+
+func TestRecoveryCompositionOpensFencedJournalWithoutGuestServices(t *testing.T) {
+	cfg, _ := fixture(t)
+	ctx := context.Background()
+	journal := filepath.Join(cfg.Root, "state.db")
+	if err := os.WriteFile(journal, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := storage.Open(journal, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store := runtimeauthority.NewStore(cfg.Authority)
+	store.ContinuityPath = cfg.Continuity
+	r, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err = store.RequestFenceWithRevocation(r.Epoch, "fixture recovery", func(context.Context) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err = store.RecordTermination(ctx, r.Epoch, fixedBackend{state: runtimeauthority.BackendState{VMName: r.VMName, MachineID: r.MachineID, InstanceID: r.InstanceID, MachineState: "stopped"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recoveryID := "recovery-instance"
+	r, err = store.BeginRecovery(r.Epoch, fixedBackend{state: runtimeauthority.BackendState{VMName: r.VMName, MachineID: r.MachineID, InstanceID: recoveryID, MachineState: "running"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Epoch = r.Epoch
+	observer := fixedRecoveryObserver{state: runtimeauthority.HostObservation{VMName: r.VMName, MachineID: r.MachineID, InstanceID: recoveryID, MachineState: "running", ProcessAlive: true, SocketReachable: true, RestartPoliciesVerified: true}}
+	comp, err := composeRecovery(ctx, cfg, observer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = comp.Close() }()
+	if comp.DB == nil || comp.Runtime == nil || comp.server != nil || comp.Session != nil || comp.Authority != nil {
+		t.Fatal("recovery composition started guest services")
+	}
+}
+
 func TestCompositionRootConstructsRealBoundaries(t *testing.T) {
 	cfg, helper := fixture(t)
 	if err := cfg.Validate(); err != nil {

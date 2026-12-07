@@ -6,8 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
@@ -34,6 +32,9 @@ type relayRecoveryEvidence struct {
 // container in the dedicated runtime, while the journaled network still has
 // its immutable ID. It preserves the host proof before changing the journal.
 func (c *Composition) ReconcileAbsentRelay(ctx context.Context) (storage.RelayRecoveryProof, error) {
+	if err := c.requireRecoveryHold(ctx); err != nil {
+		return storage.RelayRecoveryProof{}, err
+	}
 	intents, err := c.DB.ExecutionIntentsForRun(ctx, c.Config.RunID)
 	if err != nil {
 		return storage.RelayRecoveryProof{}, err
@@ -96,28 +97,14 @@ func (c *Composition) ReconcileAbsentRelay(ctx context.Context) (storage.RelayRe
 		return storage.RelayRecoveryProof{}, err
 	}
 	raw = append(raw, '\n')
-	dir := filepath.Join(c.Config.stateRoot(), "reconciliation")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return storage.RelayRecoveryProof{}, err
-	}
-	path := filepath.Join(dir, "relay-"+hex.EncodeToString(h[:])+".json")
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	digest, err := persistRecoveryEvidence(c.Config.stateRoot(), "relay", i.ID, raw)
 	if err != nil {
 		return storage.RelayRecoveryProof{}, err
 	}
-	if _, err = f.Write(raw); err != nil {
-		_ = f.Close()
+	proof := storage.RelayRecoveryProof{IntentID: i.ID, NetworkID: liveID, RelayName: relay, ImageID: c.Config.DeveloperImage, IncidentRevision: incidents[0].Revision, EvidenceSHA256: digest}
+	if err := c.requireRecoveryHold(ctx); err != nil {
 		return storage.RelayRecoveryProof{}, err
 	}
-	if err = f.Sync(); err != nil {
-		_ = f.Close()
-		return storage.RelayRecoveryProof{}, err
-	}
-	if err = f.Close(); err != nil {
-		return storage.RelayRecoveryProof{}, err
-	}
-	digest := sha256.Sum256(raw)
-	proof := storage.RelayRecoveryProof{IntentID: i.ID, NetworkID: liveID, RelayName: relay, ImageID: c.Config.DeveloperImage, IncidentRevision: incidents[0].Revision, EvidenceSHA256: hex.EncodeToString(digest[:])}
 	if err := c.DB.ReconcileAbsentRelay(ctx, proof); err != nil {
 		return storage.RelayRecoveryProof{}, err
 	}

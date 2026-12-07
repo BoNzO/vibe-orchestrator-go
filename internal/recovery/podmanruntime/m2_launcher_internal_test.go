@@ -599,6 +599,24 @@ func TestVerifySandboxRejectsUnattestableIdentity(t *testing.T) {
 	p03aCheckWorker(t, l, dir, "not JSON", cid, stage, "", true)
 }
 
+func TestApprovedMuseContributorProfile(t *testing.T) {
+	name, output, ok := M2RealModel("muse-spark-1.3-contributor")
+	if !ok || name != "Muse Spark 1.3 Contributor" || output != 256 {
+		t.Fatalf("approved Go model unavailable: name=%q output=%d ok=%v", name, output, ok)
+	}
+	if _, _, ok := M2RealModel("muse-spark-1.3"); ok {
+		t.Fatal("paid Console variant admitted by Go allowlist")
+	}
+	spec := m2RealModels["muse-spark-1.3-contributor"]
+	limits := m2RealLimits(spec, 30*time.Second, 4, 0.11)
+	if worst := m2WorstCaseCost(spec, limits); worst <= 0 || worst > 0.11 {
+		t.Fatalf("approved model worst-case cost = %g", worst)
+	}
+	if _, err := m2Config("intent-muse", "vibe-gateway/muse-spark-1.3-contributor", "vibe-m2-relay-x", "token"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestM2RealProfileConfigAndBudget(t *testing.T) {
 	spec, ok := m2RealModels["deepseek-v4.1-flash"]
 	if !ok {
