@@ -107,6 +107,7 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 		return out, err
 	}
 	if err := l.verifySandboxMode(ctx, cid, stage, canonical, network, false, string(role)); err != nil {
+		err = fmt.Errorf("readonly verify: %w", err)
 		return out, err
 	}
 	runCtx, cancel := context.WithTimeout(ctx, cfg.Timeout+5*time.Second)

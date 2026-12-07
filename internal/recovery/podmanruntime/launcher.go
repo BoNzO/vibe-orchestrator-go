@@ -442,7 +442,10 @@ func (b *boundedCapture) Write(p []byte) (int, error) {
 // Verify the explicit bind and basic isolation before starting. Runtime and
 // image configuration remain trusted; this is not an independent OCI audit.
 func (l *OfflineLauncher) verifySandbox(ctx context.Context, cid, stage, network string) error {
-	return l.verifySandboxMode(ctx, cid, stage, stage, network, true, "")
+	if err := l.verifySandboxMode(ctx, cid, stage, stage, network, true, ""); err != nil {
+		return fmt.Errorf("worker verify: %w", err)
+	}
+	return nil
 }
 
 // verifySandboxMode attests the sandbox with an explicit workspace bind mode.
