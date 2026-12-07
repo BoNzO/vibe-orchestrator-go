@@ -79,3 +79,14 @@ func TestRelayDiagnosticIsBoundedAndEmptySafe(t *testing.T) {
 		t.Fatalf("empty relay id must stay silent: %q", got)
 	}
 }
+
+func TestConfigEnvStateNeverPrintsValues(t *testing.T) {
+	rt, err := New("/bin/cat", "", 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &OfflineLauncher{runtime: rt}
+	if got := l.configEnvState(context.Background(), "cid"); got != "" {
+		t.Fatalf("unexpected state: %q", got)
+	}
+}

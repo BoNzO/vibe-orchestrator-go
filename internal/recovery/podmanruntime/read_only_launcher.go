@@ -116,7 +116,7 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return out, fmt.Errorf("read-only launcher: attach failed%s%s%s: %w", diagnostic(stderr.buf.String()), stdoutTail(stdout.buf.String()), l.relayDiagnostic(ctx, relayID), err)
+		return out, fmt.Errorf("read-only launcher: attach failed%s%s%s%s: %w", diagnostic(stderr.buf.String()), stdoutTail(stdout.buf.String()), l.relayDiagnostic(ctx, relayID), l.configEnvState(ctx, cid), err)
 	}
 	if err := runCtx.Err(); err != nil {
 		return out, err
@@ -207,4 +207,17 @@ func (l *OfflineLauncher) relayDiagnostic(ctx context.Context, relayID string) s
 		out = out[:300]
 	}
 	return " relay=" + strings.Join(strings.Fields(out), " ")
+}
+
+// configEnvState reports whether the ephemeral provider config reached the
+// container. It never prints the value.
+func (l *OfflineLauncher) configEnvState(ctx context.Context, cid string) string {
+	raw, err := l.runtime.command(ctx, "container", "inspect", cid)
+	if err != nil {
+		return ""
+	}
+	if strings.Contains(string(raw), `"OPENCODE_CONFIG_CONTENT=`) {
+		return " config_env=present"
+	}
+	return " config_env=absent"
 }
