@@ -652,22 +652,19 @@ func (l *OfflineLauncher) rejectReadOnlyOwnedStage(ctx context.Context, stage, i
 	if err != nil {
 		return err
 	}
-	raw, err := l.runtime.command(ctx, "ps", "--all", "--quiet", "--no-trunc", "--sync")
+	raw, err := l.runtime.command(ctx, "container", "inspect", "vibe-"+filepath.Base(stage))
 	if err != nil {
-		return err
+		return nil
 	}
-	for _, id := range strings.Fields(string(raw)) {
-		c, err := l.runtime.inspect(ctx, id)
-		if err != nil || c.Config == nil {
-			continue
-		}
-		role := c.Config.Labels["io.vibe.role"]
-		if role == "" || c.Config.Labels["io.vibe.stage"] != want {
-			continue
-		}
-		if role == "plan" || role == "review" {
-			return fmt.Errorf("offline launcher: intent already used by a read-only profile (role=%s stage=%s intent=%s want_intent=%s)", role, want, c.Config.Labels["io.vibe.intent"], intentID)
-		}
+	var records []struct {
+		Config *struct{ Labels map[string]string }
 	}
-	return nil
+	if json.Unmarshal(raw, &records) != nil || len(records) != 1 || records[0].Config == nil {
+		return nil
+	}
+	role := records[0].Config.Labels["io.vibe.role"]
+	if role != "plan" && role != "review" {
+		return nil
+	}
+	return fmt.Errorf("offline launcher: intent already used by a read-only profile (role=%s stage=%s intent=%s want_intent=%s)", role, want, records[0].Config.Labels["io.vibe.intent"], intentID)
 }
