@@ -381,3 +381,100 @@ func TestVerifyRoleOutputRejectsInvalidContracts(t *testing.T) {
 }
 
 const syntheticPlanJSONForTest = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"t","acceptance_criteria":"a"}],"tasks":[{"id":"t1","title":"T","description":"d","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["a"],"expected_files":["a.txt"],"verification":["./scripts/check"]}],"risks":[],"open_questions":[]}`
+
+func TestReviewStageExportsCandidateAndPrompt(t *testing.T) {
+	ctx := context.Background()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, "source")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		cmd := exec.Command("git", append([]string{"-C", source}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=f", "GIT_AUTHOR_EMAIL=f@x", "GIT_COMMITTER_NAME=f", "GIT_COMMITTER_EMAIL=f@x")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("init", "-q")
+	if err := os.WriteFile(filepath.Join(source, "a.txt"), []byte("a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "a.txt")
+	run("commit", "-qm", "B0")
+	baseline := run("rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(source, "b.txt"), []byte("b\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "b.txt")
+	run("commit", "-qm", "B1")
+	candidate := run("rev-parse", "HEAD")
+	db, err := storage.Open(filepath.Join(dir, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run-r", "created", "h", "prd"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PrepareExecutionIntent(ctx, "intent-dev", "run-r", source); err != nil {
+		t.Fatal(err)
+	}
+	ref, _, err := recordIsolatedCheckpoint(ctx, db, source, "run-r", "intent-dev", baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AuthorizeExecutionIntent(ctx, "intent-dev", 2); err != nil {
+		t.Fatal(err)
+	}
+	evidence := strings.Repeat("b", 64)
+	if _, err := db.SettleExecutionIntent(ctx, "intent-dev", 3, "authorized", "reconciled", evidence); err != nil {
+		t.Fatal(err)
+	}
+	result := storage.ExecutionResult{IntentID: "intent-dev", CandidateRef: ref, CandidateCommit: candidate, OutputHash: evidence, Evidence: evidence}
+	if err := db.BindExecutionResult(ctx, result); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CompleteVerifiedExecutionResult(ctx, result, 4); err != nil {
+		t.Fatal(err)
+	}
+	runDir := filepath.Join(dir, "run")
+	if err := os.MkdirAll(filepath.Join(runDir, "prompts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prompt := filepath.Join(runDir, "prompts", "review.md")
+	schema := filepath.Join(dir, "review.schema.json")
+	if err := os.WriteFile(prompt, []byte("review"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(schema, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PrepareExecutionIntent(ctx, "intent-ro", "run-r", source); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Root: dir, RunID: "run-r", Source: source, Stages: filepath.Join(dir, "stages"), Baseline: baseline}
+	stage := filepath.Join(dir, "stages", "review")
+	msg := "Read and follow the instructions in " + prompt + ". The JSON must validate against " + schema + "."
+	got, err := reviewStage(ctx, cfg, db, "intent-ro", stage, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "/workspace/.vibe-review/review.md") {
+		t.Fatalf("message not rewritten: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(stage, ".vibe-review", "review.md")); err != nil {
+		t.Fatalf("prompt not staged: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(stage, "b.txt")); err != nil {
+		t.Fatalf("candidate not exported: %v", err)
+	}
+}
