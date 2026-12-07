@@ -435,7 +435,7 @@ func dispatchRequest(ctx context.Context, store *Store, journal EffectJournal, r
 				response.Code = code
 				response.Error = err.Error()
 			} else {
-				response.Error = "denied"
+				response.Error = err.Error()
 			}
 			return response
 		}
@@ -459,7 +459,9 @@ func dispatchRequest(ctx context.Context, store *Store, journal EffectJournal, r
 		return response
 	}
 	err := store.AuthorizeGuest(request.Guest, func() error {
-		if filepath.Clean(journal.JournalPath()) != filepath.Clean(request.Guest.Journal) {
+		// The guest protocol identifies the journal by reference; the host path
+		// is authoritative and only compared when the guest echoes one.
+		if request.Guest.Journal != "" && filepath.Clean(journal.JournalPath()) != filepath.Clean(request.Guest.Journal) {
 			return ErrUnauthorized
 		}
 		switch request.Op {
@@ -485,7 +487,7 @@ func dispatchRequest(ctx context.Context, store *Store, journal EffectJournal, r
 	})
 	if err != nil {
 		response.Revision = 0
-		response.Error = "denied"
+		response.Error = err.Error()
 		return response
 	}
 	response.OK = true

@@ -440,3 +440,31 @@ func TestConcurrentFenceCannotInterleaveNewAuthorization(t *testing.T) {
 		t.Fatal("new authorization succeeded after concurrent fencing")
 	}
 }
+
+// The guest protocol carries the opaque journal reference, not the host path:
+// a guest that does not echo the journal path must still be authorized when
+// the record identity matches, otherwise the second intent of a run is denied.
+func TestAuthorityEnforcementAcceptsGuestWithoutEchoedJournal(t *testing.T) {
+	ctx := context.Background()
+	store, req, record, token, intent, journal, _ := enforcementFixture(t)
+	h := startEnforcementDispatcher(t, store, journal)
+	client, err := NewGuestClient(h.conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	guest := validGuest(req, record, token)
+	guest.Journal = ""
+	guest.DomainRef = record.DomainRef
+	guest.JournalRef = record.JournalRef
+	if _, err := client.AuthorizeAdmission(ctx, guest, AdmissionRequest{IntentID: intent.ID, Revision: intent.Revision}); err != nil {
+		t.Fatalf("admission without echoed journal: %v", err)
+	}
+	wrong := validGuest(req, record, token)
+	wrong.DomainRef = record.DomainRef
+	wrong.JournalRef = record.JournalRef
+	wrong.Journal = filepath.Join(t.TempDir(), "other.db")
+	if _, err := client.AuthorizeAdmission(ctx, wrong, AdmissionRequest{IntentID: intent.ID, Revision: intent.Revision + 1}); err == nil {
+		t.Fatal("explicit wrong journal path was accepted")
+	}
+}
