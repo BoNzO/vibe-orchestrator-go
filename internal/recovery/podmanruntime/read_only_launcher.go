@@ -126,7 +126,11 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 		return out, errors.New("read-only launcher: output limit")
 	}
 	c, err := l.runtime.inspect(ctx, cid)
-	if err != nil || c.State.Status != "exited" || c.Config.Labels["io.vibe.role"] != string(role) || c.Config.Labels["io.vibe.stage"] != canonical {
+	wantStage, labelErr := l.guestPath(canonical)
+	if labelErr != nil {
+		return out, labelErr
+	}
+	if err != nil || c.State.Status != "exited" || c.Config.Labels["io.vibe.role"] != string(role) || c.Config.Labels["io.vibe.stage"] != wantStage {
 		return out, errors.New("read-only launcher: terminal identity uncertain")
 	}
 	if active, aerr := c.active(); aerr != nil || active {
