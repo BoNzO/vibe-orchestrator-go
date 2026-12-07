@@ -112,7 +112,7 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return out, fmt.Errorf("read-only launcher: attach failed (stdout=%d stderr=%d): %w", stdout.buf.Len(), stderr.buf.Len(), err)
+		return out, fmt.Errorf("read-only launcher: attach failed%s%s: %w", diagnostic(stderr.buf.String()), stdoutTail(stdout.buf.String()), err)
 	}
 	if err := runCtx.Err(); err != nil {
 		return out, err
@@ -147,4 +147,18 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 		return out, err
 	}
 	return opencode.Outcome{SessionID: result.SessionID, Result: result, OutputHash: hash}, nil
+}
+
+// stdoutTail exposes at most 200 bytes of a failed agent's stdout so the
+// cause is diagnosable. It never includes configuration: the provider key and
+// config content travel in the anonymous env file, not on stdout.
+func stdoutTail(out string) string {
+	out = strings.TrimSpace(out)
+	if out == "" {
+		return ""
+	}
+	if len(out) > 200 {
+		out = out[:200]
+	}
+	return " stdout=" + out
 }

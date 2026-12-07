@@ -42,3 +42,15 @@ func TestGuestPathDefaultsToIdentity(t *testing.T) {
 		t.Fatalf("identity: %q %v", p, err)
 	}
 }
+
+func TestStdoutTailIsBounded(t *testing.T) {
+	if stdoutTail("  ") != "" {
+		t.Fatal("blank tail must be empty")
+	}
+	if got := stdoutTail("boom"); got != " stdout=boom" {
+		t.Fatalf("got %q", got)
+	}
+	if len(stdoutTail(strings.Repeat("y", 400))) != len(" stdout=")+200 {
+		t.Fatal("tail not bounded")
+	}
+}
