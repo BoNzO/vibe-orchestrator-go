@@ -81,7 +81,9 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 			out = opencode.Outcome{}
 		}
 	}()
-	name := "vibe-" + string(role) + "-" + filepath.Base(stage)
+	// The canonical container identity is derived from the stage only; the role
+	// travels in the label so the journaled container effect matches discovery.
+	name := "vibe-" + filepath.Base(stage)
 	if err := l.effects.ExpectEffect(ctx, i.ID, "container", name, l.image); err != nil {
 		return out, err
 	}

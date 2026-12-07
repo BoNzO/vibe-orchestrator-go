@@ -45,7 +45,7 @@ func TestReadOnlyPermissionDeniesEdits(t *testing.T) {
 
 func TestReadOnlyCreateArgsUsesReadOnlyBindAndRole(t *testing.T) {
 	cfg := opencode.RunConfig{Agent: "plan", Model: "vibe-fixture/coder", Message: "plan it"}
-	args := readOnlyCreateArgs(OpenCodeM2ImageID, "vibe-plan-x", "/stage/x", "/canonical/x", "vibe-m2-net", "plan", time.Minute, "intent-x", "run-x", "/ws", cfg)
+	args := readOnlyCreateArgs(OpenCodeM2ImageID, "vibe-x", "/stage/x", "/canonical/x", "vibe-m2-net", "plan", time.Minute, "intent-x", "run-x", "/ws", cfg)
 	joined := strings.Join(args, "\n")
 	for _, want := range []string{"--volume=/stage/x:/workspace:ro", "--label=io.vibe.stage=/canonical/x", "--label=io.vibe.role=plan", "--network=vibe-m2-net", "--env-file=", "--agent\nplan"} {
 		if !strings.Contains(joined, want) {
