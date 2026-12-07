@@ -152,7 +152,7 @@ func TestReviewPathArgAndStageFailClosed(t *testing.T) {
 	if err := copyTrusted(cfg.ReviewSchema, filepath.Join(cfg.Root, "copy.out")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reviewStage(context.Background(), cfg, db, cfg.runDir(), "Read and follow the instructions in "+filepath.Join(cfg.runDir(), "p.md")+". The JSON must validate against "+filepath.Join(cfg.runDir(), "s.json")+"."); err == nil {
+	if _, err := reviewStage(context.Background(), cfg, db, "intent-nocand", cfg.runDir(), "Read and follow the instructions in "+filepath.Join(cfg.runDir(), "p.md")+". The JSON must validate against "+filepath.Join(cfg.runDir(), "s.json")+"."); err == nil {
 		t.Fatal("review stage without candidate accepted")
 	}
 }
@@ -241,9 +241,23 @@ func TestPlannerStageExportsBaselineAndPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	stage := filepath.Join(dir, "stages", "intent-p")
+	db, err := storage.Open(filepath.Join(dir, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run-p", "created", "h", "prd"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PrepareExecutionIntent(ctx, "intent-p", "run-p", source); err != nil {
+		t.Fatal(err)
+	}
 	cfg := Config{Root: dir, RunID: "run-p", Source: source, Stages: filepath.Join(dir, "stages"), Baseline: strings.TrimSpace(string(out))}
 	msg := "Read and follow the instructions in " + prompt + ". Answer."
-	got, err := plannerStage(ctx, cfg, stage, msg)
+	got, err := plannerStage(ctx, cfg, db, "intent-p", stage, msg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,5 +269,12 @@ func TestPlannerStageExportsBaselineAndPrompt(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(stage, "a.txt")); err != nil {
 		t.Fatalf("baseline not exported: %v", err)
+	}
+	// An existing destination and an unknown intent both fail closed.
+	if _, err := plannerStage(ctx, cfg, db, "intent-p", stage, msg); err == nil {
+		t.Fatal("existing stage accepted")
+	}
+	if _, err := plannerStage(ctx, cfg, db, "missing-intent", filepath.Join(dir, "stages", "missing"), msg); err == nil {
+		t.Fatal("unknown intent accepted")
 	}
 }

@@ -78,9 +78,9 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 			return out, err
 		}
 		if role == podmanruntime.ReadOnlyReviewer {
-			cfg.Message, err = reviewStage(ctx, c, db, stage, cfg.Message)
+			cfg.Message, err = reviewStage(ctx, c, db, intentID, stage, cfg.Message)
 		} else {
-			cfg.Message, err = plannerStage(ctx, c, stage, cfg.Message)
+			cfg.Message, err = plannerStage(ctx, c, db, intentID, stage, cfg.Message)
 		}
 		if err != nil {
 			return opencode.Outcome{}, err
@@ -106,7 +106,7 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 // copies the review prompt and staged schema into <stage>/.vibe-review. The
 // stage is mounted read-only by the launcher; the message is rewritten so the
 // container reads /workspace/.vibe-review instead of host paths.
-func reviewStage(ctx context.Context, c Config, db *storage.DB, stage, message string) (string, error) {
+func reviewStage(ctx context.Context, c Config, db *storage.DB, intentID, stage, message string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
 		return "", err
 	}
@@ -128,7 +128,13 @@ func reviewStage(ctx context.Context, c Config, db *storage.DB, stage, message s
 	}
 	defer func() { _ = lease.Release() }()
 	limits := workspace.BaselineLimits{MaxFiles: 10000, MaxFileBytes: 16 << 20, MaxTotalBytes: 256 << 20}
+	if _, err := db.ExpectExecutionEffect(ctx, intentID, "staging", stage, c.Baseline); err != nil {
+		return "", err
+	}
 	if _, err := workspace.ExportBaseline(ctx, lease, cand.Commit, stage, limits); err != nil {
+		return "", err
+	}
+	if _, err := db.RecordExecutionEffect(ctx, intentID, "staging", stage, 1, c.Baseline); err != nil {
 		return "", err
 	}
 	trusted := filepath.Join(stage, ".vibe-review")
@@ -147,7 +153,7 @@ func reviewStage(ctx context.Context, c Config, db *storage.DB, stage, message s
 
 // plannerStage exports the baseline snapshot and the prompt into the canonical
 // stage so the planner reads the same paths the inventory will attest.
-func plannerStage(ctx context.Context, c Config, stage, message string) (string, error) {
+func plannerStage(ctx context.Context, c Config, db *storage.DB, intentID, stage, message string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
 		return "", err
 	}
@@ -160,6 +166,10 @@ func plannerStage(ctx context.Context, c Config, stage, message string) (string,
 		return "", err
 	}
 	limits := workspace.BaselineLimits{MaxFiles: 10000, MaxFileBytes: 16 << 20, MaxTotalBytes: 256 << 20}
+	if _, err := db.ExpectExecutionEffect(ctx, intentID, "staging", stage, c.Baseline); err != nil {
+		_ = lease.Release()
+		return "", err
+	}
 	_, err = workspace.ExportBaseline(ctx, lease, c.Baseline, stage, limits)
 	releaseErr := lease.Release()
 	if err != nil {
@@ -167,6 +177,9 @@ func plannerStage(ctx context.Context, c Config, stage, message string) (string,
 	}
 	if releaseErr != nil {
 		return "", releaseErr
+	}
+	if _, err := db.RecordExecutionEffect(ctx, intentID, "staging", stage, 1, c.Baseline); err != nil {
+		return "", err
 	}
 	target := filepath.Join(stage, "prompts")
 	if err := os.Mkdir(target, 0o700); err != nil {
