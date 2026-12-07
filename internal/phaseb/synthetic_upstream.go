@@ -54,10 +54,12 @@ func (syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	// Role-specific final answers for the isolated X/R agents. The model ID
 	// (not the message) discriminates: X asks for a plan, R for a review.
-	switch body.Model {
-	case "vibe-fixture/plan":
+	// opencode sends the bare model id declared in the provider block.
+	role := strings.TrimPrefix(body.Model, "vibe-fixture/")
+	switch role {
+	case "plan":
 		return streamResponse(req, textFinalStream(syntheticPlanJSON)), nil
-	case "vibe-fixture/review":
+	case "review":
 		return streamResponse(req, textFinalStream(syntheticReviewJSON)), nil
 	}
 	if len(body.Tools) > 0 && !toolResult {

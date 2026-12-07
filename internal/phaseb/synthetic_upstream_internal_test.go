@@ -148,7 +148,7 @@ func TestSyntheticUpstreamWritesControllerMarker(t *testing.T) {
 // X and R get role-specific final answers selected by the model ID; Y keeps
 // the worker tool-call stream. The plan and review must decode.
 func TestSyntheticUpstreamRoleAnswers(t *testing.T) {
-	planBody := `{"model":"vibe-fixture/plan","stream":true,"messages":[{"role":"user","content":"plan"}],"tools":[{"type":"function","function":{"name":"read"}}]}`
+	planBody := `{"model":"plan","stream":true,"messages":[{"role":"user","content":"plan"}],"tools":[{"type":"function","function":{"name":"read"}}]}`
 	resp, err := newSyntheticUpstream().RoundTrip(syntheticRequest(t, planBody))
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestSyntheticUpstreamRoleAnswers(t *testing.T) {
 	if !strings.Contains(planStream, "controller-marker") || !strings.Contains(planStream, "data: [DONE]") {
 		t.Fatalf("plan stream: %s", planStream)
 	}
-	reviewBody := `{"model":"vibe-fixture/review","stream":true,"messages":[{"role":"user","content":"review"}],"tools":[{"type":"function","function":{"name":"read"}}]}`
+	reviewBody := `{"model":"review","stream":true,"messages":[{"role":"user","content":"review"}],"tools":[{"type":"function","function":{"name":"read"}}]}`
 	resp, err = newSyntheticUpstream().RoundTrip(syntheticRequest(t, reviewBody))
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestSyntheticUpstreamRoleAnswers(t *testing.T) {
 	if !strings.Contains(reviewStream, `\"verdict\":\"approve\"`) || !strings.Contains(reviewStream, "data: [DONE]") {
 		t.Fatalf("review stream: %s", reviewStream)
 	}
-	workerBody := `{"model":"vibe-fixture/synthetic","stream":true,"messages":[{"role":"user","content":"work"}],"tools":[{"type":"function","function":{"name":"write"}}]}`
+	workerBody := `{"model":"synthetic","stream":true,"messages":[{"role":"user","content":"work"}],"tools":[{"type":"function","function":{"name":"write"}}]}`
 	resp, err = newSyntheticUpstream().RoundTrip(syntheticRequest(t, workerBody))
 	if err != nil {
 		t.Fatal(err)
