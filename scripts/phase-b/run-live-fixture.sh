@@ -300,6 +300,10 @@ cleanup_isolated_vm() {
         echo "=== container $cid"
         guest_podman logs --tail 120 "$cid" 2>&1
       done
+      for f in $(podman machine ssh "$vm" -- sh -lc "find '${storage_runroot}' -name 'ctr.log' 2>/dev/null" || true); do
+        echo "=== $f"
+        podman machine ssh "$vm" -- sh -lc "cat '$f'" 2>&1 || true
+      done
     } >"$fixture/failure-logs.txt" 2>&1 || true
     podman machine stop "$vm" >/dev/null 2>&1
   fi
