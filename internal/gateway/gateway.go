@@ -258,8 +258,12 @@ func (g *Gateway) Close() {
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// One structured line per attempt makes a silent transport failure
+	// (nothing arrives) distinguishable from a rejected request.
+	log.Printf("gateway: attempt %s %s", r.Method, r.URL.Path)
 	state, ctx, cancel, status := g.admit(r)
 	if status != 0 {
+		log.Printf("gateway: admit status %d", status)
 		http.Error(w, "gateway: request denied", status)
 		return
 	}
