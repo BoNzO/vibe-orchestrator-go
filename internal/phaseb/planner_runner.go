@@ -58,7 +58,20 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		if _, err := db.PrepareExecutionIntent(ctx, intentID, c.RunID, c.Source); err != nil {
 			return out, err
 		}
-		if _, err := db.RecordIntentCheckpoint(ctx, intentID, 1, "refs/vibe/checkpoints/"+intentID, c.Baseline); err != nil {
+		// The isolated agents bypass admission, so they must still leave the
+		// same durable ledger shape: an expected+observed checkpoint effect
+		// bound to the recorded commit, exactly like the worker pipeline.
+		ref, err := workspace.ExpectedCheckpointRef(c.RunID, intentID)
+		if err != nil {
+			return out, err
+		}
+		if _, err := db.ExpectExecutionEffect(ctx, intentID, "checkpoint", ref, c.Baseline); err != nil {
+			return out, err
+		}
+		if _, err := db.RecordIntentCheckpoint(ctx, intentID, 1, ref, c.Baseline); err != nil {
+			return out, err
+		}
+		if _, err := db.RecordExecutionEffect(ctx, intentID, "checkpoint", ref, 1, c.Baseline); err != nil {
 			return out, err
 		}
 		if _, err := db.AuthorizeExecutionIntent(ctx, intentID, 2); err != nil {
