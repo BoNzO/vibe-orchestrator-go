@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -150,22 +151,15 @@ func (r *Runtime) commandWithEnvFile(ctx context.Context, content string, args .
 	if !strings.HasPrefix(content, "OPENCODE_CONFIG_CONTENT=") || len(content) > 8192 || strings.Count(content, "\n") != 1 || !strings.HasSuffix(content, "\n") || strings.ContainsAny(content, "\r\x00") {
 		return nil, errors.New("podman recovery: invalid ephemeral configuration")
 	}
-	// Podman reads --env-file on the client at create time. The anonymous
-	// /dev/fd trick is not honored by the VM client, so the file is private,
-	// outside the fixture, and removed as soon as create returns.
-	file, err := os.CreateTemp("", "vibe-env-*")
+	// The podman CLI in machine mode runs inside the VM, so --env-file must
+	// name a guest path. The file is created privately in the guest, used for
+	// the single create, and removed immediately; a local runtime uses a 0600
+	// host temp file.
+	path, cleanup, err := r.ephemeralConfig(content)
 	if err != nil {
-		return nil, errors.New("podman recovery: ephemeral configuration unavailable")
+		return nil, err
 	}
-	path := file.Name()
-	defer func() { _ = os.Remove(path) }()
-	if _, err := file.WriteString(content); err != nil {
-		_ = file.Close()
-		return nil, errors.New("podman recovery: anonymous configuration write failed")
-	}
-	if err := file.Close(); err != nil {
-		return nil, errors.New("podman recovery: anonymous configuration close failed")
-	}
+	defer cleanup()
 	replaced := make([]string, len(args))
 	for i, a := range args {
 		if strings.HasPrefix(a, "--env-file=") {
@@ -175,6 +169,42 @@ func (r *Runtime) commandWithEnvFile(ctx context.Context, content string, args .
 		replaced[i] = a
 	}
 	return r.runCommand(ctx, nil, replaced...)
+}
+
+// ephemeralConfig stores one config file readable by the podman that will
+// consume it and returns its path plus a cleanup function.
+func (r *Runtime) ephemeralConfig(content string) (string, func(), error) {
+	if r.machine == "" {
+		file, err := os.CreateTemp("", "vibe-env-*")
+		if err != nil {
+			return "", nil, errors.New("podman recovery: ephemeral configuration unavailable")
+		}
+		path := file.Name()
+		cleanup := func() { _ = os.Remove(path) }
+		if _, err := file.WriteString(content); err != nil {
+			_ = file.Close()
+			cleanup()
+			return "", nil, errors.New("podman recovery: anonymous configuration write failed")
+		}
+		if err := file.Close(); err != nil {
+			cleanup()
+			return "", nil, errors.New("podman recovery: anonymous configuration close failed")
+		}
+		return path, cleanup, nil
+	}
+	path := "/tmp/vibe-env-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	script := "umask 077; cat > '" + path + "'"
+	cmd := exec.CommandContext(context.Background(), r.binary, "machine", "ssh", r.machine, "--", "sh", "-c", script)
+	cmd.Stdin = strings.NewReader(content)
+	cmd.WaitDelay = time.Second
+	if err := cmd.Run(); err != nil {
+		return "", nil, errors.New("podman recovery: ephemeral configuration unavailable")
+	}
+	cleanup := func() {
+		rm := exec.Command(r.binary, "machine", "ssh", r.machine, "--", "rm", "-f", path)
+		_ = rm.Run()
+	}
+	return path, cleanup, nil
 }
 
 func (r *Runtime) runCommand(ctx context.Context, files []*os.File, args ...string) ([]byte, error) {
