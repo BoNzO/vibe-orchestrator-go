@@ -278,3 +278,17 @@ func TestPlannerStageExportsBaselineAndPrompt(t *testing.T) {
 		t.Fatal("unknown intent accepted")
 	}
 }
+
+func TestGuestToHostMapsFenceOnly(t *testing.T) {
+	if got, err := guestToHost("/root", "/fence/source"); err != nil || got != "/root/source" {
+		t.Fatalf("map: %q %v", got, err)
+	}
+	if got, err := guestToHost("/root", "/root/source"); err != nil || got != "/root/source" {
+		t.Fatalf("host passthrough: %q %v", got, err)
+	}
+	for _, bad := range []string{"/fence", "/fence/../x", "/fence/a/../.."} {
+		if _, err := guestToHost("/root", bad); err == nil {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+}

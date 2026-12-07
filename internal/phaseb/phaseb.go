@@ -154,6 +154,19 @@ var newHostAudit = func(journal discovery.Journal, launcher offline.Launcher, re
 	return d.AuditIdle, nil
 }
 
+// guestToHost maps a guest /fence path back to the fixture root. Host paths
+// pass through unchanged; traversal or an empty relative part is refused.
+func guestToHost(root, p string) (string, error) {
+	if p != GuestFenceRoot && !strings.HasPrefix(p, GuestFenceRoot+"/") {
+		return p, nil
+	}
+	rel := strings.TrimPrefix(strings.TrimPrefix(p, GuestFenceRoot), "/")
+	if rel == "" || rel == ".." || strings.HasPrefix(rel, "../") || filepath.Clean(rel) != rel {
+		return "", fmt.Errorf("phaseb: invalid guest path: %s", p)
+	}
+	return filepath.Join(root, rel), nil
+}
+
 func underRoot(root, p string) bool {
 	if !filepath.IsAbs(p) || filepath.Clean(p) != p {
 		return false
@@ -489,7 +502,16 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
-	storageJournal.WithAuditIdle(auditIdle)
+	// The guest names its workspace and stages with the /fence view; the host
+	// audit inspects real fixture paths, so incoming guest paths are mapped
+	// back exactly once before use.
+	storageJournal.WithAuditIdle(func(ctx context.Context, source string) error {
+		mapped, err := guestToHost(c.Root, source)
+		if err != nil {
+			return err
+		}
+		return auditIdle(ctx, mapped)
+	})
 	services := controller.HostLoopServices{
 		Review: func(ctx context.Context, req orchestrator.ReviewRequest) (orchestrator.ReviewOutcome, error) {
 			if c.ReviewerAgent == "" {
