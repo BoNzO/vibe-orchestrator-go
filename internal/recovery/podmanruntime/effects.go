@@ -85,7 +85,13 @@ func (l *OfflineLauncher) ObserveRetainedAll(ctx context.Context, history []reco
 		if l.m2 != nil {
 			network, _ = m2Names(i.ID)
 		}
-		if err := l.verifySandbox(ctx, id, runtimeStage, network); err != nil {
+		// Retained containers are attested with the profile that created them:
+		// read-only roles bind the stage read-only, the worker binds it writable.
+		role := ""
+		if c.Config != nil {
+			role = c.Config.Labels["io.vibe.role"]
+		}
+		if err := l.verifySandboxMode(ctx, id, runtimeStage, runtimeStage, network, role == "", role); err != nil {
 			return nil, err
 		}
 		effects = append(effects, RetainedEffect{IntentID: i.ID, ID: id, Status: c.State.Status, Stage: stage})
