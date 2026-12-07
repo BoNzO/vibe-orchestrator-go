@@ -596,7 +596,7 @@ run)
     done
   fi
   relay_hash=$(hash_file "$fixture/bin/vibe-m2-relay" | awk '{print $1}')
-  (cd "$root" && VIBE_PHASEB_ROOT_INIT="$fixture" VIBE_PHASEB_VM_INIT="$vm" VIBE_PHASEB_PODMAN_INIT="${VIBE_PODMAN_BIN:-$(command -v podman)}" VIBE_RELAY_HASH="$relay_hash" VIBE_PHASEB_AGENTIC="${VIBE_PHASEB_AGENTIC:-0}" go test -count=1 -run '^TestInit$' ./tests/phasebinit/)
+  (cd "$root" && VIBE_PHASEB_ROOT_INIT="$fixture" VIBE_PHASEB_VM_INIT="$vm" VIBE_PHASEB_PODMAN_INIT="${VIBE_PODMAN_BIN:-$(command -v podman)}" VIBE_RELAY_HASH="$relay_hash" VIBE_PHASEB_AGENTIC="${VIBE_PHASEB_AGENTIC:-0}" VIBE_PHASEB_STORAGE_ROOT="$storage_root" VIBE_PHASEB_RUNROOT="$storage_runroot" go test -count=1 -run '^TestInit$' ./tests/phasebinit/)
   stage_upload
   upload_guest
   [ -x "$host_binary" ] || { echo "host controller missing; run build first" >&2; exit 1; }

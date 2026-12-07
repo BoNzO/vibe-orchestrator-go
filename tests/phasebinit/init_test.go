@@ -205,6 +205,14 @@ func TestInit(t *testing.T) {
 		Agent: "build", Model: "vibe-fixture/synthetic", Message: "Create /workspace/app.txt containing exactly V1_CONTROLLER_IN_VM_OK followed by a newline.",
 		GuestConfig: "/fence/guest-config.json",
 	}
+	// The dedicated storage domain is pinned by the live script so every
+	// podman call (controller and image load) agrees on root/runroot.
+	if root := os.Getenv("VIBE_PHASEB_STORAGE_ROOT"); root != "" {
+		cfg.PodmanStorageRoot = root
+	}
+	if runroot := os.Getenv("VIBE_PHASEB_RUNROOT"); runroot != "" {
+		cfg.PodmanRunRoot = runroot
+	}
 	// The agentic variant replaces the deterministic plan with isolated X/R
 	// roles answered by the mock upstream (selected by model ID).
 	if os.Getenv("VIBE_PHASEB_AGENTIC") == "1" {
