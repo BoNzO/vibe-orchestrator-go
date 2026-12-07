@@ -52,6 +52,14 @@ func (syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !body.Stream {
 		return jsonResponse(req, titleBody()), nil
 	}
+	// Role-specific final answers for the isolated X/R agents. The model ID
+	// (not the message) discriminates: X asks for a plan, R for a review.
+	switch body.Model {
+	case "vibe-fixture/plan":
+		return streamResponse(req, textFinalStream(syntheticPlanJSON)), nil
+	case "vibe-fixture/review":
+		return streamResponse(req, textFinalStream(syntheticReviewJSON)), nil
+	}
 	if len(body.Tools) > 0 && !toolResult {
 		return streamResponse(req, toolCallStream()), nil
 	}
@@ -94,6 +102,27 @@ func toolCallStream() []byte {
 	b.WriteString("data: [DONE]\n\n")
 	return []byte(b.String())
 }
+
+// textFinalStream returns one streamed assistant text followed by a terminal
+// stop and the usage chunk, so the launcher parser sees a single session.
+func textFinalStream(text string) []byte {
+	content, _ := json.Marshal(text)
+	var b strings.Builder
+	b.WriteString(`data: {"id":"chatcmpl-vibe-role","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":`)
+	b.Write(content)
+	b.WriteString(`},"finish_reason":null}]}`)
+	b.WriteString("\n\n")
+	b.WriteString(`data: {"id":"chatcmpl-vibe-role","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],` + syntheticUsage + `}`)
+	b.WriteString("\n\n")
+	b.WriteString("data: [DONE]\n\n")
+	return []byte(b.String())
+}
+
+// syntheticPlanJSON is a schema-valid plan for the fixture requirement FR-01.
+const syntheticPlanJSON = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"fixture","acceptance_criteria":"exact controller marker"}],"tasks":[{"id":"controller-marker","title":"Controller marker","description":"write the exact marker","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["app.txt contains the exact marker"],"expected_files":["app.txt"],"verification":["./scripts/check"]}],"risks":[],"open_questions":[]}`
+
+// syntheticReviewJSON approves the fixture task; REPLAN stays fail-closed.
+const syntheticReviewJSON = `{"schema_version":1,"task_id":"controller-marker","verdict":"approve","findings":[],"requirement_evidence":{"FR-01":"candidate marker verified"},"rationale":"fixture review"}`
 
 func finalStream() []byte {
 	var b strings.Builder

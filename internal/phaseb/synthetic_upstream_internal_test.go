@@ -144,3 +144,34 @@ func TestSyntheticUpstreamWritesControllerMarker(t *testing.T) {
 		t.Fatalf("wrong fixture mutation: %s %+v", call.Name, args)
 	}
 }
+
+// X and R get role-specific final answers selected by the model ID; Y keeps
+// the worker tool-call stream. The plan and review must decode.
+func TestSyntheticUpstreamRoleAnswers(t *testing.T) {
+	planBody := `{"model":"vibe-fixture/plan","stream":true,"messages":[{"role":"user","content":"plan"}],"tools":[{"type":"function","function":{"name":"read"}}]}`
+	resp, err := newSyntheticUpstream().RoundTrip(syntheticRequest(t, planBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	planStream := syntheticBody(t, resp)
+	if !strings.Contains(planStream, "controller-marker") || !strings.Contains(planStream, "data: [DONE]") {
+		t.Fatalf("plan stream: %s", planStream)
+	}
+	reviewBody := `{"model":"vibe-fixture/review","stream":true,"messages":[{"role":"user","content":"review"}],"tools":[{"type":"function","function":{"name":"read"}}]}`
+	resp, err = newSyntheticUpstream().RoundTrip(syntheticRequest(t, reviewBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewStream := syntheticBody(t, resp)
+	if !strings.Contains(reviewStream, `\"verdict\":\"approve\"`) || !strings.Contains(reviewStream, "data: [DONE]") {
+		t.Fatalf("review stream: %s", reviewStream)
+	}
+	workerBody := `{"model":"vibe-fixture/synthetic","stream":true,"messages":[{"role":"user","content":"work"}],"tools":[{"type":"function","function":{"name":"write"}}]}`
+	resp, err = newSyntheticUpstream().RoundTrip(syntheticRequest(t, workerBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(syntheticBody(t, resp), "tool_calls") {
+		t.Fatal("worker stream lost the tool call")
+	}
+}
