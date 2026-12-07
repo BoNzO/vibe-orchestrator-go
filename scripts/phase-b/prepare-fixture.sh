@@ -5,6 +5,9 @@ set -eu
 fixture=${1:?usage: prepare-fixture.sh DIR}
 [ ! -e "$fixture" ] || { echo "fixture exists" >&2; exit 1; }
 mkdir -m 700 "$fixture"
+mkdir -m 700 "$fixture"/control "$fixture"/stages "$fixture"/records "$fixture"/proofs "$fixture"/run
+printf '{"type":"object","required":["schema_version","task_id","verdict"]}\n' > "$fixture"/review.schema.json
+chmod 600 "$fixture"/review.schema.json
 cd "$fixture"
 git init -q source
 cd source

@@ -543,3 +543,14 @@ func TestPhaseBVerifyImagesStripsDigestPrefix(t *testing.T) {
 		t.Fatal("verify-images.sh must strip the sha256: prefix before comparing")
 	}
 }
+
+// The controller refuses a fixture without its runtime directories and review
+// schema; prepare must create them before any live phase runs.
+func TestPhaseBPrepareCreatesRuntimeLayout(t *testing.T) {
+	script := phaseBScript(t, "prepare-fixture.sh")
+	for _, want := range []string{"/control", "/stages", "/records", "/proofs", "review.schema.json"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("prepare-fixture.sh missing %q", want)
+		}
+	}
+}
