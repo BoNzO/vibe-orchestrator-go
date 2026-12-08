@@ -118,6 +118,7 @@ codice.
 | I94 | isolation | Uno stage appartiene a un solo profilo: il lancio worker rifiuta uno stage già attestato da un profilo isolato read-only (plan o review) invece di produrre un mismatch di mount. | `internal/recovery/podmanruntime/launcher.go` | `TestLaunchRejectsStageOwnedByReadOnlyProfile` |
 | I95 | state | Un intent read-only si chiude solo tramite il protocollo verificato: output decodificato sul contratto del ruolo, settle come reconciled, bind come execution result e solo poi complete; un reconciled read-only non consumato blocca la successiva ammissione come un worker. | `internal/phaseb/planner_runner.go` | `TestReadOnlyCompletionDoesNotQuarantineTheDomain` |
 | I96 | state | Le risorse di percorso nel ledger sono confrontate per identità sotto la root degli stage: auditor host-side e guest-side calcolano la stessa chiave per lo stesso stage, qualunque sia il prefisso /fence o host; le risorse non-path restano invariate. | `internal/recovery/discovery/discovery.go` | `TestCanonicalPathKeyIsViewIndependent` |
+| I97 | recovery | La prevenzione del riavvio è attestata solo con osservazione positiva di ogni superficie: policy di restart dei container, unit podman di restart/auto-update nel guest e meccanismo di auto-start host (launchd su macOS) devono essere tutti puliti; un host non osservabile o un errore di lettura falliscono chiusi. | `internal/runtimeauthority/podman_probes.go` | `TestRealHostAutoStartProbeScansPlistAndLaunchctl` |
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante

@@ -90,7 +90,7 @@ func TestRealObserverProbesFailClosedWithoutCommands(t *testing.T) {
 	if _, err := realWorkerProbe("/usr/bin/false", "", "")(context.Background(), "vm"); err == nil {
 		t.Fatal("worker probe did not fail closed")
 	}
-	if _, err := realRestartProbe("/usr/bin/false", "", "")(context.Background(), "vm"); err == nil {
+	if _, err := realRestartProbe("/usr/bin/false", "", "", func(context.Context, string) (bool, error) { return true, nil })(context.Background(), "vm"); err == nil {
 		t.Fatal("restart probe did not fail closed")
 	}
 }

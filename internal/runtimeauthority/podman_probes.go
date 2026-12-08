@@ -40,7 +40,7 @@ func newRealPodmanObserver(podman, root, runroot string) PodmanObserver {
 		Process: realProcessProbe,
 		Socket:  realSocketProbe(podman),
 		Workers: realWorkerProbe(podman, root, runroot),
-		Restart: realRestartProbe(podman, root, runroot),
+		Restart: realRestartProbe(podman, root, runroot, realHostAutoStartProbe()),
 	}
 }
 
@@ -142,7 +142,7 @@ func realWorkerProbe(podman, root, runroot string) func(context.Context, string)
 // restart policy, the enabled podman restart/auto-update units, and the presence
 // of a VM auto-start mechanism. Unknown answers fail closed. Socket enablement
 // alone is deliberately not accepted as proof.
-func realRestartProbe(podman, root, runroot string) func(context.Context, string) (bool, error) {
+func realRestartProbe(podman, root, runroot string, hostAutoStartAbsent func(context.Context, string) (bool, error)) func(context.Context, string) (bool, error) {
 	return func(ctx context.Context, vm string) (bool, error) {
 		ids, err := exec.CommandContext(ctx, podman, guestPodmanArgs(vm, root, runroot, "ps", "-aq")...).Output()
 		if err != nil {
@@ -176,9 +176,16 @@ func realRestartProbe(podman, root, runroot string) func(context.Context, string
 		if enabledPodmanRestartUnit(userUnits) {
 			return false, nil
 		}
-		// VM auto-start is owned by the host hypervisor configuration; without
-		// a positively observed value the proof remains incomplete.
-		return false, nil
+		// VM auto-start is owned by the host hypervisor configuration: it must be
+		// positively absent, otherwise the proof stays incomplete.
+		absent, err := hostAutoStartAbsent(ctx, vm)
+		if err != nil {
+			return false, fmt.Errorf("runtimeauthority: host auto-start: %w", err)
+		}
+		if !absent {
+			return false, nil
+		}
+		return true, nil
 	}
 }
 

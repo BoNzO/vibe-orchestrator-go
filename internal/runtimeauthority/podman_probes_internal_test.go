@@ -52,7 +52,7 @@ func TestRestartProbeRequiresUserUnitInventory(t *testing.T) {
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := realRestartProbe(path, "/var/tmp/graph", "/var/tmp/run")(context.Background(), "vm"); err == nil {
+	if _, err := realRestartProbe(path, "/var/tmp/graph", "/var/tmp/run", func(context.Context, string) (bool, error) { return true, nil })(context.Background(), "vm"); err == nil {
 		t.Fatal("missing user restart-unit inventory accepted")
 	}
 }
