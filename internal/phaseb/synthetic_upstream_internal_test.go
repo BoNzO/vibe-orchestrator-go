@@ -163,7 +163,7 @@ func TestSyntheticUpstreamRoleAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	reviewStream := syntheticBody(t, resp)
-	if !strings.Contains(reviewStream, `\"verdict\":\"approve\"`) || !strings.Contains(reviewStream, "data: [DONE]") {
+	if !strings.Contains(reviewStream, `\"verdict\":\"APPROVE\"`) || !strings.Contains(reviewStream, "data: [DONE]") {
 		t.Fatalf("review stream: %s", reviewStream)
 	}
 	workerBody := `{"model":"synthetic","stream":true,"messages":[{"role":"user","content":"work"}],"tools":[{"type":"function","function":{"name":"write"}}]}`

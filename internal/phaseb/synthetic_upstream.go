@@ -124,7 +124,7 @@ func textFinalStream(text string) []byte {
 const syntheticPlanJSON = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"fixture","acceptance_criteria":"exact controller marker"}],"tasks":[{"id":"controller-marker","title":"Controller marker","description":"write the exact marker","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["app.txt contains the exact marker"],"expected_files":["app.txt"],"verification":["./scripts/check"]}],"risks":[],"open_questions":[]}`
 
 // syntheticReviewJSON approves the fixture task; REPLAN stays fail-closed.
-const syntheticReviewJSON = `{"schema_version":1,"task_id":"controller-marker","verdict":"approve","findings":[],"requirement_evidence":{"FR-01":"candidate marker verified"},"rationale":"fixture review"}`
+const syntheticReviewJSON = `{"schema_version":1,"task_id":"controller-marker","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"candidate marker verified"},"rationale":"fixture review"}`
 
 func finalStream() []byte {
 	var b strings.Builder
