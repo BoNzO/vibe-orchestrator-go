@@ -103,7 +103,7 @@ func verify(ctx context.Context, db Store, runtime recovery.Runtime, verifier Ev
 		if effect.Kind == "candidate" && effect.Resource == r.CandidateRef && effect.ExpectedIdentity == i.CheckpointCommit && effect.State == "observed" && effect.Identity == r.CandidateCommit {
 			candidate = true
 		}
-		if effect.Kind == "output" && effect.Resource == path && effect.ExpectedIdentity == r.OutputHash && effect.State == "observed" && effect.Identity == r.OutputHash {
+		if effect.Kind == "output" && outputKey(effect.Resource) == outputKey(path) && effect.ExpectedIdentity == r.OutputHash && effect.State == "observed" && effect.Identity == r.OutputHash {
 			captured = true
 		}
 	}
@@ -169,4 +169,13 @@ func quarantineDomain(db Store, key, code string) error {
 	defer cancel()
 	_, err := db.QuarantineDomain(ctx, key, code)
 	return err
+}
+
+// outputKey is the view-independent identity of an output path: host and guest
+// name the same .outputs entry under different stages roots.
+func outputKey(p string) string {
+	if i := strings.LastIndex(p, "/.outputs/"); i >= 0 {
+		return p[i:]
+	}
+	return p
 }
