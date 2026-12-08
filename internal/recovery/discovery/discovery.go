@@ -361,7 +361,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			outputPath := filepath.Join(filepath.Dir(d.observer.StagePath(past.ID)), ".outputs", filepath.Base(d.observer.StagePath(past.ID))+".jsonl")
 			output := ledger[past.ID]["output\x00"+outputPath]
 			if past != i || past.Phase != "authorized" || currentCandidates != 1 || effect.State != "observed" || effect.ExpectedIdentity != past.CheckpointCommit || output.Kind != "output" || output.State != "observed" || output.Identity != output.ExpectedIdentity {
-				return resolver.Inventory{}, errors.New("discovery: candidate without verified current output")
+				return resolver.Inventory{}, fmt.Errorf("discovery: candidate without verified current output intent=%s candidate=%s/%s output=%s/%s want=%s identity=%s", past.ID, effect.State, effect.ExpectedIdentity, output.Kind, output.State, outputPath, output.Identity)
 			}
 			if err := workspace.VerifyCandidateCommit(ctx, past.Workspace, past.RunID, effect.Resource, effect.Identity, past.CheckpointCommit); err != nil {
 				return resolver.Inventory{}, err
