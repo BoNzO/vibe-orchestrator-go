@@ -292,6 +292,11 @@ type ChronicleEntry struct {
 type Chronicle struct {
 	RunID   string           `json:"run_id"`
 	Entries []ChronicleEntry `json:"entries"`
+	// Truncated declares that the projection does not show every entry; Missing
+	// lists the evidence sources that were cut. The UI must never present a
+	// truncated timeline as complete.
+	Truncated bool     `json:"truncated"`
+	Missing   []string `json:"missing,omitempty"`
 }
 
 type EvidenceRef struct {
@@ -399,6 +404,8 @@ func buildChronology(ctx context.Context, db *storage.DB, runID string) (Chronic
 	sortChronicle(out.Entries)
 	if len(out.Entries) > 2000 {
 		out.Entries = out.Entries[:2000]
+		out.Truncated = true
+		out.Missing = append(out.Missing, "chronology_truncated")
 	}
 	return out, nil
 }

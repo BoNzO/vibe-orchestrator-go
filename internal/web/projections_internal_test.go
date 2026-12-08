@@ -310,3 +310,31 @@ func TestBoardDomainIncidentIsNotClean(t *testing.T) {
 	}
 	t.Fatalf("missing domain attention reason: %+v", board.AttentionReasons)
 }
+
+// OB-T2: a capped projection must declare that it is incomplete instead of
+// presenting a truncated timeline as authoritative.
+func TestBuildChronologyDeclaresTruncation(t *testing.T) {
+	db, _, _ := boardFixture(t)
+	ctx := context.Background()
+	for i := 0; i < 2001; i++ {
+		if err := db.AppendEvent(ctx, db, "run-1", "", "agent.tick", "agent", "{}", "corr"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := buildChronology(ctx, db, "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Truncated || len(out.Entries) != 2000 {
+		t.Fatalf("truncation not declared: truncated=%v entries=%d", out.Truncated, len(out.Entries))
+	}
+	found := false
+	for _, m := range out.Missing {
+		if m == "chronology_truncated" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing reasons: %v", out.Missing)
+	}
+}

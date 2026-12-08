@@ -120,6 +120,7 @@ codice.
 | I96 | state | Le risorse di percorso nel ledger sono confrontate per identità sotto la root degli stage: auditor host-side e guest-side calcolano la stessa chiave per lo stesso stage, qualunque sia il prefisso /fence o host; le risorse non-path restano invariate. | `internal/recovery/discovery/discovery.go` | `TestCanonicalPathKeyIsViewIndependent` |
 | I97 | recovery | La prevenzione del riavvio è attestata solo con osservazione positiva di ogni superficie: policy di restart dei container, unit podman di restart/auto-update nel guest e meccanismo di auto-start host (launchd su macOS) devono essere tutti puliti; un host non osservabile o un errore di lettura falliscono chiusi. | `internal/runtimeauthority/podman_probes.go` | `TestRealHostAutoStartProbeScansPlistAndLaunchctl` |
 | I98 | state | Ogni fallimento di agente o review è classificato dal controller da evidenza tipizzata, con l'integrità per prima; la classificazione è persistita come evento di audit redatto e non abilita alcun retry in questa consegna. | `internal/orchestrator/failureclass.go` | `TestClassifyFailureOrderAndTypedErrors` |
+| I101 | state | Le proiezioni read-only dichiarano i dati incompleti: una fonte troncata imposta `truncated` e nomina la fonte mancante, e nessuna proiezione autorizza transizioni o presenta un claim dell'agente come evidenza. | `internal/web/projections.go` | `TestBuildChronologyDeclaresTruncation` |
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante
