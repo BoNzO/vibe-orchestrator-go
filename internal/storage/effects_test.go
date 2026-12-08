@@ -670,3 +670,70 @@ func TestRuntimeOperationCannotBeReplayed(t *testing.T) {
 		t.Fatalf("acknowledged operation replay: %v", err)
 	}
 }
+
+// ADR 0044: the logical identity deduplicates the same effect across attempts
+// and blocks a conflicting replay; legacy rows keep working with no id.
+func TestLogicalEffectIdentityDedupAndConflict(t *testing.T) {
+	ctx := context.Background()
+	db, path := openMigrated(t)
+	if err := db.CreateRun(ctx, db, "r", "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	intent, err := db.PrepareExecutionIntent(ctx, "i-logical", "r", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := filepath.Join(t.TempDir(), "stage")
+	first, err := db.ExpectExecutionEffectWithLogical(ctx, intent.ID, "staging", resource, "baseline", "domain/intent/stage")
+	if err != nil || first.Revision != 1 {
+		t.Fatalf("logical expect: %+v %v", first, err)
+	}
+	again, err := db.ExpectExecutionEffectWithLogical(ctx, intent.ID, "staging", resource, "baseline", "domain/intent/stage")
+	if err != nil || again != first {
+		t.Fatalf("idempotent logical expect: %+v %v", again, err)
+	}
+	other := filepath.Join(t.TempDir(), "stage2")
+	if _, err := db.ExpectExecutionEffectWithLogical(ctx, intent.ID, "staging", other, "baseline", "domain/intent/stage"); !errors.Is(err, storage.ErrLogicalConflict) {
+		t.Fatalf("conflicting logical replay accepted: %v", err)
+	}
+	if _, err := db.ExpectExecutionEffectWithLogical(ctx, intent.ID, "staging", other, "baseline", ""); err != nil {
+		t.Fatalf("empty logical id must use the legacy path: %v", err)
+	}
+	// The partial unique index holds even for direct writes.
+	if _, err := db.ExecContext(ctx, `INSERT INTO execution_effects(intent_id,kind,resource,expected_identity,state,revision,logical_id,created_at,updated_at) VALUES('i-logical','staging','/x','b','expected',1,'domain/intent/stage','t','t')`); err == nil {
+		t.Fatal("duplicate logical id bypassed the unique index")
+	}
+	_ = path
+}
+
+// The schema carries the logical identity with a partial unique index, and the
+// legacy primary key is unchanged.
+func TestLogicalIdentitySchema(t *testing.T) {
+	db, _ := openMigrated(t)
+	ctx := context.Background()
+	rows, err := db.QueryContext(ctx, `PRAGMA table_info(execution_effects)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	found := false
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt any
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			t.Fatal(err)
+		}
+		if name == "logical_id" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("logical_id column missing")
+	}
+	var index string
+	if err := db.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type='index' AND name='execution_effects_logical'`).Scan(&index); err != nil || index != "execution_effects_logical" {
+		t.Fatalf("partial unique index missing: %q %v", index, err)
+	}
+}

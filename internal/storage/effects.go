@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,6 +78,61 @@ func (db *DB) ExpectExecutionEffect(ctx context.Context, intentID, kind, resourc
 			return ErrIntentConflict
 		}
 		if err != nil || n == 0 {
+			return err
+		}
+		return db.auditEffect(ctx, c, runID, result)
+	})
+	return result, err
+}
+
+// ErrLogicalConflict reports the same logical effect attempted with different
+// material parameters: a conflicting replay blocks instead of merging.
+var ErrLogicalConflict = errors.New("storage: logical effect conflict")
+
+// ExpectExecutionEffectWithLogical records an expected effect under a durable
+// logical identity (domain and intent plus resource identity, chosen by the
+// controller). Repeating the same logical effect is idempotent; different
+// material parameters for one logical id conflict. Legacy rows carry no id.
+func (db *DB) ExpectExecutionEffectWithLogical(ctx context.Context, intentID, kind, resource, expectedIdentity, logicalID string) (ExecutionEffect, error) {
+	if logicalID == "" {
+		return db.ExpectExecutionEffect(ctx, intentID, kind, resource, expectedIdentity)
+	}
+	if !validLedgerText(logicalID) {
+		return ExecutionEffect{}, errors.New("storage: invalid logical effect identity")
+	}
+	var result ExecutionEffect
+	err := db.Transact(ctx, func(ctx context.Context, c Conn) error {
+		var blocked int
+		if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_incidents WHERE status='open' UNION ALL SELECT 1 FROM execution_domain_incidents WHERE status='open' UNION ALL SELECT 1 FROM verification_runtime_effects WHERE state<>'observed')`).Scan(&blocked); err != nil {
+			return err
+		}
+		if blocked != 0 {
+			return ErrExecutionQuarantined
+		}
+		var runID, phase string
+		if err := c.QueryRowContext(ctx, `SELECT run_id,phase FROM execution_intents WHERE id=?`, intentID).Scan(&runID, &phase); err != nil {
+			return err
+		}
+		if phase == "settled" {
+			return ErrIntentConflict
+		}
+		var existing ExecutionEffect
+		existing, err := scanEffect(c.QueryRowContext(ctx, `SELECT `+effectColumns+` FROM execution_effects WHERE intent_id=? AND kind=? AND logical_id=?`, intentID, kind, logicalID))
+		switch {
+		case err == nil:
+			if existing.Resource != resource || existing.ExpectedIdentity != expectedIdentity {
+				return ErrLogicalConflict
+			}
+			result = existing
+			return nil
+		case !errors.Is(err, ErrNotFound) && !errors.Is(err, sql.ErrNoRows):
+			return err
+		}
+		if _, err := c.ExecContext(ctx, `INSERT INTO execution_effects(intent_id,kind,resource,expected_identity,state,revision,logical_id,created_at,updated_at) VALUES(?,?,?,?,'expected',1,?,?,?)`, intentID, kind, resource, expectedIdentity, logicalID, db.now(), db.now()); err != nil {
+			return err
+		}
+		result, err = scanEffect(c.QueryRowContext(ctx, `SELECT `+effectColumns+` FROM execution_effects WHERE intent_id=? AND kind=? AND resource=?`, intentID, kind, resource))
+		if err != nil {
 			return err
 		}
 		return db.auditEffect(ctx, c, runID, result)
