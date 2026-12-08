@@ -255,7 +255,11 @@ func disableRestartSurface(t *testing.T, ctx context.Context, podman, vm string)
 			if len(fields) == 0 || !strings.Contains(fields[0], "podman") {
 				continue
 			}
-			disable := append([]string{"machine", "ssh", vm, "--", "systemctl"}, user...)
+			disable := []string{"machine", "ssh", vm, "--"}
+			if user == nil {
+				disable = append(disable, "sudo")
+			}
+			disable = append(append(disable, "systemctl"), user...)
 			disable = append(disable, "disable", "--now", fields[0])
 			if out, err := exec.CommandContext(ctx, podman, disable...).CombinedOutput(); err != nil {
 				t.Fatalf("disable %s: %v: %s", fields[0], err, out)
