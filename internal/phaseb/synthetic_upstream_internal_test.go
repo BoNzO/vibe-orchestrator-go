@@ -175,3 +175,25 @@ func TestSyntheticUpstreamRoleAnswers(t *testing.T) {
 		t.Fatal("worker stream lost the tool call")
 	}
 }
+
+// Review prompts (reviewer and supervisor) must yield a review that echoes the
+// run-scoped task id, including when the content arrives as structured parts.
+func TestSyntheticUpstreamReviewEchoesTaskID(t *testing.T) {
+	body := `{"model":"synthetic","stream":true,"messages":[{"role":"user","content":"You are Reviewer R. Review the implementation of task t1.\nSet \"task_id\" to \"run.t1\"."}],"tools":[{"type":"function","function":{"name":"write"}}]}`
+	resp, err := newSyntheticUpstream().RoundTrip(syntheticRequest(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := syntheticBody(t, resp)
+	if !strings.Contains(stream, `\"task_id\":\"run.t1\"`) || !strings.Contains(stream, `\"verdict\":\"APPROVE\"`) {
+		t.Fatalf("review stream: %s", stream)
+	}
+	structured := `{"model":"synthetic","stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"You are Architect X supervising task t1. Set \"task_id\" to \"run.t1\"."}]}]}`
+	resp, err = newSyntheticUpstream().RoundTrip(syntheticRequest(t, structured))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(syntheticBody(t, resp), `\"task_id\":\"run.t1\"`) {
+		t.Fatal("structured content not parsed")
+	}
+}

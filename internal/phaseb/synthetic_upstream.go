@@ -141,7 +141,7 @@ func syntheticReview(taskID string) string {
 	return `{"schema_version":1,"task_id":"` + taskID + `","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"candidate marker verified"},"rationale":"fixture review"}`
 }
 
-var reviewTaskID = regexp.MustCompile(`task_id" to "([^"]+)"`)
+var reviewTaskID = regexp.MustCompile(`task_id[^A-Za-z0-9]{1,8}to[^A-Za-z0-9]{1,8}([A-Za-z0-9._:/-]+)`)
 
 func finalStream() []byte {
 	var b strings.Builder
