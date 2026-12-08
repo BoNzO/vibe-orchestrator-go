@@ -653,7 +653,7 @@ PY
   # sandbox; grants are cross-checked in the durable journal.
   {
     echo "run=completed"
-    cat "$fixture/sandbox-attestations.log" 2>/dev/null || true
+    cat "$fixture/upload/sandbox-attestations.log" 2>/dev/null || true
     printf 'grants_unrevoked=%s\n' "$(sqlite3 "$fixture/state.db" "select count(*) from gateway_authorizations where state<>'revoked'" 2>/dev/null || echo unknown)"
   } >"$fixture/attestations.txt"
   printf 'attestations=%s\n' "$fixture/attestations.txt"
