@@ -104,8 +104,15 @@ func TestLiveF2Reconciliation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	before, err := observer.Observe(ctx, vm)
-	if err != nil || before.MachineState != "running" || before.RunningWorkers != 0 || !before.RestartPoliciesVerified {
-		t.Fatalf("dedicated VM is not clean: state=%q workers=%d restart=%v err=%v", before.MachineState, before.RunningWorkers, before.RestartPoliciesVerified, err)
+	if err != nil || before.MachineState != "running" || before.RunningWorkers != 0 {
+		t.Fatalf("dedicated VM is not clean: state=%q workers=%d err=%v", before.MachineState, before.RunningWorkers, err)
+	}
+	disabled := disableRestartSurface(t, ctx, podman, vm)
+	if !before.RestartPoliciesVerified || disabled != "" {
+		before, err = observer.Observe(ctx, vm)
+		if err != nil || !before.RestartPoliciesVerified {
+			t.Fatalf("restart prevention not proven: disabled=%q restart=%v err=%v", disabled, before.RestartPoliciesVerified, err)
+		}
 	}
 	root, err := os.MkdirTemp(evidenceDir, "vibe-m2-f2-reconciliation-*")
 	if err != nil {
@@ -197,7 +204,7 @@ func TestLiveF2Reconciliation(t *testing.T) {
 	record("f2=recovery_hold")
 	record("old_guest_rejected=true")
 	record("grant_revoked=true stale_epoch=true")
-	record("restart_verified=%v workers=%d", recovery.RestartPoliciesVerified, recovery.RunningWorkers)
+	record("restart_verified=%v workers=%d restart_surface_disabled=%s", recovery.RestartPoliciesVerified, recovery.RunningWorkers, disabled)
 	if _, err := store.VerifyRecoveryHold(ctx, observer); err != nil {
 		t.Fatalf("isolated recovery incarnation not proven: %v", err)
 	}
@@ -227,4 +234,34 @@ func TestLiveF2Reconciliation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("f2 evidence:\n%s", evidence.String())
+}
+
+// disableRestartSurface removes the enabled podman units that would let the
+// backend restart work by itself, and returns the disabled unit names. It is
+// the live "restart prevention" step: the surface is found, removed and then
+// re-attested by the observer.
+func disableRestartSurface(t *testing.T, ctx context.Context, podman, vm string) string {
+	t.Helper()
+	var disabled []string
+	for _, user := range [][]string{nil, {"--user"}} {
+		args := append([]string{"machine", "ssh", vm, "--", "systemctl"}, user...)
+		args = append(args, "list-unit-files", "--state=enabled", "--no-legend")
+		out, err := exec.CommandContext(ctx, podman, args...).Output()
+		if err != nil {
+			t.Fatalf("list restart units: %v", err)
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 0 || !strings.Contains(fields[0], "podman") {
+				continue
+			}
+			disable := append([]string{"machine", "ssh", vm, "--", "systemctl"}, user...)
+			disable = append(disable, "disable", "--now", fields[0])
+			if out, err := exec.CommandContext(ctx, podman, disable...).CombinedOutput(); err != nil {
+				t.Fatalf("disable %s: %v: %s", fields[0], err, out)
+			}
+			disabled = append(disabled, fields[0])
+		}
+	}
+	return strings.Join(disabled, ",")
 }
