@@ -423,6 +423,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
+	launcher.WithAttestationSink(filepath.Join(c.Root, "sandbox-attestations.log"))
 	if c.PodmanStorageRoot != "" {
 		// One translation for inventory and for launch arguments: podman runs
 		// inside the VM, so binds must be guest paths while host files stay put.

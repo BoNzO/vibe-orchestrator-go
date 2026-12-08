@@ -37,6 +37,7 @@ type OfflineLauncher struct {
 	observationPath func(string) (string, error)
 	launchPath      func(string) (string, error)
 	workspaceView   func(string) (string, error)
+	attestPath      string
 }
 
 // EffectLedger persists expectations before external effects and records
@@ -91,6 +92,26 @@ func (l *OfflineLauncher) labelMatches(expected, label string) bool {
 		return true
 	}
 	return false
+}
+
+// WithAttestationSink appends one line per verified sandbox to a shared file.
+// Host and guest point at the same mounted path, so the trusted launch-time
+// attestation survives VM teardown.
+func (l *OfflineLauncher) WithAttestationSink(path string) *OfflineLauncher {
+	l.attestPath = path
+	return l
+}
+
+func (l *OfflineLauncher) attest(role, intent, cid string) {
+	if l.attestPath == "" {
+		return
+	}
+	f, err := os.OpenFile(l.attestPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	_, _ = f.WriteString("sandbox: role=" + role + " intent=" + intent + " bind=" + map[bool]string{true: "rw", false: "ro"}[role == "worker"] + " container=" + cid + "\n")
+	_ = f.Close()
 }
 
 // WorkspacePath exposes the translated workspace for auditors.
@@ -361,7 +382,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	if err := l.verifySandbox(ctx, cid, stage, m2Network); err != nil {
 		return out, err
 	}
-	log.Printf("sandbox: role=worker intent=%s bind=rw container=%s", i.ID, cid)
+	l.attest("worker", i.ID, cid)
 	// Best effort stop even if the attach context expired. Failure never clears
 	// the intent. A remote request may still be in flight; discovery must handle it.
 	defer func() {

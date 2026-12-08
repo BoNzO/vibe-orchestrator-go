@@ -210,6 +210,7 @@ func GuestMain(configPath string, stdin io.Reader, stdout, stderr io.Writer) int
 	}
 	// Journaled workspaces are host paths; this process only sees /fence.
 	if concrete, ok := launcher.(*podmanruntime.OfflineLauncher); ok {
+		concrete.WithAttestationSink(filepath.Join(cfg.Root, "sandbox-attestations.log"))
 		concrete.WithWorkspaceView(func(p string) (string, error) {
 			if cfg.HostRoot == "" || p == "" {
 				return p, nil
