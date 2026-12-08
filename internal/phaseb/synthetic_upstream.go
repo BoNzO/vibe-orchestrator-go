@@ -37,8 +37,8 @@ func (syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		Stream   bool              `json:"stream"`
 		Tools    []json.RawMessage `json:"tools"`
 		Messages []struct {
-			Role    string `json:"role"`
-			Content string `json:"content"`
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
 		} `json:"messages"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil || body.Model == "" {
@@ -50,8 +50,8 @@ func (syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		if m.Role == "tool" {
 			toolResult = true
 		}
-		if strings.Contains(m.Content, "Reviewer R") || strings.Contains(m.Content, "Architect X supervising") {
-			reviewPrompt = m.Content
+		if strings.Contains(string(m.Content), "Reviewer R") || strings.Contains(string(m.Content), "Architect X supervising") {
+			reviewPrompt = string(m.Content)
 		}
 	}
 	if !body.Stream {
