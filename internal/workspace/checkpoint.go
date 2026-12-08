@@ -94,7 +94,7 @@ func verifyCommit(ctx context.Context, root, commit string) error {
 	}
 	kind, err := gitRun(ctx, root, "cat-file", "-t", commit)
 	if err != nil {
-		return err
+		return fmt.Errorf("checkpoint object %s not in %s: %w", commit, root, err)
 	}
 	if strings.TrimSpace(string(kind)) != "commit" {
 		return errors.New("checkpoint object is not a commit")
