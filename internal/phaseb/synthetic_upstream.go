@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -36,17 +37,21 @@ func (syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		Stream   bool              `json:"stream"`
 		Tools    []json.RawMessage `json:"tools"`
 		Messages []struct {
-			Role string `json:"role"`
+			Role    string `json:"role"`
+			Content string `json:"content"`
 		} `json:"messages"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil || body.Model == "" {
 		return nil, errors.New("synthetic upstream: invalid request")
 	}
 	toolResult := false
+	reviewPrompt := ""
 	for _, m := range body.Messages {
 		if m.Role == "tool" {
 			toolResult = true
-			break
+		}
+		if strings.Contains(m.Content, "Reviewer R") || strings.Contains(m.Content, "Architect X supervising") {
+			reviewPrompt = m.Content
 		}
 	}
 	if !body.Stream {
@@ -54,13 +59,21 @@ func (syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	// Role-specific final answers for the isolated X/R agents. The model ID
 	// (not the message) discriminates: X asks for a plan, R for a review.
+	if reviewPrompt != "" {
+		// Review answers must echo the run-scoped task id carried by the prompt.
+		taskID := "unknown"
+		if match := reviewTaskID.FindStringSubmatch(reviewPrompt); len(match) == 2 {
+			taskID = match[1]
+		}
+		return streamResponse(req, textFinalStream(syntheticReview(taskID))), nil
+	}
 	// opencode sends the bare model id declared in the provider block.
 	role := strings.TrimPrefix(body.Model, "vibe-fixture/")
 	switch role {
 	case "plan":
 		return streamResponse(req, textFinalStream(syntheticPlanJSON)), nil
 	case "review":
-		return streamResponse(req, textFinalStream(syntheticReviewJSON)), nil
+		return streamResponse(req, textFinalStream(syntheticReview("controller-marker"))), nil
 	}
 	if len(body.Tools) > 0 && !toolResult {
 		return streamResponse(req, toolCallStream()), nil
@@ -123,8 +136,12 @@ func textFinalStream(text string) []byte {
 // syntheticPlanJSON is a schema-valid plan for the fixture requirement FR-01.
 const syntheticPlanJSON = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"fixture","acceptance_criteria":"exact controller marker"}],"tasks":[{"id":"controller-marker","title":"Controller marker","description":"write the exact marker","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["app.txt contains the exact marker"],"expected_files":["app.txt"],"verification":["./scripts/check"]}],"risks":[],"open_questions":[]}`
 
-// syntheticReviewJSON approves the fixture task; REPLAN stays fail-closed.
-const syntheticReviewJSON = `{"schema_version":1,"task_id":"controller-marker","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"candidate marker verified"},"rationale":"fixture review"}`
+// syntheticReview approves the fixture task; REPLAN stays fail-closed.
+func syntheticReview(taskID string) string {
+	return `{"schema_version":1,"task_id":"` + taskID + `","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"candidate marker verified"},"rationale":"fixture review"}`
+}
+
+var reviewTaskID = regexp.MustCompile(`task_id" to "([^"]+)"`)
 
 func finalStream() []byte {
 	var b strings.Builder

@@ -55,8 +55,8 @@ func TestReviewPromptScopeIsTheTask(t *testing.T) {
 	task := devTask()
 	scope := []string{"y.txt"}
 	for name, prompt := range map[string]string{
-		"review":     orchestrator.BuildReviewPrompt(task, scope, "gate: pass\n", "/tmp/review.schema.json"),
-		"supervisor": orchestrator.BuildSupervisorPrompt(task, scope, "gate: pass\n", "", "/tmp/review.schema.json"),
+		"review":     orchestrator.BuildReviewPrompt(task, scope, "gate: pass\n", "/tmp/review.schema.json", task.ID),
+		"supervisor": orchestrator.BuildSupervisorPrompt(task, scope, "gate: pass\n", "", "/tmp/review.schema.json", task.ID),
 	} {
 		if !strings.Contains(prompt, "Task files") || !strings.Contains(prompt, "- y.txt") {
 			t.Fatalf("%s prompt must list the task files: %s", name, prompt)
@@ -102,8 +102,8 @@ func TestPromptAbsolutePathsResolve(t *testing.T) {
 	prompts := []string{
 		orchestrator.BuildTaskPrompt(task, schemas["developer"]),
 		orchestrator.BuildPlannerPrompt(prdPath, schemas["plan"], []string{"FR-01"}, "note"),
-		orchestrator.BuildReviewPrompt(task, []string{"y.txt"}, "go version: pass (exit 0)\n", schemas["review"]),
-		orchestrator.BuildSupervisorPrompt(task, []string{"y.txt"}, "go version: pass (exit 0)\n", "", schemas["review"]),
+		orchestrator.BuildReviewPrompt(task, []string{"y.txt"}, "go version: pass (exit 0)\n", schemas["review"], task.ID),
+		orchestrator.BuildSupervisorPrompt(task, []string{"y.txt"}, "go version: pass (exit 0)\n", "", schemas["review"], task.ID),
 		orchestrator.PromptMessage(promptPath, schemas["plan"]),
 	}
 
