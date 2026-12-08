@@ -4,7 +4,7 @@ Go project boilerplate for AI-assisted development with OpenCode.
 Opinionated defaults: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 hermetic tests, bilingual docs (EN/IT).
 
-[Italiano](README.it.md) · Last updated: 2026-12-07
+[Italiano](README.it.md) · Last updated: 2026-12-08
 
 The [hardening design revision 1.2](docs/en/grill/README-HARDENING.md) adds target decisions D53–D65 and requirements H08–H20. Its [compatibility review](docs/en/grill/V1.2-INTEGRATION.md) records ADR renumbering and prospective breaking changes; these design updates do not extend the accepted M1 scope or claim runtime implementation.
 

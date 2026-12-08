@@ -58,6 +58,9 @@ A task is done when all of the following hold:
 - When CLI and HTTP expose the same operation, share its safety guard and test the data contract consumed by the browser, including JSON fields, SSE event types and cursors.
 - When mocking a model provider for a real CLI, separate auxiliary calls (no tools offered, e.g. the session title) from agent turns, and always answer in the stream shape the CLI requires; otherwise the harness measures the mock, not the CLI.
 - In live fixtures, fix the VM identity before creating authority, and verify file permissions and runtime IDs against the real runtime output.
+- An attestation that can never become positive is a coded refusal, not a control: prove the positive branch with a test, or delete the claim.
+- In host/guest architectures, path-keyed ledger entries must be view-independent (relative identity): readers on either side compute keys from their own view.
+- An intent lives in the workspace of the agent that executes it (the execution repo), not in the fixture: candidate verification fails otherwise.
 
 ## Reference
 

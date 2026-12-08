@@ -57,6 +57,9 @@ Un task è fatto quando valgono tutte queste condizioni:
 - Quando CLI e HTTP espongono la stessa operazione, condividi il relativo controllo di sicurezza e testa il contratto dati usato dal browser, inclusi campi JSON, tipi di eventi SSE e cursori.
 - Quando simuli un provider di modello per una CLI reale, separa le chiamate ausiliarie (senza tool offerti, es. il titolo di sessione) dai turni dell’agente e rispondi sempre nella forma di stream richiesta dalla CLI; altrimenti l’harness misura il mock, non la CLI.
 - Nelle fixture live, fissa l'identità della VM prima di creare l'authority e verifica i permessi dei file e gli ID rispetto all'output reale del runtime.
+- Un'attestazione che non può mai diventare positiva è un rifiuto codificato, non un controllo: dimostra il ramo positivo con un test, o elimina la dichiarazione.
+- Nelle architetture host/guest, le chiavi di ledger con path devono essere view-indipendenti (identità relativa): lettori sui due lati calcolano le chiavi dal proprio punto di vista.
+- L'intent vive nel workspace dell'agente che lo esegue (execution repo), non nella fixture: altrimenti la verifica del candidato fallisce.
 
 ## Riferimenti
 
