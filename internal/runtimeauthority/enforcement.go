@@ -173,7 +173,7 @@ func (j *StorageJournal) NormalizeResource(normalize func(string) (string, error
 }
 
 func (j *StorageJournal) normalizeResource(kind, resource string) (string, error) {
-	if j.normalizePath == nil || (kind != "staging" && kind != "output") {
+	if j.normalizePath == nil || (kind != "staging" && kind != "output" && kind != "workspace") {
 		return resource, nil
 	}
 	return j.normalizePath(resource)
