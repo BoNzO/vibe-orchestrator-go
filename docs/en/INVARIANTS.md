@@ -120,6 +120,7 @@ renegotiated explicitly (ADR) before the code changes.
 | I98 | state | Every agent or review failure is classified by the controller from typed evidence, integrity first; the classification is persisted as a redacted audit event and enables no retry in this delivery. | `internal/orchestrator/failureclass.go` | `TestClassifyFailureOrderAndTypedErrors` |
 | I101 | state | Read-only projections declare incomplete data: a capped or truncated evidence source sets `truncated` and names the missing source, and no projection ever authorizes a transition or presents an agent claim as evidence. | `internal/web/projections.go` | `TestBuildChronologyDeclaresTruncation` |
 | I99 | recovery | A shutdown or drain completes only after a trusted quiesce oracle confirms no writer remains; an ambiguous stop is recorded as ambiguous and never as verified, the whole process group must be verified gone after a kill, and a missing progress observation is declared rather than rendered as zero. | `internal/orchestrator/drain.go` | `TestDrainAttemptAmbiguousNeverClaimsVerified` |
+| I100 | state | A delivery manifest is derived state written privately with a durable digest event; completion, integration and acceptance are separate, a partial delivery declares its reasons, and evidence applies only to the snapshot it names. | `internal/orchestrator/delivery.go` | `TestBuildDeliveryManifestDeclaresIncomplete` |
 ## How to use this list
 
 - A review finding is **actionable** only if it names the invariant it

@@ -145,7 +145,7 @@ func LoopWithJournal(ctx context.Context, db *storage.DB, journal LoopJournal, r
 		// A crash between verification and completion leaves a
 		// verifying run behind: re-attempt the final gate instead of
 		// stranding it, since resume refuses verifying runs.
-		if _, err := completeRun(ctx, journal, cfg, run.Hardened, &out); err != nil {
+		if _, err := completeRun(ctx, db, journal, cfg, run.Hardened, &out); err != nil {
 			return out, err
 		}
 		return out, nil
@@ -270,11 +270,11 @@ func loopStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner A
 	if len(eligible) == 0 {
 		if cfg.Offline != nil {
 			if run.Hardened {
-				return finishOrBlock(ctx, journal, cfg, run.Hardened, out)
+				return finishOrBlock(ctx, db, journal, cfg, run.Hardened, out)
 			}
 			return stopOfflineReview(out)
 		}
-		return finishOrBlock(ctx, journal, cfg, run.Hardened, out)
+		return finishOrBlock(ctx, db, journal, cfg, run.Hardened, out)
 	}
 	// A task waiting for a skip decision must not start: the engine would
 	// invalidate the human decision by running the work anyway. If that
@@ -440,20 +440,20 @@ func replanStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner
 
 // finishOrBlock completes a run with no eligible tasks left, or blocks
 // it when open work remains but nothing can proceed.
-func finishOrBlock(ctx context.Context, journal LoopJournal, cfg LoopConfig, hardened bool, out *LoopResult) (bool, error) {
+func finishOrBlock(ctx context.Context, db *storage.DB, journal LoopJournal, cfg LoopConfig, hardened bool, out *LoopResult) (bool, error) {
 	if err := journal.ApplyRunVerifying(ctx, cfg.RunID, ActorOrchestrator, cfg.CorrelationID); err != nil {
 		blockRun(ctx, journal, cfg.RunID, "no eligible tasks: "+logging.Redact(err.Error()), cfg.CorrelationID)
 		out.RunStatus = string(RunBlocked)
 		out.Reason = "no eligible tasks"
 		return true, nil
 	}
-	return completeRun(ctx, journal, cfg, hardened, out)
+	return completeRun(ctx, db, journal, cfg, hardened, out)
 }
 
 // completeRun runs the final gate on a verified run and completes it.
 // Used both after ApplyRunVerifying and when the loop resumes a run
 // that crashed between verification and completion.
-func completeRun(ctx context.Context, journal LoopJournal, cfg LoopConfig, hardened bool, out *LoopResult) (bool, error) {
+func completeRun(ctx context.Context, db *storage.DB, journal LoopJournal, cfg LoopConfig, hardened bool, out *LoopResult) (bool, error) {
 	if hardened {
 		if err := journal.VerifyRun(ctx, cfg); err != nil {
 			blockRun(ctx, journal, cfg.RunID, "final verification failed: "+logging.Redact(err.Error()), cfg.CorrelationID)
@@ -471,6 +471,15 @@ func completeRun(ctx context.Context, journal LoopJournal, cfg LoopConfig, harde
 	out.RunStatus = string(RunCompleted)
 	out.Completed = true
 	out.Reason = "all tasks approved, final gate green"
+	// Delivery evidence is derived state: a failure here never rewrites the
+	// durable completion, it is declared and audited instead (ADR 0043). A
+	// guest loop has no local database handle, so the host keeps this evidence.
+	if db != nil {
+		if _, merr := WriteDeliveryManifest(ctx, db, journal, cfg); merr != nil {
+			_ = RecordFailureClass(ctx, db, cfg.RunID, "", cfg.CorrelationID, merr)
+			out.Reason += "; delivery manifest unavailable"
+		}
+	}
 	return true, nil
 }
 

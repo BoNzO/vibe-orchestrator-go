@@ -122,6 +122,7 @@ codice.
 | I98 | state | Ogni fallimento di agente o review è classificato dal controller da evidenza tipizzata, con l'integrità per prima; la classificazione è persistita come evento di audit redatto e non abilita alcun retry in questa consegna. | `internal/orchestrator/failureclass.go` | `TestClassifyFailureOrderAndTypedErrors` |
 | I101 | state | Le proiezioni read-only dichiarano i dati incompleti: una fonte troncata imposta `truncated` e nomina la fonte mancante, e nessuna proiezione autorizza transizioni o presenta un claim dell'agente come evidenza. | `internal/web/projections.go` | `TestBuildChronologyDeclaresTruncation` |
 | I99 | recovery | Uno shutdown o drain si completa solo dopo che un oracolo di quiescenza trusted conferma che nessun writer resta; uno stop ambiguo è registrato come ambiguo e mai come verificato, il gruppo di processi deve essere verificato terminato dopo un kill, e l'assenza di progresso è dichiarata e non resa come zero. | `internal/orchestrator/drain.go` | `TestDrainAttemptAmbiguousNeverClaimsVerified` |
+| I100 | state | Il manifest di delivery è stato derivato, scritto privatamente con evento di digest durevole; completion, integration e acceptance sono separati, un delivery parziale dichiara i motivi, e l'evidenza si applica solo allo snapshot che nomina. | `internal/orchestrator/delivery.go` | `TestBuildDeliveryManifestDeclaresIncomplete` |
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante
