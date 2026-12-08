@@ -201,7 +201,7 @@ func TestSyntheticUpstreamReviewEchoesTaskID(t *testing.T) {
 // The isolated reviewer receives a short message naming its prompt file; the
 // run-scoped task id lives in that path.
 func TestSyntheticUpstreamReviewReadsTaskIDFromPromptFile(t *testing.T) {
-	body := `{"model":"review","stream":true,"messages":[{"role":"user","content":"Read and follow the instructions in /run/prompts/review-run-phaseb.v1.t42-1-review.md. Answer."}]}`
+	body := `{"model":"review","stream":true,"messages":[{"role":"user","content":"Read and follow the instructions in /run/.vibe-review/review-run-phaseb.v1.t42-1-review.md. Answer."}]}`
 	resp, err := newSyntheticUpstream().RoundTrip(syntheticRequest(t, body))
 	if err != nil {
 		t.Fatal(err)

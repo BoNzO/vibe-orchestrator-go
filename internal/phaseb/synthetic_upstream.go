@@ -50,7 +50,7 @@ func (syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		if m.Role == "tool" {
 			toolResult = true
 		}
-		if content := string(m.Content); strings.Contains(content, "Reviewer R") || strings.Contains(content, "Architect X supervising") || strings.Contains(content, "prompts/review-") {
+		if content := string(m.Content); strings.Contains(content, "Reviewer R") || strings.Contains(content, "Architect X supervising") || reviewFileID.MatchString(content) {
 			reviewPrompt = content
 		}
 	}
@@ -143,7 +143,7 @@ func syntheticReview(taskID string) string {
 	return `{"schema_version":1,"task_id":"` + taskID + `","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"candidate marker verified"},"rationale":"fixture review"}`
 }
 
-var reviewFileID = regexp.MustCompile(`prompts/review-(.+?)-\d+-`)
+var reviewFileID = regexp.MustCompile(`review-(.+?)-\d+-`)
 
 var reviewTaskID = regexp.MustCompile(`task_id[^A-Za-z0-9]{1,8}to[^A-Za-z0-9]{1,8}([A-Za-z0-9._:/-]+)`)
 
