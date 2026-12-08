@@ -298,6 +298,7 @@ cleanup_isolated_vm() {
     {
       for cid in $(guest_podman ps -a --format '{{.ID}}' 2>/dev/null); do
         echo "=== container $cid"
+        guest_podman inspect --format 'exit={{.State.ExitCode}} oom={{.State.OOMKilled}} mem={{.HostConfig.Memory}} timeout={{.HostConfig.Timeout}}' "$cid" 2>&1
         guest_podman logs --tail 120 "$cid" 2>&1
       done
       for f in $(podman machine ssh "$vm" -- sh -lc "find '${storage_runroot}' -name 'ctr.log' 2>/dev/null" || true); do
