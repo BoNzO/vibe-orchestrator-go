@@ -3,6 +3,7 @@ package podmanruntime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -75,7 +76,7 @@ func (l *OfflineLauncher) ObserveRetainedAll(ctx context.Context, history []reco
 		}
 		workspaceOK := w.Workspace == runtimeWorkspace || l.labelMatches(runtimeWorkspace, w.Workspace)
 		if err != nil || (i.Phase != "authorized" && i.Phase != "settled") || w.IntentID != i.ID || w.RunID != i.RunID || !workspaceOK || !l.labelMatches(runtimeStage, c.Config.Labels["io.vibe.stage"]) || seen[i.ID] {
-			return nil, errors.New("effect inventory: unknown container")
+			return nil, fmt.Errorf("effect inventory: unknown container id=%s intent=%q known=%q run=%q/%q workspace=%q wantWs=%q wsOK=%v stage=%q wantStage=%q phase=%q err=%v", id, w.IntentID, i.ID, w.RunID, i.RunID, w.Workspace, runtimeWorkspace, workspaceOK, c.Config.Labels["io.vibe.stage"], runtimeStage, i.Phase, err)
 		}
 		seen[i.ID] = true
 		active, err := c.active()
