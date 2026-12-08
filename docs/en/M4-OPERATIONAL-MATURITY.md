@@ -1,0 +1,40 @@
+# M4 — Operational maturity report (2026-12-09)
+
+Scope: ADR 0040–0044. Each behaviour below ships with an invariant row and a
+failing-first test; the gate (`make check`) is green and the coverage floor (79%)
+is unchanged. S3 is now 102 invariants (I1–I102).
+
+## Delivered
+
+| Unit | What | Invariant | Evidence |
+|---|---|---|---|
+| M3+ | FM-11 evidence invalidation and FM-13 approval race pinned (supersede, candidate change, policy/criteria change, plus a positive control) | — | `approval_invalidation_test.go` |
+| M4.1 | Typed failure classification, integrity first, durable redacted audit event, no retry enabled | I98 | `failureclass_internal_test.go` |
+| M4.2 | Verified process-group termination after kill; drain with a trusted quiesce oracle; ambiguous stops never claim success; progress age declares "never observed" | I99 | `termination_test.go`, `drain_internal_test.go`, `TestQuiesceRequiresEmptyInventory` |
+| M4.3 | Derived delivery manifest (private file + digest event), completion/integration/acceptance separated, applicability bound to the named snapshot, partial delivery declared | I100 | `delivery_internal_test.go` |
+| M4.4 | Projections declare truncation (`truncated`, `missing`); no projection authorizes a transition | I101 | `TestBuildChronologyDeclaresTruncation` |
+| M4.5 | Failure-matrix evidence cards validated (PASS requires oracle, expected/observed outcomes, artifact hashes); INCONCLUSIVE allowed, never counted as PASS | — (test tooling) | `evidencecard_test.go` |
+| M4.6 | Durable logical effect identity (`0018`), idempotent replay, conflicting material parameters block, legacy rows unchanged | I102 | `TestLogicalEffectIdentityDedupAndConflict`, `TestLogicalIdentitySchema` |
+
+## Failure matrix status
+
+- **PASS (hermetic)**: FM-01, FM-02, FM-04, FM-05, FM-11, FM-13, FM-18, FM-19, FM-20, FM-21, FM-26 (the subset reachable without a live VM).
+- **PENDING (live, M3 campaign on a dedicated VM)**: FM-06/07 (already proven live in M2 §22 for termination/reconciliation), FM-08, FM-09, FM-10, FM-12.
+- **PENDING (M3.5 real provider)**: FM-14–17, FM-23, FM-24.
+- FM-22 delete guards exist (`delete_internal_test.go`); the sole-copy case is PENDING as an explicit live/integration scenario.
+
+## Deferred to V2
+
+`retry_pending`/`parked` states, circuit breaker, `/metrics`, the full Attention
+panel (M4 keeps only stale/missing flags), p50/p95 aggregates and any new
+service or parallel authoritative ledger.
+
+## Live campaign procedure (next executable step)
+
+Dedicated empty VM and storage, synthetic fixture, evidence card per case using
+`ParseEvidenceCard` (required fields enforced). FM-10: a candidate that tries to
+alter trusted tests must leave protected hashes unchanged and the gate must run
+on the disposable copy with no false approval. FM-12: kill the verifier at a
+deterministic boundary; an ambiguous mutation must keep the ledger uncertain and
+quarantine, with no invented green manifest. A non-reproducible boundary is
+recorded INCONCLUSIVE, never PASS.
