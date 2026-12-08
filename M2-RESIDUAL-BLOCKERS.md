@@ -129,3 +129,7 @@ Solo se l’owner non accetta il perimetro B (controller-in-VM, retirement vecch
 - **Remote fencing:** non impossibile; B è l’unica alternativa minimale raccomandata. Le prove attuali (F1–F4) supportano la direzione ma non chiudono F2 ordering, auto-restart, grant revocation, epoch enforcement live, historical reconciliation o WAL live.
 - **Hostile matrix:** non dimostrata; mancano test obbligatori, non nuovi componenti. Resta un blocker M2 reale e distinto dai limiti accettati.
 - **M2:** consolidato e GREEN, ma **NO-GO** per release. Nessuna modifica a codice, journal, authority, VM, firewall, servizi o configurazioni è stata effettuata da questa review.
+
+## Closure (2026-12-08)
+
+H.1 and F.2 are PASS with live evidence (final report §21, §22). Remaining items are the M3 debts declared in ADR 0038 (real-provider) and ADR 0039 (H.2–H.5 live matrices). **M2 GO under the declared re-scope.**

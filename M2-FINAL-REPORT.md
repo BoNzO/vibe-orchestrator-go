@@ -326,3 +326,29 @@ durable journal.
 F.2 restart prevention and the H.2–H.5 live matrices remain the open M2 items;
 real-provider evidence and the live hardening matrices are deferred to M3 by
 ADR (see §19 and `ACCEPTED-RISKS.md`).
+
+## 22. F.2 restart prevention and reconciliation — live PASS (2026-12-08)
+
+`TestLiveF2Reconciliation` on a dedicated VM with empty dedicated storage and a
+synthetic journal proved both sides of F.2. The restart probe now requires a
+positive host observation (I97): with the guest surfaces clean (zero writers, no
+podman restart/auto-update units) and the host launchd surface absent, the probe
+attests `restart_verified=true`. The live sequence then recorded termination,
+entered `recovery_hold`, produced a complete reconciliation proof, transitioned
+to `reconciled` and, with explicit owner approval, reopened to epoch 3 with a
+rotated generation while the old guest stayed rejected. Evidence:
+
+```
+f2=recovery_hold
+old_guest_rejected=true
+grant_revoked=true stale_epoch=true
+restart_verified=true workers=0 restart_surface_disabled=podman.socket
+reconciled=true proof_complete=true
+reopened=true state=reopened epoch=3
+generation_rotated=true old_guest_rejected=true
+run=completed
+```
+
+With H.1 PASS (§21) this closes the M2 criteria that depended on the code;
+real-provider evidence and the H.2–H.5 live matrices remain deferred to M3 by
+ADR 0038 and ADR 0039, so M2 becomes **GO under the declared re-scope**.
