@@ -50,8 +50,8 @@ func (syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		if m.Role == "tool" {
 			toolResult = true
 		}
-		if strings.Contains(string(m.Content), "Reviewer R") || strings.Contains(string(m.Content), "Architect X supervising") {
-			reviewPrompt = string(m.Content)
+		if content := string(m.Content); strings.Contains(content, "Reviewer R") || strings.Contains(content, "Architect X supervising") || strings.Contains(content, "prompts/review-") {
+			reviewPrompt = content
 		}
 	}
 	if !body.Stream {
@@ -63,6 +63,8 @@ func (syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		// Review answers must echo the run-scoped task id carried by the prompt.
 		taskID := "unknown"
 		if match := reviewTaskID.FindStringSubmatch(reviewPrompt); len(match) == 2 {
+			taskID = match[1]
+		} else if match := reviewFileID.FindStringSubmatch(reviewPrompt); len(match) == 2 {
 			taskID = match[1]
 		}
 		return streamResponse(req, textFinalStream(syntheticReview(taskID))), nil
@@ -140,6 +142,8 @@ const syntheticPlanJSON = `{"schema_version":1,"requirements":[{"id":"FR-01","te
 func syntheticReview(taskID string) string {
 	return `{"schema_version":1,"task_id":"` + taskID + `","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"candidate marker verified"},"rationale":"fixture review"}`
 }
+
+var reviewFileID = regexp.MustCompile(`prompts/review-(.+?)-\d+-`)
 
 var reviewTaskID = regexp.MustCompile(`task_id[^A-Za-z0-9]{1,8}to[^A-Za-z0-9]{1,8}([A-Za-z0-9._:/-]+)`)
 

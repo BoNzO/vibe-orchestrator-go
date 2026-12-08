@@ -197,3 +197,16 @@ func TestSyntheticUpstreamReviewEchoesTaskID(t *testing.T) {
 		t.Fatal("structured content not parsed")
 	}
 }
+
+// The isolated reviewer receives a short message naming its prompt file; the
+// run-scoped task id lives in that path.
+func TestSyntheticUpstreamReviewReadsTaskIDFromPromptFile(t *testing.T) {
+	body := `{"model":"review","stream":true,"messages":[{"role":"user","content":"Read and follow the instructions in /run/prompts/review-run-phaseb.v1.t42-1-review.md. Answer."}]}`
+	resp, err := newSyntheticUpstream().RoundTrip(syntheticRequest(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(syntheticBody(t, resp), `\"task_id\":\"run-phaseb.v1.t42\"`) {
+		t.Fatal("task id not derived from the prompt file")
+	}
+}
