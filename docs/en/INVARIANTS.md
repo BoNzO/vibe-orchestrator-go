@@ -119,6 +119,7 @@ renegotiated explicitly (ADR) before the code changes.
 | I97 | recovery | Restart prevention is attested only with a positive observation of every surface: container restart policies, guest podman restart/auto-update units and the host auto-start mechanism (launchd on macOS) must all be clean; an unobservable host or any read error fails closed. | `internal/runtimeauthority/podman_probes.go` | `TestRealHostAutoStartProbeScansPlistAndLaunchctl` |
 | I98 | state | Every agent or review failure is classified by the controller from typed evidence, integrity first; the classification is persisted as a redacted audit event and enables no retry in this delivery. | `internal/orchestrator/failureclass.go` | `TestClassifyFailureOrderAndTypedErrors` |
 | I101 | state | Read-only projections declare incomplete data: a capped or truncated evidence source sets `truncated` and names the missing source, and no projection ever authorizes a transition or presents an agent claim as evidence. | `internal/web/projections.go` | `TestBuildChronologyDeclaresTruncation` |
+| I99 | recovery | A shutdown or drain completes only after a trusted quiesce oracle confirms no writer remains; an ambiguous stop is recorded as ambiguous and never as verified, the whole process group must be verified gone after a kill, and a missing progress observation is declared rather than rendered as zero. | `internal/orchestrator/drain.go` | `TestDrainAttemptAmbiguousNeverClaimsVerified` |
 ## How to use this list
 
 - A review finding is **actionable** only if it names the invariant it

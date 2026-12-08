@@ -156,6 +156,11 @@ func LoopWithJournal(ctx context.Context, db *storage.DB, journal LoopJournal, r
 	for i := 0; i < maxIter; i++ {
 		out.Iterations = i + 1
 		if err := ctx.Err(); err != nil {
+			// A cancelled run still proves the domain is quiet before returning:
+			// an unverified stop is recorded as ambiguous, never as clean.
+			if cfg.Offline != nil && cfg.Offline.Pipeline != nil {
+				_ = DrainAttempt(ctx, db, cfg.RunID, "", cfg.CorrelationID, "context cancelled between iterations", cfg.Offline.Pipeline.Quiesce)
+			}
 			return out, err
 		}
 		stop, err := loopStep(ctx, db, journal, runner, cfg, log, &out)

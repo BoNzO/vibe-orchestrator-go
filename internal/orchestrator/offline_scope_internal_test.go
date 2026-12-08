@@ -18,6 +18,8 @@ type recoveryScopeJournal struct {
 	host OfflineScope
 }
 
+func (*recoveryScopePipeline) Quiesce(context.Context) error { return nil }
+
 func (j recoveryScopeJournal) Attempt(context.Context, string, int) (storage.Attempt, error) {
 	return storage.Attempt{ID: "attempt-1"}, nil
 }

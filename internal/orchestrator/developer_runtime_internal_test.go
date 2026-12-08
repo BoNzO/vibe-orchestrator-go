@@ -14,6 +14,8 @@ import (
 
 type devPipeline struct{}
 
+func (devPipeline) Quiesce(context.Context) error { return nil }
+
 func (devPipeline) RecoverResult(context.Context, string, string) (storage.ExecutionResult, error) {
 	return storage.ExecutionResult{}, nil
 }

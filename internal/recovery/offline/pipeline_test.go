@@ -236,3 +236,53 @@ func TestInvalidOutcomeDoesNotImport(t *testing.T) {
 		}
 	}
 }
+
+type busyRuntime struct{}
+
+func (busyRuntime) Inventory(context.Context) ([]recovery.Worker, error) {
+	return []recovery.Worker{{ID: "w1", IntentID: "i1"}}, nil
+}
+func (busyRuntime) Stop(context.Context, recovery.Worker) error { return nil }
+
+// I99: quiescence is the drain oracle; writers that remain fail closed.
+func TestQuiesceRequiresEmptyInventory(t *testing.T) {
+	ctx := context.Background()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(name string) string {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run", "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	journal := sqlitejournal.Journal{DB: db}
+	limits := workspace.CandidateLimits{MaxChanges: 1, MaxFileBytes: 1024, MaxTotalBytes: 1024}
+	idle, err := offline.New(mk("control"), mk("records"), mk("proofs"), db, idleRuntime{}, fixtureLauncher{root: mk("stages"), j: journal}, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := idle.Quiesce(ctx); err != nil {
+		t.Fatalf("idle quiesce: %v", err)
+	}
+	busy, err := offline.New(mk("control2"), mk("records2"), mk("proofs2"), db, busyRuntime{}, fixtureLauncher{root: mk("stages2"), j: journal}, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := busy.Quiesce(ctx); err == nil {
+		t.Fatal("writers remaining reported quiescent")
+	}
+}

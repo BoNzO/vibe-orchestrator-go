@@ -189,6 +189,22 @@ func (p *Pipeline) Execute(ctx context.Context, req admission.Request, cfg openc
 	return out, r, nil
 }
 
+// Quiesce proves no writer remains in the dedicated domain. It is the drain
+// oracle: a checkpoint or completion claim is forbidden while writers exist.
+func (p *Pipeline) Quiesce(ctx context.Context) error {
+	if p == nil || p.runtime == nil {
+		return errors.New("offline quiesce: runtime unavailable")
+	}
+	workers, err := p.runtime.Inventory(ctx)
+	if err != nil {
+		return fmt.Errorf("offline quiesce: %w", err)
+	}
+	if len(workers) != 0 {
+		return errors.New("offline quiesce: writers remain")
+	}
+	return ctx.Err()
+}
+
 // ExecuteSettled runs through verified durable settlement and leaves result
 // binding for RecoverResult. A crash after this return never replays the
 // launcher; the pending settlement blocks fresh admission until completion.

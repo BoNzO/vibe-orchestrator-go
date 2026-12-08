@@ -33,6 +33,7 @@ func (s OfflineScope) validate() error {
 // OfflinePipeline is implemented by the trusted M1 pipeline. AgentRunner is
 // deliberately not a substitute: it cannot supply admission or durable results.
 type OfflinePipeline interface {
+	Quiesce(context.Context) error
 	RecoverResult(context.Context, string, string) (storage.ExecutionResult, error)
 	Execute(context.Context, admission.Request, opencode.RunConfig, []workspace.CandidateChange, string) (opencode.Outcome, storage.ExecutionResult, error)
 }

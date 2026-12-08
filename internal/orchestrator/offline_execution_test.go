@@ -21,6 +21,8 @@ type schedulerPipeline struct {
 	t     *testing.T
 }
 
+func (p *schedulerPipeline) Quiesce(context.Context) error { return nil }
+
 func (p *schedulerPipeline) Execute(ctx context.Context, r admission.Request, _ opencode.RunConfig, changes []workspace.CandidateChange, id string) (opencode.Outcome, storage.ExecutionResult, error) {
 	p.calls++
 	if id == "" || id != r.AttemptID || len(changes) != 1 || changes[0].Path != "vibe.yaml" {
