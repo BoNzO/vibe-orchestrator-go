@@ -235,7 +235,7 @@ The F2 result is deliberately not promoted to “late mutation proven”: the ac
 
 | Requirement | Verdict | Reason |
 |---|---|---|
-| H.1 X/R read-only, Y scoped write, isolated gate | **WIRING + MOCK ROLES + AGENTIC FIXTURE READY, LIVE PROOF PENDING (4c.4)** | ADR 0037 and invariants I87–I90 add: agentic planner X with an offline scope, `LaunchReadOnly` (read-only bind, edit-deny, role label, grant revoked), Phase B planner/reviewer wiring, and read-only reviewer R. Hermetic tests pass. A real role/gate run on the dedicated VM has not yet been performed, so H.1 is not attested and remains an acceptance blocker. |
+| H.1 X/R read-only, Y scoped write, isolated gate | **PASS (2026-12-08)** | Full live run on a dedicated VM: X planned, owner approval applied, Y wrote and passed the gate, R reviewed, X supervised and the run closed `completed`. Trusted launch-time attestations (role=plan/review bind=ro, worker bind=rw, grants_unrevoked=0) are pinned by `TestH1IsolatedRoles`; see §21. |
 | H.2 filesystem/credential isolation | **NOT DEMONSTRATED** | Existing M2 tests cover worker paths/canary/network subset; full live matrix for worker and gate (home, synthetic credentials, journals/authority, Git, other repos, protected inputs, sockets, traversal, alias, symlink/hardlink, devices, preservation) is incomplete. |
 | H.3 network/registries | **NOT DEMONSTRATED** | Gateway/foreign-container/arbitrary egress probes exist; approved/denied registry, DNS/proxy alternatives, metadata/relay abuse, worker-chosen destinations and synthetic exfiltration are not complete. |
 | H.4 runtime limits/lifecycle | **NOT DEMONSTRATED** | No live CPU/RAM/PID/time/output/tmp exhaustion, OOM/cancel, child-process, orphan, backend restart and post-recovery admission execution. |
@@ -278,11 +278,11 @@ M2-FINAL-DIFF.patch now contains the product fencing changes and regression test
 
 The authorized experimental VM `vibe-m2-v14f5-1205` was restarted and observed `running` from the host while a persistent host session kept its proxy available. The live observer read the actual runtime identity (both IDs matched lowercase hex64), and the dedicated Podman graphroot/runroot contained **three retained stopped containers**. Their restart policies were all `no`; the enabled guest system and user systemd inventories contained no Podman restart or auto-update unit. The user inventory contained `podman.socket`, which is socket activation and does not attest to container or VM restart. The host launchd job inventory and standard LaunchAgent/Daemon plist scan found no Podman entry, but these observations do not prove all possible host auto-start mechanisms absent. The production probe correctly reported `restart_verified=false`.
 
-The Phase B recovery observer now uses the configured dedicated storage paths and counts every retained container. The prior default-store, managed-label count of zero was insufficient and is superseded for Phase B recovery. The live regression observed `workers=3`, so this VM cannot satisfy the recovery hold's zero-worker condition. No retained container, journal incident, grant or authority was changed by the probe. F.2 and H.1–H.5 remain open; **M2 remains NO-GO**.
+The Phase B recovery observer now uses the configured dedicated storage paths and counts every retained container. The prior default-store, managed-label count of zero was insufficient and is superseded for Phase B recovery. The live regression observed `workers=3`, so this VM cannot satisfy the recovery hold's zero-worker condition. No retained container, journal incident, grant or authority was changed by the probe. F.2 and H.2–H.5 remain open (H.1 is now PASS, §21); **M2 remains NO-GO**.
 
 On 2026-12-07 the owner authorized a manual cleanup of those three retained containers in `/var/tmp/vibe-phaseb-storage-v14-live-final` (one `run-phaseb` stage worker, two verifier containers). They were removed with Podman and the dedicated graphroot/runroot now reports zero containers. The synthetic F.2 fixture journal and authority were not touched (still `recovery_hold`, grant `revoked`, epoch 2). The zero-worker condition is now satisfiable, but `restart_verified=false` still denies recovery admission, so F.2 acceptance remains open pending a verified host auto-start proof and explicit journal reconciliation.
 
-## 19. Next real-provider profile (2026-12-07)
+## 19. Next real-provider profile — deferred to M3 (ADR 0038)
 
 The owner approved OpenCode Go's `muse-spark-1.3-contributor` for the remaining M2 probes. The exact model ID is now in the closed real-provider allowlist with a 256-token output cap and a conservative four-request worst-case cost of USD 0.1051. No request has been sent under this approval. The owner supplied a Console screenshot showing Go Extra Usage OFF and the required data-training setting ON; the available browser session itself was not authenticated. The public usage API and post-response `billing_source` do not expose or replace the Extra Usage setting. A USD 0 budget scoped to the identity of the test key would add a second server-side block for paid usage without affecting unrelated workspace traffic; its scope and state have not yet been evidenced. Only synthetic fixture material may be sent. Keep real-provider execution disabled until the owner supplies scoped-budget evidence and an owner-only credential path for the existing key-file launcher.
 
@@ -299,3 +299,30 @@ The live recovery guard correctly refused this fixture: the dedicated storage st
 The three retained containers were later removed under owner authorization (see §18); the fixture journal and authority remain in `recovery_hold` with a revoked grant and epoch 2. Since `restart_verified=false` persists, admission is still denied and the journal still requires an explicit authorized reconciliation, so the F.2 verdict is unchanged.
 
 The post-change `make check` gate passed: coverage 79.1% against the 79% floor, with no uncovered production function. The live test is opt-in and was run separately on the named experimental VM.
+
+## 21. H.1 isolated roles — live PASS (2026-12-08)
+
+A full Phase B run completed end-to-end on a dedicated libkrun VM with the
+agentic fixture: X planned, owner approval applied, Y wrote and passed the gate,
+R reviewed, and X supervised; the run closed `completed`.
+
+Trusted launch-time attestations (persisted before VM teardown, `attestations.txt`):
+
+```
+run=completed
+sandbox: role=plan   intent=intent_7mnw… bind=ro
+sandbox: role=worker intent=intent_bnhy… bind=rw
+sandbox: role=review intent=intent_yyfv… bind=ro
+sandbox: role=review intent=intent_jg4e… bind=ro
+grants_unrevoked=0
+```
+
+Verified by `tests/live` `TestH1IsolatedRoles` (`VIBE_H1_EVIDENCE=<fixture>`):
+read-only roles bind the stage read-only, the worker binds it writable, and no
+provider grant survives the run. The attestations are emitted by the trusted
+launcher only after its own sandbox verification, and grants are counted in the
+durable journal.
+
+F.2 restart prevention and the H.2–H.5 live matrices remain the open M2 items;
+real-provider evidence and the live hardening matrices are deferred to M3 by
+ADR (see §19 and `ACCEPTED-RISKS.md`).

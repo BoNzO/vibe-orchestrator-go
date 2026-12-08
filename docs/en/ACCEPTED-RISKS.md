@@ -27,3 +27,6 @@ v1 is feature-complete. Until the invariants in
 [INVARIANTS.md](INVARIANTS.md) stay green across a full release cycle,
 no new features land: only fixes that restore an invariant, with a
 regression test.
+
+| R-REAL | Real-provider evidence is deferred to M3 (ADR 0038): isolation and budgets are attested against the synthetic provider only. |
+| R-MATRIX | H.2–H.5 live hardening matrices are deferred to M3 (ADR 0039); hermetic coverage remains and no invariant is weakened. |

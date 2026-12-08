@@ -26,3 +26,6 @@ La v1 è feature-complete. Finché gli invarianti di
 [INVARIANTS.md](INVARIANTS.md) non restano verdi per un intero ciclo di
 release, non entrano feature nuove: solo fix che ripristinano un
 invariante, con un test di regressione.
+
+| R-REAL | L'evidenza con provider reale è differita a M3 (ADR 0038): isolamento e budget sono attestati solo contro il provider sintetico. |
+| R-MATRIX | Le matrici live H.2–H.5 sono differite a M3 (ADR 0039); la copertura ermetica resta e nessuna invariante è indebolita. |
