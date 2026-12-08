@@ -58,17 +58,21 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		if err != nil {
 			return out, err
 		}
-		if _, err := db.PrepareExecutionIntent(ctx, intentID, c.RunID, c.Source); err != nil {
+		workspace, err := isolatedWorkspace(ctx, db, c, role)
+		if err != nil {
 			return out, err
 		}
-		_, checkpointCommit, err := recordIsolatedCheckpoint(ctx, db, c.Source, c.RunID, intentID, c.Baseline)
+		if _, err := db.PrepareExecutionIntent(ctx, intentID, c.RunID, workspace); err != nil {
+			return out, err
+		}
+		_, checkpointCommit, err := recordIsolatedCheckpoint(ctx, db, workspace, c.RunID, intentID, c.Baseline)
 		if err != nil {
 			return out, err
 		}
 		if _, err := db.AuthorizeExecutionIntent(ctx, intentID, 2); err != nil {
 			return out, err
 		}
-		intent := recovery.Intent{ID: intentID, RunID: c.RunID, Workspace: c.Source, Phase: "authorized", Revision: 3}
+		intent := recovery.Intent{ID: intentID, RunID: c.RunID, Workspace: workspace, Phase: "authorized", Revision: 3}
 		cfg.Executable, cfg.WorkDir, cfg.SessionID = "", "", ""
 		cfg.Env, cfg.OnStart, cfg.OnActivity = nil, nil, nil
 		cfg.Model = model
@@ -307,4 +311,19 @@ func verifyRoleOutput(role podmanruntime.ReadOnlyRole, output string) error {
 		return errors.New("phaseb: unsupported read-only role")
 	}
 	return nil
+}
+
+// isolatedWorkspace is where the agent's intent lives. A reviewer judges the
+// candidate in the workspace that holds it (the isolated execution repo); the
+// planner works on the fixture source. Mixing them makes candidate discovery
+// verify a commit that only exists in the other repository.
+func isolatedWorkspace(ctx context.Context, db *storage.DB, c Config, role podmanruntime.ReadOnlyRole) (string, error) {
+	if role != podmanruntime.ReadOnlyReviewer {
+		return c.Source, nil
+	}
+	cand, err := verification.LatestCandidate(ctx, db, c.RunID)
+	if err != nil {
+		return "", err
+	}
+	return guestToHost(c.Root, cand.Workspace)
 }

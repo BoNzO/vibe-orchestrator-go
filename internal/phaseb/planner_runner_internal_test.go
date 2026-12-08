@@ -481,3 +481,53 @@ func TestReviewStageExportsCandidateAndPrompt(t *testing.T) {
 		t.Fatalf("candidate identity: %q %q", candRef, candCommit)
 	}
 }
+
+// A reviewer's intent must live in the workspace that holds the candidate
+// (the isolated execution repo), not in the fixture source.
+func TestIsolatedWorkspaceFollowsTheCandidate(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := storage.Open(filepath.Join(dir, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run-w", "created", "h", "prd"); err != nil {
+		t.Fatal(err)
+	}
+	exec := "/fence/run/execution-repo"
+	if _, err := db.PrepareExecutionIntent(ctx, "intent-dev", "run-w", exec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RecordIntentCheckpoint(ctx, "intent-dev", 1, "refs/vibe/checkpoints/run-w/intent-dev", strings.Repeat("a", 40)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AuthorizeExecutionIntent(ctx, "intent-dev", 2); err != nil {
+		t.Fatal(err)
+	}
+	evidence := strings.Repeat("b", 64)
+	if _, err := db.SettleExecutionIntent(ctx, "intent-dev", 3, "authorized", "reconciled", evidence); err != nil {
+		t.Fatal(err)
+	}
+	res := storage.ExecutionResult{IntentID: "intent-dev", CandidateRef: "refs/vibe/checkpoints/run-w/candidate-intent-dev", CandidateCommit: strings.Repeat("c", 40), OutputHash: evidence, Evidence: evidence}
+	if err := db.BindExecutionResult(ctx, res); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CompleteVerifiedExecutionResult(ctx, res, 4); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Root: "/root", RunID: "run-w", Source: "/root/source"}
+	got, err := isolatedWorkspace(ctx, db, cfg, podmanruntime.ReadOnlyReviewer)
+	if err != nil || got != "/root/run/execution-repo" {
+		t.Fatalf("reviewer workspace: %q %v", got, err)
+	}
+	if got, err := isolatedWorkspace(ctx, db, cfg, podmanruntime.ReadOnlyPlanner); err != nil || got != "/root/source" {
+		t.Fatalf("planner workspace: %q %v", got, err)
+	}
+	if _, err := isolatedWorkspace(ctx, db, Config{Root: "/root", RunID: "missing", Source: "/root/source"}, podmanruntime.ReadOnlyReviewer); err == nil {
+		t.Fatal("missing candidate accepted")
+	}
+}
