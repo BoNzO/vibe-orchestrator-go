@@ -354,6 +354,7 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 	if req.ReviewerEnabled && !rDone {
 		rPrompt := BuildReviewPrompt(task, scope, gateSummary.String(), schemaRef, req.TaskID)
 		if _, err := runReview(req.ReviewerAgent, req.ReviewerModel, req.ReviewerAgent, rPrompt); err != nil {
+			_ = RecordFailureClass(ctx, db, req.RunID, req.TaskID, req.AttemptID, err)
 			return failReview(ctx, db, req, "reviewer run failed: "+logging.Redact(err.Error()))
 		}
 	}
@@ -379,6 +380,7 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		var err error
 		xReview, err = runReview(req.SupervisorAgent, req.SupervisorModel, req.SupervisorAgent, xPrompt)
 		if err != nil {
+			_ = RecordFailureClass(ctx, db, req.RunID, req.TaskID, req.AttemptID, err)
 			return failReview(ctx, db, req, "supervisor run failed: "+logging.Redact(err.Error()))
 		}
 	}

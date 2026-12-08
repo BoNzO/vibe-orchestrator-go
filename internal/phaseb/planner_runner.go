@@ -99,6 +99,7 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		cfg.Agent = "plan"
 		out, err = launcher.LaunchReadOnly(ctx, intent, role, stage, cfg)
 		if err != nil {
+			_ = orchestrator.RecordFailureClass(ctx, db, c.RunID, "", intentID, err)
 			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "agent launch failed")
 			return opencode.Outcome{}, err
 		}
