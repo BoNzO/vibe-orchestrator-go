@@ -66,6 +66,20 @@ func (l *OfflineLauncher) WithWorkspaceView(mapper func(string) (string, error))
 	return l
 }
 
+// labelMatches accepts a label in either view: the local one, or the twin the
+// configured map produces. This keeps attestation possible when a host-side
+// container is inspected by the guest (and vice versa).
+func (l *OfflineLauncher) labelMatches(expected, label string) bool {
+	if label == expected {
+		return true
+	}
+	if l.launchPath == nil || label == "" {
+		return false
+	}
+	mapped, err := l.launchPath(label)
+	return err == nil && mapped == expected
+}
+
 // WorkspacePath exposes the translated workspace for auditors.
 func (l *OfflineLauncher) WorkspacePath(p string) (string, error) {
 	if l.workspaceView == nil {
@@ -324,7 +338,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	if labelErr != nil {
 		return out, labelErr
 	}
-	if err != nil || actual != w || c.Config.Labels["io.vibe.stage"] != wantStage || (c.State.Status != "created" && c.State.Status != "configured") {
+	if err != nil || actual != w || !l.labelMatches(wantStage, c.Config.Labels["io.vibe.stage"]) || (c.State.Status != "created" && c.State.Status != "configured") {
 		return out, errors.New("offline launcher: unexpected created container")
 	}
 	active, err := c.active()
@@ -384,7 +398,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 		return out, err
 	}
 	actual, err = c.worker()
-	if err != nil || actual != w || c.State.Status != "exited" || c.Config.Labels["io.vibe.stage"] != wantStage {
+	if err != nil || actual != w || c.State.Status != "exited" || !l.labelMatches(wantStage, c.Config.Labels["io.vibe.stage"]) {
 		return out, errors.New("offline launcher: terminal identity uncertain")
 	}
 	active, err = c.active()

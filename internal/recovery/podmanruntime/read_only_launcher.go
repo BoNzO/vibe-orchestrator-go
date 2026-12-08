@@ -135,7 +135,7 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 	if labelErr != nil {
 		return out, labelErr
 	}
-	if err != nil || c.State.Status != "exited" || c.Config.Labels["io.vibe.role"] != string(role) || c.Config.Labels["io.vibe.stage"] != wantStage {
+	if err != nil || c.State.Status != "exited" || c.Config.Labels["io.vibe.role"] != string(role) || !l.labelMatches(wantStage, c.Config.Labels["io.vibe.stage"]) {
 		return out, errors.New("read-only launcher: terminal identity uncertain")
 	}
 	if active, aerr := c.active(); aerr != nil || active {

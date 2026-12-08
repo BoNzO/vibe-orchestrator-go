@@ -581,7 +581,7 @@ func (l *OfflineLauncher) verifyM2Relay(ctx context.Context, id string, i recove
 	if err != nil {
 		return err
 	}
-	if lbl["io.vibe.managed"] != "relay" || lbl["io.vibe.intent"] != i.ID || lbl["io.vibe.run"] != i.RunID || lbl["io.vibe.workspace"] != wantWorkspace || lbl["io.vibe.stage"] != wantStage {
+	if lbl["io.vibe.managed"] != "relay" || lbl["io.vibe.intent"] != i.ID || lbl["io.vibe.run"] != i.RunID || !l.labelMatches(wantWorkspace, lbl["io.vibe.workspace"]) || !l.labelMatches(wantStage, lbl["io.vibe.stage"]) {
 		return errors.New("M2 launcher: relay labels mismatch")
 	}
 	// Entrypoint is exactly the relay policy value.

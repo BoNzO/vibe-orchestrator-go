@@ -73,7 +73,8 @@ func (l *OfflineLauncher) ObserveRetainedAll(ctx context.Context, history []reco
 				return nil, mapErr
 			}
 		}
-		if err != nil || (i.Phase != "authorized" && i.Phase != "settled") || w.IntentID != i.ID || w.RunID != i.RunID || w.Workspace != runtimeWorkspace || c.Config.Labels["io.vibe.stage"] != runtimeStage || seen[i.ID] {
+		workspaceOK := w.Workspace == runtimeWorkspace || l.labelMatches(runtimeWorkspace, w.Workspace)
+		if err != nil || (i.Phase != "authorized" && i.Phase != "settled") || w.IntentID != i.ID || w.RunID != i.RunID || !workspaceOK || !l.labelMatches(runtimeStage, c.Config.Labels["io.vibe.stage"]) || seen[i.ID] {
 			return nil, errors.New("effect inventory: unknown container")
 		}
 		seen[i.ID] = true
