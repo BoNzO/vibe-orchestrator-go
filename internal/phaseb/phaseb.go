@@ -523,6 +523,14 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 	})
 	services := controller.HostLoopServices{
 		Review: func(ctx context.Context, req orchestrator.ReviewRequest) (orchestrator.ReviewOutcome, error) {
+			// The guest names its view (/fence); this service runs on the host.
+			for _, field := range []*string{&req.RunDir, &req.WorkspaceRoot, &req.WorkDir} {
+				mapped, err := guestToHost(c.Root, *field)
+				if err != nil {
+					return orchestrator.ReviewOutcome{}, err
+				}
+				*field = mapped
+			}
 			if c.ReviewerAgent == "" {
 				return orchestrator.RunTaskReviews(ctx, db, syntheticSupervisor{db: db, request: req, workspace: verifier.MapWorkspace}, req)
 			}
