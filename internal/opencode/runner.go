@@ -56,6 +56,9 @@ type Outcome struct {
 	CLIVersion string
 	OutputHash string
 	StderrTail string
+	// TerminationVerified proves the whole process group is gone after the
+	// kill seams; callers must not claim a durable outcome without it.
+	TerminationVerified bool
 }
 
 // buildArgs renders the exact CLI contract: fixed flags first, then the
@@ -159,6 +162,8 @@ func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
 	out.OutputHash = hex.EncodeToString(hasher.Sum(nil))
 	out.Result = parsed.res
 	out.SessionID = parsed.res.SessionID
+	// Verified termination: the process group must be gone, not just reaped.
+	out.TerminationVerified = !groupAlive(out.PID)
 	if deadlineCtx.Err() == context.DeadlineExceeded {
 		out.TimedOut = true
 		_ = killTree(cmd)
