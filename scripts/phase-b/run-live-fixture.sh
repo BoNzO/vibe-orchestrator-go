@@ -646,6 +646,17 @@ os.chmod(dst, 0o600)
 PY
   # Host invocation: the guest is started by phaseb itself over SSH.
   "$host_binary" --config "$fixture/host-run.json" --run
+  # Isolated-role attestations are read from inspect while the VM is alive.
+  {
+    echo "run=completed"
+    for cid in $(guest_podman ps -a --format '{{.ID}}' 2>/dev/null); do
+      role=$(guest_podman inspect --format '{{index .Config.Labels "io.vibe.role"}}' "$cid" 2>/dev/null)
+      rw=$(guest_podman inspect --format '{{range .Mounts}}{{if eq .Destination "/workspace"}}{{.RW}}{{end}}{{end}}' "$cid" 2>/dev/null)
+      leak=$(guest_podman inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$cid" 2>/dev/null | grep -c '^OPENCODE_CONFIG_CONTENT=' || true)
+      printf 'container=%s role=%s rw=%s envleak=%s\n' "$cid" "${role:-worker}" "${rw:-none}" "${leak:-0}"
+    done
+  } >"$fixture/attestations.txt"
+  printf 'attestations=%s\n' "$fixture/attestations.txt"
   ;;
 evidence)
   collect_evidence

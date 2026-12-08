@@ -563,3 +563,14 @@ func TestPhaseBCleanupCapturesFailureLogs(t *testing.T) {
 		t.Fatal("cleanup must dump retained container logs")
 	}
 }
+
+// A completed live run must leave per-container role/bind attestations before
+// the VM is destroyed, so H.1 is verifiable after the fact.
+func TestPhaseBRunWritesRoleAttestations(t *testing.T) {
+	script := phaseBScript(t, "run-live-fixture.sh")
+	for _, want := range []string{"attestations.txt", "role=%s rw=%s envleak=%s"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("run-live-fixture.sh missing %q", want)
+		}
+	}
+}

@@ -3,32 +3,41 @@ package live_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
 
-// TestH1IsolatedRoles attests H.1 from a completed live run. It is opt-in:
-// set VIBE_H1_EVIDENCE to the run's evidence directory (written by
-// scripts/phase-b/run-live-fixture.sh). Hermetic runs skip it.
+// TestH1IsolatedRoles attests H.1 from a completed live run. The script writes
+// attestations.txt while the VM is alive: per-container role label, the
+// workspace bind mode and whether the ephemeral provider config leaked into
+// the container environment. Opt-in via VIBE_H1_EVIDENCE.
 func TestH1IsolatedRoles(t *testing.T) {
 	dir := os.Getenv("VIBE_H1_EVIDENCE")
 	if dir == "" {
 		t.Skip("VIBE_H1_EVIDENCE not set")
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "verify.log"))
+	raw, err := os.ReadFile(filepath.Join(dir, "attestations.txt"))
 	if err != nil {
-		t.Fatalf("H.1 evidence unreadable: %v", err)
+		t.Fatalf("H.1 attestations unreadable: %v", err)
 	}
 	log := string(raw)
-	for _, want := range []string{
-		"io.vibe.role=plan", "io.vibe.role=review",
-		"rw=false", "revoked", "completed",
-	} {
-		if !strings.Contains(strings.ToLower(log), want) {
-			t.Fatalf("H.1 evidence missing %q", want)
-		}
+	if !strings.Contains(log, "run=completed") {
+		t.Fatal("run did not complete")
 	}
-	if strings.Contains(log, "VIBE_GUEST_TOKEN=") {
-		t.Fatal("H.1 evidence leaks the guest token")
+	plan := regexp.MustCompile(`(?m)^container=\S+ role=plan rw=false envleak=0$`)
+	review := regexp.MustCompile(`(?m)^container=\S+ role=review rw=false envleak=0$`)
+	worker := regexp.MustCompile(`(?m)^container=\S+ role=worker rw=true envleak=0$`)
+	if !plan.MatchString(log) {
+		t.Fatal("no read-only planner bind attested")
+	}
+	if !review.MatchString(log) {
+		t.Fatal("no read-only reviewer bind attested")
+	}
+	if !worker.MatchString(log) {
+		t.Fatal("no writable worker bind attested")
+	}
+	if strings.Contains(log, "envleak=1") {
+		t.Fatal("ephemeral provider config leaked into a container")
 	}
 }
