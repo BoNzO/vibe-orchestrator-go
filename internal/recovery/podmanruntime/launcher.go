@@ -347,7 +347,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	}
 	recovery.Transition(ctx, "before.start")
 	if err := cmd.Run(); err != nil {
-		return out, fmt.Errorf("offline launcher: attach failed (stdout=%d stderr=%d): %w", stdout.buf.Len(), stderr.buf.Len(), err)
+		return out, fmt.Errorf("offline launcher: attach failed%s%s%s%s: %w", diagnostic(stderr.buf.String()), stdoutTail(stdout.buf.String()), l.relayDiagnostic(ctx, m2Relay), l.configEnvState(ctx, cid), err)
 	}
 	recovery.Transition(ctx, "after.start")
 	if l.m2 != nil {
