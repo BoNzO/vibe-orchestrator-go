@@ -218,17 +218,17 @@ func TestLiveF2Reconciliation(t *testing.T) {
 		t.Fatalf("reopen without owner approval accepted: %v", err)
 	}
 	reopened, newToken, err := store.Reopen(created.Epoch, true)
-	if err != nil || reopened.State != runtimeauthority.StateActive || newToken == "" {
+	if err != nil || reopened.State != runtimeauthority.StateReopened || newToken == "" {
 		t.Fatalf("reopen failed: state=%q err=%v", reopened.State, err)
 	}
-	record("reopened=true state=active epoch=%d", reopened.Epoch)
-	newGuest := guest
-	newGuest.Epoch = reopened.Epoch
-	newGuest.Token = newToken
-	if err := store.ValidateGuest(newGuest); err != nil {
-		t.Fatalf("reopened guest rejected: %v", err)
+	record("reopened=true state=%s epoch=%d", reopened.State, reopened.Epoch)
+	if newToken == token {
+		t.Fatal("reopen did not issue a new generation token")
 	}
-	record("admission=authorized")
+	if err := store.ValidateGuest(guest); err == nil {
+		t.Fatal("old generation still authorized after reopen")
+	}
+	record("generation_rotated=true old_guest_rejected=true")
 	record("run=completed")
 	if err := os.WriteFile(filepath.Join(root, "f2-attestations.txt"), []byte(evidence.String()), 0o600); err != nil {
 		t.Fatal(err)
