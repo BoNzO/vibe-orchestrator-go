@@ -115,6 +115,7 @@ renegotiated explicitly (ADR) before the code changes.
 | I93 | isolation | The relay and the gateway probe share one network tuple with the egress network primary and the internal workload network second; the probe attests the host route before any agent starts, and a relay whose primary network is internal is refused. | `internal/recovery/podmanruntime/m2_launcher.go` | `TestVerifyM2RelayRejectsInternalPrimaryNetwork` |
 | I94 | isolation | One stage belongs to one profile: the worker launch refuses a stage already attested by an isolated read-only profile (plan or review) instead of surfacing a mount mismatch. | `internal/recovery/podmanruntime/launcher.go` | `TestLaunchRejectsStageOwnedByReadOnlyProfile` |
 | I95 | state | A read-only intent completes only through the audited result protocol: its output is decoded against the role contract, settled as reconciled, bound as an execution result and only then completed; an unconsumed reconciled read-only intent blocks the next admission exactly like a worker one. | `internal/phaseb/planner_runner.go` | `TestReadOnlyCompletionDoesNotQuarantineTheDomain` |
+| I96 | state | Path-keyed effect resources in the ledger are matched by their identity below the stages root, so host-side and guest-side auditors compute the same key for the same stage regardless of the /fence or host prefix; non-path resources are unchanged. | `internal/recovery/discovery/discovery.go` | `TestCanonicalPathKeyIsViewIndependent` |
 ## How to use this list
 
 - A review finding is **actionable** only if it names the invariant it

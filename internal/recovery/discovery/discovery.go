@@ -240,6 +240,11 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 				return resolver.Inventory{}, errors.New("discovery: invalid effect ledger")
 			}
 			ledger[past.ID][key] = effect
+			// Alias the guest/host twin of a path resource so both views find the
+			// same row without changing exact-match semantics.
+			if alias := effect.Kind + "\x00" + canonicalPathKey(effect.Resource); alias != key && ledger[past.ID][alias].Kind == "" {
+				ledger[past.ID][alias] = effect
+			}
 		}
 		if past.ID == i.ID {
 			foundCurrent = past == i
@@ -671,4 +676,16 @@ func (d *Discovery) publish(ctx context.Context, id string, b []byte) (err error
 		return err
 	}
 	return errors.Join(dir.Sync(), dir.Close())
+}
+
+// canonicalPathKey removes the host/guest prefix from a path-keyed effect
+// resource. Host and guest components describe the same stages tree with
+// different roots (/var/... vs /fence), so the ledger must key them by the
+// identity below the stages root. Non-path resources (refs, names) are kept.
+func canonicalPathKey(resource string) string {
+	const marker = "/stages/"
+	if i := strings.LastIndex(resource, marker); i >= 0 {
+		return resource[i+len(marker):]
+	}
+	return resource
 }
