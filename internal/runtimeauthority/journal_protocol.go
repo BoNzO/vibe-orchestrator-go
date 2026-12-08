@@ -70,19 +70,9 @@ func (j *StorageJournal) Result(ctx context.Context, id string) (discovery.Resul
 	return j.local().Result(ctx, id)
 }
 func (j *StorageJournal) Prepare(ctx context.Context, id, runID, workspace string) (recovery.Intent, error) {
-	if mapped, err := j.normalizeResource("workspace", workspace); err != nil {
-		return recovery.Intent{}, err
-	} else {
-		workspace = mapped
-	}
 	return j.local().Prepare(ctx, id, runID, workspace)
 }
 func (j *StorageJournal) PrepareForAttempt(ctx context.Context, id, runID, workspace, attemptID string) (recovery.Intent, error) {
-	if mapped, err := j.normalizeResource("workspace", workspace); err != nil {
-		return recovery.Intent{}, err
-	} else {
-		workspace = mapped
-	}
 	return j.local().PrepareForAttempt(ctx, id, runID, workspace, attemptID)
 }
 func (j *StorageJournal) RecordCheckpoint(ctx context.Context, id string, rev int64, ref, commit string) (recovery.Intent, error) {

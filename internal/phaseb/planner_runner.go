@@ -156,7 +156,11 @@ func reviewStage(ctx context.Context, c Config, db *storage.DB, intentID, stage,
 	if err != nil {
 		return "", "", "", err
 	}
-	lease, err := workspace.Acquire(cand.Workspace)
+	candidateWorkspace, err := guestToHost(c.Root, cand.Workspace)
+	if err != nil {
+		return "", "", "", err
+	}
+	lease, err := workspace.Acquire(candidateWorkspace)
 	if err != nil {
 		return "", "", "", err
 	}
