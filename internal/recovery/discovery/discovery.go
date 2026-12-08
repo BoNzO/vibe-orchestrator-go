@@ -250,7 +250,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			foundCurrent = past == i
 		}
 		if past.CheckpointRef != "" {
-			cp := ledger[past.ID]["checkpoint\x00"+past.CheckpointRef]
+			cp := effectAt(ledger[past.ID], "checkpoint", past.CheckpointRef)
 			if cp.Kind != "checkpoint" || cp.ExpectedIdentity != past.CheckpointCommit || cp.State != "observed" || cp.Identity != past.CheckpointCommit {
 				return resolver.Inventory{}, errors.New("discovery: checkpoint not bound to effect ledger")
 			}
@@ -260,7 +260,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			if err != nil {
 				return resolver.Inventory{}, err
 			}
-			if cp := ledger[past.ID]["checkpoint\x00"+ref]; cp.Kind == "checkpoint" {
+			if cp := effectAt(ledger[past.ID], "checkpoint", ref); cp.Kind == "checkpoint" {
 				if cp.ExpectedIdentity == "" || (cp.State == "observed" && cp.Identity != cp.ExpectedIdentity) {
 					return resolver.Inventory{}, errors.New("discovery: invalid unrecorded checkpoint")
 				}
@@ -283,9 +283,9 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			return resolver.Inventory{}, err
 		}
 		if found {
-			candidate := ledger[past.ID]["candidate\x00"+claim.CandidateRef]
+			candidate := effectAt(ledger[past.ID], "candidate", claim.CandidateRef)
 			outputPath := filepath.Join(filepath.Dir(d.observer.StagePath(past.ID)), ".outputs", filepath.Base(d.observer.StagePath(past.ID))+".jsonl")
-			output := ledger[past.ID]["output\x00"+outputPath]
+			output := effectAt(ledger[past.ID], "output", outputPath)
 			if past.Phase != "settled" || claim.IntentID != past.ID || claim.Evidence == "" || candidate.Kind != "candidate" || candidate.State != "observed" || candidate.ExpectedIdentity != past.CheckpointCommit || candidate.Identity != claim.CandidateCommit || output.Kind != "output" || output.ExpectedIdentity != claim.OutputHash {
 				return resolver.Inventory{}, errors.New("discovery: result not bound to candidate and output effects")
 			}
@@ -359,7 +359,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 				continue
 			}
 			outputPath := filepath.Join(filepath.Dir(d.observer.StagePath(past.ID)), ".outputs", filepath.Base(d.observer.StagePath(past.ID))+".jsonl")
-			output := ledger[past.ID]["output\x00"+outputPath]
+			output := effectAt(ledger[past.ID], "output", outputPath)
 			if past != i || past.Phase != "authorized" || currentCandidates != 1 || effect.State != "observed" || effect.ExpectedIdentity != past.CheckpointCommit || output.Kind != "output" || output.State != "observed" || output.Identity != output.ExpectedIdentity {
 				all := make([]string, 0, len(ledger[past.ID]))
 				for k, v := range ledger[past.ID] {
@@ -414,7 +414,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			if past.Phase != "authorized" && past.Phase != "settled" {
 				return resolver.Inventory{}, errors.New("discovery: staging before authorization")
 			}
-			entry := ledger[past.ID]["staging\x00"+pastStage]
+			entry := effectAt(ledger[past.ID], "staging", pastStage)
 			if entry.Kind != "staging" || entry.ExpectedIdentity != past.CheckpointCommit {
 				return resolver.Inventory{}, errors.New("discovery: unjournaled staging effect")
 			}
@@ -432,7 +432,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		}
 	}
 	for _, past := range history {
-		stageEffect := ledger[past.ID]["staging\x00"+d.observer.StagePath(past.ID)]
+		stageEffect := effectAt(ledger[past.ID], "staging", d.observer.StagePath(past.ID))
 		if stageEffect.Kind == "staging" && stageEffect.State == "observed" && !seenStages[past.ID] {
 			return resolver.Inventory{}, errors.New("discovery: observed staging missing")
 		}
@@ -474,7 +474,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			return resolver.Inventory{}, errors.New("discovery: historical container stage missing")
 		}
 		resource := "vibe-" + filepath.Base(c.Stage)
-		effect := ledger[c.IntentID]["container\x00"+resource]
+		effect := effectAt(ledger[c.IntentID], "container", resource)
 		if effect.Kind != "container" || effect.ExpectedIdentity == "" {
 			keys := make([]string, 0, len(ledger[c.IntentID]))
 			for k, v := range ledger[c.IntentID] {
@@ -574,7 +574,7 @@ func (d *Discovery) verifyOutputs(ctx context.Context, parent string, history []
 				return nil, errors.New("discovery: output path differs from intent identity")
 			}
 		}
-		if effect := ledger[past.ID]["output\x00"+path]; effect.Kind == "output" {
+		if effect := effectAt(ledger[past.ID], "output", path); effect.Kind == "output" {
 			if len(effect.ExpectedIdentity) != 64 || strings.Trim(effect.ExpectedIdentity, "0123456789abcdef") != "" {
 				return nil, errors.New("discovery: invalid output digest")
 			}
@@ -612,7 +612,7 @@ func (d *Discovery) verifyOutputs(ctx context.Context, parent string, history []
 		if hex.EncodeToString(hash[:]) != want.SHA256 {
 			return nil, errors.New("discovery: output digest mismatch")
 		}
-		effect := ledger[want.IntentID]["output\x00"+path]
+		effect := effectAt(ledger[want.IntentID], "output", path)
 		if effect.State == "expected" {
 			if err := d.journal.ObserveEffect(ctx, want.IntentID, "output", path, want.SHA256); err != nil {
 				return nil, err
@@ -692,4 +692,13 @@ func canonicalPathKey(resource string) string {
 		return resource[i+len(marker):]
 	}
 	return resource
+}
+
+// effectAt looks a ledger row up by exact resource first, then by the
+// view-independent canonical key, so host and guest auditors agree.
+func effectAt(m map[string]Effect, kind, resource string) Effect {
+	if e := m[kind+"\x00"+resource]; e.Kind != "" {
+		return e
+	}
+	return m[kind+"\x00"+canonicalPathKey(resource)]
 }
