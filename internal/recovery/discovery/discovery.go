@@ -582,7 +582,7 @@ func (d *Discovery) verifyOutputs(ctx context.Context, parent string, history []
 	for _, past := range history {
 		path := filepath.Join(root, filepath.Base(d.observer.StagePath(past.ID))+".jsonl")
 		for _, effect := range ledger[past.ID] {
-			if effect.Kind == "output" && effect.Resource != path {
+			if effect.Kind == "output" && canonicalPathKey(effect.Resource) != canonicalPathKey(path) {
 				return nil, errors.New("discovery: output path differs from intent identity")
 			}
 		}
