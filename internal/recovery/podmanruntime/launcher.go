@@ -76,8 +76,13 @@ func (l *OfflineLauncher) labelMatches(expected, label string) bool {
 	if l.launchPath == nil || label == "" {
 		return false
 	}
-	mapped, err := l.launchPath(label)
-	return err == nil && mapped == expected
+	if mapped, err := l.launchPath(label); err == nil && mapped == expected {
+		return true
+	}
+	if mapped, err := l.launchPath(expected); err == nil && mapped == label {
+		return true
+	}
+	return false
 }
 
 // WorkspacePath exposes the translated workspace for auditors.
