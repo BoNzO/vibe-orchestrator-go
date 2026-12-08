@@ -57,3 +57,20 @@ database change was made. The three historical journals remain `unresolved`.
 - Account-level continuity is not readable through a trusted dashboard path and is
   shown as unverifiable.
 - Owner product acceptance remains a separate decision.
+
+## Invalidation and approval race coverage (2026-12-08)
+
+ADR 0040 maps FM-11 and FM-13 here. Both are enforced by the existing approval
+transaction; the following hermetic tests now pin them:
+
+- `TestApprovalRaceRejectsSupersededManifest` — a newer verification admission
+  supersedes the manifest; approval fails with `ErrNotApplicable`, and fresh
+  evidence for the same candidate still approves (no coded refusal).
+- `TestApprovalRaceRejectsCandidateChangedAfterGate` — the candidate commit
+  advancing after the gate yields `candidate_changed`.
+- `TestApprovalRejectsEvidenceInvalidatedByPolicyChange` and
+  `TestApprovalRejectsEvidenceInvalidatedByCriteriaChange` — trusted policy and
+  criteria changes invalidate the evidence, while an owner-authorized criteria
+  change is the only way to move them.
+
+FM-10 and FM-12 remain live proofs (M3 campaign, dedicated VM).

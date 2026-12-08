@@ -59,3 +59,20 @@ account/home o modifica a database operativi. I tre journal storici restano
 - La continuità account-level non è leggibile tramite un percorso trusted della
   dashboard ed è mostrata come non verificabile.
 - L'accettazione di prodotto dell'owner resta una decisione separata.
+
+## Copertura invalidazione e race di approvazione (2026-12-08)
+
+ADR 0040 mappa qui FM-11 e FM-13. Entrambe sono già applicate dalla transazione
+di approvazione esistente; i seguenti test ermetici le pinnano:
+
+- `TestApprovalRaceRejectsSupersededManifest` — una nuova admission di verifica
+  supersede il manifest; l'approvazione fallisce con `ErrNotApplicable`, e nuova
+  evidenza per lo stesso candidato approva comunque (nessun rifiuto codificato).
+- `TestApprovalRaceRejectsCandidateChangedAfterGate` — il candidato che avanza
+  dopo il gate produce `candidate_changed`.
+- `TestApprovalRejectsEvidenceInvalidatedByPolicyChange` e
+  `TestApprovalRejectsEvidenceInvalidatedByCriteriaChange` — cambi di policy e
+  criteri trusted invalidano l'evidenza, mentre solo un cambio criteri
+  autorizzato dall'owner può spostarli.
+
+FM-10 e FM-12 restano prove live (campagna M3, VM dedicata).
