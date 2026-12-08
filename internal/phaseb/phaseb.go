@@ -507,6 +507,9 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 	// The guest names its workspace and stages with the /fence view; the host
 	// audit inspects real fixture paths, so incoming guest paths are mapped
 	// back exactly once before use.
+	storageJournal.NormalizeResource(func(p string) (string, error) {
+		return guestToHost(c.Root, p)
+	})
 	storageJournal.WithAuditIdle(func(ctx context.Context, source string) error {
 		mapped, err := guestToHost(c.Root, source)
 		if err != nil {

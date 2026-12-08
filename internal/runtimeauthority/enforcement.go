@@ -88,13 +88,14 @@ type EffectJournal interface {
 // StorageJournal adapts the existing SQLite intent/effect journal. Path must be
 // the same canonical journal path bound into the host authority record.
 type StorageJournal struct {
-	db           *storage.DB
-	path         string
-	verifier     JournalVerifier
-	auditIdle    func(context.Context, string) error
-	loopHandler  HostLoopHandler
-	m2Handler    HostM2Handler
-	resourcePath func(string) (string, error)
+	normalizePath func(string) (string, error)
+	db            *storage.DB
+	path          string
+	verifier      JournalVerifier
+	auditIdle     func(context.Context, string) error
+	loopHandler   HostLoopHandler
+	m2Handler     HostM2Handler
+	resourcePath  func(string) (string, error)
 }
 
 func NewStorageJournal(db *storage.DB, path string) (*StorageJournal, error) {
@@ -163,7 +164,27 @@ func (j *StorageJournal) AuthorizeAdmission(ctx context.Context, intentID string
 	return i.Revision, err
 }
 
+// NormalizeResource maps a guest resource (e.g. /fence/stages/x) to the host
+// path guarded by the authority journal, so host-side discovery and guest-side
+// writers agree on one key.
+func (j *StorageJournal) NormalizeResource(normalize func(string) (string, error)) *StorageJournal {
+	j.normalizePath = normalize
+	return j
+}
+
+func (j *StorageJournal) normalizeResource(kind, resource string) (string, error) {
+	if j.normalizePath == nil || (kind != "staging" && kind != "output") {
+		return resource, nil
+	}
+	return j.normalizePath(resource)
+}
+
 func (j *StorageJournal) ExpectEffect(ctx context.Context, intentID, kind, resource, expected string) (int64, error) {
+	if mapped, err := j.normalizeResource(kind, resource); err != nil {
+		return 0, err
+	} else {
+		resource = mapped
+	}
 	if kind == "checkpoint" {
 		e, err := j.db.ExpectExecutionEffect(ctx, intentID, kind, resource, expected)
 		return e.Revision, err
@@ -172,11 +193,21 @@ func (j *StorageJournal) ExpectEffect(ctx context.Context, intentID, kind, resou
 }
 
 func (j *StorageJournal) AuthorizeEffect(ctx context.Context, intentID, kind, resource, expected string) (int64, error) {
+	if mapped, err := j.normalizeResource(kind, resource); err != nil {
+		return 0, err
+	} else {
+		resource = mapped
+	}
 	e, err := j.db.AuthorizeExecutionEffect(ctx, intentID, kind, resource, expected)
 	return e.Revision, err
 }
 
 func (j *StorageJournal) ObserveEffect(ctx context.Context, intentID, kind, resource string, revision int64, identity string) (int64, error) {
+	if mapped, err := j.normalizeResource(kind, resource); err != nil {
+		return 0, err
+	} else {
+		resource = mapped
+	}
 	if kind == "checkpoint" {
 		e, err := j.db.RecordExecutionEffect(ctx, intentID, kind, resource, revision, identity)
 		return e.Revision, err
