@@ -26,9 +26,9 @@ func TestH1IsolatedRoles(t *testing.T) {
 		t.Fatal("run did not complete")
 	}
 	for _, want := range []regexp.Regexp{
-		*regexp.MustCompile(` sandbox: role=plan intent=\S+ bind=ro container=\S+`),
-		*regexp.MustCompile(` sandbox: role=review intent=\S+ bind=ro container=\S+`),
-		*regexp.MustCompile(` sandbox: role=worker intent=\S+ bind=rw container=\S+`),
+		*regexp.MustCompile(`sandbox: role=plan intent=\S+ bind=ro container=\S+`),
+		*regexp.MustCompile(`sandbox: role=review intent=\S+ bind=ro container=\S+`),
+		*regexp.MustCompile(`sandbox: role=worker intent=\S+ bind=rw container=\S+`),
 	} {
 		if !want.MatchString(log) {
 			t.Fatalf("missing attestation %s", want.String())
