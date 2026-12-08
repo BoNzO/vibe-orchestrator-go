@@ -114,6 +114,7 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 		err = fmt.Errorf("readonly verify: %w", err)
 		return out, err
 	}
+	log.Printf("sandbox: role=%s intent=%s bind=ro container=%s", role, i.ID, cid)
 	runCtx, cancel := context.WithTimeout(ctx, cfg.Timeout+5*time.Second)
 	defer cancel()
 	cmd := l.runtime.execCommand(runCtx, "start", "--attach", cid)

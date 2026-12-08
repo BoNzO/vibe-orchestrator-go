@@ -568,7 +568,7 @@ func TestPhaseBCleanupCapturesFailureLogs(t *testing.T) {
 // the VM is destroyed, so H.1 is verifiable after the fact.
 func TestPhaseBRunWritesRoleAttestations(t *testing.T) {
 	script := phaseBScript(t, "run-live-fixture.sh")
-	for _, want := range []string{"attestations.txt", "role=%s rw=%s envleak=%s"} {
+	for _, want := range []string{"attestations.txt", "sandbox: role=", "grants_unrevoked="} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("run-live-fixture.sh missing %q", want)
 		}

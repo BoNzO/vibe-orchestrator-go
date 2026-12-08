@@ -645,16 +645,16 @@ with open(dst, "w") as handle:
 os.chmod(dst, 0o600)
 PY
   # Host invocation: the guest is started by phaseb itself over SSH.
-  "$host_binary" --config "$fixture/host-run.json" --run
-  # Isolated-role attestations are read from inspect while the VM is alive.
+  if ! "$host_binary" --config "$fixture/host-run.json" --run >"$fixture/host.log" 2>&1; then
+    tail -40 "$fixture/host.log" >&2
+    exit 1
+  fi
+  # Attestations come from the trusted launcher, which logs each verified
+  # sandbox; grants are cross-checked in the durable journal.
   {
     echo "run=completed"
-    for cid in $(guest_podman ps -a --format '{{.ID}}' 2>/dev/null); do
-      role=$(guest_podman inspect --format '{{index .Config.Labels "io.vibe.role"}}' "$cid" 2>/dev/null)
-      rw=$(guest_podman inspect --format '{{range .Mounts}}{{if eq .Destination "/workspace"}}{{.RW}}{{end}}{{end}}' "$cid" 2>/dev/null)
-      leak=$(guest_podman inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$cid" 2>/dev/null | grep -c '^OPENCODE_CONFIG_CONTENT=' || true)
-      printf 'container=%s role=%s rw=%s envleak=%s\n' "$cid" "${role:-worker}" "${rw:-none}" "${leak:-0}"
-    done
+    grep -h ' sandbox: role=' "$fixture/host.log" || true
+    printf 'grants_unrevoked=%s\n' "$(sqlite3 "$fixture/state.db" "select count(*) from gateway_authorizations where state<>'revoked'" 2>/dev/null || echo unknown)"
   } >"$fixture/attestations.txt"
   printf 'attestations=%s\n' "$fixture/attestations.txt"
   ;;

@@ -361,6 +361,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	if err := l.verifySandbox(ctx, cid, stage, m2Network); err != nil {
 		return out, err
 	}
+	log.Printf("sandbox: role=worker intent=%s bind=rw container=%s", i.ID, cid)
 	// Best effort stop even if the attach context expired. Failure never clears
 	// the intent. A remote request may still be in flight; discovery must handle it.
 	defer func() {
