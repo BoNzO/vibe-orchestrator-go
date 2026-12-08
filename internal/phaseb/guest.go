@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/controller"
@@ -205,6 +207,22 @@ func GuestMain(configPath string, stdin io.Reader, stdout, stderr io.Writer) int
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
+	}
+	// Journaled workspaces are host paths; this process only sees /fence.
+	if concrete, ok := launcher.(*podmanruntime.OfflineLauncher); ok {
+		concrete.WithWorkspaceView(func(p string) (string, error) {
+			if cfg.HostRoot == "" || p == "" {
+				return p, nil
+			}
+			if p == cfg.HostRoot || strings.HasPrefix(p, cfg.HostRoot+string(filepath.Separator)) {
+				rel := strings.TrimPrefix(strings.TrimPrefix(p, cfg.HostRoot), string(filepath.Separator))
+				if rel == "" {
+					return GuestFenceRoot, nil
+				}
+				return filepath.Join(GuestFenceRoot, rel), nil
+			}
+			return p, nil
+		})
 	}
 	comp, err := NewGuestComposition(client, guest, cfg.RunID, GuestPaths{Control: cfg.Control, Records: cfg.Records, Proofs: cfg.Proofs}, GuestComponents{Runtime: runtime, Launcher: launcher, Limits: limits}, guestLoopConfig(cfg))
 	if err != nil {

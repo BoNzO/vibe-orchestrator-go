@@ -93,3 +93,14 @@ func TestConfigEnvStateNeverPrintsValues(t *testing.T) {
 		t.Fatalf("unexpected state: %q", got)
 	}
 }
+
+func TestWorkspaceViewDefaultsAndTranslates(t *testing.T) {
+	l := &OfflineLauncher{}
+	if p, err := l.WorkspacePath("/host/ws"); err != nil || p != "/host/ws" {
+		t.Fatalf("default identity: %q %v", p, err)
+	}
+	l.WithWorkspaceView(func(p string) (string, error) { return "/fence" + strings.TrimPrefix(p, "/host"), nil })
+	if p, err := l.WorkspacePath("/host/ws"); err != nil || p != "/fence/ws" {
+		t.Fatalf("translate: %q %v", p, err)
+	}
+}

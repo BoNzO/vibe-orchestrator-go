@@ -44,55 +44,58 @@ const GuestFenceRoot = "/fence"
 
 // Config is a private experimental fixture configuration.
 type Config struct {
-	JournalRef        string                `json:"journal_ref,omitempty"`
-	DomainRef         string                `json:"domain_ref,omitempty"`
-	GuestMode         bool                  `json:"guest_mode,omitempty"`
-	GuestConfig       string                `json:"guest_config,omitempty"`
-	Root              string                `json:"root"`
-	StateRoot         string                `json:"state_root,omitempty"`
-	RunDir            string                `json:"run_dir,omitempty"`
-	RunID             string                `json:"run_id"`
-	Source            string                `json:"source"`
-	Control           string                `json:"control"`
-	Stages            string                `json:"stages"`
-	Records           string                `json:"records"`
-	Proofs            string                `json:"proofs"`
-	Protected         string                `json:"protected"`
-	DependencyPaths   []string              `json:"dependency_paths"`
-	Podman            string                `json:"podman"`
-	Connection        string                `json:"connection,omitempty"`
-	PodmanStorageRoot string                `json:"podman_storage_root,omitempty"`
-	PodmanRunRoot     string                `json:"podman_run_root,omitempty"`
-	Machine           string                `json:"machine"`
-	RemoteController  string                `json:"remote_controller"`
-	DeveloperImage    string                `json:"developer_image"`
-	VerifierImage     string                `json:"verifier_image"`
-	RelayBinary       string                `json:"relay_binary"`
-	RelayHash         string                `json:"relay_hash"`
-	GatewayPort       int                   `json:"gateway_port,omitempty"`
-	SyntheticUpstream string                `json:"synthetic_upstream"`
-	Authority         string                `json:"authority"`
-	Continuity        string                `json:"continuity"`
-	VMName            string                `json:"vm_name"`
-	MachineID         string                `json:"machine_id"`
-	InstanceID        string                `json:"instance_id"`
-	Epoch             uint64                `json:"epoch"`
-	GuestToken        string                `json:"guest_token"`
-	ReviewSchema      string                `json:"review_schema"`
-	GateCommand       []string              `json:"gate_command"`
-	Baseline          string                `json:"baseline"`
-	PRD               string                `json:"prd"`
-	Plan              *contracts.Plan       `json:"plan,omitempty"`
-	PlannerAgent      string                `json:"planner_agent,omitempty"`
-	PlannerModel      string                `json:"planner_model,omitempty"`
-	PlanSchema        string                `json:"plan_schema,omitempty"`
-	ReviewerAgent     string                `json:"reviewer_agent,omitempty"`
-	ReviewerModel     string                `json:"reviewer_model,omitempty"`
-	Criteria          verification.Criteria `json:"criteria"`
-	Policy            verification.Policy   `json:"policy"`
-	Agent             string                `json:"agent"`
-	Model             string                `json:"model"`
-	Message           string                `json:"message"`
+	JournalRef        string   `json:"journal_ref,omitempty"`
+	DomainRef         string   `json:"domain_ref,omitempty"`
+	GuestMode         bool     `json:"guest_mode,omitempty"`
+	GuestConfig       string   `json:"guest_config,omitempty"`
+	Root              string   `json:"root"`
+	StateRoot         string   `json:"state_root,omitempty"`
+	RunDir            string   `json:"run_dir,omitempty"`
+	RunID             string   `json:"run_id"`
+	Source            string   `json:"source"`
+	Control           string   `json:"control"`
+	Stages            string   `json:"stages"`
+	Records           string   `json:"records"`
+	Proofs            string   `json:"proofs"`
+	Protected         string   `json:"protected"`
+	DependencyPaths   []string `json:"dependency_paths"`
+	Podman            string   `json:"podman"`
+	Connection        string   `json:"connection,omitempty"`
+	PodmanStorageRoot string   `json:"podman_storage_root,omitempty"`
+	PodmanRunRoot     string   `json:"podman_run_root,omitempty"`
+	Machine           string   `json:"machine"`
+	RemoteController  string   `json:"remote_controller"`
+	DeveloperImage    string   `json:"developer_image"`
+	VerifierImage     string   `json:"verifier_image"`
+	RelayBinary       string   `json:"relay_binary"`
+	RelayHash         string   `json:"relay_hash"`
+	GatewayPort       int      `json:"gateway_port,omitempty"`
+	SyntheticUpstream string   `json:"synthetic_upstream"`
+	Authority         string   `json:"authority"`
+	Continuity        string   `json:"continuity"`
+	VMName            string   `json:"vm_name"`
+	MachineID         string   `json:"machine_id"`
+	InstanceID        string   `json:"instance_id"`
+	Epoch             uint64   `json:"epoch"`
+	GuestToken        string   `json:"guest_token"`
+	ReviewSchema      string   `json:"review_schema"`
+	// HostRoot is the fixture root as seen by the host, handed to the guest so
+	// auditors can translate journaled host workspaces to their /fence view.
+	HostRoot      string                `json:"host_root,omitempty"`
+	GateCommand   []string              `json:"gate_command"`
+	Baseline      string                `json:"baseline"`
+	PRD           string                `json:"prd"`
+	Plan          *contracts.Plan       `json:"plan,omitempty"`
+	PlannerAgent  string                `json:"planner_agent,omitempty"`
+	PlannerModel  string                `json:"planner_model,omitempty"`
+	PlanSchema    string                `json:"plan_schema,omitempty"`
+	ReviewerAgent string                `json:"reviewer_agent,omitempty"`
+	ReviewerModel string                `json:"reviewer_model,omitempty"`
+	Criteria      verification.Criteria `json:"criteria"`
+	Policy        verification.Policy   `json:"policy"`
+	Agent         string                `json:"agent"`
+	Model         string                `json:"model"`
+	Message       string                `json:"message"`
 }
 
 // Composition is the constructed real runtime. No guest process is started
@@ -331,6 +334,7 @@ func loopbackGatewayPort(port int) bool { return port >= 1 && port <= 65535 }
 // the guest-visible /fence mount.
 func (c Config) GuestSettings() Config {
 	g := c
+	g.HostRoot = c.Root
 	g.Authority = ""
 	g.Continuity = ""
 	g.StateRoot = ""

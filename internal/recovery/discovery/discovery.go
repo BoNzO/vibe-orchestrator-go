@@ -264,7 +264,11 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 				if cp.ExpectedIdentity == "" || (cp.State == "observed" && cp.Identity != cp.ExpectedIdentity) {
 					return resolver.Inventory{}, errors.New("discovery: invalid unrecorded checkpoint")
 				}
-				present, err := workspace.InspectExpectedCheckpoint(ctx, past.Workspace, past.RunID, past.ID, cp.ExpectedIdentity)
+				local, err := d.localWorkspace(past.Workspace)
+				if err != nil {
+					return resolver.Inventory{}, err
+				}
+				present, err := workspace.InspectExpectedCheckpoint(ctx, local, past.RunID, past.ID, cp.ExpectedIdentity)
 				if err != nil || (!present && cp.State == "observed") {
 					return resolver.Inventory{}, errors.New("discovery: unrecorded checkpoint changed")
 				}
@@ -437,9 +441,13 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			return resolver.Inventory{}, errors.New("discovery: observed staging missing")
 		}
 	}
-	for root, checkpoints := range checkpointsByWorkspace {
+	for hostRoot, checkpoints := range checkpointsByWorkspace {
+		root, err := d.localWorkspace(hostRoot)
+		if err != nil {
+			return resolver.Inventory{}, err
+		}
 		head := ""
-		if root == i.Workspace {
+		if hostRoot == i.Workspace {
 			head = expectedHead
 		}
 		if err := workspace.VerifyJournaledCheckpoints(ctx, root, checkpoints, head); err != nil {
@@ -447,7 +455,11 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		}
 	}
 	if _, ok := checkpointsByWorkspace[i.Workspace]; !ok {
-		if err := workspace.VerifyJournaledCheckpoints(ctx, i.Workspace, nil, expectedHead); err != nil {
+		local, err := d.localWorkspace(i.Workspace)
+		if err != nil {
+			return resolver.Inventory{}, err
+		}
+		if err := workspace.VerifyJournaledCheckpoints(ctx, local, nil, expectedHead); err != nil {
 			return resolver.Inventory{}, err
 		}
 	}
@@ -686,6 +698,14 @@ func (d *Discovery) publish(ctx context.Context, id string, b []byte) (err error
 // resource. Host and guest components describe the same stages tree with
 // different roots (/var/... vs /fence), so the ledger must key them by the
 // identity below the stages root. Non-path resources (refs, names) are kept.
+// localWorkspace maps a journaled host workspace to this process's view.
+func (d *Discovery) localWorkspace(p string) (string, error) {
+	if o, ok := d.observer.(interface{ WorkspacePath(string) (string, error) }); ok {
+		return o.WorkspacePath(p)
+	}
+	return p, nil
+}
+
 func canonicalPathKey(resource string) string {
 	const marker = "/stages/"
 	if i := strings.LastIndex(resource, marker); i >= 0 {

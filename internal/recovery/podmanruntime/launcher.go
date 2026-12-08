@@ -36,6 +36,7 @@ type OfflineLauncher struct {
 	m2              *m2Profile
 	observationPath func(string) (string, error)
 	launchPath      func(string) (string, error)
+	workspaceView   func(string) (string, error)
 }
 
 // EffectLedger persists expectations before external effects and records
@@ -56,6 +57,21 @@ var imageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 func (l *OfflineLauncher) WithGuestPaths(mapper func(string) (string, error)) *OfflineLauncher {
 	l.launchPath = mapper
 	return l
+}
+
+// WithWorkspaceView translates host workspaces to the paths visible to this
+// process (guest /fence view). Discovery uses it before touching Git.
+func (l *OfflineLauncher) WithWorkspaceView(mapper func(string) (string, error)) *OfflineLauncher {
+	l.workspaceView = mapper
+	return l
+}
+
+// WorkspacePath exposes the translated workspace for auditors.
+func (l *OfflineLauncher) WorkspacePath(p string) (string, error) {
+	if l.workspaceView == nil {
+		return p, nil
+	}
+	return l.workspaceView(p)
 }
 
 // fenceRoot is the guest-visible mount of the fixture (phaseb.GuestFenceRoot).
