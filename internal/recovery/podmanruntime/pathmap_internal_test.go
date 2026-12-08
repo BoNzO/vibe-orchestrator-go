@@ -103,4 +103,10 @@ func TestWorkspaceViewDefaultsAndTranslates(t *testing.T) {
 	if p, err := l.WorkspacePath("/host/ws"); err != nil || p != "/fence/ws" {
 		t.Fatalf("translate: %q %v", p, err)
 	}
+	if !l.labelMatches("/host/ws", "/fence/ws") {
+		t.Fatal("guest label must match a host expectation through the view")
+	}
+	if l.labelMatches("/host/ws", "/other/ws") {
+		t.Fatal("unrelated label matched")
+	}
 }

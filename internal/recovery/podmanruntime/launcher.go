@@ -73,6 +73,14 @@ func (l *OfflineLauncher) labelMatches(expected, label string) bool {
 	if label == expected {
 		return true
 	}
+	if l.workspaceView != nil {
+		if mapped, err := l.workspaceView(expected); err == nil && mapped == label {
+			return true
+		}
+		if mapped, err := l.workspaceView(label); err == nil && mapped == expected {
+			return true
+		}
+	}
 	if l.launchPath == nil || label == "" {
 		return false
 	}
