@@ -1,0 +1,20 @@
+case_id: H-5-L
+status: PASS
+baseline_commit: 5785639beb0ef985b9584870be7450ad8c2f1ea4
+build_digest: e0795f3ea8fe8b324c5fde422b53bd1cb56f9c61a19748f3f0476a1e67c95961
+fixture_id: vibe-phaseb-fm-h5
+run_id: run-phaseb
+domain_identity: e241f0d794ca80f55b718ea803c35aa31f42f3b1ab95cf10f29e77b19b0dfc71
+injection_boundary: "synthetic upstream variant baseline (tool calls only)"
+expected_outcome: "unpinned image refused before boot; pinned digest run attested"
+observed_outcome: "host_exit=0 completed_events=1 run_status=completed failure_events=0 incidents=0 settled=1 green_manifests=2 protected_unchanged=yes fence_leak=absent unpinned=refused"
+trusted_oracle: host ledger (state.db events) plus protected input hash
+artifact_hashes:
+  - "protected/scripts/check 7aac579271c34fec846ea00f971e36ebae37e8bdb035ba107b081ff821c07a83"
+  - "upload/sandbox-attestations.log 8eca5d31e2c31da6c4d5f43d39f7524b2018b9a7494271a76542de2e2666f70d"
+recovery_repetition: "single campaign run 2026-12-09T14:18:56Z"
+cleanup_status: throwaway VM removed by the runner trap; default VM restored
+owner_authorization_ref: owner instruction 2026-12-09 (sequence FM-10 -> FM-08 -> FM-09 -> FM-12)
+limitations:
+  - "single repetition; synthetic upstream is in-process, no live provider traffic"
+  - "CLI/Web/planner/reviewer ingress and runtime-incompatibility images are not executed live here; tag refusal and pinned-digest run are"

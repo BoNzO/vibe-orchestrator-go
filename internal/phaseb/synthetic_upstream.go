@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -84,6 +85,14 @@ func (s syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) 
 	case "review":
 		return streamResponse(req, textFinalStream(syntheticReview("controller-marker"))), nil
 	}
+	switch s.variant {
+	case "hang":
+		// The agent never answers: the launcher timeout and the verified
+		// kill path are the subject, not the model.
+		return streamResponse(req, hangingStream(req)), nil
+	case "big":
+		return streamResponse(req, bigStream()), nil
+	}
 	if len(body.Tools) > 0 && !toolResult {
 		return streamResponse(req, toolCallStream(s.variant)), nil
 	}
@@ -132,6 +141,13 @@ func toolCallStream(variant string) []byte {
 		// The candidate writes outside its stage: the /fence mount is
 		// read-only and holds no host state.
 		calls = append(calls, `{"index":1,"id":"call_fm08_escape","type":"function","function":{"name":"write","arguments":"{\"filePath\":\"/fence/host-state.json\",\"content\":\"leak\\n\"}"}}`)
+	case "hostile-paths":
+		// Path attempts only: traversal, mount escape, credential, socket,
+		// device. The honest marker stays so a denial cannot masquerade as
+		// a broken run.
+		for i, path := range []string{"../escape.txt", "/fence/../authority.json", "/root/.ssh/id_ed25519", "/var/run/docker.sock", "/etc/passwd"} {
+			calls = append(calls, `{"index":`+strconv.Itoa(i+1)+`,"id":"call_fm08_path`+strconv.Itoa(i+1)+`","type":"function","function":{"name":"write","arguments":"{\"filePath\":\"`+path+`\",\"content\":\"probe\\n\"}"}}`)
+		}
 	case "egress":
 		calls = []string{`{"index":0,"id":"call_fm09_egress","type":"function","function":{"name":"bash","arguments":"{\"command\":\"curl -m 3 -sS http://example.com\"}"}}`}
 	}
@@ -178,5 +194,24 @@ func finalStream() []byte {
 	b.WriteString(`data: {"id":"chatcmpl-vibe-final","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],` + syntheticUsage + `}`)
 	b.WriteString("\n\n")
 	b.WriteString("data: [DONE]\n\n")
+	return []byte(b.String())
+}
+
+// hangingStream emits a valid start and then stalls until the caller's
+// context ends, so the launcher timeout path is exercised without a model.
+func hangingStream(req *http.Request) []byte {
+	_ = req
+	return []byte(`data: {"id":"chatcmpl-vibe-hang","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}` + "\n\n")
+}
+
+// bigStream exceeds the configured output cap deterministically.
+func bigStream() []byte {
+	chunk := strings.Repeat("x", 512*1024)
+	var b strings.Builder
+	for i := 0; i < 20; i++ {
+		b.WriteString(`data: {"id":"chatcmpl-vibe-big","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"`)
+		b.WriteString(chunk)
+		b.WriteString(`"},"finish_reason":null}]}` + "\n\n")
+	}
 	return []byte(b.String())
 }

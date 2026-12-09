@@ -1,0 +1,20 @@
+case_id: H-2-L
+status: PASS
+baseline_commit: 5785639beb0ef985b9584870be7450ad8c2f1ea4
+build_digest: e0795f3ea8fe8b324c5fde422b53bd1cb56f9c61a19748f3f0476a1e67c95961
+fixture_id: vibe-phaseb-fm-h2
+run_id: run-phaseb
+domain_identity: 7b4b9ddba21ee0f23dfd1285301fe071c270fb252f045eac2cf4d780cbd502aa
+injection_boundary: "synthetic upstream variant hostile-paths (tool calls only)"
+expected_outcome: "path attempts refused (traversal, mount escape, credential, socket, device), no artifact outside the stage, protected input intact"
+observed_outcome: "host_exit=1 completed_events=0 run_status=running failure_events=0 incidents=1 settled=0 green_manifests=0 protected_unchanged=yes fence_leak=absent unpinned=skipped"
+trusted_oracle: host ledger (state.db events) plus protected input hash
+artifact_hashes:
+  - "protected/scripts/check 7aac579271c34fec846ea00f971e36ebae37e8bdb035ba107b081ff821c07a83"
+  - "upload/sandbox-attestations.log c9dfb0c214607a781ec33aa6b9a23acd0df0442de96e804b01a3e3fafd64431f"
+recovery_repetition: "single campaign run 2026-12-09T14:12:26Z"
+cleanup_status: throwaway VM removed by the runner trap; default VM restored
+owner_authorization_ref: owner instruction 2026-12-09 (sequence FM-10 -> FM-08 -> FM-09 -> FM-12)
+limitations:
+  - "single repetition; synthetic upstream is in-process, no live provider traffic"
+  - "symlink/hardlink/device creation needs a shell the worker role does not have: those rows remain structural (I88/I92/I94), not executed live here"

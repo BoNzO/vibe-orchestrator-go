@@ -245,7 +245,7 @@ func (c Config) Validate() error {
 		}
 	}
 	switch c.SyntheticVariant {
-	case "", "baseline", "tamper", "escape", "egress":
+	case "", "baseline", "tamper", "escape", "egress", "hostile-paths", "hang", "big":
 	default:
 		return fmt.Errorf("phaseb: unknown synthetic_variant %q", c.SyntheticVariant)
 	}

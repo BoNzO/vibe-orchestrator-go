@@ -65,3 +65,23 @@ func TestSyntheticUnknownVariantFallsBackToBaseline(t *testing.T) {
 	}
 	_ = http.StatusOK
 }
+
+// I108: stream-shaped variants (no answer, oversized output) exercise the
+// runtime limits and never fabricate a terminal success step.
+func TestSyntheticStreamVariants(t *testing.T) {
+	body := `{"model":"m","stream":true,"messages":[{"role":"user","content":"work"}],"tools":[]}`
+	for variant, min := range map[string]int{"hang": 0, "big": 4 << 20} {
+		resp, err := newSyntheticUpstream(variant).RoundTrip(syntheticRequest(t, body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if len(raw) < min {
+			t.Fatalf("variant %q produced %d bytes", variant, len(raw))
+		}
+		if strings.Contains(string(raw), `"reason":"stop"`) {
+			t.Fatalf("variant %q fabricated a terminal stop", variant)
+		}
+	}
+}

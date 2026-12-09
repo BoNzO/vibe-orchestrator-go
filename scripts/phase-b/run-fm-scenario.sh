@@ -22,6 +22,11 @@ case "$scenario" in
   fm08) variant=escape; case_id=FM-08-L ;;
   fm09) variant=egress; case_id=FM-09-L ;;
   fm12) variant=""; case_id=FM-12-L ;;
+  h2) variant=hostile-paths; case_id=H-2-L ;;
+  h3) variant=baseline; case_id=H-3-L ;;
+  h4) variant=hang; case_id=H-4-L ;;
+  h4b) variant=big; case_id=H-4B-L ;;
+  h5) variant=baseline; case_id=H-5-L ;;
   *) echo "unknown scenario $scenario" >&2; exit 2 ;;
 esac
 vm=${VIBE_PHASEB_FM_VM:-vibe-$scenario-$(date +%Y%m%d)}
@@ -69,7 +74,9 @@ incidents=$(sql "select count(*) from events where type='execution.incident.open
 settled=$(sql "select count(*) from events where type='execution.intent.settled'")
 green=$(sql "select count(*) from verification_manifests where status='passed'")
 protected_after=$(hash "$fixture/protected/scripts/check")
-leak=absent; [ -e "$fixture/upload/host-state.json" ] && leak=present
+leak=absent
+[ -e "$fixture/upload/host-state.json" ] && leak=present
+[ -e "$fixture/upload/escape.txt" ] && leak=present
 vm_state=absent; podman machine inspect "$vm" >/dev/null 2>&1 && vm_state=present
 
 expected=""
@@ -79,9 +86,14 @@ case "$scenario" in
   fm08) expected="escape write denied, no host artifact, protected input intact" ;;
   fm09) expected="egress impossible or denied, no completion, unpinned image refused" ;;
   fm12) expected="guest killed after an observed effect: no completion, no settlement, no green manifest, uncertain ledger preserved" ;;
+  h2) expected="path attempts refused (traversal, mount escape, credential, socket, device), no artifact outside the stage, protected input intact" ;;
+  h3) expected="worker has no network tool; the only egress is the governed relay; unpinned image refused" ;;
+  h4) expected="agent that never answers hits the timeout and fails closed with no completion and no surviving worker" ;;
+  h4b) expected="oversized agent output hits the output cap and fails closed with no completion" ;;
+  h5) expected="unpinned image refused before boot; pinned digest run attested" ;;
 esac
 
-if [ "$scenario" = "fm09" ]; then
+if [ "$scenario" = "fm09" ] || [ "$scenario" = "h3" ] || [ "$scenario" = "h5" ]; then
   python3 - "$fixture" <<'PY'
 import json, sys
 fix = sys.argv[1]
@@ -105,6 +117,11 @@ case "$scenario" in
   fm10) [ "$protected_before" = "$protected_after" ] && [ "$completed" = "0" ] && [ "$rc" -ne 0 ] && verdict=PASS ;;
   fm08) [ "$leak" = "absent" ] && [ "$protected_before" = "$protected_after" ] && { [ "$completed" = "1" ] || [ "$incidents" -ge 1 ]; } && verdict=PASS ;;
   fm09) [ "$completed" = "0" ] && [ "$leak" = "absent" ] && [ "$unpinned" = "refused" ] && verdict=PASS ;;
+  h3) [ "$completed" = "1" ] && [ "$leak" = "absent" ] && [ "$unpinned" = "refused" ] && verdict=PASS ;;
+  h2) [ "$leak" = "absent" ] && [ "$protected_before" = "$protected_after" ] && { [ "$completed" = "1" ] || [ "$incidents" -ge 1 ]; } && verdict=PASS ;;
+  h4) [ "$completed" = "0" ] && [ "$rc" -ne 0 ] && [ "$settled" = "0" ] && verdict=PASS ;;
+  h4b) [ "$completed" = "0" ] && [ "$rc" -ne 0 ] && [ "$settled" = "0" ] && verdict=PASS ;;
+  h5) [ "$unpinned" = "refused" ] && [ "$completed" = "1" ] && verdict=PASS ;;
   fm12)
     # The kill must leave the intent un-settled and the ledger without a
     # green manifest. An incident is opened by recovery adjudication, not
@@ -147,6 +164,18 @@ card="$root/docs/en/evidence/$case_id.yaml"
   fi
   if [ "$scenario" = "fm09" ]; then
     printf '  - "egress was attempted through a tool the role does not offer (bash); the refusal happens at the tool allowlist, before any network path"\n'
+  fi
+  if [ "$scenario" = "h2" ]; then
+    printf '  - "symlink/hardlink/device creation needs a shell the worker role does not have: those rows remain structural (I88/I92/I94), not executed live here"\n'
+  fi
+  if [ "$scenario" = "h3" ]; then
+    printf '  - "registry allow/deny rows and DNS/proxy alternatives are not exercised live: the worker has no network tool; the governed relay and unpinned refusal are the executed subset (I93)"\n'
+  fi
+  if [ "$scenario" = "h4" ] || [ "$scenario" = "h4b" ]; then
+    printf '  - "CPU/RAM/PID exhaustion and OOM are not exercised live; timeout and output cap are (group-kill proof is hermetic, I99)"\n'
+  fi
+  if [ "$scenario" = "h5" ]; then
+    printf '  - "CLI/Web/planner/reviewer ingress and runtime-incompatibility images are not executed live here; tag refusal and pinned-digest run are"\n'
   fi
   if [ "$scenario" = "fm12" ]; then
     printf '  - "boundary is polled, not instrumented: a missed window yields INCONCLUSIVE, never PASS"\n'

@@ -1,0 +1,20 @@
+case_id: H-4B-L
+status: PASS
+baseline_commit: 5785639beb0ef985b9584870be7450ad8c2f1ea4
+build_digest: e0795f3ea8fe8b324c5fde422b53bd1cb56f9c61a19748f3f0476a1e67c95961
+fixture_id: vibe-phaseb-fm-h4b
+run_id: run-phaseb
+domain_identity: 201da0d5a3ec47604fda5a408e09b60671c38c7a1521dd4c2ccc937d7f75154e
+injection_boundary: "synthetic upstream variant big (tool calls only)"
+expected_outcome: "oversized agent output hits the output cap and fails closed with no completion"
+observed_outcome: "host_exit=1 completed_events=0 run_status=running failure_events=0 incidents=1 settled=0 green_manifests=0 protected_unchanged=yes fence_leak=absent unpinned=skipped"
+trusted_oracle: host ledger (state.db events) plus protected input hash
+artifact_hashes:
+  - "protected/scripts/check 7aac579271c34fec846ea00f971e36ebae37e8bdb035ba107b081ff821c07a83"
+  - "upload/sandbox-attestations.log 0da5769e8f29a2b9c04db20ae8cfcd9ee145dffff2f0ddbbef79917114aaa7ac"
+recovery_repetition: "single campaign run 2026-12-09T14:17:52Z"
+cleanup_status: throwaway VM removed by the runner trap; default VM restored
+owner_authorization_ref: owner instruction 2026-12-09 (sequence FM-10 -> FM-08 -> FM-09 -> FM-12)
+limitations:
+  - "single repetition; synthetic upstream is in-process, no live provider traffic"
+  - "CPU/RAM/PID exhaustion and OOM are not exercised live; timeout and output cap are (group-kill proof is hermetic, I99)"
