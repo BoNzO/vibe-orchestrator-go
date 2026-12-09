@@ -8,6 +8,14 @@ engine seriale porta una run a completamento; i piani e i tagli di scope
 li decidono gli umani, mai gli agenti. Questa guida ti porta da zero a
 una run completata e a una dashboard live.
 
+> **Nota di release (2026-12-09).** Il dispatcher di prodotto rifiuta gli
+> ingressi generali X/Y/R (`plan`, `prd convert`, `run`, `resume`, `recover`).
+> Il percorso hardened supportato è il lifecycle offline
+> (`vibe offline run-plan|resume|recover-result|contain`) con `vibe-phaseb`
+> per la composizione guest/host nella VM. Le sezioni 5–7 descrivono il loop
+> legacy usato da fixture e test; non è raggiungibile dal binario di prodotto.
+
+
 Convenzioni: `go run ./cmd/vibe …` esegue la CLI dalla root del repo.
 Compila un binario con `go build -o vibe ./cmd/vibe` e usa `./vibe …`.
 (`make build` fa solo type-check; `make run` senza argomenti stampa
@@ -191,7 +199,7 @@ Regole degli ID (applicate prima che parta qualsiasi agente):
   è un requisito) sono rifiutati; token tecnici come `SHA-256` non
   vengono scambiati per ID.
 
-## 5. Pianifica (`vibe plan`)
+## 5. Pianifica (`vibe plan` — percorso legacy di fixture)
 
 Controlla prima il PRD — la stessa regola ID che `plan` impone,
 senza spendere una chiamata al modello:
@@ -272,7 +280,7 @@ vibe reject  --approval <id> [--reason "..."] [--actor owner]
   scaduta la fa scadere rumorosamente e blocca la run, invece di
   applicare un giudizio umano vecchio.
 
-## 7. Esegui (`vibe run`)
+## 7. Esegui (`vibe run` — percorso legacy di fixture)
 
 ```bash
 vibe run --run r1

@@ -156,41 +156,20 @@ func (c *command) usage() {
 
 Usage: vibe [--config vibe.yaml] <command> [flags]
 
-Commands:
-  init                 create vibe.yaml and .vibe/ layout (never overwrites)
-  init --agents        write agent files for configured names (missing only, or overwrite with --force)
-  doctor               validate config, probe OpenCode, check repo and state
-  plan    --prd F --run ID   snapshot PRD and generate the plan via X
-  prd check --prd F [--suggest]   validate PRD requirement IDs before planning
-  prd convert --prd F [--out F]   rewrite an unoptimized PRD into the platform format
-  run     --run ID     drive the serial loop to completion
-  offline run-plan      schedule an owner-approved deterministic plan in the isolated M1 pipeline
-    --authority-stdio --authority-config F  run the remote-journal guest controller
-  offline execute       retired: use the authorized run-plan/resume lifecycle
-  offline resume        recover an authorized offline run without overriding scope or invocation
+Supported hardened entrypoints:
+  offline run-plan      owner-approved deterministic plan in the isolated pipeline
+  offline resume        recover an authorized offline run without rebinding scope
   offline recover-result   verify a settled offline attempt after controller restart
-  status  --run ID     run summary (tasks, approvals, budget)
-  tasks   --run ID     list tasks of the active plan
-  logs    --run ID     show the audit event trail
-  failures --run ID [--json]   cluster recorded failure classifications
-  pause   --run ID     park a running run
-  hold    --run ID     park a running run awaiting a human decision
-  resume  --run ID     return a paused or awaiting run to running
-  recover --run ID     reconcile a run after its engine has stopped
-  delete  --run ID --yes   hard-delete a run and its artifacts (irreversible)
-  retry   --run ID --task ID   retry an uncertain recovered task
-  approve --approval ID   decide a pending plan approval
-  reject  --approval ID   reject a pending plan or skip approval
-  skip    --run ID --task ID   request a scope-skip decision
-  report  --run ID     requirement traceability and evidence report
-  verify init --run ID --prd F        create an immutable hardened run
-  verify criteria|policy --run ID --file F   owner-versioned protected inputs
-  verify task|final --run ID ...      run the trusted verification lifecycle (no live runtime in this build)
-  verify status --run ID [--json]     read-only verification state
-  fence status --authority F          read-only host fencing authority
-  fence request --authority F --epoch N --reason R   persist fencing intent
-  serve                  embedded dashboard (loopback only, bearer auth)
-  version                build version
+  offline contain --db JOURNAL   ADR 0026 containment of an unresolved journal
+    (VM guest/host composition: vibe-phaseb --check|--run|--guest, private config)
+  verify ...           trusted verification lifecycle (no live runtime in this build)
+  fence ...            read-only authority status and persisted fencing intent
+  init, doctor, prd check, status, tasks, logs, failures, report,
+  approve, reject, skip, pause, hold, delete, retry, serve, version
+
+Fail-closed pending isolation (refused by the product dispatcher):
+  plan, prd convert, run, resume, recover
+  Use the offline lifecycle above; general agentic entries stay disabled.
 
 Flags:
   --config PATH   config file (default vibe.yaml in the workspace root)

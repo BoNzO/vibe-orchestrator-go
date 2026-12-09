@@ -8,6 +8,14 @@ run to completion; humans decide plans and scope drops, never the
 agents. This guide takes you from zero to a completed run and a live
 dashboard.
 
+> **Release note (2026-12-09).** The product dispatcher refuses the general
+> X/Y/R entries (`plan`, `prd convert`, `run`, `resume`, `recover`). The
+> supported hardened path is the offline lifecycle
+> (`vibe offline run-plan|resume|recover-result|contain`) with `vibe-phaseb`
+> for the VM guest/host composition. Sections 5–7 describe the legacy loop
+> used by fixtures and tests; they are not reachable from the product binary.
+
+
 Conventions used below: `go run ./cmd/vibe …` runs the CLI from the
 repo root. Build a binary with `go build -o vibe ./cmd/vibe` and use
 `./vibe …` instead. (`make build` only type-checks; `make run` with no
@@ -68,8 +76,9 @@ with usage instead of waiting for input.
   written; a typo fails loudly instead of at plan time.
 - The scaffold also writes `.opencode/agents/` (see section 3).
 - By default you get a runnable `prd.md` demo (one requirement,
-  `FR-01`: a `greeting.txt` file): replace it with the real PRD, or run
-  `vibe plan --prd prd.md --run r1` right away to try the full loop.
+  `FR-01`: a `greeting.txt` file): replace it with the real PRD. The legacy
+  loop starts with `vibe plan` only in fixtures; the product path is
+  `vibe offline run-plan` (see the release note above).
   `--with-prd` is a deprecated alias for the same demo. `--prd PATH`
   copies an existing file as `prd.md` instead — the original is left
   untouched, and a bad path fails before anything is created.
@@ -188,7 +197,7 @@ ID rules (enforced before any agent runs):
   not a requirement) are refused; technical tokens such as `SHA-256`
   are not mistaken for IDs.
 
-## 5. Plan (`vibe plan`)
+## 5. Plan (`vibe plan` — legacy fixture path)
 
 Check the PRD first — the same ID rule `plan` enforces, without
 spending a model call:
@@ -266,7 +275,7 @@ vibe reject  --approval <id> [--reason "..."] [--actor owner]
   expires it loudly and blocks the run instead of applying a stale
   human judgment.
 
-## 7. Run (`vibe run`)
+## 7. Run (`vibe run` — legacy fixture path)
 
 ```bash
 vibe run --run r1
