@@ -155,7 +155,10 @@ step "gitleaks"
 if ! command -v gitleaks >/dev/null 2>&1; then
   ko "gitleaks missing: run make tools"
 else
-  if gitleaks detect --no-git -v >"$LOGDIR/leak.log" 2>&1; then ok "secrets"; else ko "secrets"; tail -20 "$LOGDIR/leak.log"; fi
+  # Full git history: the gate is the only secret scanner (no CI action to
+  # drift), so it must cover what a history scan would catch. A finding is
+  # red, never masked.
+  if gitleaks detect --no-banner --redact -v >"$LOGDIR/leak.log" 2>&1; then ok "secrets"; else ko "secrets"; tail -20 "$LOGDIR/leak.log"; fi
 fi
 
 step "govulncheck"
