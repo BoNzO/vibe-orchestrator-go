@@ -28,3 +28,22 @@ esportare prompt, token, path sensibili, payload provider o diff integrali.
 Schede evidenza: ogni caso della matrice guasti usa lo schema YAML di
 `docs/en/roadmap-inputs/FAILURE-MODE-AND-RECOVERY-MATRIX.md` §5; un harness
 valida i campi obbligatori. INCONCLUSIVE non è PASS.
+
+## Mappatura harness-agnostica (PROPOSED)
+
+Ogni harness agentico che alimenta la piattaforma deve mappare il proprio stream
+sullo stesso dizionario; la mappatura non cambia mai l'autorità di una metrica.
+
+| Evento normalizzato | Significato | Autorità |
+|---|---|---|
+| `session` | id sessione dell'engine per un tentativo | claim (identità verificata dal controller) |
+| `model_call` | una invocazione del modello | claim |
+| `tool_start` / `tool_end` | confini di una chiamata a tool | claim; tool non appaiati sono un finding di integrità |
+| `retry` | retry interno all'engine (motivo, tentativo) | contato dalla policy; limitato dal controller |
+| `usage` | token/costo dichiarati dall'engine | **solo claim**; OB-10/OB-11 restano dal ledger del gateway |
+| `result` | stato terminale del tentativo | input alla classificazione, mai una transizione |
+
+Regole: eventi sconosciuti ignorati (forward compatible); il costo dell'harness
+non sostituisce mai il ledger; una discrepanza si registra, non si media; i
+retry non si contano due volte (RT-T4); il transcript non è mai prova di
+accettazione (I101).

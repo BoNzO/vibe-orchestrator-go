@@ -355,6 +355,7 @@ func TestLoadConfigRejects(t *testing.T) {
 		"converter without model": mutate("    name: prd-converter\n    model: provider/model-c # replace with an installed model ID", "    name: prd-converter"),
 		"converter writable":      mutate("  converter:\n    name: prd-converter\n    model: provider/model-c # replace with an installed model ID\n    read_only: true", "  converter:\n    name: prd-converter\n    model: provider/model-c\n    read_only: false"),
 		"converter same as X":     mutate("name: prd-converter", "name: architect"),
+		"unknown prompt variant":  mutate("require_plan_approval: true", "require_plan_approval: true\n  prompt_variant: verbose"),
 	}
 	// Writable-architect mutation needs its own replacement.
 	cases["writable X"] = strings.Replace(string(raw), "    read_only: true", "    read_only: false", 1)

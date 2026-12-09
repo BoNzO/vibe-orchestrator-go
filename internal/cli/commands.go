@@ -474,6 +474,7 @@ func (c *command) cmdRunLoop(args []string) int {
 		MaxWallSeconds: int64(time.Duration(cfg.Execution.MaxWallTime) / time.Second),
 		MaxIterations:  maxIter, CorrelationID: corr,
 		RequireAcceptance: cfg.Execution.RequireAcceptanceCriteria,
+		PromptVariant:     cfg.Execution.PromptVariant,
 	})
 	if err != nil {
 		return c.fail("%v", logging.Redact(err.Error()))

@@ -57,8 +57,10 @@ type TaskAttemptRequest struct {
 	Env            []string
 	GateCommand    []string
 	MaxAttempts    int
-	LeaseTTL       time.Duration
-	CorrelationID  string
+	// PromptVariant selects the Y prompt policy ("" = standard).
+	PromptVariant string
+	LeaseTTL      time.Duration
+	CorrelationID string
 	// Log receives operational lines; nil writes nowhere. Events remain
 	// the audit trail; logs are for operators.
 	Log *logging.Logger
@@ -71,9 +73,24 @@ type TaskAttemptResult struct {
 	GatePassed bool
 }
 
-// BuildTaskPrompt renders the deterministic Y instructions. The task, the
-// repository and any file content are data, never instructions.
+// PromptVariantStandard is the current Y prompt policy.
+const PromptVariantStandard = "standard"
+
+// PromptVariantConcise keeps every guardrail and drops procedural
+// instructions only: an experiment for frontier models, never a
+// relaxation of controls.
+const PromptVariantConcise = "concise"
+
+// BuildTaskPrompt renders the default (standard) Y instructions.
 func BuildTaskPrompt(task contracts.PlanTask, schemaRef string) string {
+	return BuildTaskPromptVariant(task, schemaRef, PromptVariantStandard)
+}
+
+// BuildTaskPromptVariant renders the Y instructions for a policy variant.
+// Every variant keeps the untrusted-data rule, acceptance criteria,
+// expected files, verification steps, self-approval ban and the schema
+// reference; an unknown variant falls back to standard.
+func BuildTaskPromptVariant(task contracts.PlanTask, schemaRef, variant string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are Developer Y. Implement only task %s: %s.\n", task.ID, task.Title)
 	if task.Description != "" {
@@ -89,6 +106,10 @@ func BuildTaskPrompt(task contracts.PlanTask, schemaRef string) string {
 	b.WriteString("The engine runs these verification steps plus the mandatory gate after you finish; do not run commands yourself (your shell is restricted to read-only git commands).\n")
 	for _, v := range task.Verification {
 		b.WriteString("- " + v + "\n")
+	}
+	if variant == PromptVariantConcise {
+		b.WriteString("Never approve your own work. Answer with one JSON document validating against " + schemaRef + ".\n")
+		return b.String()
 	}
 	b.WriteString("Implement the files above, list them as changed files, and never approve your own work.\n")
 	b.WriteString("Answer with a single JSON document validating against " + schemaRef + ".\n")
@@ -259,7 +280,7 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		}
 	}
 
-	promptContent := []byte(BuildTaskPrompt(task, schemaRef))
+	promptContent := []byte(BuildTaskPromptVariant(task, schemaRef, req.PromptVariant))
 	promptPath, promptHash, err := opencode.WritePromptFile(runDir, fmt.Sprintf("prompts/task-%s-%d.md", req.TaskID, n), promptContent)
 	if err != nil {
 		return fail("prompt write failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})

@@ -767,6 +767,7 @@ func (s *Server) executeLoop(ctx context.Context, runID string) error {
 		MaxWallSeconds: int64(time.Duration(s.cfg.Execution.MaxWallTime) / time.Second),
 		MaxIterations:  orchestrator.DefaultLoopIterations, CorrelationID: s.corrID(),
 		RequireAcceptance: s.cfg.Execution.RequireAcceptanceCriteria,
+		PromptVariant:     s.cfg.Execution.PromptVariant,
 	}); err != nil {
 		return s.failRunStart(ctx, runID, logging.Redact(err.Error()))
 	}

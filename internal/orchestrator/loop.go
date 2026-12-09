@@ -47,8 +47,10 @@ type LoopConfig struct {
 	MaxIterations   int
 	// RequireAcceptance enables strict readiness on plan and replan.
 	RequireAcceptance bool
-	CorrelationID     string
-	Log               *logging.Logger
+	// PromptVariant selects the Y prompt policy ("" = standard).
+	PromptVariant string
+	CorrelationID string
+	Log           *logging.Logger
 }
 
 // LoopResult reports where the loop stopped. Completed means the run
@@ -365,7 +367,8 @@ func loopStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner A
 		SchemaRef: cfg.SchemaDeveloper, Timeout: cfg.TimeoutAttempt,
 		GateTimeout: cfg.TimeoutGate, MaxOutputBytes: cfg.MaxOutputBytes,
 		Env: cfg.Env, GateCommand: cfg.GateCommand,
-		MaxAttempts: cfg.MaxAttempts, CorrelationID: cfg.CorrelationID, Log: log,
+		MaxAttempts: cfg.MaxAttempts, PromptVariant: cfg.PromptVariant,
+		CorrelationID: cfg.CorrelationID, Log: log,
 	})
 	if err != nil {
 		if errors.Is(err, ErrSkipPending) {

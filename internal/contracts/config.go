@@ -86,8 +86,12 @@ type ExecutionConfig struct {
 	// RequireAcceptanceCriteria opts into the strict readiness rule:
 	// every requirement row must declare acceptance criteria. Off by
 	// default so existing PRDs keep working unchanged.
-	RequireAcceptanceCriteria bool     `yaml:"require_acceptance_criteria"`
-	QualityGateCommand        []string `yaml:"quality_gate_command"`
+	RequireAcceptanceCriteria bool `yaml:"require_acceptance_criteria"`
+	// PromptVariant selects the Y prompt policy: "" or "standard" is the
+	// current prompt; "concise" keeps every guardrail and drops procedural
+	// instructions only (frontier-model experiment).
+	PromptVariant      string   `yaml:"prompt_variant"`
+	QualityGateCommand []string `yaml:"quality_gate_command"`
 }
 
 // WebConfig binds the local dashboard.
@@ -228,6 +232,11 @@ func (c Config) Validate() error {
 	}
 	if c.Execution.MaxParallelTasks != 1 {
 		add("execution.max_parallel_tasks", "v1 executes serially: must be 1")
+	}
+	switch c.Execution.PromptVariant {
+	case "", "standard", "concise":
+	default:
+		add("execution.prompt_variant", `must be "", "standard" or "concise"`)
 	}
 	if c.Execution.MaxAttemptsPerTask < 1 {
 		add("execution.max_attempts_per_task", "must be >= 1")

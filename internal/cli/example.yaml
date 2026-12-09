@@ -35,6 +35,8 @@ execution:
   max_replans: 3
   max_wall_time: 4h
   require_plan_approval: true
+  require_acceptance_criteria: false  # strict readiness: every requirement row needs acceptance
+  prompt_variant: standard            # standard | concise (frontier-model experiment)
   auto_commit: false
   auto_push: false
   auto_deploy: false
