@@ -65,3 +65,16 @@ is byte-identical.
 Blocking the D arm on `glm-5.3`: the real allowlist needs documented list
 prices to compute a conservative worst-case bound. Until the owner supplies
 them, D can run only with `deepseek-v4.1-flash` inside the 0.50 USD cap.
+
+## D-arm live result (2026-12-09)
+
+`--worker-harness freehand` ran end-to-end through the governed relay with the
+real provider: 2 requests, 2203/278 tokens, allowance 0.000219 USD, grants
+revoked, intent settled, result verified, `app.txt = "candidate newline"`
+(card `docs/en/evidence/FREEHAND-D-L.yaml`). The relay pins the intent
+(`X-Vibe-Intent`) and the gateway validates the FreeHand body shape per engine
+(I113); model used: `deepseek-v4.1-flash`.
+
+Remaining: `glm-5.3` needs documented list prices before it enters the
+real-model allowlist, otherwise the A–B comparison on the pilot's frontier
+model cannot run.

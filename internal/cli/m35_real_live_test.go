@@ -130,16 +130,26 @@ func TestLiveM35RealProvider(t *testing.T) {
 	if err := os.WriteFile(plan, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	image := cliM2ImageID
+	if v := os.Getenv("VIBE_M35_IMAGE"); v != "" {
+		image = v
+	}
+	harnessArg := []string{}
+	if v := os.Getenv("VIBE_M35_HARNESS"); v != "" {
+		harnessArg = []string{"--worker-harness", v}
+	}
 	bin, err := exec.LookPath("podman")
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"offline", "run-plan", "--db", filepath.Join(root, "state.db"), "--control", control, "--stages", stages, "--records", records, "--proofs", proofs, "--connection", "podman-machine-default", "--podman", bin, "--image-id", cliM2ImageID,
+	args := []string{"offline", "run-plan"}
+	args = append(args, harnessArg...)
+	args = append(args, "--db", filepath.Join(root, "state.db"), "--control", control, "--stages", stages, "--records", records, "--proofs", proofs, "--connection", "podman-machine-default", "--podman", bin, "--image-id", image,
 		"--m2-real-provider", "--m2-provider-key-file", keyFile, "--m2-real-ack", cli.M2RealAck,
 		"--m2-max-requests", strconv.Itoa(maxReq), "--m2-max-cost-usd", strconv.FormatFloat(maxCost, 'f', 2, 64),
 		"--m2-relay-binary", relayBinary, "--m2-relay-sha256", hex.EncodeToString(relayHash[:]),
 		"--run", "m35-real", "--run-dir", runDir, "--plan", plan, "--prd", prd, "--approve-plan", "--workspace", source, "--baseline", base,
-		"--agent", "build", "--model", "vibe-gateway/deepseek-v4.1-flash", "--message", "Write app.txt containing candidate newline using the write tool."}
+		"--agent", "build", "--model", "vibe-gateway/deepseek-v4.1-flash", "--message", "Write app.txt containing candidate newline using the write tool.")
 	var out, errOut bytes.Buffer
 	code := cli.RunOfflineFixture(root, args, &out, &errOut)
 	db, derr := storage.Open(filepath.Join(root, "state.db"), nil)

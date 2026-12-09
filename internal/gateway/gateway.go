@@ -39,6 +39,8 @@ type Route struct {
 	Provider string
 	Model    string
 	Path     string
+	// Engine scopes request validation. Empty means the OpenCode shape.
+	Engine string
 }
 
 // Limits bound one intent independently of later M4 owner budgets.
@@ -270,8 +272,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	defer g.finish(state)
 	raw, err := io.ReadAll(io.LimitReader(r.Body, state.limits.MaxRequestBytes+1))
-	if err != nil || int64(len(raw)) > state.limits.MaxRequestBytes || !validBody(raw, state.route.Model, state.route.Path, state.limits.MaxOutputTokens, state.limits.StrictRequest) {
-		log.Printf("gateway: invalid request %s", requestStructure(raw))
+	if err != nil || int64(len(raw)) > state.limits.MaxRequestBytes || !validBodyFor(state.route.Engine, raw, state.route.Model, state.route.Path, state.limits.MaxOutputTokens, state.limits.StrictRequest) {
+		log.Printf("gateway: invalid request engine=%q %s", state.route.Engine, requestStructure(raw))
 		g.fail(state)
 		http.Error(w, "gateway: invalid request", http.StatusBadRequest)
 		return
@@ -430,7 +432,8 @@ func (g *Gateway) admit(r *http.Request) (*grant, context.Context, context.Cance
 		return nil, nil, nil, http.StatusUnauthorized
 	}
 	costExhausted := state.limits.MaxCostUSD > 0 && state.usage.MonetaryCostUSD >= state.limits.MaxCostUSD
-	if state.failed || state.active || state.usage.Requests >= state.limits.MaxRequests || costExhausted || r.Method != http.MethodPost || r.URL.Path != state.route.Path || r.URL.RawQuery != "" || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Content-Encoding") != "" {
+	if reason := denyReason(state, r, costExhausted); reason != "" {
+		log.Printf("gateway: deny %s", reason)
 		return nil, nil, nil, http.StatusForbidden
 	}
 	deadline := time.Now().Add(state.limits.Timeout)
@@ -454,6 +457,102 @@ func (g *Gateway) finish(state *grant) {
 	state.active = false
 	state.cancel = nil
 	g.mu.Unlock()
+}
+
+func validBodyFor(engine string, raw []byte, model, path string, maxOutput int64, strict bool) bool {
+	if engine == "freehand" {
+		return validFreeHandBody(raw, model, maxOutput)
+	}
+	return validBody(raw, model, path, maxOutput, strict)
+}
+
+// freeHandAllowedFields is the closed allowlist for the FreeHand openai-chat
+// client. Every field not listed is refused; the model, the JSON stream and
+// the output bound are still checked below.
+var freeHandAllowedFields = map[string]bool{
+	"model": true, "messages": true, "tools": true, "tool_choice": true,
+	"stream": true, "stream_options": true, "max_tokens": true,
+	"temperature": true, "top_p": true, "stop": true, "user": true,
+	"reasoning_effort": true, "thinking": true,
+	"presence_penalty": true, "frequency_penalty": true,
+	"parallel_tool_calls": true,
+}
+
+func validFreeHandBody(raw []byte, model string, maxOutput int64) bool {
+	ok, why := freeHandBodyCheck(raw, model, maxOutput)
+	if !ok {
+		log.Printf("gateway: freehand body refused: %s", why)
+	}
+	return ok
+}
+
+func freeHandBodyCheck(raw []byte, model string, maxOutput int64) (bool, string) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	first, err := decoder.Token()
+	if err != nil || first != json.Delim('{') {
+		return false, "not-object"
+	}
+	seen := make(map[string]bool)
+	var requestedModel string
+	var stream bool
+	var requestedOutput int64
+	messages := false
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return false, "token"
+		}
+		name, ok := key.(string)
+		if !ok || seen[name] || !freeHandAllowedFields[name] {
+			return false, "field:" + name
+		}
+		seen[name] = true
+		var value json.RawMessage
+		if decoder.Decode(&value) != nil {
+			return false, "value:" + name
+		}
+		switch name {
+		case "model":
+			if json.Unmarshal(value, &requestedModel) != nil {
+				return false, "model-decode"
+			}
+		case "stream":
+			if json.Unmarshal(value, &stream) != nil {
+				return false, "stream-decode"
+			}
+		case "max_tokens":
+			if json.Unmarshal(value, &requestedOutput) != nil || requestedOutput < 0 {
+				return false, "max_tokens"
+			}
+		case "messages":
+			var list []json.RawMessage
+			if json.Unmarshal(value, &list) != nil || len(list) == 0 {
+				return false, "messages"
+			}
+			messages = true
+		}
+	}
+	last, err := decoder.Token()
+	if err != nil || last != json.Delim('}') {
+		return false, "close"
+	}
+	var trailing json.RawMessage
+	if decoder.Decode(&trailing) != io.EOF {
+		return false, "trailing"
+	}
+	if requestedModel != model {
+		return false, "model-mismatch"
+	}
+	if !stream {
+		return false, "not-stream"
+	}
+	if !messages {
+		return false, "no-messages"
+	}
+	if maxOutput > 0 && requestedOutput > maxOutput {
+		return false, "output-cap"
+	}
+	return true, ""
 }
 
 func validBody(raw []byte, model, path string, maxOutput int64, strict bool) bool {
@@ -859,4 +958,30 @@ func dialPublic(ctx context.Context, network, address string) (net.Conn, error) 
 
 func publicIP(ip netip.Addr) bool {
 	return ip.IsValid() && ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.Is4In6() && !netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
+}
+
+// denyReason names the first failing admission condition. It never includes
+// request content, so it is safe for the operational log.
+func denyReason(state *grant, r *http.Request, costExhausted bool) string {
+	switch {
+	case state.failed:
+		return "intent_failed"
+	case state.active:
+		return "intent_active"
+	case state.usage.Requests >= state.limits.MaxRequests:
+		return "request_cap"
+	case costExhausted:
+		return "cost_cap"
+	case r.Method != http.MethodPost:
+		return "method"
+	case r.URL.Path != state.route.Path:
+		return "path:" + r.URL.Path
+	case r.URL.RawQuery != "":
+		return "query"
+	case r.Header.Get("Content-Type") != "application/json":
+		return "content_type:" + r.Header.Get("Content-Type")
+	case r.Header.Get("Content-Encoding") != "":
+		return "content_encoding"
+	}
+	return ""
 }

@@ -157,7 +157,11 @@ func (c *command) cmdOffline(args []string) (code int) {
 		if realAck != M2RealAck {
 			return c.fail("offline: real provider requires the owner acknowledgement flag")
 		}
-		if relayBinary == "" || relayHash == "" || imageID != podmanruntime.OpenCodeM2ImageID {
+		wantImage := podmanruntime.OpenCodeM2ImageID
+		if harnessKind == podmanruntime.HarnessFreeHand {
+			wantImage = podmanruntime.FreeHandWorkerImageID
+		}
+		if relayBinary == "" || relayHash == "" || imageID != wantImage {
 			return c.fail("offline: real provider requires the pinned image and trusted relay")
 		}
 		if action == "run-plan" {

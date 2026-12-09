@@ -52,7 +52,7 @@ func TestWorkerEnvAndStreamStayPerHarness(t *testing.T) {
 		`{"type":"text","text":"hello"}` + "\n" +
 		`{"type":"result","status":"ok"}` + "\n"
 	res, err := ParseWorkerStream(HarnessFreeHand, []byte(fhRaw), 1<<20)
-	if err != nil || res.SessionID != "fh-1" || res.Text() != "hello" || res.TerminalReason != "ok" {
+	if err != nil || res.SessionID != "fh-1" || res.Text() != "hello" || res.TerminalReason != "stop" {
 		t.Fatalf("freehand parse: %+v %v", res, err)
 	}
 }

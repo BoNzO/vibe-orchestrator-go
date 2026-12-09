@@ -154,7 +154,7 @@ func NewMockHarnessLauncher(r *Runtime, effects EffectLedger, root, image string
 	if err := validateM2HarnessImage(kind, image); err != nil {
 		return nil, err
 	}
-	if image != OpenCodeM2ImageID || !g.BoundToJournal(db) || gatewayPort < 1 || gatewayPort > 65535 || !imageID.MatchString("sha256:"+relayHash) {
+	if !g.BoundToJournal(db) || gatewayPort < 1 || gatewayPort > 65535 || !imageID.MatchString("sha256:"+relayHash) {
 		return nil, errors.New("M2 launcher: untrusted image, gateway or relay policy")
 	}
 	if err := verifyRelayBinary(relayBinary, relayHash); err != nil {
@@ -184,7 +184,7 @@ func NewRealProviderLauncherFor(r *Runtime, effects EffectLedger, root, image st
 	if err := validateM2HarnessImage(kind, image); err != nil {
 		return nil, err
 	}
-	if image != OpenCodeM2ImageID || !g.BoundToJournal(db) || gatewayPort < 1 || gatewayPort > 65535 || !imageID.MatchString("sha256:"+relayHash) {
+	if !g.BoundToJournal(db) || gatewayPort < 1 || gatewayPort > 65535 || !imageID.MatchString("sha256:"+relayHash) {
 		return nil, errors.New("M2 launcher: untrusted image, gateway or relay policy")
 	}
 	if maxRequests < 1 || maxRequests > M2RealMaxRequests || math.IsNaN(maxCostUSD) || math.IsInf(maxCostUSD, 0) || maxCostUSD <= 0 || maxCostUSD > M2RealMaxCostUSD {
@@ -416,7 +416,7 @@ func (l *OfflineLauncher) authorizeM2Role(i recovery.Intent, cfg opencode.RunCon
 	if l.m2.mode == m2ModeReal {
 		path = M2RealChatPath
 	}
-	return l.m2.gateway.Authorize(i.ID, gateway.Route{Provider: "opencode-go", Model: model, Path: path}, limits, time.Now().Add(cfg.Timeout+20*time.Second))
+	return l.m2.gateway.Authorize(i.ID, gateway.Route{Provider: "opencode-go", Model: model, Path: path, Engine: string(l.m2.workerHarness())}, limits, time.Now().Add(cfg.Timeout+20*time.Second))
 }
 
 func (l *OfflineLauncher) prepareM2(ctx context.Context, i recovery.Intent, cfg opencode.RunConfig, token string) (network, relayID, envFile string, err error) {
@@ -443,7 +443,7 @@ func (l *OfflineLauncher) prepareM2For(ctx context.Context, i recovery.Intent, c
 		return "", "", "", err
 	}
 	recovery.Transition(ctx, "after.m2.network.create")
-	if err := l.effects.ExpectEffect(ctx, i.ID, "runtime", "relay:"+relayName, l.image); err != nil {
+	if err := l.effects.ExpectEffect(ctx, i.ID, "runtime", "relay:"+relayName, OpenCodeM2ImageID); err != nil {
 		return "", "", "", err
 	}
 	recovery.Transition(ctx, "before.m2.relay.create")
@@ -451,7 +451,7 @@ func (l *OfflineLauncher) prepareM2For(ctx context.Context, i recovery.Intent, c
 	stage := l.StagePath(i.ID)
 	// Every isolation flag derives from m2RelayPolicy; verifyM2Relay attests
 	// the same policy from inspect. Keep them linked when changing either.
-	args, err := l.translateVolumes([]string{"create", "--name=" + relayName, "--pull=never", "--restart=" + m2RelayPolicy.Restart, "--network=podman," + network, "--read-only", "--cap-drop=" + strings.Join(m2RelayPolicy.CapDrop, ","), "--security-opt=" + m2RelayPolicy.NoNewPriv, "--http-proxy=false", "--pids-limit=" + strconv.FormatInt(m2RelayPolicy.Pids, 10), "--memory=" + m2RelayPolicy.MemoryArg, "--memory-swap=" + m2RelayPolicy.SwapArg, "--cpus=" + m2RelayPolicy.CpusArg, "--uts=" + m2RelayPolicy.UtsMode, "--timeout=" + strconv.FormatInt(m2RelayTimeoutSecs(cfg.Timeout), 10), "--env=VIBE_GATEWAY_PORT=" + strconv.Itoa(l.m2.port), "--label=io.vibe.managed=relay", "--label=io.vibe.intent=" + i.ID, "--label=io.vibe.run=" + i.RunID, "--label=io.vibe.workspace=" + i.Workspace, "--label=io.vibe.stage=" + stage, "--volume=" + l.m2.relayBinary + ":/relay:ro", "--entrypoint=/relay", l.image})
+	args, err := l.translateVolumes([]string{"create", "--name=" + relayName, "--pull=never", "--restart=" + m2RelayPolicy.Restart, "--network=podman," + network, "--read-only", "--cap-drop=" + strings.Join(m2RelayPolicy.CapDrop, ","), "--security-opt=" + m2RelayPolicy.NoNewPriv, "--http-proxy=false", "--pids-limit=" + strconv.FormatInt(m2RelayPolicy.Pids, 10), "--memory=" + m2RelayPolicy.MemoryArg, "--memory-swap=" + m2RelayPolicy.SwapArg, "--cpus=" + m2RelayPolicy.CpusArg, "--uts=" + m2RelayPolicy.UtsMode, "--timeout=" + strconv.FormatInt(m2RelayTimeoutSecs(cfg.Timeout), 10), "--env=VIBE_GATEWAY_PORT=" + strconv.Itoa(l.m2.port), "--env=VIBE_INTENT_ID=" + i.ID, "--label=io.vibe.managed=relay", "--label=io.vibe.intent=" + i.ID, "--label=io.vibe.run=" + i.RunID, "--label=io.vibe.workspace=" + i.Workspace, "--label=io.vibe.stage=" + stage, "--volume=" + l.m2.relayBinary + ":/relay:ro", "--entrypoint=/relay", OpenCodeM2ImageID})
 	if err != nil {
 		return "", "", "", err
 	}
@@ -588,7 +588,7 @@ func (l *OfflineLauncher) verifyM2Relay(ctx context.Context, id string, i recove
 	// repository reference is not an identity and is refused. The create
 	// path always pins l.image from the admitted policy, so any other value
 	// here proves substitution after create.
-	wantImage := normalizeImageID(l.image)
+	wantImage := normalizeImageID(OpenCodeM2ImageID)
 	if wantImage != normalizeImageID(OpenCodeM2ImageID) {
 		return errors.New("M2 launcher: relay image policy mismatch")
 	}

@@ -10,14 +10,14 @@ podman image inspect localhost/vibe-freehand-worker:0.1.5 --format '{{.Id}}'
 ```
 
 Containerfile: `images/freehand/Containerfile` (python:3.12-slim, `freehand-ai==0.1.5`,
-non-root user 1000, `ENTRYPOINT ["freehand"]`).
+non-root user 1000, `bash`/`git`/CA certificates installed (the agent tool needs bash), `ENTRYPOINT ["freehand"]`).
 
 ## Pinned identity
 
 Local image ID (the launcher refuses anything else for FreeHand):
 
 ```
-sha256:3efa7306afbff67f1d85de07e78b205643b7603123caaf29c3b18c6c39574875
+sha256:ccb8fe0cc607dbc707843723f84499da665184d6b51f607b481adb0da0d73aaf
 ```
 
 Verified with the exact hardened run shape: `--read-only`, `--network=none`,

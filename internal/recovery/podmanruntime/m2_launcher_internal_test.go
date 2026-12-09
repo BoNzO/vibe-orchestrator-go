@@ -785,7 +785,7 @@ func TestWorkerEnvAttestationPinsEmptyConfigRoots(t *testing.T) {
 		"OPENCODE_DISABLE_PROJECT_CONFIG=true",
 		"OPENCODE_CONFIG_CONTENT={}",
 	}
-	if err := attestWorkerEnv(good); err != nil {
+	if err := attestWorkerEnv(good, HarnessOpenCode); err != nil {
 		t.Fatalf("pinned worker environment rejected: %v", err)
 	}
 	bad := [][]string{
@@ -796,7 +796,7 @@ func TestWorkerEnvAttestationPinsEmptyConfigRoots(t *testing.T) {
 		{"HOME=/root", "XDG_CONFIG_HOME=/tmp/config", "XDG_DATA_HOME=/tmp/data", "XDG_CACHE_HOME=/tmp/cache", "OPENCODE_DISABLE_MODELS_FETCH=true", "OPENCODE_DISABLE_PROJECT_CONFIG=true"},
 	}
 	for _, env := range bad {
-		if err := attestWorkerEnv(env); err == nil {
+		if err := attestWorkerEnv(env, HarnessOpenCode); err == nil {
 			t.Fatalf("unsafe worker environment accepted: %v", env)
 		}
 	}

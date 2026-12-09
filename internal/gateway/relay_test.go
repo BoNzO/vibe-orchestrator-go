@@ -239,3 +239,36 @@ func TestFixedRelayRejectsOversizeRequestBeforeUpstream(t *testing.T) {
 		t.Fatalf("oversize request reached gateway: %d %v", w.Code, called)
 	}
 }
+
+// I112: a pinned intent is authoritative: a harness that cannot set the
+// header reaches the gateway, and a worker value never overrides it.
+func TestFixedRelayPinnedIntentOverridesWorkerHeader(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Vibe-Intent") != "intent-pinned" {
+			t.Errorf("pinned intent lost: %q", r.Header.Get("X-Vibe-Intent"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	defer upstream.Close()
+	relay, err := gateway.NewFixedRelayForIntent(upstream.URL, upstream.Client().Transport, "intent-pinned")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sent := range []string{"", "intent-other"} {
+		r := httptest.NewRequest(http.MethodPost, "/openai/v1/chat/completions", strings.NewReader(`{"model":"m"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer synthetic-token")
+		if sent != "" {
+			r.Header.Set("X-Vibe-Intent", sent)
+		}
+		w := httptest.NewRecorder()
+		relay.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("sent %q: %d %s", sent, w.Code, w.Body.String())
+		}
+	}
+	if _, err := gateway.NewFixedRelayForIntent(upstream.URL, upstream.Client().Transport, "../bad"); err == nil {
+		t.Fatal("invalid pinned intent accepted")
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -16,10 +17,25 @@ import (
 // listener. The worker cannot select an upstream host, port, path or query.
 type FixedRelay struct {
 	upstream *url.URL
+	intent   string
 	client   *http.Client
 }
 
+// intentIDPattern bounds the pinned intent to a safe identifier.
+var intentIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
 func NewFixedRelay(rawURL string, transport http.RoundTripper) (*FixedRelay, error) {
+	return NewFixedRelayForIntent(rawURL, transport, "")
+}
+
+// NewFixedRelayForIntent pins the intent at the trusted relay instead of
+// trusting a client header. The relay container is created per intent, so a
+// harness that cannot set headers (FreeHand) still reaches the gateway while
+// the agent cannot choose or substitute another intent.
+func NewFixedRelayForIntent(rawURL string, transport http.RoundTripper, intent string) (*FixedRelay, error) {
+	if intent != "" && !intentIDPattern.MatchString(intent) {
+		return nil, errors.New("gateway relay: invalid pinned intent")
+	}
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Scheme != "http" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Port() == "" {
 		return nil, errors.New("gateway relay: invalid trusted listener")
@@ -32,10 +48,14 @@ func NewFixedRelay(rawURL string, transport http.RoundTripper) (*FixedRelay, err
 	if transport == nil {
 		transport = &http.Transport{Proxy: nil}
 	}
-	return &FixedRelay{upstream: u, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &FixedRelay{upstream: u, intent: intent, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 func (relay *FixedRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if relay.intent != "" {
+		// The pinned intent wins over anything the worker sent.
+		r.Header.Set("X-Vibe-Intent", relay.intent)
+	}
 	if r.Method != http.MethodPost || r.URL.Host != "" || r.URL.RawQuery != "" || (r.URL.Path != "/v1/chat/completions" && r.URL.Path != "/openai/v1/chat/completions" && r.URL.Path != "/openai/v1/responses") || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Authorization") == "" || r.Header.Get("X-Vibe-Intent") == "" {
 		log.Print("gateway relay: denied request")
 		http.Error(w, "gateway relay: denied", http.StatusForbidden)

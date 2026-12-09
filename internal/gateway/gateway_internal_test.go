@@ -359,3 +359,25 @@ func TestStrictAllowlistAcceptsObservedShapeAndRejectsUnknown(t *testing.T) {
 		}
 	}
 }
+
+// I113: request validation is engine-scoped: FreeHand's documented
+// openai-chat shape is accepted with model/path/output bound, unknown fields
+// are still refused, and the OpenCode shape is unchanged.
+func TestValidBodyForFreeHand(t *testing.T) {
+	ok := `{"model":"m","stream":true,"messages":[{"role":"user","content":"x"}],"tools":[{"type":"function"}],"stream_options":{"include_usage":true},"reasoning_effort":"low","thinking":{"type":"enabled"},"max_tokens":0}`
+	if !validBodyFor("freehand", []byte(ok), "m", "/openai/v1/chat/completions", 1024, true) {
+		t.Fatal("documented FreeHand body refused")
+	}
+	bad := []string{
+		`{"model":"other","stream":true,"messages":[{"role":"user","content":"x"}]}`,
+		`{"model":"m","stream":false,"messages":[{"role":"user","content":"x"}]}`,
+		`{"model":"m","stream":true,"messages":[]}`,
+		`{"model":"m","stream":true,"messages":[{"role":"user","content":"x"}],"n":2}`,
+		`{"model":"m","stream":true,"messages":[{"role":"user","content":"x"}],"max_tokens":2048}`,
+	}
+	for _, body := range bad {
+		if validBodyFor("freehand", []byte(body), "m", "/openai/v1/chat/completions", 1024, true) {
+			t.Fatalf("unsafe body accepted: %s", body)
+		}
+	}
+}

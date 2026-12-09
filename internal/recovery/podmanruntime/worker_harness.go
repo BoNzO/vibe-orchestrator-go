@@ -37,7 +37,7 @@ func WorkerHarnessFrom(v string) (WorkerHarness, error) {
 // FreeHandWorkerImageID is the pinned FreeHand worker image. It is set from
 // the locally built image (python 3.12 + freehand-ai 0.1.5) and never pulled
 // during a run.
-const FreeHandWorkerImageID = "sha256:3efa7306afbff67f1d85de07e78b205643b7603123caaf29c3b18c6c39574875"
+const FreeHandWorkerImageID = "sha256:ccb8fe0cc607dbc707843723f84499da665184d6b51f607b481adb0da0d73aaf"
 
 // FreeHandRelayBase is the only provider base a FreeHand worker may use:
 // the governed relay, which injects the provider session header.
@@ -98,8 +98,10 @@ func ParseWorkerStream(h WorkerHarness, raw []byte, max int64) (opencode.Result,
 			res.Texts = append(res.Texts, e.Text)
 		}
 	}
-	if res.TerminalReason == "" {
-		res.TerminalReason = stream.ResultStatus
+	// FreeHand reports a successful result as "done" (or "ok"); the pipeline
+	// contract names that terminal state "stop". Any other status is kept.
+	if res.TerminalReason == "done" || res.TerminalReason == "ok" {
+		res.TerminalReason = "stop"
 	}
 	return res, nil
 }

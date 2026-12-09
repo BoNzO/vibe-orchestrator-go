@@ -148,7 +148,19 @@ func (r *Runtime) command(ctx context.Context, args ...string) ([]byte, error) {
 // commandWithEnvFile passes the temporary worker token through an inherited
 // descriptor. The token never appears in Podman arguments or an on-disk file.
 func (r *Runtime) commandWithEnvFile(ctx context.Context, content string, args ...string) ([]byte, error) {
-	if !strings.HasPrefix(content, "OPENCODE_CONFIG_CONTENT=") || len(content) > 8192 || strings.Count(content, "\n") != 1 || !strings.HasSuffix(content, "\n") || strings.ContainsAny(content, "\r\x00") {
+	if len(content) > 8192 || strings.Count(content, "\n") != 1 || !strings.HasSuffix(content, "\n") || strings.ContainsAny(content, "\r\x00") {
+		return nil, errors.New("podman recovery: invalid ephemeral configuration")
+	}
+	switch {
+	case strings.HasPrefix(content, "OPENCODE_CONFIG_CONTENT="):
+	case strings.HasPrefix(content, "VIBE_RELAY_TOKEN="):
+		// The FreeHand worker takes the relay token by env name; the value
+		// must stay a single safe token, never a multi-line blob.
+		token := strings.TrimSuffix(strings.TrimPrefix(content, "VIBE_RELAY_TOKEN="), "\n")
+		if token == "" || strings.ContainsAny(token, " \t\"'") {
+			return nil, errors.New("podman recovery: invalid ephemeral configuration")
+		}
+	default:
 		return nil, errors.New("podman recovery: invalid ephemeral configuration")
 	}
 	// The podman CLI in machine mode runs inside the VM, so --env-file must

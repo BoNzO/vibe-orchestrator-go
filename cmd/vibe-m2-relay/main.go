@@ -38,7 +38,7 @@ func main() {
 		}
 		os.Exit(0)
 	}
-	relay, err := gateway.NewFixedRelay("http://host.containers.internal:"+strconv.Itoa(port), nil)
+	relay, err := gateway.NewFixedRelayForIntent("http://host.containers.internal:"+strconv.Itoa(port), nil, os.Getenv("VIBE_INTENT_ID"))
 	if err != nil {
 		log.Fatal("relay: invalid trusted listener")
 	}

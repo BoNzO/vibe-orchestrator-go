@@ -1,0 +1,20 @@
+case_id: FREEHAND-D-L
+status: PASS
+baseline_commit: 33b90cc
+build_digest: "freehand 0.1.5 in image sha256:ccb8fe0cc607dbc707843723f84499da665184d6b51f607b481adb0da0d73aaf; relay/guest built from the same tree"
+fixture_id: .vibe-m35-real-4135369926
+run_id: m35-real
+domain_identity: podman-machine-default (rootless); internal network + pinned relay; no provider egress from the worker
+injection_boundary: "opt-in FreeHand worker (--worker-harness freehand) through the governed relay, real provider, no fault injection"
+expected_outcome: "FreeHand completes the one-requirement task through the relay: allowlisted model only, requests and cost within cap, grants revoked, intent settled, result verified"
+observed_outcome: "requests=2 (cap 4); input=2203 output=278 tokens; allowance=0.000219 USD; cost=0.000000; unrevoked=0; grant=revoked model=deepseek-v4.1-flash; stage app.txt='candidate newline'; intent settled and result verified"
+trusted_oracle: "gateway ledger, intent settlement and verification events in state.db; stage content inspected"
+artifact_hashes:
+  - "state.db 4cf8f6cbf679fe8c0fa322aa669ce8bbc777438e2c8a8af82a42df5164169b8d"
+  - "stage/app.txt 4cf60eaf32f66ea9a5777eba121d24f9acfeee1e5c2db62d6fdf368946abb4b5"
+recovery_repetition: "single authorized run 2026-12-09 (cap 0.50 USD)"
+cleanup_status: "retained containers and vibe-m2 networks reclaimed; fixture directory removed after hashing"
+owner_authorization_ref: "owner message 2026-12-09: FreeHand wiring authorized, glm-5.3, cap <= 50 USD"
+limitations:
+  - "glm-5.3 is not in the real allowlist (list prices not documented): this run used deepseek-v4.1-flash"
+  - "single repetition; A-B interaction comparison still needs glm prices or an owner decision"

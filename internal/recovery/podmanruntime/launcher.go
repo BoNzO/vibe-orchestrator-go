@@ -333,7 +333,13 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	if l.m2 != nil {
 		harnessKind = l.m2.workerHarness()
 	}
-	tail, err := WorkerTail(harnessKind, cfg, m2Relay, "VIBE_RELAY_TOKEN")
+	// The worker reaches the relay by its DNS name on the internal network;
+	// the returned relayID is a container identity, never a hostname.
+	relayHost := ""
+	if l.m2 != nil {
+		_, relayHost = m2Names(i.ID)
+	}
+	tail, err := WorkerTail(harnessKind, cfg, relayHost, "VIBE_RELAY_TOKEN")
 	if err != nil {
 		return out, err
 	}
@@ -459,7 +465,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	}
 	recovery.Transition(ctx, "after.termination")
 	result, err := ParseWorkerStream(harnessKind, stdout.buf.Bytes(), max)
-	if err != nil || result.MalformedLines != 0 || result.SessionID == "" || !oneSession(stdout.buf.Bytes(), result.SessionID) {
+	if err != nil || result.MalformedLines != 0 || result.SessionID == "" || !oneWorkerSession(harnessKind, stdout.buf.Bytes(), result.SessionID) {
 		return out, errors.New("offline launcher: invalid event stream")
 	}
 	digest := sha256.Sum256(stdout.buf.Bytes())
@@ -627,7 +633,7 @@ func (l *OfflineLauncher) verifySandboxMode(ctx context.Context, cid, stage, can
 	// tmpfs, project config is disabled, and no alternate config source is
 	// injected. A missing or replaced value refuses execution.
 	if l.m2 != nil {
-		if err := attestWorkerEnv(c.Config.Env); err != nil {
+		if err := attestWorkerEnv(c.Config.Env, l.m2.workerHarness()); err != nil {
 			return err
 		}
 	}
@@ -639,7 +645,11 @@ func (l *OfflineLauncher) verifySandboxMode(ctx context.Context, cid, stage, can
 	if c.Config == nil || slices.Equal(c.Config.Entrypoint, m2RelayPolicy.Entrypoint) {
 		return errors.New("offline launcher: sandbox entrypoint mismatch")
 	}
-	if len(c.Config.Cmd) == 0 || c.Config.Cmd[0] != workerPolicy.CmdPrefix {
+	wantCmd := workerPolicy.CmdPrefix
+	if l.m2 != nil && l.m2.workerHarness() == HarnessFreeHand {
+		wantCmd = freeHandCmdPrefix
+	}
+	if len(c.Config.Cmd) == 0 || c.Config.Cmd[0] != wantCmd {
 		return errors.New("offline launcher: sandbox command mismatch")
 	}
 	// Exactly one bind: stage->/workspace (rw). Extra mounts, including a
@@ -672,14 +682,21 @@ func (l *OfflineLauncher) verifySandboxMode(ctx context.Context, cid, stage, can
 
 // workerEnvRequired is the environment that keeps OpenCode away from host and
 // project configuration sources in the M2 worker.
-var workerEnvRequired = []string{
+var workerEnvCommon = []string{
 	"HOME=/tmp",
 	"XDG_CONFIG_HOME=/tmp/config",
 	"XDG_DATA_HOME=/tmp/data",
 	"XDG_CACHE_HOME=/tmp/cache",
+}
+
+var workerEnvOpenCode = []string{
 	"OPENCODE_DISABLE_MODELS_FETCH=true",
 	"OPENCODE_DISABLE_PROJECT_CONFIG=true",
 }
+
+// freeHandCmdPrefix is the first container argument of the FreeHand worker
+// (the image entrypoint is freehand); OpenCode's is workerPolicy.CmdPrefix.
+const freeHandCmdPrefix = "-p"
 
 // workerEnvForbidden are alternate configuration entry points that must never
 // be present in an admitted worker.
@@ -691,7 +708,7 @@ var workerEnvForbidden = []string{
 
 // attestWorkerEnv proves the worker environment pins the empty HOME/XDG and
 // disables project configuration, and that no alternate config source exists.
-func attestWorkerEnv(env []string) error {
+func attestWorkerEnv(env []string, kind WorkerHarness) error {
 	present := make(map[string]bool, len(env))
 	for _, entry := range env {
 		present[entry] = true
@@ -701,8 +718,22 @@ func attestWorkerEnv(env []string) error {
 			}
 		}
 	}
-	for _, required := range workerEnvRequired {
-		if !present[required] {
+	required := workerEnvCommon
+	if kind == HarnessFreeHand {
+		hasToken := false
+		for entry := range present {
+			if strings.HasPrefix(entry, "VIBE_RELAY_TOKEN=") {
+				hasToken = true
+			}
+		}
+		if !hasToken {
+			return errors.New("offline launcher: worker environment mismatch")
+		}
+	} else {
+		required = append(append([]string{}, workerEnvCommon...), workerEnvOpenCode...)
+	}
+	for _, want := range required {
+		if !present[want] {
 			return errors.New("offline launcher: worker environment mismatch")
 		}
 	}
@@ -747,4 +778,31 @@ func (l *OfflineLauncher) rejectReadOnlyOwnedStage(ctx context.Context, stage, i
 		return nil
 	}
 	return fmt.Errorf("offline launcher: intent already used by a read-only profile (role=%s stage=%s intent=%s want_intent=%s)", role, want, records[0].Config.Labels["io.vibe.intent"], intentID)
+}
+
+// oneWorkerSession enforces one engine session per attempt for both stream
+// shapes: OpenCode repeats sessionID on every line, FreeHand emits a single
+// typed session object whose id is the identity.
+func oneWorkerSession(kind WorkerHarness, raw []byte, session string) bool {
+	if kind != HarnessFreeHand {
+		return oneSession(raw, session)
+	}
+	count := 0
+	seen := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var ev struct {
+			Type string `json:"type"`
+			ID   string `json:"id"`
+		}
+		if json.Unmarshal([]byte(line), &ev) != nil || ev.Type != "session" || ev.ID == "" {
+			continue
+		}
+		count++
+		seen[ev.ID] = true
+	}
+	return count == 1 && seen[session]
 }

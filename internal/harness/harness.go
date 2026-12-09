@@ -188,7 +188,11 @@ func ingest(source Source, raw map[string]any, out *Stream) {
 		case "model_call":
 			out.Events = append(out.Events, Event{Kind: KindModelCall})
 		case "text", "reasoning":
-			out.Events = append(out.Events, Event{Kind: KindText, Text: str("text")})
+			text := str("text")
+			if text == "" {
+				text = str("delta")
+			}
+			out.Events = append(out.Events, Event{Kind: KindText, Text: text})
 		case "tool_start":
 			tool := str("tool")
 			out.OpenToolCalls[tool] = true
