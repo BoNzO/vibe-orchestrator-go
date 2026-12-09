@@ -52,3 +52,16 @@ Card: `docs/en/evidence/FREEHAND-PREFLIGHT-L.yaml`. The pilot stays **BLOCKED**
 pending an owner decision: wire the adapter behind a flag (new mission, new
 invariant), provide a provider endpoint that does not require the header, or
 accept arm A only.
+
+## Wiring status (2026-12-09)
+
+The opt-in wiring is implemented: `--worker-harness freehand` selects the
+pinned FreeHand image, the worker tail speaks only to the governed relay, the
+token travels by env name, streams are normalised per engine, and a wrong
+engine/image pair is refused before any container work (I111,
+`docs/en/FREEHAND-WORKER-IMAGE.md`). OpenCode remains the default and its argv
+is byte-identical.
+
+Blocking the D arm on `glm-5.3`: the real allowlist needs documented list
+prices to compute a conservative worst-case bound. Until the owner supplies
+them, D can run only with `deepseek-v4.1-flash` inside the 0.50 USD cap.

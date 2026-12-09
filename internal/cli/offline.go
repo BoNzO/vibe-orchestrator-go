@@ -58,7 +58,7 @@ func (c *command) cmdOffline(args []string) (code int) {
 	fs.BoolVar(&authorityStdio, "authority-stdio", false, "run the guest controller over exclusive stdin/stdout authority transport")
 	fs.StringVar(&authorityConfig, "authority-config", "", "private guest configuration with logical journal_ref")
 	var dbPath, control, stages, records, proofs, connection, podman, imageID string
-	var mockProviderURL, relayBinary, relayHash string
+	var mockProviderURL, relayBinary, relayHash, workerHarness string
 	var realProvider bool
 	var providerKeyFile, providerUpstream, realAck string
 	var realMaxRequests int
@@ -88,6 +88,7 @@ func (c *command) cmdOffline(args []string) (code int) {
 	fs.Float64Var(&realMaxCost, "m2-max-cost-usd", 0, "local monetary stop for the production profile in USD (default 0.50, hard cap 1.00)")
 	fs.StringVar(&relayBinary, "m2-relay-binary", "", "trusted prebuilt Linux ARM64 relay binary")
 	fs.StringVar(&relayHash, "m2-relay-sha256", "", "immutable SHA-256 of trusted relay binary")
+	fs.StringVar(&workerHarness, "worker-harness", "", "worker engine: opencode (default) or freehand (opt-in PoC)")
 	fs.StringVar(&runID, "run", "", "existing run ID")
 	fs.StringVar(&intentID, "intent", "", "new or settled intent ID")
 	fs.StringVar(&attemptID, "attempt", "", "existing running attempt ID")
@@ -118,6 +119,13 @@ func (c *command) cmdOffline(args []string) (code int) {
 			return c.fail("offline: %v", rootErr)
 		}
 		return c.runOfflineContain(dbPath, root)
+	}
+	harnessKind, hErr := podmanruntime.WorkerHarnessFrom(workerHarness)
+	if hErr != nil {
+		return c.fail("offline: %v", hErr)
+	}
+	if harnessKind == podmanruntime.HarnessFreeHand && !realProvider && mockProviderURL == "" {
+		return c.fail("offline: freehand requires an admitted provider profile")
 	}
 	if dbPath == "" || control == "" || stages == "" || records == "" || proofs == "" || connection == "" || podman == "" || imageID == "" {
 		return c.fail("offline: missing explicit trusted input")
@@ -403,13 +411,13 @@ func (c *command) cmdOffline(args []string) (code int) {
 			if cost == 0 {
 				cost = 0.50
 			}
-			realLauncher, buildErr := podmanruntime.NewRealProviderLauncher(runtime, journal, stages, imageID, baselineLimits, db, g, port, relayBinary, relayHash, requests, cost)
+			realLauncher, buildErr := podmanruntime.NewRealProviderLauncherFor(runtime, journal, stages, imageID, baselineLimits, db, g, port, relayBinary, relayHash, requests, cost, harnessKind)
 			if buildErr != nil {
 				return c.fail("offline: M2 launcher: %v", buildErr)
 			}
 			launcher = realLauncher
 		} else {
-			mockLauncher, buildErr := podmanruntime.NewMockOpenCodeLauncher(runtime, journal, stages, imageID, baselineLimits, db, g, port, relayBinary, relayHash)
+			mockLauncher, buildErr := podmanruntime.NewMockHarnessLauncher(runtime, journal, stages, imageID, baselineLimits, db, g, port, relayBinary, relayHash, harnessKind)
 			if buildErr != nil {
 				return c.fail("offline: M2 launcher: %v", buildErr)
 			}

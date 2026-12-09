@@ -106,8 +106,24 @@ func localGatewayState(ctx context.Context, db *storage.DB, intentID string) (M2
 // absolute relay path/hash and a usable gateway port. Unlike the local
 // constructors it cannot prove BoundToJournal because the gateway and journal
 // live on the trusted host; the caller supplies authenticated adapters.
+func validateM2HarnessImage(kind WorkerHarness, image string) error {
+	switch kind {
+	case HarnessOpenCode:
+		if image != OpenCodeM2ImageID {
+			return errors.New("M2 launcher: OpenCode requires the pinned OpenCode image")
+		}
+	case HarnessFreeHand:
+		if image != FreeHandWorkerImageID {
+			return errors.New("M2 launcher: FreeHand requires the pinned FreeHand image")
+		}
+	default:
+		return errors.New("M2 launcher: unknown worker harness")
+	}
+	return nil
+}
+
 func validateM2RemoteConstructor(image, relayHash string, gatewayPort int, gw M2Gateway, journal M2Journal) error {
-	if image != OpenCodeM2ImageID || gw == nil || journal == nil || gatewayPort < 1 || gatewayPort > 65535 || !imageID.MatchString("sha256:"+relayHash) {
+	if gw == nil || journal == nil || gatewayPort < 1 || gatewayPort > 65535 || !imageID.MatchString("sha256:"+relayHash) {
 		return errors.New("M2 launcher: untrusted remote image, gateway or relay policy")
 	}
 	return nil
@@ -117,6 +133,16 @@ func validateM2RemoteConstructor(image, relayHash string, gatewayPort int, gw M2
 // are typed remote adapters; no SQLite handle or provider credential crosses
 // the authority session. The relay binary is the guest-visible pinned path.
 func NewRemoteM2Launcher(r *Runtime, effects EffectLedger, root, image string, baselineLimits workspace.BaselineLimits, journal M2Journal, gw M2Gateway, gatewayPort int, relayBinary, relayHash string, mode M2Mode, maxRequests int, maxCostUSD float64) (*OfflineLauncher, error) {
+	return NewRemoteM2LauncherFor(r, effects, root, image, baselineLimits, journal, gw, gatewayPort, relayBinary, relayHash, mode, maxRequests, maxCostUSD, HarnessOpenCode)
+}
+
+// NewRemoteM2LauncherFor is the harness-aware remote constructor. The image
+// must match the engine: the OpenCode digest for OpenCode, the pinned FreeHand
+// digest for FreeHand. Nothing else selects an engine.
+func NewRemoteM2LauncherFor(r *Runtime, effects EffectLedger, root, image string, baselineLimits workspace.BaselineLimits, journal M2Journal, gw M2Gateway, gatewayPort int, relayBinary, relayHash string, mode M2Mode, maxRequests int, maxCostUSD float64, kind WorkerHarness) (*OfflineLauncher, error) {
+	if err := validateM2HarnessImage(kind, image); err != nil {
+		return nil, err
+	}
 	if err := validateM2RemoteConstructor(image, relayHash, gatewayPort, gw, journal); err != nil {
 		return nil, err
 	}
@@ -135,6 +161,7 @@ func NewRemoteM2Launcher(r *Runtime, effects EffectLedger, root, image string, b
 		mode: mode, gateway: gw, port: gatewayPort,
 		relayBinary: relayBinary, relayHash: relayHash,
 		maxRequests: maxRequests, maxCostUSD: maxCostUSD,
+		harness: kind,
 	}
 	if mode == M2ModeMock && l.m2.maxRequests == 0 {
 		l.m2.maxRequests = 5

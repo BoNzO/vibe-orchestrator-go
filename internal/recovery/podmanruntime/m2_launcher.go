@@ -67,6 +67,15 @@ type m2Profile struct {
 	relayHash   string
 	maxRequests int
 	maxCostUSD  float64
+	harness     WorkerHarness
+}
+
+// workerHarness defaults to OpenCode: an empty profile never switches engine.
+func (m *m2Profile) workerHarness() WorkerHarness {
+	if m == nil || m.harness == "" {
+		return HarnessOpenCode
+	}
+	return m.harness
 }
 
 // m2RealModel is one allowlisted production model. Prices are the documented
@@ -137,6 +146,14 @@ func m2RealLimits(spec m2RealModel, timeout time.Duration, maxRequests int, maxC
 // NewMockOpenCodeLauncher reuses the M1 launcher, journal and candidate path.
 // The gateway must reserve usage in the very same journal as the attempt.
 func NewMockOpenCodeLauncher(r *Runtime, effects EffectLedger, root, image string, baselineLimits workspace.BaselineLimits, db *storage.DB, g *gateway.Gateway, gatewayPort int, relayBinary, relayHash string) (*OfflineLauncher, error) {
+	return NewMockHarnessLauncher(r, effects, root, image, baselineLimits, db, g, gatewayPort, relayBinary, relayHash, HarnessOpenCode)
+}
+
+// NewMockHarnessLauncher is the harness-aware mock constructor.
+func NewMockHarnessLauncher(r *Runtime, effects EffectLedger, root, image string, baselineLimits workspace.BaselineLimits, db *storage.DB, g *gateway.Gateway, gatewayPort int, relayBinary, relayHash string, kind WorkerHarness) (*OfflineLauncher, error) {
+	if err := validateM2HarnessImage(kind, image); err != nil {
+		return nil, err
+	}
 	if image != OpenCodeM2ImageID || !g.BoundToJournal(db) || gatewayPort < 1 || gatewayPort > 65535 || !imageID.MatchString("sha256:"+relayHash) {
 		return nil, errors.New("M2 launcher: untrusted image, gateway or relay policy")
 	}
@@ -150,7 +167,7 @@ func NewMockOpenCodeLauncher(r *Runtime, effects EffectLedger, root, image strin
 	// The M2 resume reconciler reads durable effects, gateway grants and
 	// quarantine incidents from the same journal the launcher writes to.
 	l.journal = newLocalM2Journal(db)
-	l.m2 = &m2Profile{mode: m2ModeMock, gateway: g, port: gatewayPort, relayBinary: relayBinary, relayHash: relayHash, maxRequests: 5}
+	l.m2 = &m2Profile{mode: m2ModeMock, gateway: g, port: gatewayPort, relayBinary: relayBinary, relayHash: relayHash, maxRequests: 5, harness: kind}
 	return l, nil
 }
 
@@ -159,6 +176,14 @@ func NewMockOpenCodeLauncher(r *Runtime, effects EffectLedger, root, image strin
 // the intent token. The mode is pinned so a real launcher cannot accept the
 // synthetic model prefix and a mock launcher cannot accept the real one.
 func NewRealProviderLauncher(r *Runtime, effects EffectLedger, root, image string, baselineLimits workspace.BaselineLimits, db *storage.DB, g *gateway.Gateway, gatewayPort int, relayBinary, relayHash string, maxRequests int, maxCostUSD float64) (*OfflineLauncher, error) {
+	return NewRealProviderLauncherFor(r, effects, root, image, baselineLimits, db, g, gatewayPort, relayBinary, relayHash, maxRequests, maxCostUSD, HarnessOpenCode)
+}
+
+// NewRealProviderLauncherFor is the harness-aware production constructor.
+func NewRealProviderLauncherFor(r *Runtime, effects EffectLedger, root, image string, baselineLimits workspace.BaselineLimits, db *storage.DB, g *gateway.Gateway, gatewayPort int, relayBinary, relayHash string, maxRequests int, maxCostUSD float64, kind WorkerHarness) (*OfflineLauncher, error) {
+	if err := validateM2HarnessImage(kind, image); err != nil {
+		return nil, err
+	}
 	if image != OpenCodeM2ImageID || !g.BoundToJournal(db) || gatewayPort < 1 || gatewayPort > 65535 || !imageID.MatchString("sha256:"+relayHash) {
 		return nil, errors.New("M2 launcher: untrusted image, gateway or relay policy")
 	}
@@ -173,7 +198,7 @@ func NewRealProviderLauncher(r *Runtime, effects EffectLedger, root, image strin
 		return nil, err
 	}
 	l.journal = newLocalM2Journal(db)
-	l.m2 = &m2Profile{mode: m2ModeReal, gateway: g, port: gatewayPort, relayBinary: relayBinary, relayHash: relayHash, maxRequests: maxRequests, maxCostUSD: maxCostUSD}
+	l.m2 = &m2Profile{mode: m2ModeReal, gateway: g, port: gatewayPort, relayBinary: relayBinary, relayHash: relayHash, maxRequests: maxRequests, maxCostUSD: maxCostUSD, harness: kind}
 	return l, nil
 }
 
@@ -454,7 +479,7 @@ func (l *OfflineLauncher) prepareM2For(ctx context.Context, i recovery.Intent, c
 		return "", "", "", err
 	}
 	recovery.Transition(ctx, "after.m2.relay.start")
-	envFile, err = m2ConfigFor(i.ID, cfg.Model, relayName, token, editPermission)
+	envFile, err = WorkerEnvFile(l.m2.workerHarness(), i.ID, cfg.Model, relayName, token, editPermission)
 	return network, relayID, envFile, err
 }
 

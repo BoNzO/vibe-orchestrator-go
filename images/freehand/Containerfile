@@ -1,0 +1,9 @@
+# FreeHand worker image (PoC, pinned by digest after build).
+# The container has no network of its own in a run: it reaches only the
+# governed Vibe relay. HOME points at a writable tmpfs.
+FROM python:3.12-slim
+RUN pip install --no-cache-dir freehand-ai==0.1.5 \
+ && useradd --create-home --uid 1000 agent
+USER 1000
+WORKDIR /workspace
+ENTRYPOINT ["freehand"]

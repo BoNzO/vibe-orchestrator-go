@@ -329,14 +329,27 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	// the same policy from inspect. Keep them linked when changing either.
 	// The worker never overrides the image entrypoint (no --entrypoint flag):
 	// the command after the image becomes Config.Cmd, attested by CmdPrefix.
-	args, err := l.translateVolumes([]string{"create", "--name=vibe-" + filepath.Base(stage), "--pull=never", "--restart=" + workerPolicy.Restart, "--network=" + workerPolicy.NetNone, "--cap-drop=" + strings.Join(workerPolicy.CapDrop, ","), "--security-opt=" + workerPolicy.NoNewPriv, "--read-only", "--image-volume=ignore", "--http-proxy=false", "--no-healthcheck", "--systemd=false", "--pid=" + workerPolicy.PidMode, "--ipc=" + workerPolicy.IpcMode, "--uts=" + workerPolicy.UtsMode, "--log-driver=k8s-file", "--log-opt=max-size=10mb", "--memory=512m", "--memory-swap=512m", "--cpus=1", "--pids-limit=128", "--timeout=" + strconv.FormatInt(int64((cfg.Timeout+time.Second-1)/time.Second), 10), "--tmpfs=/tmp:rw,nosuid,nodev,size=128m", "--workdir=/workspace", "--env=HOME=/tmp", "--env=XDG_CONFIG_HOME=/tmp/config", "--env=XDG_DATA_HOME=/tmp/data", "--env=XDG_CACHE_HOME=/tmp/cache", "--env=OPENCODE_DISABLE_MODELS_FETCH=true", "--label=io.vibe.managed=1", "--label=io.vibe.intent=" + i.ID, "--label=io.vibe.run=" + i.RunID, "--label=io.vibe.workspace=" + i.Workspace, "--label=io.vibe.stage=" + stage, "--volume=" + stage + ":/workspace:rw", l.image, "--pure", "run", "--format", "json", "--agent", cfg.Agent, "--model", cfg.Model, "--dir", "/workspace", "--", cfg.Message})
+	harnessKind := HarnessOpenCode
+	if l.m2 != nil {
+		harnessKind = l.m2.workerHarness()
+	}
+	tail, err := WorkerTail(harnessKind, cfg, m2Relay, "VIBE_RELAY_TOKEN")
+	if err != nil {
+		return out, err
+	}
+	head := []string{"create", "--name=vibe-" + filepath.Base(stage), "--pull=never", "--restart=" + workerPolicy.Restart, "--network=" + workerPolicy.NetNone, "--cap-drop=" + strings.Join(workerPolicy.CapDrop, ","), "--security-opt=" + workerPolicy.NoNewPriv, "--read-only", "--image-volume=ignore", "--http-proxy=false", "--no-healthcheck", "--systemd=false", "--pid=" + workerPolicy.PidMode, "--ipc=" + workerPolicy.IpcMode, "--uts=" + workerPolicy.UtsMode, "--log-driver=k8s-file", "--log-opt=max-size=10mb", "--memory=512m", "--memory-swap=512m", "--cpus=1", "--pids-limit=128", "--timeout=" + strconv.FormatInt(int64((cfg.Timeout+time.Second-1)/time.Second), 10), "--tmpfs=/tmp:rw,nosuid,nodev,size=128m", "--workdir=/workspace", "--env=HOME=/tmp", "--env=XDG_CONFIG_HOME=/tmp/config", "--env=XDG_DATA_HOME=/tmp/data", "--env=XDG_CACHE_HOME=/tmp/cache", "--env=OPENCODE_DISABLE_MODELS_FETCH=true", "--label=io.vibe.managed=1", "--label=io.vibe.intent=" + i.ID, "--label=io.vibe.run=" + i.RunID, "--label=io.vibe.workspace=" + i.Workspace, "--label=io.vibe.stage=" + stage, "--volume=" + stage + ":/workspace:rw", l.image}
+	args, err := l.translateVolumes(append(head, tail...))
 	if err != nil {
 		return out, err
 	}
 	if l.m2 != nil {
 		args[slices.Index(args, "--network="+workerPolicy.NetNone)] = "--network=" + m2Network
 		at := slices.Index(args, l.image)
-		args = slices.Insert(args, at, "--env=OPENCODE_DISABLE_PROJECT_CONFIG=true", "--env-file=/dev/fd/3")
+		insert := []string{"--env-file=/dev/fd/3"}
+		if harnessKind == HarnessOpenCode {
+			insert = append([]string{"--env=OPENCODE_DISABLE_PROJECT_CONFIG=true"}, insert...)
+		}
+		args = slices.Insert(args, at, insert...)
 	}
 	if err := l.effects.ExpectEffect(ctx, i.ID, "runtime", "create:"+name, l.image); err != nil {
 		return out, err
@@ -445,7 +458,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 		return out, errors.New("offline launcher: exit not confirmed successful")
 	}
 	recovery.Transition(ctx, "after.termination")
-	result, err := opencode.ParseStream(bytes.NewReader(stdout.buf.Bytes()), max)
+	result, err := ParseWorkerStream(harnessKind, stdout.buf.Bytes(), max)
 	if err != nil || result.MalformedLines != 0 || result.SessionID == "" || !oneSession(stdout.buf.Bytes(), result.SessionID) {
 		return out, errors.New("offline launcher: invalid event stream")
 	}
