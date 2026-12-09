@@ -71,3 +71,10 @@ restart during a shadow run leaves no orphan (I97).
 1. Approve the hermetic loop + deterministic cluster report.
 2. Keep shadow mode DEFERRED with the five constraints above frozen.
 3. Keep the Evaluation Center DEFERRED (CLI first).
+
+## Implementation status
+
+- Deterministic cluster report: `vibe failures --run ID [--json]` over
+  `execution.failure_class` events (I106).
+- Hillclimb loop: runs hermetically against the `evals/` corpus; no live spend.
+- Shadow mode and Evaluation Center: still deferred, constraints unchanged.

@@ -119,7 +119,9 @@ execution:
   max_attempts_per_task: 3
   max_replans: 3
   max_wall_time: 4h           # budget starts at run creation
-  require_plan_approval: true # a human approves every plan
+  require_plan_approval: true
+  require_acceptance_criteria: false # strict readiness (opt-in)
+  prompt_variant: standard           # standard | concise # a human approves every plan
   auto_commit: false          # auto commit/push/deploy are forbidden in v1
   auto_push: false
   auto_deploy: false
@@ -306,8 +308,12 @@ vibe report --run r1 [--format md|json] [--out PATH]
                                   # requirement traceability and evidence
 ```
 
-All four accept `--json` (for `report`, `--json` implies JSON
-format). `status`/`tasks`/`logs`/`report` also accept `--config PATH`
+`failures` reads only the recorded audit trail: it groups classifications by
+class and code (sorted), surfaces corrupt payloads as `unknown/undecodable`,
+and never calls a model (`--json` gives the same object as the web API would).
+
+All five accept `--json` (for `report`, `--json` implies JSON
+format). `status`/`tasks`/`logs`/`failures`/`report` also accept `--config PATH`
 to point at another `vibe.yaml`, like every command.
 
 ## 9. Dashboard (`vibe serve`)

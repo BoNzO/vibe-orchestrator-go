@@ -72,3 +72,10 @@ The coverage floor and all current steps stay untouched. Model upgrades are
 - critical failure + high average ⇒ sign-off blocked;
 - heldout regression with dev improvement ⇒ sign-off blocked;
 - zero live calls: the eval step runs with the network unavailable.
+
+## Implementation status
+
+- Corpus: `evals/` with `manifest.json`, `baseline.json`, `dev/`, `heldout/`;
+  loader and grader in `internal/evaluation` (I105).
+- Gate: dedicated `eval corpus` step in `scripts/check`.
+- Live/paid evaluation remains deferred and unauthorized by design.

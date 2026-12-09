@@ -271,3 +271,22 @@ evidence*, *sustain: owner, regression evals, SOP in step*.
 **Incremental proposal**: 1–7, 9, 11, 13 ship as hermetic, additive changes in
 M5/6; 8, 10, 14 stay DEFERRED; 4 and 12 are documented, not rebuilt. No
 mandatory ARD, no new service, no M5 change, no paid run.
+
+## Implementation status (2026-12-09, after owner approval of the GO set)
+
+| # | Area | Status |
+|---|---|---|
+| 1 | PRD readiness gate | **Implemented** — `vibe prd check --strict`, `execution.require_acceptance_criteria`, planner-enforced (I103) |
+| 2 | ARD enrichment | **Template published**, optional only (`docs/en/ARD-TEMPLATE.md`, `docs/it/ARD-TEMPLATE.md`) |
+| 3 | Deterministic vs agentic | **Documented** in the ARD template (decision rule, no code) |
+| 4 | Acceptance criteria first | **Implemented** — frozen criteria digest in the delivery manifest (I104); approval gate pre-existing |
+| 5 | Versioned golden dataset | **Implemented** — `evals/` corpus, checksummed manifest, `internal/evaluation` (I105) |
+| 6 | Dev + held-out sets | **Implemented** — `dev/` and `heldout/` splits, tamper refusal (I105) |
+| 7 | Error-criticality scoring | **Implemented** — weights with critical blocking (I105) |
+| 8 | Hillclimbing (live) | **Deferred** — hermetic loop only; live spend needs a separate budget authorization |
+| 9 | Failure clustering | **Implemented** — `vibe failures --run ID` (I106) |
+| 10 | Shadow mode | **Deferred** — five constraints frozen |
+| 11 | Config versioning | **Implemented** — config fingerprint on every run and in the manifest (I104) |
+| 12 | Evidence-based sign-off | **Pre-existing**, now citing config + criteria digests |
+| 13 | Regression evaluation | **Implemented** — hermetic eval step in `scripts/check` |
+| 14 | Evaluation Center | **Deferred** — CLI report is the interface for now |

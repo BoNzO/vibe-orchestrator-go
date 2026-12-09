@@ -47,6 +47,13 @@ dev/heldout, criticality scoring, clustering, config versioning, regression
 eval. DEFER: hillclimbing-live, shadow, evaluation center. NO-GO: anything that
 adds a parallel scheduler, forces an ARD format, or alters M5 or the gate.
 
+## Implementation status (2026-12-09)
+
+Implemented after owner approval: readiness gate (I103), config fingerprint +
+criteria digest (I104), hermetic eval corpus with dev/heldout (I105), failure
+cluster report (I106), opt-in concise prompt variant (I107), ARD template.
+Still deferred: live hillclimbing, shadow mode, Evaluation Center.
+
 ## Decisions requested
 
 1. Approve the hermetic, additive set (areas 1–7, 9, 11, 13) for M5/6.

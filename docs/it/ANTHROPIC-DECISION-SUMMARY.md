@@ -52,6 +52,14 @@ dev/heldout, scoring per criticità, clustering, versioning config, regression.
 DEFER: hillclimbing live, shadow, evaluation center. NO-GO: tutto ciò che
 aggiunge scheduler paralleli, impone il formato ARD o altera M5 e il gate.
 
+## Stato di implementazione (2026-12-09)
+
+Implementati dopo approvazione owner: readiness gate (I103), fingerprint di
+configurazione + digest dei criteri (I104), corpus ermetico con dev/heldout
+(I105), report di clustering (I106), variante prompt "concise" opt-in (I107),
+template ARD. Ancora differiti: hillclimbing live, shadow mode, Evaluation
+Center.
+
 ## Decisioni richieste
 
 1. Approvare l'insieme additivo ed ermetico (aree 1–7, 9, 11, 13) per M5/6.

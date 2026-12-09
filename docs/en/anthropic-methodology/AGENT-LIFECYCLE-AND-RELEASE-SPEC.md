@@ -73,3 +73,10 @@ is still a red gate.
 2. Approve documenting sign-off mapping instead of building a second system.
 3. Keep the Evaluation Center DEFERRED (read-only projection only, if ever).
 4. Confirm the gate stays single and the floor untouched.
+
+## Implementation status
+
+- Config fingerprint: recorded as `run.config` on every run and cited in the
+  delivery manifest alongside `criteria_digest` (I104).
+- Sign-off mapping: unchanged, now with both digests as evidence.
+- Evaluation Center: deferred; the CLI cluster report is the interface.

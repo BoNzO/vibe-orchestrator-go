@@ -85,3 +85,12 @@ task; the manifest carries the frozen checksum; a mismatch fails acceptance.
 - No new PRD format, no ARD requirement, no second state machine, no scheduler.
 - No agent-writable criteria or graders (H04 preserved).
 - No paid experiment: evaluation is hermetic (see the evaluation spec).
+
+## Implementation status
+
+- R1/R2 readiness: `internal/contracts/readiness.go`, enforced by
+  `PlanRun`/`ReplanRun`, exposed by `vibe prd check [--strict]` (I103).
+- Criteria checksum: `criteria_digest` in the delivery manifest (I104).
+- ARD sections: optional template in `docs/en/ARD-TEMPLATE.md`.
+- Prompt policy: `execution.prompt_variant: standard|concise` (I107) is the
+  first de-prescription experiment, guardrails preserved in every variant.
