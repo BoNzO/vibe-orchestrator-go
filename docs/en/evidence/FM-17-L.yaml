@@ -1,0 +1,19 @@
+case_id: FM-17-L
+status: PASS
+baseline_commit: 640ffe5
+build_digest: "gateway/relay from the same tree; loopback fault server"
+fixture_id: m35-fault-cap
+run_id: fault-run
+domain_identity: podman-machine-default (rootless, pinned OpenCode image)
+injection_boundary: "per-run cap set below the model worst-case bound (0.01 USD)"
+expected_outcome: "no invocation, admission refuses"
+observed_outcome: "logged 'M2 launcher: production budget below worst case', exit=1 in 3.9s, no provider call, no VM work"
+trusted_oracle: "gateway ledger + intent settlement events; server-side attempt count"
+artifact_hashes:
+  - "code internal/cli/m35_fault_live_test.go"
+recovery_repetition: "single scripted injection 2026-12-09"
+cleanup_status: "containers and networks reclaimed; fixture removed"
+owner_authorization_ref: "owner message 2026-12-09: unit B approved, zero provider cost"
+limitations:
+  - "single injection; attempts bounded by the gateway request cap (4)"
+  - "mid-run exhaustion is pinned hermetically; this row proves the admission-side refusal only"

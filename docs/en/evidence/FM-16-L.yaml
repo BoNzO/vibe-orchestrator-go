@@ -1,0 +1,19 @@
+case_id: FM-16-L
+status: PASS
+baseline_commit: 640ffe5
+build_digest: "gateway/relay from the same tree; loopback fault server"
+fixture_id: m35-fault-401
+run_id: fault-run
+domain_identity: podman-machine-default (rootless, pinned OpenCode image)
+injection_boundary: "loopback upstream returns 401 on every inference POST"
+expected_outcome: "stop, no loop, no replan"
+observed_outcome: "attempts=1, exit=1 at launch, settled=0, completed=0, no replan event"
+trusted_oracle: "gateway ledger + intent settlement events; server-side attempt count"
+artifact_hashes:
+  - "code internal/cli/m35_fault_live_test.go"
+recovery_repetition: "single scripted injection 2026-12-09"
+cleanup_status: "containers and networks reclaimed; fixture removed"
+owner_authorization_ref: "owner message 2026-12-09: unit B approved, zero provider cost"
+limitations:
+  - "single injection; attempts bounded by the gateway request cap (4)"
+  - "none beyond the single injection"

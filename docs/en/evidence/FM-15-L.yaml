@@ -1,0 +1,19 @@
+case_id: FM-15-L
+status: PASS
+baseline_commit: 640ffe5
+build_digest: "gateway/relay from the same tree; loopback fault server"
+fixture_id: m35-fault-drop
+run_id: fault-run
+domain_identity: podman-machine-default (rootless, pinned OpenCode image)
+injection_boundary: "loopback upstream reads the request then closes the connection without a response"
+expected_outcome: "no blind retry, unknown cost explicit, stop"
+observed_outcome: "attempts=1, exit=1 at launch, settled=0, completed=0, no observed usage (cost unknown), gateway refused to continue"
+trusted_oracle: "gateway ledger + intent settlement events; server-side attempt count"
+artifact_hashes:
+  - "code internal/cli/m35_fault_live_test.go"
+recovery_repetition: "single scripted injection 2026-12-09"
+cleanup_status: "containers and networks reclaimed; fixture removed"
+owner_authorization_ref: "owner message 2026-12-09: unit B approved, zero provider cost"
+limitations:
+  - "single injection; attempts bounded by the gateway request cap (4)"
+  - "the worker aborts on the transport error; no explicit 'uncertain' card field beyond the ledger gap"
