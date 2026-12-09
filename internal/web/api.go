@@ -264,6 +264,7 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		Timeout:        orchestrator.DefaultPlannerTimeout,
 		MaxOutputBytes: s.cfg.OpenCode.MaxOutputBytes, MaxAttempts: s.cfg.Execution.MaxAttemptsPerTask, Env: s.env,
 		RequireApproval: s.cfg.Execution.RequirePlanApproval, CorrelationID: s.corrID(),
+		RequireAcceptance: s.cfg.Execution.RequireAcceptanceCriteria,
 	})
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err)
@@ -765,6 +766,7 @@ func (s *Server) executeLoop(ctx context.Context, runID string) error {
 		MaxReplans:     s.cfg.Execution.MaxReplans,
 		MaxWallSeconds: int64(time.Duration(s.cfg.Execution.MaxWallTime) / time.Second),
 		MaxIterations:  orchestrator.DefaultLoopIterations, CorrelationID: s.corrID(),
+		RequireAcceptance: s.cfg.Execution.RequireAcceptanceCriteria,
 	}); err != nil {
 		return s.failRunStart(ctx, runID, logging.Redact(err.Error()))
 	}

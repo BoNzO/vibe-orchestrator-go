@@ -20,6 +20,8 @@ type prdCheckResult struct {
 	PRD          string   `json:"prd"`
 	Requirements []string `json:"requirements"`
 	Stray        []string `json:"stray"`
+	Readiness    []string `json:"readiness"`
+	Blocking     []string `json:"blocking"`
 	OK           bool     `json:"ok"`
 }
 
@@ -48,11 +50,12 @@ func (c *command) cmdPRD(args []string) int {
 func (c *command) cmdPRDCheck(args []string) int {
 	var o globalOpts
 	var prdPath string
-	var suggest bool
+	var suggest, strict bool
 	if _, ok := c.parseFlags("prd check", "", args, func(fs *flag.FlagSet) {
 		c.globals(fs, &o)
 		fs.StringVar(&prdPath, "prd", "", "PRD markdown file (required)")
 		fs.BoolVar(&suggest, "suggest", false, "ask the architect model how to add missing IDs")
+		fs.BoolVar(&strict, "strict", false, "require acceptance criteria on every requirement row")
 	}); !ok {
 		return ExitError
 	}
@@ -76,11 +79,14 @@ func (c *command) cmdPRDCheck(args []string) int {
 	if len(raw) == 0 {
 		return c.fail("read PRD: %s is empty", prdPath)
 	}
+	readiness := contracts.CheckReadiness(string(raw), strict)
 	res := prdCheckResult{
 		PRD:          prdPath,
 		Requirements: contracts.ExtractRequirementIDs(string(raw)),
 		Stray:        contracts.FindStrayRequirementIDs(string(raw)),
-		OK:           true,
+		Readiness:    append([]string{}, readiness.Reasons...),
+		Blocking:     append([]string{}, readiness.Blocking...),
+		OK:           readiness.OK(),
 	}
 	if res.Requirements == nil {
 		res.Requirements = []string{}
@@ -89,12 +95,10 @@ func (c *command) cmdPRDCheck(args []string) int {
 		res.Stray = []string{}
 	}
 	var verdict string
-	if verr := func() error {
-		_, err := contracts.CheckRequirementIDs(string(raw))
-		return err
-	}(); verr != nil {
-		res.OK = false
-		verdict = verr.Error()
+	if _, err := contracts.CheckRequirementIDs(string(raw)); err != nil {
+		verdict = err.Error()
+	} else if !res.OK {
+		verdict = "missing acceptance criteria on at least one requirement row (strict readiness)"
 	}
 	if o.json {
 		if code := c.emitJSON(res); code != ExitOK {
@@ -112,6 +116,9 @@ func (c *command) cmdPRDCheck(args []string) int {
 	fmt.Fprintf(c.err, "vibe: prd: %s: %s\n", prdPath, verdict)
 	if len(res.Requirements) == 0 {
 		fmt.Fprint(c.err, "vibe: prd: add a requirements table (| ID | priority | requirement | acceptance |) with FR-##/NFR-## IDs, or rerun with --suggest for architect advice\n")
+	}
+	if verdict != "" && len(res.Requirements) > 0 {
+		fmt.Fprint(c.err, "vibe: prd: add an acceptance column value for every requirement row, or rerun without --strict\n")
 	}
 	if suggest {
 		return c.suggestPRDIDs(o.config, string(raw))

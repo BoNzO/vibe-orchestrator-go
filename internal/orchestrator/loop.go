@@ -45,8 +45,10 @@ type LoopConfig struct {
 	MaxReplans      int
 	MaxWallSeconds  int64
 	MaxIterations   int
-	CorrelationID   string
-	Log             *logging.Logger
+	// RequireAcceptance enables strict readiness on plan and replan.
+	RequireAcceptance bool
+	CorrelationID     string
+	Log               *logging.Logger
 }
 
 // LoopResult reports where the loop stopped. Completed means the run
@@ -427,7 +429,8 @@ func replanStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner
 		CLIVersion: cfg.CLIVersion, SchemaRef: cfg.SchemaPlan,
 		Timeout: cfg.TimeoutPlan, MaxOutputBytes: cfg.MaxOutputBytes,
 		MaxAttempts: cfg.MaxAttempts, Env: cfg.Env, MaxReplans: cfg.MaxReplans,
-		Reason: "supervisor requested replan", CorrelationID: cfg.CorrelationID,
+		RequireAcceptance: cfg.RequireAcceptance,
+		Reason:            "supervisor requested replan", CorrelationID: cfg.CorrelationID,
 	})
 	if err != nil {
 		return false, err

@@ -74,6 +74,9 @@ type PlanRequest struct {
 	MaxAttempts       int
 	Env               []string
 	RequireApproval   bool
+	// RequireAcceptance enables the strict readiness rule (every
+	// requirement row declares acceptance criteria). Off by default.
+	RequireAcceptance bool
 	CorrelationID     string
 	// Log receives operational lines; nil writes nowhere. Events remain
 	// the audit trail; logs are for operators.
@@ -126,10 +129,11 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 		return out, err
 	}
 	prdHash := contracts.SnapshotHash(req.PRDMarkdown)
-	reqIDs, err := contracts.CheckRequirementIDs(req.PRDMarkdown)
-	if err != nil {
-		return out, fmt.Errorf("orchestrator: %w", err)
+	readiness := contracts.CheckReadiness(req.PRDMarkdown, req.RequireAcceptance)
+	if !readiness.OK() {
+		return out, fmt.Errorf("orchestrator: %w", readinessError(req.PRDMarkdown, readiness))
 	}
+	reqIDs := readiness.IDs
 	log := loggerOrDiscard(req.Log).WithCorrelation(req.CorrelationID)
 	log.Info("plan start", map[string]any{"run": req.RunID, "requirements": len(reqIDs)})
 	if req.DeterministicPlan == nil && (req.Executable == "" || req.Agent == "") {
@@ -732,8 +736,10 @@ type ReplanRequest struct {
 	Env            []string
 	MaxReplans     int
 	Reason         string
-	CorrelationID  string
-	Log            *logging.Logger
+	// RequireAcceptance mirrors PlanRequest: strict readiness is opt-in.
+	RequireAcceptance bool
+	CorrelationID     string
+	Log               *logging.Logger
 }
 
 // RequestReplan versions a new plan for a blocked run: it checks the
@@ -774,10 +780,11 @@ func RequestReplan(ctx context.Context, db *storage.DB, runner AgentRunner, req 
 		return out, fmt.Errorf("orchestrator: max replans must be >= 0")
 	}
 	prdHash := contracts.SnapshotHash(req.PRDMarkdown)
-	reqIDs, err := contracts.CheckRequirementIDs(req.PRDMarkdown)
-	if err != nil {
-		return out, fmt.Errorf("orchestrator: %w", err)
+	readiness := contracts.CheckReadiness(req.PRDMarkdown, req.RequireAcceptance)
+	if !readiness.OK() {
+		return out, fmt.Errorf("orchestrator: %w", readinessError(req.PRDMarkdown, readiness))
 	}
+	reqIDs := readiness.IDs
 	log := loggerOrDiscard(req.Log).WithCorrelation(req.CorrelationID)
 	timeout := req.Timeout
 	if timeout <= 0 {
@@ -839,4 +846,14 @@ func RequestReplan(ctx context.Context, db *storage.DB, runner AgentRunner, req 
 		promptName:    "prompts/plan.md",
 		promptNote:    "This is a replan: the previous plan failed (" + req.Reason + "). Produce a revised plan that fixes the failure.",
 	})
+}
+
+// readinessError turns a readiness verdict into the planner error. The
+// invalid-contract reason keeps the detailed requirement-ID message, so
+// operators keep the fix instructions they had before.
+func readinessError(markdown string, v contracts.Readiness) error {
+	if _, err := contracts.CheckRequirementIDs(markdown); err != nil {
+		return err
+	}
+	return fmt.Errorf("PRD readiness failed: %s", strings.Join(v.Blocking, ", "))
 }

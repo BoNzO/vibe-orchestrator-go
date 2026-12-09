@@ -384,6 +384,7 @@ func (c *command) cmdPlan(args []string) int {
 		Timeout:        time.Duration(cfg.OpenCode.Timeout),
 		MaxOutputBytes: cfg.OpenCode.MaxOutputBytes, MaxAttempts: cfg.Execution.MaxAttemptsPerTask, Env: st.env,
 		RequireApproval: cfg.Execution.RequirePlanApproval, CorrelationID: corr,
+		RequireAcceptance: cfg.Execution.RequireAcceptanceCriteria,
 	})
 	if err != nil {
 		return c.fail("%v", logging.Redact(err.Error()))
@@ -472,6 +473,7 @@ func (c *command) cmdRunLoop(args []string) int {
 		MaxReplans:     cfg.Execution.MaxReplans,
 		MaxWallSeconds: int64(time.Duration(cfg.Execution.MaxWallTime) / time.Second),
 		MaxIterations:  maxIter, CorrelationID: corr,
+		RequireAcceptance: cfg.Execution.RequireAcceptanceCriteria,
 	})
 	if err != nil {
 		return c.fail("%v", logging.Redact(err.Error()))

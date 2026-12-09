@@ -83,7 +83,11 @@ type ExecutionConfig struct {
 	AutoPush            bool     `yaml:"auto_push"`
 	AutoDeploy          bool     `yaml:"auto_deploy"`
 	RequireQualityGate  bool     `yaml:"require_quality_gate"`
-	QualityGateCommand  []string `yaml:"quality_gate_command"`
+	// RequireAcceptanceCriteria opts into the strict readiness rule:
+	// every requirement row must declare acceptance criteria. Off by
+	// default so existing PRDs keep working unchanged.
+	RequireAcceptanceCriteria bool     `yaml:"require_acceptance_criteria"`
+	QualityGateCommand        []string `yaml:"quality_gate_command"`
 }
 
 // WebConfig binds the local dashboard.
