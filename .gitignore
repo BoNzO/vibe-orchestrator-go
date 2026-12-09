@@ -48,3 +48,7 @@ Thumbs.db
 
 # Vibe Development Platform runtime state (design spec)
 .vibe/
+
+# Real-provider live fixtures (created by opt-in tests)
+.vibe-m35-real-*/
+.vibe-m2-real-*/

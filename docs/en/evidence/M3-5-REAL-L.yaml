@@ -1,0 +1,20 @@
+case_id: M3-5-REAL-L
+status: PASS
+baseline_commit: 919a12b
+build_digest: relay+guest built from the same tree; state.db hash below
+fixture_id: .vibe-m35-real-1337333697
+run_id: m35-real
+domain_identity: podman-machine-default (rootless, pinned image sha256:9e2522…b3d8)
+injection_boundary: "real OpenCode CLI through the governed gateway to the real provider; no fault injection"
+expected_outcome: "one bounded real-provider run: allowlisted model only, requests within cap, grants revoked, token accounting observed, candidate produced by the real agent"
+observed_outcome: "requests=3 (cap 4); input=9793 output=216 tokens; allowance=0.0004 USD; cost=0.0000 USD; unrevoked=0; grant=revoked model=deepseek-v4.1-flash path=/openai/v1/chat/completions; stage app.txt='candidate newline'; intent settled and result verified"
+trusted_oracle: "gateway ledger + delivery/verification events in state.db; stage content inspected"
+artifact_hashes:
+  - "state.db 48a557f05ef2ee9c7a3f935cf6ecc43f24b96fd1c16721fb9b623a3c2604dba8"
+  - "stage/app.txt 4cf60eaf32f66ea9a5777eba121d24f9acfeee1e5c2db62d6fdf368946abb4b5"
+recovery_repetition: "single authorized run 2026-12-09 (owner cap 0.50 USD)"
+cleanup_status: "retained containers and vibe-m2 networks reclaimed after the run; fixture directory removed after hashing"
+owner_authorization_ref: "owner message 2026-12-09: key path m35.key, cap 0.50 USD; SMOKE real cap 1 USD"
+limitations:
+  - "baseline real-provider path only: FM-14..17/23/24 fault injections are not exercised by this card"
+  - "the documented plain `vibe plan` smoke is refused by design in the hardened build; this gateway path is the sanctioned real-agent evidence"

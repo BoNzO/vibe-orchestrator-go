@@ -12,7 +12,7 @@ owner decision; nothing here substitutes the owner sign-off.
 | Failure matrix live | FM-08, FM-09, FM-10-L, FM-12-L PASS; FM-22 PASS (host integration); FM-06/07 live in M2 §22 | `docs/en/evidence/` |
 | H.2–H.5 live | **PARTIAL** — executed subsets only, limits in each card | `H-2-L`, `H-3-L`, `H-4-L`, `H-4B-L`, `H-5-L` |
 | Real-agent SMOKE (`docs/en/SMOKE.md`) | **PENDING OWNER** — requires an authenticated real model (paid); not authorized for this session | — |
-| M3.5 real provider (FM-14–17, 23, 24) | **PENDING OWNER INPUTS** (key file, 0 USD budget evidence) | `docs/en/M3-5-REAL-PROVIDER-RUNBOOK.md` |
+| M3.5 real provider | **BASELINE PASS** (real CLI, real provider, 3 requests, allowance 0.0004 USD, grants revoked, candidate verified); FM-14–17/23/24 fault injections remain PENDING | `docs/en/evidence/M3-5-REAL-L.yaml`, runbook |
 | FreeHand pilot (≤ 50 USD) | **PREPARED, NOT EXECUTED** — harness + adapter + runbook; awaits provider path | `docs/en/FREEHAND-PILOT-RUNBOOK.md` |
 | Distribution | `make dist` builds six targets with SHA256SUMS | `dist/` (not committed) |
 | Docs | bilingual; invariants and contract counters updated | repo |
