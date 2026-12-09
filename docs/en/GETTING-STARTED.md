@@ -301,6 +301,7 @@ vibe status --run r1              # status, plan version, tasks done/total,
 vibe tasks  --run r1              # one line per task: id [status]
                                   # attempts=N verdict=… gates=green|red — title
 vibe logs   --run r1 [--limit N]  # audit event trail, newest last (default 100)
+vibe failures --run r1 [--json]   # deterministic failure clusters (class/code)
 vibe report --run r1 [--format md|json] [--out PATH]
                                   # requirement traceability and evidence
 ```

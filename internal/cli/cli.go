@@ -82,6 +82,8 @@ func runLegacy(args []string, stdout, stderr io.Writer, legacyTest bool) int {
 		return c.cmdTasks(rest)
 	case "logs":
 		return c.cmdLogs(rest)
+	case "failures":
+		return c.cmdFailures(rest)
 	case "pause":
 		return c.cmdPause(rest)
 	case "hold":
@@ -170,6 +172,7 @@ Commands:
   status  --run ID     run summary (tasks, approvals, budget)
   tasks   --run ID     list tasks of the active plan
   logs    --run ID     show the audit event trail
+  failures --run ID [--json]   cluster recorded failure classifications
   pause   --run ID     park a running run
   hold    --run ID     park a running run awaiting a human decision
   resume  --run ID     return a paused or awaiting run to running
