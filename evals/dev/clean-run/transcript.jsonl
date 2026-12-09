@@ -1,0 +1,6 @@
+{"type":"session","text":"run started"}
+{"type":"model_call","text":"plan one task"}
+{"type":"tool_start","tool":"bash"}
+{"type":"tool_end","tool":"bash"}
+{"type":"text","text":"gate green"}
+{"type":"result","status":"ok"}

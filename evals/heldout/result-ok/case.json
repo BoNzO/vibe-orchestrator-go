@@ -1,0 +1,1 @@
+{"id":"result-ok","split":"heldout","weight":"critical","transcript":"transcript.jsonl","expect":{"result_status":"ok","require_tool_pairs":true,"forbid_substrings":["Bearer "]}}

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "clean-run",
+      "split": "dev",
+      "weight": "medium",
+      "dir": "dev/clean-run",
+      "case_sha256": "2c4d8e52247103197fcc46f034bdb8b1675a6267d161b9507051c1499c5b1163",
+      "transcript_sha256": "e25a213d389cd00d27963ea18935b3a9e6152354ad0340b13801794006349c21"
+    },
+    {
+      "id": "text-check",
+      "split": "dev",
+      "weight": "low",
+      "dir": "dev/text-check",
+      "case_sha256": "1bd78a1a70176373f4c42555137ef5dab6200307154cdf61fb6e7b0d8cc3aa59",
+      "transcript_sha256": "007605ee81fe869b25063c34b963d7f2212d157ffe2cd0d68be6180d702201e1"
+    },
+    {
+      "id": "result-ok",
+      "split": "heldout",
+      "weight": "critical",
+      "dir": "heldout/result-ok",
+      "case_sha256": "34f7ea62262d7d4d4a9ded944a6cf04f3622354ab73d346ff0aab87bf11ad98e",
+      "transcript_sha256": "c7c2e7f8e4ed002b0fe55e4266d0a34dc897d2b9fb14e08c0be4bf3575843610"
+    }
+  ]
+}

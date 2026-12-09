@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "cases": {
+    "clean-run": "pass",
+    "text-check": "pass",
+    "result-ok": "pass"
+  }
+}

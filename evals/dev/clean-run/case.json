@@ -1,0 +1,1 @@
+{"id":"clean-run","split":"dev","weight":"medium","transcript":"transcript.jsonl","expect":{"result_status":"ok","max_retries":0,"require_tool_pairs":true}}

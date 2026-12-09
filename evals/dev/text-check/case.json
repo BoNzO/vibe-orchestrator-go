@@ -1,0 +1,1 @@
+{"id":"text-check","split":"dev","weight":"low","transcript":"transcript.jsonl","expect":{"result_status":"ok","require_substrings":["tests passed"]}}
