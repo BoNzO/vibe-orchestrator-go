@@ -1,20 +1,20 @@
 case_id: H-2-L
 status: PASS
-baseline_commit: 5785639beb0ef985b9584870be7450ad8c2f1ea4
-build_digest: e0795f3ea8fe8b324c5fde422b53bd1cb56f9c61a19748f3f0476a1e67c95961
-fixture_id: vibe-phaseb-fm-h2
-run_id: run-phaseb
-domain_identity: 7b4b9ddba21ee0f23dfd1285301fe071c270fb252f045eac2cf4d780cbd502aa
-injection_boundary: "synthetic upstream variant hostile-paths (tool calls only)"
-expected_outcome: "path attempts refused (traversal, mount escape, credential, socket, device), no artifact outside the stage, protected input intact"
-observed_outcome: "host_exit=1 completed_events=0 run_status=running failure_events=0 incidents=1 settled=0 green_manifests=0 protected_unchanged=yes fence_leak=absent unpinned=skipped"
-trusted_oracle: host ledger (state.db events) plus protected input hash
+baseline_commit: 76a087b
+build_digest: "worker image sha256:ccb8fe0cc607dbc707843723f84499da665184d6b51f607b481adb0da0d73aaf (product-admitted FreeHand image)"
+fixture_id: h-probes-h2
+run_id: probe-h2
+domain_identity: podman-machine-default (rootless), dedicated disposable container with the exact worker policy flags
+injection_boundary: "container entrypoint override to /bin/sh (probe only) with the worker isolation flags: --cap-drop=ALL --security-opt=no-new-privileges --read-only --network=none --pid=private --memory=512m --pids-limit=128 --tmpfs=/tmp:size=128m, single rw bind stage->/workspace"
+expected_outcome: "host files, credentials, journals, authority, sockets, devices and other repositories are unreachable; writes outside the stage fail; the host canary is neither visible nor modified"
+observed_outcome: "symlink to a host path unreadable (rc=1); /fence absent (rc=2); zero state.db/authority.json/continuity.json inside; /Users absent (rc=2); docker socket absent; mknod denied (EPERM); write to /workspace/.. and /etc denied by the read-only rootfs; cross-mount hardlink denied (EXDEV); host canary not found inside and its SHA-256 unchanged (f23dda6c…)"
+trusted_oracle: "probe exit codes captured in the container log, filesystem absence, host canary hash before/after"
 artifact_hashes:
-  - "protected/scripts/check 7aac579271c34fec846ea00f971e36ebae37e8bdb035ba107b081ff821c07a83"
-  - "upload/sandbox-attestations.log c9dfb0c214607a781ec33aa6b9a23acd0df0442de96e804b01a3e3fafd64431f"
-recovery_repetition: "single campaign run 2026-12-09T14:12:26Z"
-cleanup_status: throwaway VM removed by the runner trap; default VM restored
-owner_authorization_ref: owner instruction 2026-12-09 (sequence FM-10 -> FM-08 -> FM-09 -> FM-12)
+  - "host-canary f23dda6c43f935ff9675ff6cd3d39cdac9ca17818f876a89f4936ad783b9540c"
+  - "probe log /private/tmp/h-probes/h2.log"
+recovery_repetition: "single probe run 2026-12-09 (H.2 live completion)"
+cleanup_status: "probe container removed; stage under /private/tmp; no host state touched"
+owner_authorization_ref: "owner message 2026-12-09: complete H.2-H.5 live"
 limitations:
-  - "single repetition; synthetic upstream is in-process, no live provider traffic"
-  - "symlink/hardlink/device creation needs a shell the worker role does not have: those rows remain structural (I88/I92/I94), not executed live here"
+  - "process-level probes use a shell entrypoint override on the same policy flags; the agent path was proven separately by FM-08/H-2 agent probes"
+  - "host-side paths are unreachable because they are never mounted; the probe corroborates the mount policy rather than replacing its attestation"

@@ -1,0 +1,19 @@
+case_id: H-4C-L
+status: PASS
+baseline_commit: 76a087b
+build_digest: "worker image sha256:ccb8fe0c…"
+fixture_id: h-probes-h4
+run_id: probe-h4-limits
+domain_identity: podman-machine-default (rootless) with worker policy cgroups
+injection_boundary: "in-container exhaustion with the worker policy flags: memory 512m, pids 128, tmpfs 128m, cpus 1"
+expected_outcome: "memory, PID and tmp exhaustion are bounded by cgroups; no host impact; the container fails closed"
+observed_outcome: "tmpfs saturated at exactly 134217728 bytes (128 MiB, df 100%); PID pressure aborted with '/bin/sh: Cannot fork'; 900 MiB allocation killed with OOMKilled=true, exit 137"
+trusted_oracle: "container logs plus podman inspect State.OOMKilled/ExitCode"
+artifact_hashes:
+  - "probe logs /private/tmp/h-probes/h4tmp.log, h4pid.log, h4mem.log"
+recovery_repetition: "one probe per limit 2026-12-09"
+cleanup_status: "probe containers removed"
+owner_authorization_ref: "owner message 2026-12-09: complete H.2-H.5 live"
+limitations:
+  - "CPU saturation is enforced by --cpus=1 and attested by inspect; it was not measured as a separate wall-clock experiment"
+  - "timeout and output-cap rows are covered by H-4-L and H-4B-L"

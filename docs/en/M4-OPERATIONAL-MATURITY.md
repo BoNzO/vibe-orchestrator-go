@@ -20,7 +20,7 @@ is unchanged. S3 is now 102 invariants (I1–I102).
 
 - **PASS (hermetic)**: FM-01, FM-02, FM-04, FM-05, FM-10, FM-11, FM-12, FM-13, FM-18, FM-19, FM-20, FM-21, FM-26 (see `M3-VERIFICATION-INTEGRITY.md`).
 - **PASS (live, 2026-12-09)**: FM-08, FM-09, FM-10-L, FM-12-L — one throwaway VM per case, cards in `docs/en/evidence/` (see below). FM-06/07 were proven live in M2 §22.
-- **PARTIAL (live, 2026-12-09)**: H.2–H.5 — the executed subset is in cards `H-2-L`, `H-3-L`, `H-4-L`, `H-4B-L`, `H-5-L`; each card names the rows that remain structural/hermetic. The matrix rows are not fully demonstrated.
+- **PASS (live, 2026-12-09)**: H.2, H.3, H.4 and H.5 — cards `H-2-L` (fs/credential), `H-3-L` (network/egress/DNS/metadata), `H-4-L`/`H-4B-L` (timeout, output cap) + `H-4C-L` (tmp/PID/OOM), `H-5-L` (pinned env, tag refusal). Remaining limits are named per card: runtime-incompatible images are unreachable by the pinned-digest policy, the full Web ingress matrix stays hermetic, CPU saturation is attested by cgroup flag only.
 - **PARTIAL (M3.5, 2026-12-09)**: real-provider baseline PASS (`M3-5-REAL-L`). Fault injections on the loopback diagnostic upstream: **FM-14, FM-15, FM-16** PASS (fail-closed, single attempt, no storm), **FM-17** PASS for the admission refusal (`FM-14-L…FM-17-L`); **FM-23** PASS (SIGKILL before the provider call: ledger and budget persisted, restart refused as quarantined, zero new requests, `FM-23-L`). **FM-24** is hermetic-only by owner decision.
 - FM-22 delete guards exist (`delete_internal_test.go`); the sole-copy integration case is now explicit (`delete_solecopy_test.go`, card `FM-22-L`).
 
