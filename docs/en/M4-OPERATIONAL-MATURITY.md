@@ -110,3 +110,16 @@ registry allow/deny rows, DNS/proxy alternatives, CPU/RAM/PID/OOM exhaustion,
 runtime-incompatibility images and the full CLI/Web ingress matrix are **not**
 executed live; they remain pinned hermetic invariants (I88–I97). H.2–H.5 are
 therefore recorded as PARTIAL, never as full PASS.
+
+## RC1 consolidation (2026-12-09)
+
+Audit findings closed in this snapshot; no feature was added and the hardened
+entries stay fail-closed.
+
+| Finding | Outcome | Evidence |
+|---|---|---|
+| AUD-01 owner authority | Fixed: an agentic plan is approved only by an explicit fixture pre-authorization; deterministic owner-supplied plans keep their own reason; product X plans wait for the owner | I115, `seed_approval_internal_test.go` |
+| AUD-02 supported entrypoint | Consolidated: help, SMOKE and onboarding name `vibe offline run-plan|resume|recover-result|contain` (+ `vibe-phaseb` composition); refused entries stay fail-closed | `internal/cli/cli.go` usage, `docs/en|it/SMOKE.md`, GETTING-STARTED, README |
+| AUD-03 guest cancellation | Fixed: a silent peer cannot hold the guest client past cancellation; the controller stops on interrupt | I116, `cancel_read_internal_test.go` |
+| AUD-10 recovery incarnation | No normative divergence: same machine + fresh boot, not a new VM; memo with clause mapping and a non-applied proposal for same-boot recovery | `docs/en|it/adr/notes/AUD-10-RECOVERY-INCARNATION.md` |
+| AUD-11 runtime observation | Contract pinned: the trusted launcher attests existence/ownership/state/immutable identity before observation; the verifier enforces ledger binding and identity shape | I117, `TestProductVerifierRuntimeObservationContract` |

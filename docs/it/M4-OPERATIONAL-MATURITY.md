@@ -38,3 +38,16 @@ gate deve girare sulla copia disposable senza approvazioni false. FM-12: kill
 del verifier a un confine deterministico; una mutazione ambigua deve mantenere
 il ledger incerto e la quarantena, senza manifest green inventati. Un confine non
 riproducibile si registra INCONCLUSIVE, mai PASS.
+
+## Consolidamento RC1 (2026-12-09)
+
+Finding dell'audit chiusi in questo snapshot; nessuna funzionalità aggiunta e
+gli ingressi hardened restano fail-closed.
+
+| Finding | Esito | Evidenza |
+|---|---|---|
+| AUD-01 owner authority | Corretto: un piano agentico è approvato solo da una pre-autorizzazione esplicita di fixture; i piani deterministici owner-supplied mantengono un motivo proprio; i piani X di prodotto attendono l'owner | I115, `seed_approval_internal_test.go` |
+| AUD-02 ingresso supportato | Consolidato: help, SMOKE e onboarding indicano `vibe offline run-plan|resume|recover-result|contain` (+ composizione `vibe-phaseb`); gli ingressi rifiutati restano fail-closed | usage di `internal/cli/cli.go`, `docs/en|it/SMOKE.md`, GETTING-STARTED, README |
+| AUD-03 cancellazione guest | Corretto: un peer silenzioso non trattiene il client guest oltre la cancellazione; il controller esce su interrupt | I116, `cancel_read_internal_test.go` |
+| AUD-10 incarnazione recovery | Nessuna divergenza normativa: stessa macchina + boot fresco, non una VM nuova; memo con mappatura clausole e proposta non applicata per il same-boot recovery | `docs/en|it/adr/notes/AUD-10-RECOVERY-INCARNATION.md` |
+| AUD-11 osservazione runtime | Contratto pinnato: il launcher trusted attesta esistenza/ownership/stato/identità immutabile prima dell'osservazione; il verifier impone binding del ledger e forma dell'identità | I117, `TestProductVerifierRuntimeObservationContract` |
