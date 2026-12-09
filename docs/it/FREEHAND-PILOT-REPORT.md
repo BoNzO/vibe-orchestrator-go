@@ -14,12 +14,15 @@ provider richiede `X-Opencode-Session`, che FreeHand non sa impostare.
 
 - A: 6/6 accettati, ~11 s mediani, costo locale sconosciuto.
 - C: 6/6, ~24 s, 3 richieste, allowance 0,0011 USD per run.
-- D: 4/6 su glm (P1 3/3, P2 1/3), ~12 s, 3 richieste, 0,0008 USD.
+- D: **8/8 post-fix** (P1 3/3; P2 5/5 dopo il fix), ~12 s, 3 richieste, 0,0008 USD.
 
-Fallimenti D (P2 con glm, 2 volte): stream provider cancellato a ~2 s
-(`stream copy failed: context canceled`); il gateway ha marcato l'intent failed
-e rifiutato i retry (fail-closed). Lo stesso prompt su D con deepseek passa:
-l'attrito è glm-5.3 × FreeHand, non l'orchestrazione.
+Fallimenti D (P2 con glm, pre-fix): **root cause trovata** — lo stream provider
+era completo (tool call + usage + `[DONE]`) e FreeHand chiudeva la connessione
+in anticipo; il gateway contava la chiusura come errore upstream e perdeva la
+scrittura contabile con il contesto cancellato. Fix di trasporto (I114):
+stream terminale + chiusura client accettato e contabilizzato con contesto
+staccato; stream non terminali restano fail-closed. P2 su glm poi 5/5. Card:
+`docs/en/evidence/GLM-FREEHAND-ROOTCAUSE-L.yaml`.
 
 ## Verdetto
 

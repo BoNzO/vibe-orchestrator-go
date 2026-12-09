@@ -19,6 +19,8 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -31,6 +33,9 @@ import (
 
 var ErrAccountingUnavailable = errors.New("gateway: accounting unavailable")
 var ErrUpstreamUncertain = errors.New("gateway: upstream request outcome uncertain")
+
+// errClientClosed marks a proxy write that failed because the worker hung up.
+var errClientClosed = errors.New("gateway: client closed")
 
 var safeID = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
@@ -382,10 +387,17 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	stream, err := copyBounded(w, response.Body, state.limits.MaxResponseBytes)
-	if err != nil {
+	if shouldFailStream(err, stream) {
 		log.Printf("gateway: stream copy failed: %v", err)
 		g.fail(state)
 		return
+	}
+	clientClosed := err != nil
+	if clientClosed {
+		// The worker hung up after the provider finished. The call is
+		// accounted from the retained bytes; the client's early close is not
+		// an upstream failure.
+		log.Printf("gateway: client closed after terminal stream")
 	}
 	usage, err := parseUsage(stream, state.route.Path)
 	if err != nil {
@@ -394,8 +406,17 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if g.ledger != nil {
+		// Accounting must survive a worker hang-up: when the client closed we
+		// already hold the terminal bytes, and the request context is gone.
+		obsCtx := ctx
+		if clientClosed {
+			var cancel context.CancelFunc
+			obsCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+		}
 		recovery.Transition(ctx, "before.m2.gateway.observe")
-		if err := g.ledger.ObserveGatewayRequest(ctx, state.intent, ordinal, storage.GatewayUsage{InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, MonetaryCostUSD: usage.MonetaryCostUSD, AllowanceUSD: usage.AllowanceUSD, BillingSource: usage.BillingSource}); err != nil {
+		if err := g.ledger.ObserveGatewayRequest(obsCtx, state.intent, ordinal, storage.GatewayUsage{InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, MonetaryCostUSD: usage.MonetaryCostUSD, AllowanceUSD: usage.AllowanceUSD, BillingSource: usage.BillingSource}); err != nil {
+			log.Printf("gateway: usage observe failed ordinal=%d: %v", ordinal, err)
 			g.fail(state)
 			return
 		}
@@ -760,7 +781,7 @@ func copyBounded(dst http.ResponseWriter, src io.Reader, limit int64) ([]byte, e
 			}
 			_, _ = retained.Write(buf[:n])
 			if _, writeErr := dst.Write(buf[:n]); writeErr != nil {
-				return nil, writeErr
+				return retained.Bytes(), fmt.Errorf("%w: %v", errClientClosed, writeErr)
 			}
 			if flush, ok := dst.(http.Flusher); ok {
 				flush.Flush()
@@ -770,9 +791,22 @@ func copyBounded(dst http.ResponseWriter, src io.Reader, limit int64) ([]byte, e
 			return retained.Bytes(), nil
 		}
 		if err != nil {
-			return nil, err
+			dumpFailureStream(retained.Bytes())
+			return retained.Bytes(), err
 		}
 	}
+}
+
+// dumpFailureStream keeps the bytes a failing upstream already sent, for an
+// explicit diagnostic mode only (VIBE_GATEWAY_DUMP=<absolute path>). It writes
+// 0600, never logs content, and is a no-op unless the operator asks for it:
+// the bytes may contain the prompt, so the file is evidence, not telemetry.
+func dumpFailureStream(raw []byte) {
+	path := os.Getenv("VIBE_GATEWAY_DUMP")
+	if path == "" || len(raw) == 0 || !filepath.IsAbs(path) {
+		return
+	}
+	_ = os.WriteFile(path, raw, 0o600)
 }
 
 func parseUsage(stream []byte, path string) (Usage, error) {
@@ -984,4 +1018,21 @@ func denyReason(state *grant, r *http.Request, costExhausted bool) string {
 		return "content_encoding"
 	}
 	return ""
+}
+
+// shouldFailStream decides the intent outcome from a proxy error and the
+// bytes already received. A client that hangs up only after the provider's
+// terminal marker does not invalidate a completed call; anything short of a
+// terminal stream still fails closed.
+func shouldFailStream(err error, stream []byte) bool {
+	if err == nil {
+		return false
+	}
+	terminal := bytes.Contains(stream, []byte("data: [DONE]"))
+	// A worker hang-up cancels the request context: the upstream read then
+	// reports context.Canceled even though the provider already finished.
+	if terminal && (errors.Is(err, errClientClosed) || errors.Is(err, context.Canceled)) {
+		return false
+	}
+	return true
 }

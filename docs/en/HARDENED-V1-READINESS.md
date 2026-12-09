@@ -13,7 +13,7 @@ owner decision; nothing here substitutes the owner sign-off.
 | H.2–H.5 live | **PARTIAL** — executed subsets only, limits in each card | `H-2-L`, `H-3-L`, `H-4-L`, `H-4B-L`, `H-5-L` |
 | Real-agent SMOKE (`docs/en/SMOKE.md`) | **PENDING OWNER** — requires an authenticated real model (paid); not authorized for this session | — |
 | M3.5 real provider | **BASELINE PASS** (real CLI, real provider, 3 requests, allowance 0.0004 USD, grants revoked, candidate verified); FM-14–17/23/24 fault injections remain PENDING | `docs/en/evidence/M3-5-REAL-L.yaml`, runbook |
-| FreeHand pilot (≤ 50 USD) | **EXECUTED** — A 6/6, C 6/6, D 4/6 on glm-5.3 (P2 instability, fail-closed); **NO-GO** to switching roles | `docs/en/FREEHAND-PILOT-REPORT.md` |
+| FreeHand pilot (≤ 50 USD) | **EXECUTED + ROOT-CAUSED** — A 6/6, C 6/6, D 8/8 post-fix (transport fix I114); still no role switch without more repetitions | `docs/en/FREEHAND-PILOT-REPORT.md` |
 | Distribution | `make dist` builds six targets with SHA256SUMS | `dist/` (not committed) |
 | Docs | bilingual; invariants and contract counters updated | repo |
 

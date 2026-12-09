@@ -1,0 +1,20 @@
+case_id: GLM-FREEHAND-ROOTCAUSE-L
+status: PASS
+baseline_commit: 3a6dd71
+build_digest: "freehand 0.1.5 image sha256:ccb8fe…; gateway/relay from the same tree"
+fixture_id: glm-p2-diagnostic
+run_id: pilot-D-P2
+domain_identity: podman-machine-default with internal network + pinned relay
+injection_boundary: "opt-in gateway stream dump (VIBE_GATEWAY_DUMP) on one D/P2/glm-5.3 run"
+expected_outcome: "identify why FreeHand canceled the stream at ~2s and fix the cause without weakening fail-closed accounting"
+observed_outcome: "root cause: the provider stream was COMPLETE (tool_calls + usage + [DONE]) and FreeHand closed the connection early; the gateway treated the client hang-up as an upstream failure and the accounting write used the canceled request context. Fix: terminal stream + client close is accounted with a detached context; short streams still fail closed. P2/glm D arm then passed 5/5 (3 P1 + 5 P2 post-fix, 8/8 post-fix cells)."
+trusted_oracle: "captured provider bytes (dump), gateway ledger rows, pipeline verification"
+artifact_hashes:
+  - "gateway dump /private/tmp/glm-p2b.dump (1173 bytes, diagnostic only)"
+  - "code internal/gateway/gateway.go (shouldFailStream)"
+recovery_repetition: "5 post-fix repetitions 2026-12-09"
+cleanup_status: "diagnostic dump is opt-in and 0600; fixtures reclaimed per run"
+owner_authorization_ref: "owner message 2026-12-09: unit A approved, diagnostic run covered by the pilot authorization"
+limitations:
+  - "single diagnostic stream captured; the race is timing-dependent by nature"
+  - "no change to OpenCode's shape; the fix is transport-level and applies to every harness"

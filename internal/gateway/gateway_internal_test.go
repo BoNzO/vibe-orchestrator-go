@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -379,5 +382,95 @@ func TestValidBodyForFreeHand(t *testing.T) {
 		if validBodyFor("freehand", []byte(body), "m", "/openai/v1/chat/completions", 1024, true) {
 			t.Fatalf("unsafe body accepted: %s", body)
 		}
+	}
+}
+
+// The failure dump is opt-in, path-checked and 0600; without the env it
+// writes nothing.
+func TestDumpFailureStreamIsOptIn(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/stream.bin"
+	t.Setenv("VIBE_GATEWAY_DUMP", "")
+	dumpFailureStream([]byte("data: x\n"))
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("dump written without the env")
+	}
+	t.Setenv("VIBE_GATEWAY_DUMP", "relative/path")
+	dumpFailureStream([]byte("data: x\n"))
+	if _, err := os.Stat("relative/path"); err == nil {
+		t.Fatal("relative dump path accepted")
+	}
+	t.Setenv("VIBE_GATEWAY_DUMP", path)
+	dumpFailureStream([]byte("data: partial\n"))
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("dump mode: %v %v", info, err)
+	}
+	raw, _ := os.ReadFile(path)
+	if string(raw) != "data: partial\n" {
+		t.Fatalf("dump content: %q", raw)
+	}
+}
+
+// I114: a worker that hangs up only after the provider's terminal marker does
+// not invalidate a completed call; a short stream still fails closed.
+func TestShouldFailStream(t *testing.T) {
+	done := []byte("data: {\"choices\":[]}\n\ndata: [DONE]\n\n")
+	if shouldFailStream(nil, done) {
+		t.Fatal("nil error failed")
+	}
+	if shouldFailStream(errClientClosed, done) {
+		t.Fatal("client close after [DONE] treated as upstream failure")
+	}
+	if !shouldFailStream(errClientClosed, []byte("data: {\"choices\":[")) {
+		t.Fatal("client close before [DONE] accepted")
+	}
+	if !shouldFailStream(errors.New("read"), done) {
+		t.Fatal("read error masked by a terminal marker")
+	}
+}
+
+type failingWriter struct {
+	wrote bool
+	head  http.Header
+}
+
+func (f *failingWriter) Header() http.Header {
+	if f.head == nil {
+		f.head = http.Header{}
+	}
+	return f.head
+}
+func (f *failingWriter) Write(p []byte) (int, error) {
+	if f.wrote {
+		return 0, errors.New("broken pipe")
+	}
+	f.wrote = true
+	return len(p), nil
+}
+func (f *failingWriter) WriteHeader(int) {}
+
+type chunkReader struct{ chunks [][]byte }
+
+func (c *chunkReader) Read(p []byte) (int, error) {
+	if len(c.chunks) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, c.chunks[0])
+	c.chunks = c.chunks[1:]
+	return n, nil
+}
+
+func TestCopyBoundedClassifiesClientClose(t *testing.T) {
+	src := &chunkReader{chunks: [][]byte{[]byte("data: one\n\n"), []byte("data: [DONE]\n\n")}}
+	stream, err := copyBounded(&failingWriter{}, src, 1<<20)
+	if !errors.Is(err, errClientClosed) {
+		t.Fatalf("err = %v, want errClientClosed", err)
+	}
+	if !strings.Contains(string(stream), "[DONE]") {
+		t.Fatalf("retained bytes lost: %q", stream)
+	}
+	if shouldFailStream(err, stream) {
+		t.Fatal("completed call failed on client close")
 	}
 }

@@ -22,13 +22,15 @@ Acceptance: file content (A) / pipeline verification + content (C, D).
 |---|---|---|---|---|
 | A | 6/6 | ~11 s | n/a | unknown (local) |
 | C | 6/6 | ~24 s | 3 | 0.0011 USD |
-| D | 4/6 on glm (P1 3/3, P2 1/3) | ~12 s | 3 | 0.0008 USD |
+| D | 8/8 post-fix (P1 3/3; P2 5/5 after the fix) | ~12 s | 3 | 0.0008 USD |
 
-D failures (P2 on glm twice): the provider stream was canceled at ~2 s
-(`gateway: stream copy failed: context canceled`); the gateway correctly marked
-the intent failed and refused retries (fail-closed). The same P2 prompt on D
-with `deepseek-v4.1-flash` passed, so the fault is a glm-5.3 × FreeHand
-interaction on that prompt, not the orchestration.
+D failures (P2 on glm twice, pre-fix): **root-caused** — the provider stream was
+complete (tool call + usage + `[DONE]`) and FreeHand closed the connection
+early; the gateway counted the hang-up as an upstream failure and lost the
+accounting write with the canceled context. Transport fix (I114): terminal
+stream + client close is accepted and accounted with a detached context; short
+streams still fail closed. P2 on glm then passed 5/5. Card:
+`docs/en/evidence/GLM-FREEHAND-ROOTCAUSE-L.yaml`.
 
 ## Reading
 
