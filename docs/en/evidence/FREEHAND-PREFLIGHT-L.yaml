@@ -1,0 +1,20 @@
+case_id: FREEHAND-PREFLIGHT-L
+status: BLOCKED
+baseline_commit: 3ddb159
+build_digest: "freehand 0.1.5 from PyPI (isolated venv); opencode 1.18.34"
+fixture_id: pilot-a-20261209
+run_id: pilot-a-arm-A-1
+domain_identity: host-local throwaway git repo (arm A), no VM
+injection_boundary: "pilot preflight: arm A direct with glm-5.3; arm B attempted direct with openai-chat"
+expected_outcome: "arm A and arm B each complete the same one-requirement task; C/D through the governed relay"
+observed_outcome: "arm A PASS (17s, greeting.txt='hello', one file touched, exit 0, cost unknown locally); arm B BLOCKED: opencode.ai answered HTTP 400 'missing x-opencode-session'; FreeHand cannot set provider headers, so only the governed relay can route it"
+trusted_oracle: "filesystem inspection of the throwaway repo; FreeHand JSONL result event"
+artifact_hashes:
+  - "arm A greeting.txt 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+recovery_repetition: "preflight 2026-12-09; no paid pilot runs beyond the authorized probe"
+cleanup_status: "throwaway repo retained at /private/tmp/pilot-a-20261209 for inspection; FreeHand venv isolated"
+owner_authorization_ref: "owner message 2026-12-09: frontier model glm-5.3, cap <= 50 USD, PRDs not reviewed"
+limitations:
+  - "arm B and therefore the A-B comparison cannot run until FreeHand reaches the provider; the endpoint requires the OpenCode session header"
+  - "arms C/D need the harness adapter wired into the orchestrated relay path, which the PoC explicitly did not do"
+  - "arm A cost is unknown locally (reported as unknown, never zero)"

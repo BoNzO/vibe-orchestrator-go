@@ -36,3 +36,19 @@ costs from the provider/relay, versions pinned.
 
 Any allowlist refusal, budget breach, invariant violation or false approval
 stops the pilot; INCONCLUSIVE is a valid result and never becomes PASS.
+
+## Preflight result (2026-12-09)
+
+- Arm A (OpenCode direct, `glm-5.3`) **works**: 17 s, one file changed, exit 0;
+  local cost unknown (reported as unknown, never zero).
+- Arm B (FreeHand direct, `openai-chat`) is **blocked at the provider**:
+  `opencode.ai` answers HTTP 400 "missing x-opencode-session". FreeHand has no
+  custom-header support, so the only route that can add that header is the
+  governed Vibe relay.
+- Arms C/D require wiring the adapter into the orchestrated relay path, which
+  the PoC deliberately did not do.
+
+Card: `docs/en/evidence/FREEHAND-PREFLIGHT-L.yaml`. The pilot stays **BLOCKED**
+pending an owner decision: wire the adapter behind a flag (new mission, new
+invariant), provide a provider endpoint that does not require the header, or
+accept arm A only.
