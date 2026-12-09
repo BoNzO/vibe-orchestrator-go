@@ -17,19 +17,26 @@ import (
 // DeliveryManifest is derived state: it never stores secrets and never infers a
 // status it cannot prove. Completion, integration and acceptance are separate.
 type DeliveryManifest struct {
-	Version      int                    `json:"version"`
-	RunID        string                 `json:"run_id"`
-	BuiltAt      string                 `json:"built_at"`
-	Baseline     string                 `json:"baseline,omitempty"`
-	Candidate    string                 `json:"candidate,omitempty"`
-	Completion   string                 `json:"completion"`
-	Integration  string                 `json:"integration"`
-	Accepted     string                 `json:"accepted"`
-	Attempts     int                    `json:"attempts"`
-	Intents      []DeliveryIntent       `json:"intents"`
-	Verification []DeliveryVerification `json:"verification"`
-	Decisions    []DeliveryDecision     `json:"decisions"`
-	Incomplete   []string               `json:"incomplete,omitempty"`
+	Version     int    `json:"version"`
+	RunID       string `json:"run_id"`
+	BuiltAt     string `json:"built_at"`
+	Baseline    string `json:"baseline,omitempty"`
+	Candidate   string `json:"candidate,omitempty"`
+	Completion  string `json:"completion"`
+	Integration string `json:"integration"`
+	Accepted    string `json:"accepted"`
+	Attempts    int    `json:"attempts"`
+	// ConfigFingerprint attributes the result to the exact agentic
+	// configuration that produced it (I104). Empty when the run
+	// predates recording; the gap is declared, never guessed.
+	ConfigFingerprint string `json:"config_fingerprint,omitempty"`
+	// CriteriaDigest is the digest of the stamped acceptance criteria,
+	// i.e. the frozen bar this delivery is judged against (I104).
+	CriteriaDigest string                 `json:"criteria_digest,omitempty"`
+	Intents        []DeliveryIntent       `json:"intents"`
+	Verification   []DeliveryVerification `json:"verification"`
+	Decisions      []DeliveryDecision     `json:"decisions"`
+	Incomplete     []string               `json:"incomplete,omitempty"`
 }
 
 type DeliveryIntent struct {
@@ -75,6 +82,19 @@ func BuildDeliveryManifest(ctx context.Context, db *storage.DB, journal LoopJour
 		m.Incomplete = append(m.Incomplete, "no_integrated_candidate")
 	} else {
 		return m, err
+	}
+	if fp, err := LastConfigFingerprint(ctx, db, runID); err == nil {
+		m.ConfigFingerprint = fp
+		if fp == "" {
+			m.Incomplete = append(m.Incomplete, "config_fingerprint_missing")
+		}
+	} else {
+		m.Incomplete = append(m.Incomplete, "config_fingerprint_unreadable")
+	}
+	if tasks, err := db.ListTasks(ctx, db, runID); err == nil {
+		m.CriteriaDigest = CriteriaDigest(tasks)
+	} else {
+		m.Incomplete = append(m.Incomplete, "criteria_unreadable")
 	}
 	if attempts, err := db.AttemptsForRun(ctx, runID); err == nil {
 		m.Attempts = len(attempts)

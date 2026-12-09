@@ -155,6 +155,17 @@ func LoopWithJournal(ctx context.Context, db *storage.DB, journal LoopJournal, r
 		return out, fmt.Errorf("orchestrator: run %s is %s, resume a parked run or recover a blocked one first", cfg.RunID, run.Status)
 	}
 
+	// Record the effective configuration once per run. Metadata only:
+	// a failure to record never blocks execution, and the manifest
+	// declares a missing fingerprint instead of inventing one.
+	// In guest mode the loop has no local database: the host owns the
+	// run record and records the fingerprint before launching the guest.
+	if db != nil {
+		if fp, ferr := LastConfigFingerprint(ctx, db, cfg.RunID); ferr == nil && fp == "" {
+			_ = RecordRunConfig(ctx, db, cfg.RunID, ConfigFingerprint(cfg), ActorOrchestrator, cfg.CorrelationID)
+		}
+	}
+
 	for i := 0; i < maxIter; i++ {
 		out.Iterations = i + 1
 		if err := ctx.Err(); err != nil {
