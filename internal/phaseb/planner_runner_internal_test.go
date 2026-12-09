@@ -50,6 +50,7 @@ func TestSeedAgenticPlanUsesIsolatedRunner(t *testing.T) {
 		Risks: []string{}, OpenQuestions: []string{},
 	}
 	cfg.Plan = nil
+	cfg.FixturePreAuthorized = true // this is a fixture: the X plan is approved explicitly
 	cfg.PlannerAgent = "plan"
 	cfg.PlannerModel = "vibe-fixture/plan"
 	cfg.PlanSchema = filepath.Join(cfg.Root, "plan.schema.json")

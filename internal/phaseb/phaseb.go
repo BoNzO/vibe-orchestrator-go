@@ -82,22 +82,27 @@ type Config struct {
 	ReviewSchema      string   `json:"review_schema"`
 	// HostRoot is the fixture root as seen by the host, handed to the guest so
 	// auditors can translate journaled host workspaces to their /fence view.
-	HostRoot      string                `json:"host_root,omitempty"`
-	GateCommand   []string              `json:"gate_command"`
-	Baseline      string                `json:"baseline"`
-	PRD           string                `json:"prd"`
-	Plan          *contracts.Plan       `json:"plan,omitempty"`
-	PlannerAgent  string                `json:"planner_agent,omitempty"`
-	PlannerModel  string                `json:"planner_model,omitempty"`
-	PlanSchema    string                `json:"plan_schema,omitempty"`
-	ReviewerAgent string                `json:"reviewer_agent,omitempty"`
-	ReviewerModel string                `json:"reviewer_model,omitempty"`
-	PromptVariant string                `json:"prompt_variant,omitempty"`
-	Criteria      verification.Criteria `json:"criteria"`
-	Policy        verification.Policy   `json:"policy"`
-	Agent         string                `json:"agent"`
-	Model         string                `json:"model"`
-	Message       string                `json:"message"`
+	HostRoot    string          `json:"host_root,omitempty"`
+	GateCommand []string        `json:"gate_command"`
+	Baseline    string          `json:"baseline"`
+	PRD         string          `json:"prd"`
+	Plan        *contracts.Plan `json:"plan,omitempty"`
+	// FixturePreAuthorized lets a synthetic fixture approve its own agentic
+	// plan. It is explicit, recorded in the approval reason, and rejected for
+	// deterministic plans: a product run never sets it, so an X plan waits
+	// for the owner.
+	FixturePreAuthorized bool                  `json:"fixture_pre_authorized,omitempty"`
+	PlannerAgent         string                `json:"planner_agent,omitempty"`
+	PlannerModel         string                `json:"planner_model,omitempty"`
+	PlanSchema           string                `json:"plan_schema,omitempty"`
+	ReviewerAgent        string                `json:"reviewer_agent,omitempty"`
+	ReviewerModel        string                `json:"reviewer_model,omitempty"`
+	PromptVariant        string                `json:"prompt_variant,omitempty"`
+	Criteria             verification.Criteria `json:"criteria"`
+	Policy               verification.Policy   `json:"policy"`
+	Agent                string                `json:"agent"`
+	Model                string                `json:"model"`
+	Message              string                `json:"message"`
 }
 
 // Composition is the constructed real runtime. No guest process is started
@@ -235,6 +240,9 @@ func (c Config) Validate() error {
 		}
 	} else if c.PlannerAgent != "plan" || c.PlannerModel == "" || c.PlanSchema == "" {
 		return errors.New("phaseb: incomplete planner configuration")
+	}
+	if c.FixturePreAuthorized && c.Plan != nil {
+		return errors.New("phaseb: fixture pre-authorization applies only to agentic plans")
 	}
 	if c.ReviewerAgent != "" && (c.ReviewerAgent != "plan" || c.ReviewerModel == "") {
 		return errors.New("phaseb: incomplete reviewer configuration")
@@ -652,8 +660,10 @@ func (c *Composition) Seed(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := orchestrator.ApprovePlan(ctx, c.DB, nil, c.Config.RunID, planned.ApprovalID, "owner", true, "phaseb", ""); err != nil {
-		return err
+	if approve, reason := seededPlanApproval(c.Config.Plan != nil, c.Config.FixturePreAuthorized); approve {
+		if err := orchestrator.ApprovePlan(ctx, c.DB, nil, c.Config.RunID, planned.ApprovalID, "owner", true, reason, ""); err != nil {
+			return err
+		}
 	}
 	criteria, err := verification.SaveCriteria(ctx, c.DB, c.Config.RunID, "", c.Config.Criteria)
 	if err != nil {
@@ -797,4 +807,19 @@ func (c *Composition) Close() error {
 		errs = append(errs, c.DB.Close())
 	}
 	return errors.Join(errs...)
+}
+
+// seededPlanApproval decides whether Seed records the plan decision and with
+// which reason. A deterministic plan is owner-supplied and approved; an
+// agentic (X) plan is approved only inside an explicitly pre-authorized
+// fixture. Otherwise the run stays awaiting the owner through the normal
+// approval lifecycle.
+func seededPlanApproval(deterministic, fixturePreAuthorized bool) (bool, string) {
+	if deterministic {
+		return true, "owner-supplied deterministic plan"
+	}
+	if fixturePreAuthorized {
+		return true, "fixture-preauthorized agentic plan"
+	}
+	return false, ""
 }

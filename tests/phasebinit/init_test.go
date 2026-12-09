@@ -222,6 +222,7 @@ func TestInit(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg.Plan = nil
+		cfg.FixturePreAuthorized = true // synthetic fixture: approve its own X plan explicitly
 		cfg.PlannerAgent, cfg.PlannerModel, cfg.PlanSchema = "plan", "vibe-fixture/plan", schema
 		cfg.ReviewerAgent, cfg.ReviewerModel = "plan", "vibe-fixture/review"
 		if err := cfg.Validate(); err != nil {
