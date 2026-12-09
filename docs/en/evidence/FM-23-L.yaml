@@ -1,0 +1,19 @@
+case_id: FM-23-L
+status: PASS
+baseline_commit: 36325e5
+build_digest: "gateway/relay from the same tree; loopback fault upstream"
+fixture_id: m35-crash-restart
+run_id: crash-run
+domain_identity: podman-machine-default (rootless, pinned OpenCode image)
+injection_boundary: "SIGKILL at the before.m2.gateway.upstream seam, after request reservation and before the provider call"
+expected_outcome: "ledger and budget persisted; no reset, no early retry, no resume without authority"
+observed_outcome: "after crash: expected=1 observed=0 settled=0 completed=0 server_attempts=0, budgets.max_attempts=1 persisted; restart refused with 'execution domain is quarantined: unreconciled journal … a reset or new authority is not fencing' and issued 0 new provider requests"
+trusted_oracle: "gateway_requests rows, budgets row and intent-settlement events in state.db; server-side attempt counter"
+artifact_hashes:
+  - "code internal/cli/m35_fault_live_test.go (TestLiveM35CrashRestart)"
+recovery_repetition: "single crash + restart cycle 2026-12-09"
+cleanup_status: "throwaway root removed by t.TempDir; containers reclaimed by the runner"
+owner_authorization_ref: "owner message 2026-12-09: FM-23 approved"
+limitations:
+  - "one crash phase; other seams are covered by the existing M2 crash matrix"
+  - "recovery adjudication itself runs on the next authorized reconcile (pinned hermetically, I97/I99)"

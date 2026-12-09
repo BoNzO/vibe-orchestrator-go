@@ -183,3 +183,112 @@ func TestLiveM35Faults(t *testing.T) {
 		t.Fatalf("fault accounted as success: observed=%d", observed)
 	}
 }
+
+// FM-23: a controller killed between request reservation and the provider
+// call leaves the ledger and the budget persisted; a restart must not reset
+// the budget, retry early, or resume without authority.
+func TestLiveM35CrashRestart(t *testing.T) {
+	if os.Getenv("VIBE_M35_CRASH") != "1" {
+		t.Skip("crash-restart injection not requested")
+	}
+	keyFile := os.Getenv("VIBE_M35_KEY_FILE")
+	if !filepath.IsAbs(keyFile) || filepath.Clean(keyFile) != keyFile {
+		t.Fatal("VIBE_M35_KEY_FILE must be absolute and clean")
+	}
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/v1/usage") {
+			w.Header().Set("Content-Type", "application/json")
+			meter := `{"status":"ok","percent":10,"resetsAt":"2026-12-10T00:00:00Z"}`
+			_, _ = io.WriteString(w, `{"usage":{"rolling":`+meter+`,"weekly":`+meter+`,"monthly":`+meter+`}}`)
+			return
+		}
+		attempts++
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+	repo, _ := filepath.Abs("../..")
+	root, err := filepath.EvalSymlinks(mustTempDir(t, repo, ".vibe-m35-crash-"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	args := m35FixtureArgs(t, root, server.URL, keyFile, "crash-run")
+	relayBinary := m35BuildRelay(t, root, repo)
+	args = m35AttachRelay(t, args, relayBinary)
+	raw, _ := json.Marshal(args)
+	if err := os.WriteFile(filepath.Join(root, "cli-args.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	child := exec.Command(os.Args[0], "-test.run=^TestOfflineCrashController$")
+	child.Env = append(os.Environ(), "VIBE_CRASH_RPC_ROOT="+root, "VIBE_CRASH_PHASE=before.m2.gateway.upstream")
+	var logs bytes.Buffer
+	child.Stdout, child.Stderr = &logs, &logs
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(root, "seam")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = child.Process.Kill()
+			t.Fatalf("crash seam absent: %s", logs.String())
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Wait(); err == nil {
+		t.Fatal("controller survived SIGKILL")
+	}
+	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var expected, observed, settled, completed int
+	var usedCost float64
+	var maxAttempts int
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_requests WHERE state='expected'`).Scan(&expected); err != nil {
+			return err
+		}
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_requests WHERE state='observed'`).Scan(&observed); err != nil {
+			return err
+		}
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE type='execution.intent.settled'`).Scan(&settled); err != nil {
+			return err
+		}
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE type='run.completed'`).Scan(&completed); err != nil {
+			return err
+		}
+		return conn.QueryRowContext(ctx, `SELECT used_cost, max_attempts FROM budgets LIMIT 1`).Scan(&usedCost, &maxAttempts)
+	}); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	t.Logf("after crash: expected=%d observed=%d settled=%d completed=%d used_cost=%.4f max_attempts=%d server_attempts=%d",
+		expected, observed, settled, completed, usedCost, maxAttempts, attempts)
+	if expected != 1 || observed != 0 || settled != 0 || completed != 0 || attempts != 0 {
+		t.Fatalf("crash state not persisted as expected")
+	}
+	if maxAttempts < 1 {
+		t.Fatal("budget lost across the crash")
+	}
+	// Restart: admission must refuse the pending expected request and no new
+	// provider call may leave the machine.
+	before := attempts
+	var out, errOut bytes.Buffer
+	code := cli.RunOfflineFixture(root, args, &out, &errOut)
+	t.Logf("restart: exit=%d attempts_delta=%d stderr=%s", code, attempts-before, errOut.String())
+	if code == cli.ExitOK {
+		t.Fatal("restart resumed without authority")
+	}
+	if attempts != before {
+		t.Fatalf("restart issued %d new provider request(s)", attempts-before)
+	}
+}
