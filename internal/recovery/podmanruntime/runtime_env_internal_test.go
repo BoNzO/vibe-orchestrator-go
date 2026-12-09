@@ -22,7 +22,8 @@ for a in "$@"; do
       f="${a#--env-file=}"
       [ -f "$f" ] || exit 12
       grep -q 'OPENCODE_CONFIG_CONTENT={"apiKey":"synthetic-worker-token"}' "$f" || exit 13
-      [ "$(stat -f %Lp "$f")" = "600" ] || exit 16
+      mode=$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f" 2>/dev/null || echo unknown)
+      [ "$mode" = "600" ] || exit 16
       printf '%s' "$f" > ` + seen + `
       printf '%s' ok
       exit 0;;
