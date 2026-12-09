@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"time"
@@ -169,7 +171,11 @@ func GuestMain(configPath string, stdin io.Reader, stdout, stderr io.Writer) int
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	// An interrupt must end the controller even while it waits on a silent
+	// host: the guest client bounds its reads on the context.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 
 	client, err := runtimeauthority.NewGuestClient(stdioTransport{Reader: stdin, Writer: stdout})

@@ -217,7 +217,26 @@ func (c *GuestClient) roundTrip(ctx context.Context, build func(string) wireRequ
 		}
 		return wireResponse{}, fmt.Errorf("%w: write request: %v", ErrSessionClosed, err)
 	}
-	frame, err := readFrame(c.reader)
+	// The read runs in its own goroutine so a peer that never answers cannot
+	// hold the controller past the caller's cancellation. The abandoned
+	// reader finishes at EOF or when the peer closes; the caller is bounded.
+	type readResult struct {
+		frame []byte
+		err   error
+	}
+	readCh := make(chan readResult, 1)
+	go func() {
+		frame, err := readFrame(c.reader)
+		readCh <- readResult{frame: frame, err: err}
+	}()
+	var frame []byte
+	select {
+	case <-ctx.Done():
+		_ = c.close()
+		return wireResponse{}, ctx.Err()
+	case rr := <-readCh:
+		frame, err = rr.frame, rr.err
+	}
 	if err != nil {
 		_ = c.close()
 		if ctxErr := ctx.Err(); ctxErr != nil {
