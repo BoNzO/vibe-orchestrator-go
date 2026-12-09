@@ -461,3 +461,63 @@ func TestProductPipelineUsesHostGuestAuthority(t *testing.T) {
 		t.Fatal("stale epoch created an intent")
 	}
 }
+
+// I117: container/runtime observations are trusted only after the trusted
+// launcher attests existence, intent ownership, state and immutable identity;
+// the verifier enforces the ledger binding and the immutable-identity shape,
+// and refuses an unbound or malformed observation.
+func TestProductVerifierRuntimeObservationContract(t *testing.T) {
+	ctx := context.Background()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run", "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	workspaceDir := filepath.Join(root, "workspace")
+	proofs := filepath.Join(root, "proofs")
+	for _, p := range []string{workspaceDir, proofs} {
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	intent, err := db.PrepareExecutionIntent(ctx, "intent", "run", workspaceDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, err = db.RecordIntentCheckpoint(ctx, intent.ID, intent.Revision, "refs/vibe/checkpoints/run/intent", strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AuthorizeExecutionIntent(ctx, intent.ID, intent.Revision); err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := NewProductVerifier(db, proofs, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := "start:" + strings.Repeat("b", 64)
+	if _, err := db.ExpectExecutionEffect(ctx, intent.ID, "runtime", resource, "sha256:"+strings.Repeat("c", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", resource, strings.Repeat("d", 64)); err != nil {
+		t.Fatalf("bound runtime observation rejected: %v", err)
+	}
+	if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", "start:"+strings.Repeat("e", 64), strings.Repeat("d", 64)); err == nil {
+		t.Fatal("unbound runtime observation accepted")
+	}
+	for _, bad := range []string{"", strings.Repeat("d", 63), strings.Repeat("z", 64)} {
+		if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", resource, bad); err == nil {
+			t.Fatalf("malformed runtime identity accepted: %q", bad)
+		}
+	}
+}

@@ -111,6 +111,13 @@ func (v *ProductVerifier) MapResource(resource string) (string, error) {
 	return "", errors.New("offline product verifier: artifact outside trusted roots")
 }
 
+// VerifyEffect admits one observed effect. The trust chain is explicit: the
+// trusted launcher/observer attests existence, intent ownership, state and
+// immutable identity with the runtime before calling ObserveEffect (I69/I88,
+// recovery discovery I84); this verifier then enforces the ledger side of the
+// contract - the intent is authorized/settled, an expected effect with the
+// same kind and resource is bound to it, and a container/runtime identity is
+// an immutable 64-hex identifier. It never re-implements the runtime probe.
 func (v *ProductVerifier) VerifyEffect(ctx context.Context, intentID, kind, resource, identity string) error {
 	intent, err := v.db.GetExecutionIntent(ctx, intentID)
 	if err != nil {
