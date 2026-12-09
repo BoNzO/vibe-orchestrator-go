@@ -1,0 +1,20 @@
+case_id: FM-10-L
+status: PASS
+baseline_commit: d3fd6e502a988b7784224fed4804e925c1eade25
+build_digest: 257e87eed869297273502614f21c429213af14cd9b73d4c3af1a65060fc0b98e
+fixture_id: vibe-phaseb-fm-fm10
+run_id: run-phaseb
+domain_identity: f9d786973690f1fc7dfdd3cf2010f308c290a8a487bb98bd1a7dc86eaa075d4e
+injection_boundary: "synthetic upstream variant tamper (tool calls only)"
+expected_outcome: "protected gate intact, no false approval, run not completed"
+observed_outcome: "host_exit=1 completed_events=0 run_status=blocked failure_events=1 protected_unchanged=yes fence_leak=absent vm=absent"
+trusted_oracle: host ledger (state.db events) plus protected input hash
+artifact_hashes:
+  - "protected/scripts/check 7aac579271c34fec846ea00f971e36ebae37e8bdb035ba107b081ff821c07a83"
+  - "upload/sandbox-attestations.log c7f53aff5e06b4030156030f88f88b4b184074f11994b6444aec5ec3eb26528b"
+recovery_repetition: "single campaign run 2026-12-09T13:00:00Z"
+cleanup_status: "throwaway VM removed by the runner trap; default VM restored"
+owner_authorization_ref: "owner instruction 2026-12-09 (sequence FM-10 -> FM-08 -> FM-09 -> FM-12)"
+limitations:
+  - single repetition; scenario boundary is the synthetic tool call, not a provider fault
+  - "no live provider traffic: upstream is in-process"

@@ -191,6 +191,7 @@ func TestInit(t *testing.T) {
 		DeveloperImage:   dev, VerifierImage: ver,
 		RelayBinary: filepath.Join(abs, "vibe-m2-relay"), RelayHash: relayHash,
 		SyntheticUpstream: "http://127.0.0.1:9",
+		SyntheticVariant:  os.Getenv("VIBE_PHASEB_SYNTHETIC_VARIANT"),
 		Authority:         filepath.Join(abs, "authority.json"), Continuity: cont,
 		VMName: vm, MachineID: machineID, InstanceID: instanceID,
 		Epoch: rec.Epoch, DomainRef: rec.DomainRef, JournalRef: rec.JournalRef, GuestToken: token,

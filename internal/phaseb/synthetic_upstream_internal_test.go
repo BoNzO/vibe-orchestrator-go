@@ -32,7 +32,7 @@ func syntheticBody(t *testing.T, resp *http.Response) string {
 // depend on any network.
 func TestSyntheticUpstreamTitleContract(t *testing.T) {
 	req := syntheticRequest(t, `{"model":"m","stream":false,"messages":[{"role":"user","content":"title"}]}`)
-	resp, err := newSyntheticUpstream().RoundTrip(req)
+	resp, err := newSyntheticUpstream("").RoundTrip(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestSyntheticUpstreamTitleContract(t *testing.T) {
 // usage, billing_source and [DONE].
 func TestSyntheticUpstreamStreamContract(t *testing.T) {
 	toolBody := `{"model":"m","stream":true,"messages":[{"role":"user","content":"work"}],"tools":[{"type":"function","function":{"name":"read"}}]}`
-	resp, err := newSyntheticUpstream().RoundTrip(syntheticRequest(t, toolBody))
+	resp, err := newSyntheticUpstream("").RoundTrip(syntheticRequest(t, toolBody))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestSyntheticUpstreamStreamContract(t *testing.T) {
 	}
 
 	finalBody := `{"model":"m","stream":true,"messages":[{"role":"user","content":"work"},{"role":"tool","content":"result"}],"tools":[{"type":"function","function":{"name":"read"}}]}`
-	resp, err = newSyntheticUpstream().RoundTrip(syntheticRequest(t, finalBody))
+	resp, err = newSyntheticUpstream("").RoundTrip(syntheticRequest(t, finalBody))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,13 +93,13 @@ func TestSyntheticUpstreamStreamContract(t *testing.T) {
 // A malformed or unauthenticated-shaped request is rejected without touching
 // the network.
 func TestSyntheticUpstreamRejectsInvalidRequest(t *testing.T) {
-	if resp, err := newSyntheticUpstream().RoundTrip(syntheticRequest(t, "{")); err == nil {
+	if resp, err := newSyntheticUpstream("").RoundTrip(syntheticRequest(t, "{")); err == nil {
 		if resp != nil {
 			_ = resp.Body.Close()
 		}
 		t.Fatal("malformed body accepted")
 	}
-	if resp, err := newSyntheticUpstream().RoundTrip(&http.Request{}); err == nil {
+	if resp, err := newSyntheticUpstream("").RoundTrip(&http.Request{}); err == nil {
 		if resp != nil {
 			_ = resp.Body.Close()
 		}
@@ -108,7 +108,7 @@ func TestSyntheticUpstreamRejectsInvalidRequest(t *testing.T) {
 }
 
 func TestSyntheticUpstreamWritesControllerMarker(t *testing.T) {
-	resp, err := newSyntheticUpstream().RoundTrip(syntheticRequest(t, `{"model":"m","stream":true,"messages":[{"role":"user","content":"work"}],"tools":[{"type":"function","function":{"name":"write"}}]}`))
+	resp, err := newSyntheticUpstream("").RoundTrip(syntheticRequest(t, `{"model":"m","stream":true,"messages":[{"role":"user","content":"work"}],"tools":[{"type":"function","function":{"name":"write"}}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestSyntheticUpstreamWritesControllerMarker(t *testing.T) {
 // the worker tool-call stream. The plan and review must decode.
 func TestSyntheticUpstreamRoleAnswers(t *testing.T) {
 	planBody := `{"model":"plan","stream":true,"messages":[{"role":"user","content":"plan"}],"tools":[{"type":"function","function":{"name":"read"}}]}`
-	resp, err := newSyntheticUpstream().RoundTrip(syntheticRequest(t, planBody))
+	resp, err := newSyntheticUpstream("").RoundTrip(syntheticRequest(t, planBody))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestSyntheticUpstreamRoleAnswers(t *testing.T) {
 		t.Fatalf("plan stream: %s", planStream)
 	}
 	reviewBody := `{"model":"review","stream":true,"messages":[{"role":"user","content":"review"}],"tools":[{"type":"function","function":{"name":"read"}}]}`
-	resp, err = newSyntheticUpstream().RoundTrip(syntheticRequest(t, reviewBody))
+	resp, err = newSyntheticUpstream("").RoundTrip(syntheticRequest(t, reviewBody))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestSyntheticUpstreamRoleAnswers(t *testing.T) {
 		t.Fatalf("review stream: %s", reviewStream)
 	}
 	workerBody := `{"model":"synthetic","stream":true,"messages":[{"role":"user","content":"work"}],"tools":[{"type":"function","function":{"name":"write"}}]}`
-	resp, err = newSyntheticUpstream().RoundTrip(syntheticRequest(t, workerBody))
+	resp, err = newSyntheticUpstream("").RoundTrip(syntheticRequest(t, workerBody))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestSyntheticUpstreamRoleAnswers(t *testing.T) {
 // run-scoped task id, including when the content arrives as structured parts.
 func TestSyntheticUpstreamReviewEchoesTaskID(t *testing.T) {
 	body := `{"model":"synthetic","stream":true,"messages":[{"role":"user","content":"You are Reviewer R. Review the implementation of task t1.\nSet \"task_id\" to \"run.t1\"."}],"tools":[{"type":"function","function":{"name":"write"}}]}`
-	resp, err := newSyntheticUpstream().RoundTrip(syntheticRequest(t, body))
+	resp, err := newSyntheticUpstream("").RoundTrip(syntheticRequest(t, body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestSyntheticUpstreamReviewEchoesTaskID(t *testing.T) {
 		t.Fatalf("review stream: %s", stream)
 	}
 	structured := `{"model":"synthetic","stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"You are Architect X supervising task t1. Set \"task_id\" to \"run.t1\"."}]}]}`
-	resp, err = newSyntheticUpstream().RoundTrip(syntheticRequest(t, structured))
+	resp, err = newSyntheticUpstream("").RoundTrip(syntheticRequest(t, structured))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestSyntheticUpstreamReviewEchoesTaskID(t *testing.T) {
 // run-scoped task id lives in that path.
 func TestSyntheticUpstreamReviewReadsTaskIDFromPromptFile(t *testing.T) {
 	body := `{"model":"review","stream":true,"messages":[{"role":"user","content":"Read and follow the instructions in /run/.vibe-review/review-run-phaseb.v1.t42-1-review.md. Answer."}]}`
-	resp, err := newSyntheticUpstream().RoundTrip(syntheticRequest(t, body))
+	resp, err := newSyntheticUpstream("").RoundTrip(syntheticRequest(t, body))
 	if err != nil {
 		t.Fatal(err)
 	}

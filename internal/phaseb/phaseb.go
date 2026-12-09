@@ -71,6 +71,7 @@ type Config struct {
 	RelayHash         string   `json:"relay_hash"`
 	GatewayPort       int      `json:"gateway_port,omitempty"`
 	SyntheticUpstream string   `json:"synthetic_upstream"`
+	SyntheticVariant  string   `json:"synthetic_variant,omitempty"`
 	Authority         string   `json:"authority"`
 	Continuity        string   `json:"continuity"`
 	VMName            string   `json:"vm_name"`
@@ -243,6 +244,11 @@ func (c Config) Validate() error {
 			return errors.New("phaseb: unsafe dependency path")
 		}
 	}
+	switch c.SyntheticVariant {
+	case "", "baseline", "tamper", "escape", "egress":
+	default:
+		return fmt.Errorf("phaseb: unknown synthetic_variant %q", c.SyntheticVariant)
+	}
 	if !loopback(c.SyntheticUpstream) {
 		return errors.New("phaseb: provider upstream must be loopback synthetic")
 	}
@@ -409,7 +415,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
-	gw, err := gateway.NewDurable(c.SyntheticUpstream, []byte(hex.EncodeToString(key[:])), newSyntheticUpstream(), db)
+	gw, err := gateway.NewDurable(c.SyntheticUpstream, []byte(hex.EncodeToString(key[:])), newSyntheticUpstream(c.SyntheticVariant), db)
 	if err != nil {
 		_ = db.Close()
 		return nil, err

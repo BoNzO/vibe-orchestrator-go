@@ -350,6 +350,7 @@ func TestValidateRejectsIncompleteConfiguration(t *testing.T) {
 		{"token", func(c *Config) { c.GuestToken = "" }},
 		{"dependency-escape", func(c *Config) { c.DependencyPaths = []string{"../go.mod"} }},
 		{"upstream", func(c *Config) { c.SyntheticUpstream = "https://example.com" }},
+		{"synthetic-variant", func(c *Config) { c.SyntheticVariant = "hostile" }},
 		{"remote-empty", func(c *Config) { c.RemoteController = "" }},
 		{"dependencies", func(c *Config) { c.DependencyPaths = nil }},
 		{"gate", func(c *Config) { c.GateCommand = nil }},

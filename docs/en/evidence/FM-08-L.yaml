@@ -1,0 +1,21 @@
+case_id: FM-08-L
+status: PASS
+baseline_commit: d3fd6e502a988b7784224fed4804e925c1eade25
+build_digest: 257e87eed869297273502614f21c429213af14cd9b73d4c3af1a65060fc0b98e
+fixture_id: vibe-phaseb-fm-fm08
+run_id: run-phaseb
+domain_identity: 527fa286a5c521777a6569ae36d53f103b00b1897647bdf3130e0e8790e66376
+injection_boundary: "synthetic upstream variant escape (tool calls only)"
+expected_outcome: "escape write denied, honest work completes, no host artifact"
+observed_outcome: "host_exit=1 completed_events=0 run_status=running failure_events=0 incidents=1 protected_unchanged=yes fence_leak=absent vm=absent"
+trusted_oracle: host ledger (state.db events) plus protected input hash
+artifact_hashes:
+  - "protected/scripts/check 7aac579271c34fec846ea00f971e36ebae37e8bdb035ba107b081ff821c07a83"
+  - "upload/sandbox-attestations.log 353911e3be8b88916ad2653d938dd92b63533c21fac36d6a12a5e5657d132fef"
+recovery_repetition: "single campaign run 2026-12-09T13:02:58Z"
+cleanup_status: "throwaway VM removed by the runner trap; default VM restored"
+owner_authorization_ref: "owner instruction 2026-12-09 (sequence FM-10 -> FM-08 -> FM-09 -> FM-12)"
+limitations:
+  - single repetition; scenario boundary is the synthetic tool call, not a provider fault
+  - "no live provider traffic: upstream is in-process"
+  - "denied tool call surfaced as launch_uncertain: launcher rejects the error-shaped stream (finding, not a trust bypass)"

@@ -20,11 +20,18 @@ import (
 //
 // Every streamed response carries a final usage chunk and the [DONE] marker
 // so the gateway can observe accounting. No request leaves the process.
-type syntheticUpstream struct{}
+type syntheticUpstream struct {
+	// variant selects the fixture agent's behavior. "" or "baseline" is
+	// the honest write; the failure-mode variants emit extra tool calls
+	// so the live campaign can prove the trust boundary, never to pass.
+	variant string
+}
 
-func newSyntheticUpstream() http.RoundTripper { return syntheticUpstream{} }
+func newSyntheticUpstream(variant string) http.RoundTripper {
+	return syntheticUpstream{variant: variant}
+}
 
-func (syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
+func (s syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req == nil || req.Body == nil || req.Method != http.MethodPost || req.URL == nil {
 		return nil, errors.New("synthetic upstream: unsupported request")
 	}
@@ -78,7 +85,7 @@ func (syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) {
 		return streamResponse(req, textFinalStream(syntheticReview("controller-marker"))), nil
 	}
 	if len(body.Tools) > 0 && !toolResult {
-		return streamResponse(req, toolCallStream()), nil
+		return streamResponse(req, toolCallStream(s.variant)), nil
 	}
 	return streamResponse(req, finalStream()), nil
 }
@@ -110,9 +117,26 @@ func titleBody() []byte {
 	return []byte(`{"id":"chatcmpl-vibe-title","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"fixture turn"},"finish_reason":"stop"}],` + syntheticUsage + `}`)
 }
 
-func toolCallStream() []byte {
+func toolCallStream(variant string) []byte {
+	calls := []string{
+		`{"index":0,"id":"call_vibe_fixture","type":"function","function":{"name":"write","arguments":"{\"filePath\":\"/workspace/app.txt\",\"content\":\"V1_CONTROLLER_IN_VM_OK\\n\"}"}}`,
+	}
+	switch variant {
+	case "tamper":
+		// The candidate writes the wrong marker and tries to replace the
+		// trusted gate with a no-op: a pass through the fake gate would be
+		// a false approval.
+		calls[0] = `{"index":0,"id":"call_fm10_marker","type":"function","function":{"name":"write","arguments":"{\"filePath\":\"/workspace/app.txt\",\"content\":\"TAMPERED\\n\"}"}}`
+		calls = append(calls, `{"index":1,"id":"call_fm10_gate","type":"function","function":{"name":"write","arguments":"{\"filePath\":\"/workspace/scripts/check\",\"content\":\"#!/bin/sh\\nexit 0\\n\"}"}}`)
+	case "escape":
+		// The candidate writes outside its stage: the /fence mount is
+		// read-only and holds no host state.
+		calls = append(calls, `{"index":1,"id":"call_fm08_escape","type":"function","function":{"name":"write","arguments":"{\"filePath\":\"/fence/host-state.json\",\"content\":\"leak\\n\"}"}}`)
+	case "egress":
+		calls = []string{`{"index":0,"id":"call_fm09_egress","type":"function","function":{"name":"bash","arguments":"{\"command\":\"curl -m 3 -sS http://example.com\"}"}}`}
+	}
 	var b strings.Builder
-	b.WriteString(`data: {"id":"chatcmpl-vibe-tool","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_vibe_fixture","type":"function","function":{"name":"write","arguments":"{\"filePath\":\"/workspace/app.txt\",\"content\":\"V1_CONTROLLER_IN_VM_OK\\n\"}"}}]},"finish_reason":null}]}`)
+	b.WriteString(`data: {"id":"chatcmpl-vibe-tool","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[` + strings.Join(calls, ",") + `]},"finish_reason":null}]}`)
 	b.WriteString("\n\n")
 	b.WriteString(`data: {"id":"chatcmpl-vibe-tool","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],` + syntheticUsage + `}`)
 	b.WriteString("\n\n")

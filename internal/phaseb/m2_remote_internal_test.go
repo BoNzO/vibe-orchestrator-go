@@ -85,7 +85,7 @@ func newRemoteM2Fixture(t *testing.T, intentID string) *remoteM2Fixture {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	t.Cleanup(srv.Close)
-	hostGateway, err := gateway.NewDurable(srv.URL, []byte("synthetic-key"), newSyntheticUpstream(), db)
+	hostGateway, err := gateway.NewDurable(srv.URL, []byte("synthetic-key"), newSyntheticUpstream(""), db)
 	if err != nil {
 		t.Fatal(err)
 	}

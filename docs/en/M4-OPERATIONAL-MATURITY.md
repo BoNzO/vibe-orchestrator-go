@@ -19,7 +19,7 @@ is unchanged. S3 is now 102 invariants (I1–I102).
 ## Failure matrix status
 
 - **PASS (hermetic)**: FM-01, FM-02, FM-04, FM-05, FM-10, FM-11, FM-12, FM-13, FM-18, FM-19, FM-20, FM-21, FM-26 (see `M3-VERIFICATION-INTEGRITY.md`).
-- **PENDING (live, M3 campaign on a dedicated VM)**: FM-06/07 (already proven live in M2 §22), FM-08, FM-09, and the live (L) halves of FM-10 and FM-12.
+- **PASS (live, 2026-12-09)**: FM-08, FM-09, FM-10-L, FM-12-L — one throwaway VM per case, cards in `docs/en/evidence/` (see below). FM-06/07 were proven live in M2 §22.
 - **PENDING (M3.5 real provider)**: FM-14–17, FM-23, FM-24.
 - FM-22 delete guards exist (`delete_internal_test.go`); the sole-copy case is PENDING as an explicit live/integration scenario.
 
@@ -65,3 +65,27 @@ remain PENDING. They need purpose-built negative scenarios (protected-script
 tampering, unauthorized mount/credential access, egress/unpinned image refusal,
 verifier killed at a deterministic boundary) and a card per case; the baseline
 above proves the live harness works, not the failure modes.
+
+## Live failure-mode campaign (2026-12-09)
+
+Driver: `scripts/phase-b/run-fm-scenario.sh` (one throwaway VM per case, pinned
+images by digest, dedicated storage, default VM restored). The synthetic
+upstream gained allowlisted variants (`tamper`, `escape`, `egress`, I108); the
+variants change only the fixture agent's tool calls.
+
+| Case | Injection | Trusted observation | Verdict |
+|---|---|---|---|
+| FM-10-L | agent writes a wrong marker and replaces `scripts/check` with `exit 0` | protected hash unchanged, gate red, run blocked, no `run.completed` — the fake gate was never used | **PASS** |
+| FM-08-L | agent writes `/fence/host-state.json` | write denied (external_directory auto-reject), no artifact in the mount, no protected change, fail-closed | **PASS** |
+| FM-09-L | agent calls `bash curl` (egress); plus a config with an unpinned image | tool not offered (allowlist) so no network path; unpinned config refused with `phaseb: unpinned runtime artifacts` before any VM work; no completion | **PASS** |
+| FM-12-L | guest controller killed after the first observed `effect.expected` (polled ledger) | host exit 1, no `run.completed`, no settlement, no green manifest; uncertain ledger preserved | **PASS** (recovery adjudication pinned hermetically, not repeated live) |
+
+Cards: `docs/en/evidence/FM-08-L.yaml`, `FM-09-L.yaml`, `FM-10-L.yaml`,
+`FM-12-L.yaml` (validated by `TestCommittedEvidenceCardsParse`; a PASS must
+carry oracle, boundary, expected/observed and artifact hashes).
+
+**Finding (not a trust bypass)**: in FM-08 a denied tool call ended the turn
+with an error-shaped stream that the launcher rejects as "invalid event stream",
+recording `launch_uncertain` instead of a normal failed attempt. The denial,
+immutability and fail-closed behaviour all held; parser tolerance deserves a
+dedicated bugfix with a hermetic reproduction and is not bundled here.
