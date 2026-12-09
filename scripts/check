@@ -165,10 +165,13 @@ step "govulncheck"
 if ! command -v govulncheck >/dev/null 2>&1; then
   ko "govulncheck missing: run make tools"
 else
-  # Force HTTP/1.1 for the tool's database fetch: x/vuln v1.1.4 crashed in
-  # net/http http2 writeRequest on the Linux runners. The scan itself is
-  # unchanged; only the transport differs.
-  if GODEBUG=http2client=0 govulncheck ./... >"$LOGDIR/vuln.log" 2>&1; then ok "vuln"; else ko "vuln"; tail -20 "$LOGDIR/vuln.log"; fi
+  if govulncheck ./... >"$LOGDIR/vuln.log" 2>&1; then ok "vuln"; else
+    ko "vuln"
+    # The failure header (panic/fatal) is at the top; the verdict lines at
+    # the bottom. Both are needed to triage without the runner's workspace.
+    head -10 "$LOGDIR/vuln.log"
+    tail -20 "$LOGDIR/vuln.log"
+  fi
 fi
 
 if [ "$fail" -ne 0 ]; then

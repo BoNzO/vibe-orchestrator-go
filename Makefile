@@ -24,7 +24,7 @@ check-live:
 # is reproducible; bump together with .github/workflows/ci.yml.
 GOLANGCI_VERSION := v2.15.0
 STATICCHECK_VERSION := 2026.2.2
-GOVULNCHECK_VERSION := v1.1.4
+GOVULNCHECK_VERSION := v1.10.0
 GITLEAKS_VERSION := v8.18.4
 DEADCODE_VERSION := v0.53.0
 
