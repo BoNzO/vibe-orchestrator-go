@@ -35,7 +35,7 @@ func TestParseStreamSuccess(t *testing.T) {
 
 func TestParseStreamToleratesGarbage(t *testing.T) {
 	t.Parallel()
-	stream := "not json at all\n\n" + sessionFixture + "{\"type\":\"future_kind\",\"sessionID\":\"ses_test1\"}\n"
+	stream := "not json at all\n" + `{"type":"step_start"` + "\n\n" + sessionFixture + "{\"type\":\"future_kind\",\"sessionID\":\"ses_test1\"}\n"
 	res, err := opencode.ParseStream(strings.NewReader(stream), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -95,5 +95,39 @@ func TestParseStreamOutputCap(t *testing.T) {
 	t.Parallel()
 	if _, err := opencode.ParseStream(strings.NewReader(sessionFixture), 10); err != opencode.ErrOutputCap {
 		t.Fatalf("expected output cap, got %v", err)
+	}
+}
+
+// I109: the CLI prints human diagnostics (for example a permission
+// auto-reject with ANSI color) on the same stdout as the JSON stream. A
+// line that is not a JSON object is channel noise and must not poison a
+// run whose events are all well formed; a JSON-shaped line that fails to
+// decode is still a defect.
+func TestParseStreamIgnoresCLIDiagnosticNoise(t *testing.T) {
+	t.Parallel()
+	noise := "\x1b[93m\x1b[1m! \x1b[0mpermission requested: external_directory (/fence/*); auto-rejecting\n"
+	denied := `{"type":"tool_use","timestamp":1,"sessionID":"ses_test1","part":{"type":"tool","tool":"write","callID":"c1","state":{"status":"error","input":{"filePath":"/fence/x.json"},"error":"The user rejected permission to use this specific tool call."}}}`
+	stream := sessionFixture + noise + denied + "\n" +
+		`{"type":"step_finish","timestamp":2,"sessionID":"ses_test1","part":{"type":"step-finish","reason":"stop","tokens":{"input":1,"output":1,"cache":{"read":0,"write":0}}}}` + "\n"
+	var tools []opencode.Activity
+	res, err := opencode.ParseStreamWith(strings.NewReader(stream), 0, func(a opencode.Activity) {
+		if a.Kind == "tool" {
+			tools = append(tools, a)
+		}
+	})
+	if err != nil {
+		t.Fatalf("noise poisoned a valid stream: %v", err)
+	}
+	if res.MalformedLines != 0 {
+		t.Fatalf("noise counted as malformed: %d", res.MalformedLines)
+	}
+	found := false
+	for _, a := range tools {
+		if a.Tool == "write" && a.Status == "error" && a.Target == "/fence/x.json" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("denied tool call not surfaced: %+v", tools)
 	}
 }

@@ -96,11 +96,27 @@ func TestRunInvalidTolerated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Result.MalformedLines != 1 {
-		t.Fatalf("tolerance: %+v", out.Result)
+	if out.Result.MalformedLines != 0 {
+		t.Fatalf("channel noise counted as malformed: %+v", out.Result)
 	}
 	if out.SessionID == "" {
-		t.Fatal("session lost through garbage lines")
+		t.Fatal("session lost through noise lines")
+	}
+}
+
+// A JSON-shaped line that fails to decode stays a defect: tolerance for
+// CLI chatter never legalizes a truncated event.
+func TestRunMalformedJSONStillCounts(t *testing.T) {
+	t.Parallel()
+	bin := buildFake(t)
+	cfg := baseConfig(bin)
+	cfg.Env = append(cfg.Env, "FAKECLI_MODE=malformedjson")
+	out, err := opencode.Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Result.MalformedLines != 1 {
+		t.Fatalf("malformed JSON not counted: %+v", out.Result)
 	}
 }
 

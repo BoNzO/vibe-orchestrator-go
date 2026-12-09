@@ -2,7 +2,7 @@
 // json`. It is compiled from the repo toolchain into a temp dir by tests
 // (never installed, never on PATH) and emits canned JSONL streams:
 //
-//	FAKECLI_MODE=ok|tool|invalid|empty|hang|big|nonzero|crash|error-event
+//	FAKECLI_MODE=ok|tool|invalid|malformedjson|empty|hang|big|nonzero|crash|error-event
 //	FAKECLI_SESSION overrides the session id, FAKECLI_TEXT the text chunk.
 package main
 
@@ -58,6 +58,10 @@ func main() {
 		emit("%s", stepStart)
 		emit("%s", textEv)
 		emit(`{"type":"future_kind","timestamp":%d,"sessionID":%q}`, ts, session)
+		emit("%s", finish("stop"))
+	case "malformedjson":
+		emit("%s", stepStart)
+		fmt.Println(`{"type":"step_start"`)
 		emit("%s", finish("stop"))
 	case "empty":
 		// No output at all.

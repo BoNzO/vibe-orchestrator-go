@@ -115,6 +115,15 @@ func ingestLine(line []byte, res *Result, hook func(Activity)) {
 	if len(bytes.TrimSpace(trimmed)) == 0 {
 		return
 	}
+	// The CLI mixes human diagnostics (ANSI-colored permission notices,
+	// for example) with the JSONL event stream on stdout. A line that is
+	// not a JSON object carries no event semantics and is ignored; a
+	// JSON-shaped line that fails to decode is still a defect and counts
+	// as malformed, so fail-closed behavior for real streams is
+	// preserved.
+	if bytes.TrimSpace(trimmed)[0] != '{' {
+		return
+	}
 	var ev RunEvent
 	if err := json.Unmarshal(trimmed, &ev); err != nil {
 		res.MalformedLines++

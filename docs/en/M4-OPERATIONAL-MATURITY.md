@@ -84,8 +84,10 @@ Cards: `docs/en/evidence/FM-08-L.yaml`, `FM-09-L.yaml`, `FM-10-L.yaml`,
 `FM-12-L.yaml` (validated by `TestCommittedEvidenceCardsParse`; a PASS must
 carry oracle, boundary, expected/observed and artifact hashes).
 
-**Finding (not a trust bypass)**: in FM-08 a denied tool call ended the turn
-with an error-shaped stream that the launcher rejects as "invalid event stream",
-recording `launch_uncertain` instead of a normal failed attempt. The denial,
-immutability and fail-closed behaviour all held; parser tolerance deserves a
-dedicated bugfix with a hermetic reproduction and is not bundled here.
+**Finding, fixed in the same delivery**: a denied tool call makes the CLI print
+an ANSI-colored permission notice on stdout, which used to count as a malformed
+line and turned the run into "invalid event stream". The parser now ignores
+non-JSON-object diagnostic lines while still counting JSON-shaped garbage as
+malformed (I109). A launcher failure of any kind still quarantines as
+`launch_uncertain` by design (ADR 0026); the FM-08 card records denial and
+immutability, which is what the matrix requires.
