@@ -167,12 +167,16 @@ func Run(ctx context.Context, cfg RunConfig) (Outcome, error) {
 	if deadlineCtx.Err() == context.DeadlineExceeded {
 		out.TimedOut = true
 		_ = killTree(cmd)
+		// The group can outlive the direct child until the last member is
+		// reaped; verify the escalation instead of trusting the first probe.
+		out.TerminationVerified = awaitGroupGone(out.PID, 2*time.Second)
 		return out, fmt.Errorf("opencode: timeout after %s (exit %d): %s",
 			cfg.Timeout, out.ExitCode, truncate(out.StderrTail, 500))
 	}
 	if ctx.Err() == context.Canceled {
 		out.Cancelled = true
 		_ = killTree(cmd)
+		out.TerminationVerified = awaitGroupGone(out.PID, 2*time.Second)
 		return out, fmt.Errorf("opencode: cancelled: %s", truncate(out.StderrTail, 500))
 	}
 	if waitErr != nil {
@@ -285,4 +289,21 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return string(runes[:n]) + "…"
+}
+
+// awaitGroupGone polls the process group after an escalation kill. A single
+// probe right after SIGKILL is not evidence: on Linux the group lingers until
+// the last member is reaped. The bound keeps the flag honest - if the group
+// is still alive when it expires, termination is not verified.
+func awaitGroupGone(pid int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if !groupAlive(pid) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
