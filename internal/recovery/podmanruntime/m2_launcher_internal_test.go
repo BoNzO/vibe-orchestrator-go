@@ -827,3 +827,16 @@ func TestVerifyM2RelayFailsClosedWhenLabelsCannotBeMapped(t *testing.T) {
 		t.Fatal("unmappable relay labels accepted")
 	}
 }
+
+// I85: glm-5.3 enters the closed real allowlist with owner prices; its
+// worst-case bound must stay under the production cap.
+func TestGLM53AllowlistedBudget(t *testing.T) {
+	spec, ok := m2RealModels["glm-5.3"]
+	if !ok || spec.InputUSDPerMillion != 0.56 || spec.OutputUSDPerMillion != 1.76 {
+		t.Fatalf("glm-5.3 spec drifted: %+v", spec)
+	}
+	limits := m2RealLimits(spec, 30*time.Second, M2RealMaxRequests, M2RealMaxCostUSD)
+	if worst := m2WorstCaseCost(spec, limits); worst <= 0 || worst > M2RealMaxCostUSD {
+		t.Fatalf("glm-5.3 worst case %g exceeds cap", worst)
+	}
+}

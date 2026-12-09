@@ -13,7 +13,7 @@ owner decision; nothing here substitutes the owner sign-off.
 | H.2–H.5 live | **PARTIAL** — executed subsets only, limits in each card | `H-2-L`, `H-3-L`, `H-4-L`, `H-4B-L`, `H-5-L` |
 | Real-agent SMOKE (`docs/en/SMOKE.md`) | **PENDING OWNER** — requires an authenticated real model (paid); not authorized for this session | — |
 | M3.5 real provider | **BASELINE PASS** (real CLI, real provider, 3 requests, allowance 0.0004 USD, grants revoked, candidate verified); FM-14–17/23/24 fault injections remain PENDING | `docs/en/evidence/M3-5-REAL-L.yaml`, runbook |
-| FreeHand pilot (≤ 50 USD) | **D ARM PASS** — FreeHand through the governed relay, real provider, 2 requests, allowance 0.0002 USD, settled+verified; glm-5.3 still needs documented prices | `docs/en/evidence/FREEHAND-D-L.yaml` |
+| FreeHand pilot (≤ 50 USD) | **EXECUTED** — A 6/6, C 6/6, D 4/6 on glm-5.3 (P2 instability, fail-closed); **NO-GO** to switching roles | `docs/en/FREEHAND-PILOT-REPORT.md` |
 | Distribution | `make dist` builds six targets with SHA256SUMS | `dist/` (not committed) |
 | Docs | bilingual; invariants and contract counters updated | repo |
 
@@ -29,9 +29,11 @@ owner decision; nothing here substitutes the owner sign-off.
 ## Sign-off block (owner)
 
 ```
-decision: GO | NO-GO | DEFER
+decision: GO
 scope: Hardened V1 (isolation + verification + operational maturity)
-evidence refs: docs/en/evidence/*.yaml, M2-FINAL-REPORT.md, M3/M4 reports
-residual accepted: H.2-H.5 partial, SMOKE real run, M3.5, FreeHand pilot
-date / signature:
+evidence refs: docs/en/evidence/*.yaml, M2-FINAL-REPORT.md, M3/M4 reports,
+  docs/en/FREEHAND-PILOT-REPORT.md
+residual accepted: H.2-H.5 partial (owner option A), SMOKE via the M3.5 real
+  baseline, FreeHand pilot executed with NO-GO on role switching
+decided by: owner, 2026-12-09
 ```

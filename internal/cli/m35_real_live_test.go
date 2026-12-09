@@ -130,6 +130,15 @@ func TestLiveM35RealProvider(t *testing.T) {
 	if err := os.WriteFile(plan, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	model := "deepseek-v4.1-flash"
+	if v := os.Getenv("VIBE_M35_MODEL"); v != "" {
+		model = v
+	}
+	expect := os.Getenv("VIBE_M35_EXPECT")
+	prompt := "Write app.txt containing candidate newline using the write tool."
+	if v := os.Getenv("VIBE_M35_PROMPT"); v != "" {
+		prompt = v
+	}
 	image := cliM2ImageID
 	if v := os.Getenv("VIBE_M35_IMAGE"); v != "" {
 		image = v
@@ -149,7 +158,7 @@ func TestLiveM35RealProvider(t *testing.T) {
 		"--m2-max-requests", strconv.Itoa(maxReq), "--m2-max-cost-usd", strconv.FormatFloat(maxCost, 'f', 2, 64),
 		"--m2-relay-binary", relayBinary, "--m2-relay-sha256", hex.EncodeToString(relayHash[:]),
 		"--run", "m35-real", "--run-dir", runDir, "--plan", plan, "--prd", prd, "--approve-plan", "--workspace", source, "--baseline", base,
-		"--agent", "build", "--model", "vibe-gateway/deepseek-v4.1-flash", "--message", "Write app.txt containing candidate newline using the write tool.")
+		"--agent", "build", "--model", "vibe-gateway/"+model, "--message", prompt)
 	var out, errOut bytes.Buffer
 	code := cli.RunOfflineFixture(root, args, &out, &errOut)
 	db, derr := storage.Open(filepath.Join(root, "state.db"), nil)
@@ -166,7 +175,7 @@ func TestLiveM35RealProvider(t *testing.T) {
 	var cost, allowance float64
 	var inputTokens, outputTokens int64
 	var unrevoked int
-	var grantState, model, path string
+	var grantState, grantModel, path string
 	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		row := conn.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(monetary_cost_usd),0), COALESCE(SUM(allowance_usd),0), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0) FROM gateway_requests WHERE state='observed'`)
 		if err := row.Scan(&requests, &cost, &allowance, &inputTokens, &outputTokens); err != nil {
@@ -176,16 +185,16 @@ func TestLiveM35RealProvider(t *testing.T) {
 		if err := conn.QueryRowContext(ctx, `SELECT id FROM execution_intents WHERE run_id='m35-real'`).Scan(&intentID); err != nil {
 			return err
 		}
-		if err := conn.QueryRowContext(ctx, `SELECT state,model,path FROM gateway_authorizations WHERE intent_id=?`, intentID).Scan(&grantState, &model, &path); err != nil {
+		if err := conn.QueryRowContext(ctx, `SELECT state,model,path FROM gateway_authorizations WHERE intent_id=?`, intentID).Scan(&grantState, &grantModel, &path); err != nil {
 			return err
 		}
 		return conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_authorizations WHERE state<>'revoked'`).Scan(&unrevoked)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("requests=%d cost_usd=%.4f allowance=%.4f input=%d output=%d unrevoked=%d grant=%s model=%s path=%s", requests, cost, allowance, inputTokens, outputTokens, unrevoked, grantState, model, path)
-	if grantState != "revoked" || model != "deepseek-v4.1-flash" || path != "/openai/v1/chat/completions" {
-		t.Fatalf("grant policy mismatch: state=%s model=%s path=%s", grantState, model, path)
+	t.Logf("requests=%d cost_usd=%.4f allowance=%.4f input=%d output=%d unrevoked=%d grant=%s model=%s path=%s", requests, cost, allowance, inputTokens, outputTokens, unrevoked, grantState, grantModel, path)
+	if grantState != "revoked" || grantModel != model || path != "/openai/v1/chat/completions" {
+		t.Fatalf("grant policy mismatch: state=%s model=%s path=%s", grantState, grantModel, path)
 	}
 	if inputTokens == 0 && outputTokens == 0 {
 		t.Fatal("no token accounting observed")
@@ -198,5 +207,21 @@ func TestLiveM35RealProvider(t *testing.T) {
 	}
 	if unrevoked != 0 {
 		t.Fatalf("grants not revoked: %d", unrevoked)
+	}
+	if expect != "" {
+		found := false
+		_ = filepath.Walk(filepath.Join(root, "stages"), func(path string, info os.FileInfo, err error) error {
+			if err != nil || info.IsDir() || filepath.Base(path) != "app.txt" {
+				return nil
+			}
+			raw, rerr := os.ReadFile(path)
+			if rerr == nil && strings.Contains(string(raw), expect) {
+				found = true
+			}
+			return nil
+		})
+		if !found {
+			t.Fatalf("expected content %q not found in the stage", expect)
+		}
 	}
 }

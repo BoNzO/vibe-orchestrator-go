@@ -99,6 +99,7 @@ var m2Model = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 var m2RealModels = map[string]m2RealModel{
 	"muse-spark-1.3-contributor": {Name: "Muse Spark 1.3 Contributor", Context: 65536, Output: 256, InputUSDPerMillion: 0.10, OutputUSDPerMillion: 0.20},
 	"deepseek-v4.1-flash":        {Name: "DeepSeek V4.1 Flash", Context: 65536, Output: 1024, InputUSDPerMillion: 0.30, OutputUSDPerMillion: 1.20},
+	"glm-5.3":                    {Name: "GLM 5.3", Context: 65536, Output: 1024, InputUSDPerMillion: 0.56, OutputUSDPerMillion: 1.76},
 	"glm-5.3-flash":              {Name: "GLM 5.3 Flash", Context: 65536, Output: 256, InputUSDPerMillion: 0.15, OutputUSDPerMillion: 0.50},
 	"minimax-m3":                 {Name: "MiniMax M3", Context: 65536, Output: 256, InputUSDPerMillion: 0.30, OutputUSDPerMillion: 1.20},
 	"qwen3.8-max":                {Name: "Qwen3.8 Max", Context: 65536, Output: 256, InputUSDPerMillion: 2.00, OutputUSDPerMillion: 6.00},

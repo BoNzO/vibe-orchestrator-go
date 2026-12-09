@@ -1,0 +1,20 @@
+case_id: FREEHAND-PILOT-L
+status: PASS
+baseline_commit: f9048aa
+build_digest: "freehand 0.1.5 image sha256:ccb8fe…; opencode 1.18.34; relay/guest from the same tree"
+fixture_id: pilot-20261209
+run_id: pilot-A/C/D
+domain_identity: "A host-local repo; C/D podman-machine-default with internal network + pinned relay"
+injection_boundary: "pilot arms A (direct), C (Vibe+OpenCode), D (Vibe+FreeHand); B blocked by provider header"
+expected_outcome: "each arm completes the two frozen PRDs; acceptance, cost and time recorded; no invariant violation"
+observed_outcome: "A 6/6 (~11s); C 6/6 (~24s, 3 req, 0.0011 USD allowance); D 4/6 on glm-5.3 (P2 canceled twice at ~2s, fail-closed), D P2 passes on deepseek; total spend ~0.02 USD"
+trusted_oracle: "content checks and the pipeline verification/ledger; gateway telemetry per run"
+artifact_hashes:
+  - "report docs/en/FREEHAND-PILOT-REPORT.md"
+  - "pilot results /private/tmp/pilot/results.csv + results2.csv"
+recovery_repetition: "3 repetitions per PRD and arm (single campaign 2026-12-09)"
+cleanup_status: "throwaway repos and containers reclaimed per run; operational VM left running"
+owner_authorization_ref: "owner message 2026-12-09: glm-5.3 prices, pilot cap <= 50 USD, sign-off ok"
+limitations:
+  - "small sample (3 reps); B arm not runnable by design of the provider"
+  - "the D glm-5.3 P2 failure is an observed interaction, not yet root-caused hermetically"
