@@ -22,7 +22,7 @@ is unchanged. S3 is now 102 invariants (I1–I102).
 - **PASS (live, 2026-12-09)**: FM-08, FM-09, FM-10-L, FM-12-L — one throwaway VM per case, cards in `docs/en/evidence/` (see below). FM-06/07 were proven live in M2 §22.
 - **PARTIAL (live, 2026-12-09)**: H.2–H.5 — the executed subset is in cards `H-2-L`, `H-3-L`, `H-4-L`, `H-4B-L`, `H-5-L`; each card names the rows that remain structural/hermetic. The matrix rows are not fully demonstrated.
 - **PENDING (M3.5 real provider)**: FM-14–17, FM-23, FM-24.
-- FM-22 delete guards exist (`delete_internal_test.go`); the sole-copy case is PENDING as an explicit live/integration scenario.
+- FM-22 delete guards exist (`delete_internal_test.go`); the sole-copy integration case is now explicit (`delete_solecopy_test.go`, card `FM-22-L`).
 
 ## Deferred to V2
 

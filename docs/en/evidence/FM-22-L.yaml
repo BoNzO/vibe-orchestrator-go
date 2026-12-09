@@ -1,0 +1,20 @@
+case_id: FM-22-L
+status: PASS
+baseline_commit: 5785639
+build_digest: 257e87eed869297273502614f21c429213af14cd9b73d4c3af1a65060fc0b98e
+fixture_id: vibe-fm22-integration
+run_id: sole-copy
+domain_identity: n/a (host-local store, no VM)
+injection_boundary: "host CLI delete on a disposable workspace (sole copy); store made unwritable for the refusal control"
+expected_outcome: "sole-copy delete removes the run row and .vibe/runs/<id> artifacts and a second delete reports not found; an unwritable store refuses and leaves run and artifacts intact"
+observed_outcome: "DeleteSoleCopyRemovesAllArtifacts: then TestDeleteRefusesReadOnlyStore: both pass; run row gone after delete, artifact dir absent, second delete not found; readonly store refused with run and artifacts preserved"
+trusted_oracle: "filesystem inspection plus the sqlite state rows after the command"
+artifact_hashes:
+  - "prd.md.before 293c5fc1a4156ca8ac3b5fced40399910fb09f68d0ca51235a2733a9b49d45e5"
+  - "state.db.after b64ffb69d4099342417ed33f5e31cb6e8b2f051eb570f78e9feb9cf4787c28ca"
+  - "test-file internal/cli/delete_solecopy_test.go"
+recovery_repetition: "single integration run 2026-12-09"
+cleanup_status: "temporary workspaces removed by t.TempDir; no VM involved"
+owner_authorization_ref: "owner instruction 2026-12-09 (sequence FM-10 -> FM-08 -> FM-09 -> FM-12 -> H.2-H.5 -> FM-22)"
+limitations:
+  - "host-local scenario: no VM, no provider; the matrix row asked for an explicit sole-copy integration case, which this is"
