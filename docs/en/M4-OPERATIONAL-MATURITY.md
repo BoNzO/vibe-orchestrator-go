@@ -38,3 +38,30 @@ on the disposable copy with no false approval. FM-12: kill the verifier at a
 deterministic boundary; an ambiguous mutation must keep the ledger uncertain and
 quarantine, with no invented green manifest. A non-reproducible boundary is
 recorded INCONCLUSIVE, never PASS.
+
+## Live campaign session (2026-12-09)
+
+Executed on a throwaway `vibe-phaseb-20261209` libkrun VM (created with a single
+`/fence` mount, dedicated storage domain) and removed by the script's cleanup
+trap; the operational default VM was restored. Fixture:
+`/private/tmp/vibe-phaseb-campaign-20261209`, evidence:
+`/private/tmp/vibe-phaseb-campaign-20261209-evidence`.
+
+Result of the **positive live baseline** (not a matrix PASS):
+
+- `run=completed`, `run_status=completed` (host log `{"completed":true}`);
+- one worker sandbox attested `bind=rw`; `grants_unrevoked=0`;
+- ledger: 1 intent authorized/checkpointed/prepared/settled, 14 effects
+  expected/observed, 1 result verified, 3 synthetic gateway requests;
+- pinned images loaded by digest into the dedicated guest storage; guest
+  config regenerated with the real loopback port.
+
+The script's `negative` action was not run: it prepares `$HOME/operational`,
+and the hermetic negative composition check (`TestValidateRejectsIncompleteConfiguration`)
+already runs in `make check`.
+
+**Matrix status unchanged**: FM-08, FM-09 and the live halves of FM-10/FM-12
+remain PENDING. They need purpose-built negative scenarios (protected-script
+tampering, unauthorized mount/credential access, egress/unpinned image refusal,
+verifier killed at a deterministic boundary) and a card per case; the baseline
+above proves the live harness works, not the failure modes.
