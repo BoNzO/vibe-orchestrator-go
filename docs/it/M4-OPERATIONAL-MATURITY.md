@@ -18,8 +18,8 @@ copertura (79%) è invariato. S3 è ora 102 invarianti (I1–I102).
 
 ## Stato matrice guasti
 
-- **PASS (ermetico)**: FM-01, FM-02, FM-04, FM-05, FM-11, FM-13, FM-18, FM-19, FM-20, FM-21, FM-26.
-- **PENDING (live, campagna M3 su VM dedicata)**: FM-06/07 (già provati live in M2 §22), FM-08, FM-09, FM-10, FM-12.
+- **PASS (ermetico)**: FM-01, FM-02, FM-04, FM-05, FM-10, FM-11, FM-12, FM-13, FM-18, FM-19, FM-20, FM-21, FM-26 (vedi `M3-VERIFICATION-INTEGRITY.md`).
+- **PENDING (live, campagna M3 su VM dedicata)**: FM-06/07 (già provati live in M2 §22), FM-08, FM-09, e le metà live (L) di FM-10 e FM-12.
 - **PENDING (M3.5 provider reale)**: FM-14–17, FM-23, FM-24.
 - FM-22: le guardie di delete esistono (`delete_internal_test.go`); il caso sola-copia resta PENDING come scenario live/integration.
 

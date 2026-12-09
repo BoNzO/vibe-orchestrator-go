@@ -74,3 +74,22 @@ transaction; the following hermetic tests now pin them:
   change is the only way to move them.
 
 FM-10 and FM-12 remain live proofs (M3 campaign, dedicated VM).
+
+## FM-10 and FM-12 hermetic coverage (2026-12-09)
+
+The ADR 0040 mapping is now pinned by existing tests, not only by design:
+
+- **FM-10** (candidate tries to alter trusted tests or policy): the runner
+  restores the protected tests from the protected root, executes the gate on the
+  disposable copy and leaves the authoritative source untouched;
+  `TestRunnerRestoresProtectedTestsAndLeavesSourceUntouched` uses a candidate
+  that weakened `scripts/check` and still passes only with the trusted check,
+  and `TestRunnerDetectsAuthoritativeMutation` rejects any side effect on the
+  authoritative tree. A weakened candidate can therefore never produce a false
+  approval.
+- **FM-12** (verifier crash during a mutation): `TestRuntimeCrashConsistency`
+  kills the runtime mid-mutation and proves that no manifest survives, the
+  admission stays uncertain and the ledger is preserved for reconciliation.
+
+The live (L) variants remain PENDING and use the dedicated-VM campaign described
+in `M4-OPERATIONAL-MATURITY.md`.

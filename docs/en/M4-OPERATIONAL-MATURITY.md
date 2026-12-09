@@ -18,8 +18,8 @@ is unchanged. S3 is now 102 invariants (I1–I102).
 
 ## Failure matrix status
 
-- **PASS (hermetic)**: FM-01, FM-02, FM-04, FM-05, FM-11, FM-13, FM-18, FM-19, FM-20, FM-21, FM-26 (the subset reachable without a live VM).
-- **PENDING (live, M3 campaign on a dedicated VM)**: FM-06/07 (already proven live in M2 §22 for termination/reconciliation), FM-08, FM-09, FM-10, FM-12.
+- **PASS (hermetic)**: FM-01, FM-02, FM-04, FM-05, FM-10, FM-11, FM-12, FM-13, FM-18, FM-19, FM-20, FM-21, FM-26 (see `M3-VERIFICATION-INTEGRITY.md`).
+- **PENDING (live, M3 campaign on a dedicated VM)**: FM-06/07 (already proven live in M2 §22), FM-08, FM-09, and the live (L) halves of FM-10 and FM-12.
 - **PENDING (M3.5 real provider)**: FM-14–17, FM-23, FM-24.
 - FM-22 delete guards exist (`delete_internal_test.go`); the sole-copy case is PENDING as an explicit live/integration scenario.
 

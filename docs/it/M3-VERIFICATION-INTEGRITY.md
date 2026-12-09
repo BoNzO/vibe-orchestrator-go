@@ -76,3 +76,22 @@ di approvazione esistente; i seguenti test ermetici le pinnano:
   autorizzato dall'owner può spostarli.
 
 FM-10 e FM-12 restano prove live (campagna M3, VM dedicata).
+
+## Copertura ermetica FM-10 e FM-12 (2026-12-09)
+
+La mappatura di ADR 0040 è ora pinnata da test esistenti, non solo dal design:
+
+- **FM-10** (il candidato tenta di alterare test trusted o policy): il runner
+  ripristina i test protetti dalla radice protetta, esegue il gate sulla copia
+  disposable e lascia intatta la source autorevole;
+  `TestRunnerRestoresProtectedTestsAndLeavesSourceUntouched` usa un candidato che
+  ha indebolito `scripts/check` e passa comunque solo con il check trusted, e
+  `TestRunnerDetectsAuthoritativeMutation` rifiuta ogni effetto collaterale
+  sull'albero autorevole. Un candidato indebolito non può quindi produrre
+  un'approvazione falsa.
+- **FM-12** (crash del verifier durante una mutazione): `TestRuntimeCrashConsistency`
+  uccide il runtime a metà mutazione e prova che nessun manifest sopravvive,
+  l'ammissione resta incerta e il ledger è preservato per la riconciliazione.
+
+Le varianti live (L) restano PENDING e usano la campagna su VM dedicata descritta
+in `M4-OPERATIONAL-MATURITY.md`.
