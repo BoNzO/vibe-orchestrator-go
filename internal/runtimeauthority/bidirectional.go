@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // ProtocolVersion identifies the trusted host/guest session protocol. V1.1
@@ -166,6 +167,14 @@ func (c *GuestClient) release() {
 	}
 }
 
+// transportDeadlines is implemented by transports that can interrupt blocked
+// I/O with a deadline (os.File pipes, net.Conn). When present, cancellation
+// is effective without closing the peer or leaking a reader goroutine.
+type transportDeadlines interface {
+	SetReadDeadline(time.Time) error
+	SetWriteDeadline(time.Time) error
+}
+
 func (c *GuestClient) roundTrip(ctx context.Context, build func(string) wireRequest) (wireResponse, error) {
 	if c == nil || c.transport == nil {
 		return wireResponse{}, fmt.Errorf("%w: client is not initialized", ErrProtocol)
@@ -197,25 +206,51 @@ func (c *GuestClient) roundTrip(ctx context.Context, build func(string) wireRequ
 
 	done := make(chan struct{})
 	watcherDone := make(chan struct{})
+	deadlines, hasDeadlines := c.transport.(transportDeadlines)
 	go func() {
 		defer close(watcherDone)
 		select {
 		case <-ctx.Done():
+			if hasDeadlines {
+				_ = deadlines.SetReadDeadline(time.Now())
+				_ = deadlines.SetWriteDeadline(time.Now())
+			}
 			_ = c.close()
 		case <-done:
 		}
 	}()
+	if hasDeadlines {
+		if deadline, ok := ctx.Deadline(); ok {
+			_ = deadlines.SetReadDeadline(deadline)
+			_ = deadlines.SetWriteDeadline(deadline)
+		}
+		defer func() {
+			_ = deadlines.SetReadDeadline(time.Time{})
+			_ = deadlines.SetWriteDeadline(time.Time{})
+		}()
+	}
 	defer func() {
 		close(done)
 		<-watcherDone
 	}()
 
-	if err := writeFrame(c.transport, append(raw, '\n')); err != nil {
+	type writeResult struct{ err error }
+	writeCh := make(chan writeResult, 1)
+	go func() {
+		writeCh <- writeResult{err: writeFrame(c.transport, append(raw, '\n'))}
+	}()
+	select {
+	case <-ctx.Done():
 		_ = c.close()
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return wireResponse{}, ctxErr
+		return wireResponse{}, ctx.Err()
+	case wr := <-writeCh:
+		if wr.err != nil {
+			_ = c.close()
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return wireResponse{}, ctxErr
+			}
+			return wireResponse{}, fmt.Errorf("%w: write request: %v", ErrSessionClosed, wr.err)
 		}
-		return wireResponse{}, fmt.Errorf("%w: write request: %v", ErrSessionClosed, err)
 	}
 	// The read runs in its own goroutine so a peer that never answers cannot
 	// hold the controller past the caller's cancellation. The abandoned

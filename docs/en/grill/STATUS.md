@@ -37,3 +37,13 @@ The imported overlay was written against the original baseline and assessed no i
 | H18 | Yes, D63 | Not assessed against current implementation | Pending |
 | H19 | Yes, D64 | Not assessed against current implementation | Pending |
 | H20 | Yes, D65 | Not assessed against current implementation | Pending |
+
+## Evidence snapshot 2026-12-09 (recorded)
+
+M2 H.1 and F.2 are accepted (M2 §21/§22); M4 delivered ADR 0040–0044 and
+I98–I102. Live campaigns FM-08/09/10-L/12-L, FM-22 and H.2–H.5 were executed
+with the limits declared per card; the M3.5 real-provider baseline is PASS
+within owner caps; the FreeHand pilot closed with a NO-GO on role switching.
+RC1 findings AUD-01/02/03/10/11 are closed. The H01–H07 table above is not
+changed by this evidence: H04, H06 and H07 still depend on M3–M5, and
+[RELEASE-ACCEPTANCE](RELEASE-ACCEPTANCE.md) keeps every checkbox open.

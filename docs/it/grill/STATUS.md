@@ -21,3 +21,13 @@ Le decisioni D1–D65 sono registrate come obiettivi di disegno; la revisione 1.
 H08–H20 (D53–D65) sono concordati come obiettivi di disegno. Questa integrazione documentale non ne attesta l'implementazione né la verifica indipendente. Le evidenze M1 sopra riportate restano valide nel loro perimetro; il benchmark diagnostico B non cambia le soglie originali A/C.
 
 **Priorità attuale:** la portabilità dell'host nativo Linux/Windows è secondaria. Il pre-commit verifica l'host corrente e gli invarianti di sicurezza necessari; build e fixture specifiche delle piattaforme sono controlli separati. Resta obbligatorio l'isolamento del guest Linux previsto da H03.
+
+## Snapshot di evidenza 2026-12-09 (registrato)
+
+M2 H.1 e F.2 sono accettate (M2 §21/§22); M4 ha consegnato ADR 0040–0044 e
+I98–I102. Campagne live FM-08/09/10-L/12-L, FM-22 e H.2–H.5 eseguite con i
+limiti dichiarati per card; baseline real-provider M3.5 PASS entro i cap
+owner; pilota FreeHand chiuso con NO-GO sullo switch di ruoli. Finding RC1
+AUD-01/02/03/10/11 chiusi. La tabella H01–H07 sopra non cambia con questa
+evidenza: H04, H06 e H07 dipendono ancora da M3–M5, e
+[RELEASE-ACCEPTANCE](RELEASE-ACCEPTANCE.md) mantiene ogni casella aperta.

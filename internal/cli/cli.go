@@ -161,7 +161,7 @@ Supported hardened entrypoints:
   offline resume        recover an authorized offline run without rebinding scope
   offline recover-result   verify a settled offline attempt after controller restart
   offline contain --db JOURNAL   ADR 0026 containment of an unresolved journal
-    (VM guest/host composition: vibe-phaseb --check|--run|--guest, private config)
+    (test-only Phase B composition: vibe-phaseb --check|--run|--guest; not in make dist)
   verify ...           trusted verification lifecycle (no live runtime in this build)
   fence ...            read-only authority status and persisted fencing intent
   init, doctor, prd check, status, tasks, logs, failures, report,

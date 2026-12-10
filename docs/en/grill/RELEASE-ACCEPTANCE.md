@@ -1,6 +1,8 @@
 # Hardened v1 release acceptance
 
-Status: hardened v1 release not evaluated. All release checkboxes remain open; the narrower accepted M1 evidence is recorded in [STATUS.md](STATUS.md). The original PRD §14, RELEASE.md, `make check`, live OpenCode contract and coverage ratchet remain applicable where not superseded. Documentation checks validate this merge, not the new runtime requirements.
+Status: hardened v1 release not evaluated. All release checkboxes remain open; the narrower accepted M1 evidence is recorded in [STATUS.md](STATUS.md).
+
+**Evidence snapshot 2026-12-09 (recorded, not acceptance).** M2 H.1 and F.2 were accepted by the Architect (M2 §21/§22, ADR 0026/0027); M4 delivered ADR 0040–0044 and I98–I102. Live campaigns executed FM-08/09/10-L/12-L, FM-22 and the H.2–H.5 set with the limits declared in each evidence card; M3.5 real-provider baseline PASS within owner caps; the FreeHand pilot was executed with a NO-GO on role switching. RC1 findings AUD-01/02/03/10/11 are closed in this snapshot. **None of this ticks a release checkbox below**: M5 is not demonstrated, the hardened release remains not evaluated, and the owner sign-off in [HARDENED-V1-READINESS](../HARDENED-V1-READINESS.md) covers the evidence set, not release acceptance. The original PRD §14, RELEASE.md, `make check`, live OpenCode contract and coverage ratchet remain applicable where not superseded. Documentation checks validate this merge, not the new runtime requirements.
 
 ## Technical release blockers (D46)
 - [ ] Concurrent execution: two engines targeting identical, aliased or overlapping workspaces cannot both write; isolated worktrees safe; orphan processes cannot outlive ownership.

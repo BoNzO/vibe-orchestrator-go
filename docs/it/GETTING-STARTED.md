@@ -10,10 +10,13 @@ una run completata e a una dashboard live.
 
 > **Nota di release (2026-12-09).** Il dispatcher di prodotto rifiuta gli
 > ingressi generali X/Y/R (`plan`, `prd convert`, `run`, `resume`, `recover`).
-> Il percorso hardened supportato è il lifecycle offline
-> (`vibe offline run-plan|resume|recover-result|contain`) con `vibe-phaseb`
-> per la composizione guest/host nella VM. Le sezioni 5–7 descrivono il loop
-> legacy usato da fixture e test; non è raggiungibile dal binario di prodotto.
+> Il percorso hardened supportato è il lifecycle offline deterministico
+> (`vibe offline run-plan|resume|recover-result|contain`). Il lifecycle
+> agentico hardened vive nella composizione Phase B **test-only**
+> (`vibe-phaseb`, non incluso in `make dist`); gli ingressi fixture/test-only
+> sono quei tool e gli script di fixture. Le sezioni 5–7 descrivono il loop
+> legacy usato da fixture e test; non è raggiungibile dal binario di prodotto
+> e gli ingressi agentici generali restano fail-closed.
 
 
 Convenzioni: `go run ./cmd/vibe …` esegue la CLI dalla root del repo.

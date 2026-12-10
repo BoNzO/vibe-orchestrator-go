@@ -505,14 +505,20 @@ func TestProductVerifierRuntimeObservationContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resource := "start:" + strings.Repeat("b", 64)
-	if _, err := db.ExpectExecutionEffect(ctx, intent.ID, "runtime", resource, "sha256:"+strings.Repeat("c", 64)); err != nil {
+	cid := strings.Repeat("b", 64)
+	resource := "start:" + cid
+	if _, err := db.ExpectExecutionEffect(ctx, intent.ID, "runtime", resource, cid); err != nil {
 		t.Fatal(err)
 	}
-	if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", resource, strings.Repeat("d", 64)); err != nil {
+	if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", resource, cid); err != nil {
 		t.Fatalf("bound runtime observation rejected: %v", err)
 	}
-	if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", "start:"+strings.Repeat("e", 64), strings.Repeat("d", 64)); err == nil {
+	// A well-formed identity that names another container must never become
+	// an observed effect.
+	if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", resource, strings.Repeat("d", 64)); err == nil {
+		t.Fatal("foreign runtime identity accepted for a start effect")
+	}
+	if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", "start:"+strings.Repeat("e", 64), cid); err == nil {
 		t.Fatal("unbound runtime observation accepted")
 	}
 	for _, bad := range []string{"", strings.Repeat("d", 63), strings.Repeat("z", 64)} {

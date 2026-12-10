@@ -43,11 +43,6 @@ func (l *testLedger) ObserveEffect(_ context.Context, _, kind, resource, identit
 }
 func (l *testLedger) QuarantineEffect(context.Context, string, string) error { return nil }
 
-func launchFixture(t *testing.T, r *podmanruntime.Runtime, image string) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease) {
-	t.Helper()
-	return launchFixtureAt(t, r, image, t.TempDir())
-}
-
 func launchFixtureAt(t *testing.T, r *podmanruntime.Runtime, image, dir string) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(dir)
@@ -142,6 +137,14 @@ func fakeLauncher(t *testing.T) (*podmanruntime.OfflineLauncher, recovery.Intent
 
 func fakeLauncherForImage(t *testing.T, image string) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease, string) {
 	t.Helper()
+	l, i, lease, d, _ := fakeLauncherWithRoot(t, image)
+	return l, i, lease, d
+}
+
+// fakeLauncherWithRoot also returns the fixture root, so tests can inspect
+// the durable journal the real launcher wrote.
+func fakeLauncherWithRoot(t *testing.T, image string) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease, string, string) {
+	t.Helper()
 	d := t.TempDir()
 	bin := filepath.Join(d, "podman")
 	script := `#!/bin/sh
@@ -167,7 +170,11 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, i, lease := launchFixture(t, r, image)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, i, lease := launchFixtureAt(t, r, image, root)
 	for _, s := range []string{"created", "exited"} {
 		obj := []any{map[string]any{"Id": id, "Image": id, "Mounts": []any{map[string]any{"Type": "bind", "Source": l.StagePath(i.ID), "Destination": "/workspace", "RW": true}, map[string]any{"Type": "tmpfs", "Source": "tmpfs", "Destination": "/tmp", "RW": true}}, "Pod": "", "State": map[string]any{"Status": s, "Running": false, "Paused": false, "Restarting": false, "Pid": 0}, "Config": map[string]any{"Entrypoint": []string{}, "Cmd": []string{"--pure", "run", "--format", "json", "--agent", "build", "--model", "offline/fixture", "--dir", "/workspace", "--", "synthetic"}, "Labels": map[string]string{"io.vibe.managed": "1", "io.vibe.intent": i.ID, "io.vibe.run": i.RunID, "io.vibe.workspace": i.Workspace, "io.vibe.stage": l.StagePath(i.ID)}}, "HostConfig": map[string]any{"NetworkMode": "none", "ReadonlyRootfs": true, "Privileged": false, "RestartPolicy": map[string]string{"Name": "no"}, "CapAdd": []string{}, "CapDrop": []string{"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID", "CAP_KILL", "CAP_NET_BIND_SERVICE", "CAP_SETFCAP", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_CHROOT"}, "SecurityOpt": []string{"no-new-privileges"}, "PidMode": "private", "IpcMode": "shareable", "UtsMode": "private", "PublishAllPorts": false, "PortBindings": map[string]any{}}, "NetworkSettings": map[string]any{"Networks": map[string]any{"none": map[string]any{}}}}}
 		b, e := json.Marshal(obj)
@@ -180,7 +187,7 @@ esac
 		}
 		write(t, filepath.Join(d, name), string(b))
 	}
-	return l, i, lease, d
+	return l, i, lease, d, root
 }
 
 func TestPinnedOpenCodeStageRejectedBeforeContainerCreate(t *testing.T) {
@@ -375,5 +382,44 @@ func TestOfflineLauncherRejectsUnexpectedMount(t *testing.T) {
 	}
 	if strings.Contains(string(b), "start --attach") {
 		t.Fatal("started unsafe container")
+	}
+}
+
+// I117: through the real launcher path, the observed runtime identity for a
+// started container is the container id the create step returned - the same
+// id embedded in the effect resource - so a foreign identity cannot be
+// recorded by this caller.
+func TestLauncherObservesRuntimeIdentityFromCreatedContainer(t *testing.T) {
+	l, i, lease, _, root := fakeLauncherWithRoot(t, "sha256:"+id)
+	out, err := l.Launch(context.Background(), i, lease, launchConfig())
+	if err != nil || out.SessionID != "fixture" {
+		t.Fatalf("launch: %+v %v", out, err)
+	}
+	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	rows, err := db.QueryContext(context.Background(), `SELECT resource, identity FROM execution_effects WHERE intent_id=? AND kind='runtime' AND resource LIKE 'start:%'`, i.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	seen := 0
+	for rows.Next() {
+		var resource, identity string
+		if err := rows.Scan(&resource, &identity); err != nil {
+			t.Fatal(err)
+		}
+		seen++
+		if got := strings.TrimPrefix(resource, "start:"); got != identity || len(identity) != 64 {
+			t.Fatalf("runtime observation %q binds identity %q", resource, identity)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if seen == 0 {
+		t.Fatal("no started-container observation recorded")
 	}
 }

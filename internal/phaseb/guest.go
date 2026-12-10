@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/controller"
@@ -117,12 +118,72 @@ func (g *GuestComposition) Run(ctx context.Context) (orchestrator.LoopResult, er
 
 // stdioTransport turns the process stdin/stdout pair into the exclusive
 // bidirectional transport the authority protocol requires.
+// stdioTransport is the guest's stdio pipe to the host. Cancellation is
+// effective through the deadlines the underlying files support (os.Pipe and
+// pipes do); Close marks the transport closed for its own future operations
+// but never claims to interrupt blocked I/O - the standard streams are owned
+// by the process, and the controller exits on interrupt.
 type stdioTransport struct {
 	io.Reader
 	io.Writer
+	mu     *sync.Mutex
+	closed *bool
 }
 
-func (s stdioTransport) Close() error { return nil }
+func newStdioTransport(r io.Reader, w io.Writer) stdioTransport {
+	t := stdioTransport{Reader: r, Writer: w, mu: &sync.Mutex{}, closed: new(bool)}
+	return t
+}
+
+func (s stdioTransport) errClosed() error {
+	if s.mu == nil || s.closed == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if *s.closed {
+		return errors.New("phaseb: guest transport closed")
+	}
+	return nil
+}
+
+func (s stdioTransport) Read(p []byte) (int, error) {
+	if err := s.errClosed(); err != nil {
+		return 0, err
+	}
+	return s.Reader.Read(p)
+}
+
+func (s stdioTransport) Write(p []byte) (int, error) {
+	if err := s.errClosed(); err != nil {
+		return 0, err
+	}
+	return s.Writer.Write(p)
+}
+
+func (s stdioTransport) Close() error {
+	if s.mu == nil || s.closed == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	*s.closed = true
+	return nil
+}
+
+func (s stdioTransport) SetReadDeadline(t time.Time) error {
+	if d, ok := s.Reader.(interface{ SetReadDeadline(time.Time) error }); ok {
+		return d.SetReadDeadline(t)
+	}
+	return errors.New("phaseb: guest transport has no read deadline")
+}
+
+func (s stdioTransport) SetWriteDeadline(t time.Time) error {
+	if d, ok := s.Writer.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		return d.SetWriteDeadline(t)
+	}
+	return errors.New("phaseb: guest transport has no write deadline")
+}
 
 // guestLoopConfig derives the guest loop from the private phase-B config. Only
 // scheduler knobs are copied; authority, database and host commands stay host
@@ -178,7 +239,7 @@ func GuestMain(configPath string, stdin io.Reader, stdout, stderr io.Writer) int
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 
-	client, err := runtimeauthority.NewGuestClient(stdioTransport{Reader: stdin, Writer: stdout})
+	client, err := runtimeauthority.NewGuestClient(newStdioTransport(stdin, stdout))
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

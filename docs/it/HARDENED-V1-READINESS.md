@@ -19,19 +19,23 @@ decisione dell'owner; nulla qui sostituisce il sign-off.
 
 ## Limiti noti portati al sign-off
 
-- H.2–H.5 parziali: symlink/hardlink/device, registry allow/deny, DNS/proxy,
-  CPU/RAM/PID/OOM, immagini runtime-incompatibili e l'intera matrice ingress
-  CLI/Web sono pinnate ermeticamente (I88–I97), non eseguite live.
-- Una tool call negata va in quarantena `launch_uncertain` per design (ADR 0026).
-- Nessuna chiamata real-provider o a peer-agent reale è stata fatta; tutte le
-  campagne live usano l'upstream sintetico in-process.
+- H.2–H.5 sono state completate live il 2026-12-09 (card `H-2-L…H-5-L`); i
+  limiti residui sono dichiarati per card: immagini runtime-incompatibili
+  irraggiungibili per policy del digest pinnato, matrice ingress Web completa e
+  saturazione CPU restano ermetiche/attestate, e una tool call negata va in
+  quarantena `launch_uncertain` per design (ADR 0026).
+- Run real-provider eseguite entro i cap owner (baseline M3.5 e pilota
+  FreeHand); nessun traffico provider illimitato è rivendicato.
 
 ## Blocco di sign-off (owner)
 
 ```
-decisione: GO | NO-GO | DEFER
-scope: Hardened V1 (isolamento + verifica + maturità operativa)
-rif. evidenze: docs/en/evidence/*.yaml, M2-FINAL-REPORT.md, report M3/M4
-residui accettati: H.2-H.5 parziali, SMOKE reale, M3.5, pilota FreeHand
-data / firma:
+registrato: GO, owner, 2026-12-09 - per l'insieme di evidenze M2-M4 e le
+  campagne live elencate sopra
+scope: quell'insieme di evidenze; residui indicati sotto
+perimetro: NON è accettazione della release hardened v1. Le caselle in
+  docs/en/grill/RELEASE-ACCEPTANCE.md restano aperte, M5 non è dimostrata, e la
+  release hardened non è valutata né dichiarata accettata qui.
+residui: limiti H.2-H.5 come dichiarati per card; SMOKE via baseline reale
+  M3.5; pilota FreeHand eseguito con NO-GO sullo switch di ruoli.
 ```

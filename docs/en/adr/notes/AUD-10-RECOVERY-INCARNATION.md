@@ -48,3 +48,28 @@ proves no writer remains (no termination of the backend), that is a normative
 change: it needs a new ADR clause defining the evidence set and the admission
 re-enablement, plus tests. It is deliberately not implemented here. The
 accepted decision (ADR 0027 machine-vs-incarnation separation) stays in force.
+
+## Relationship with runtime-identity retirement
+
+Retirement is a separate, already accepted decision: `Reopen`/`Activate`
+rotate the generation and epoch, the old guest is rejected (`stale_epoch`),
+the grant is revoked, and M2 §22 records the live sequence
+(termination → `recovery_hold` → reconciliation proof → reopen epoch 3).
+`BeginRecovery` implements the entry into `recovery_hold` for a machine that
+was terminated; it does not itself retire identity, reopen admissions or
+reconcile journals. Machine identity is preserved (same `MachineID`) while the
+boot incarnation changes, which is exactly the machine-versus-incarnation
+separation ADR 0027 names.
+
+## Owner decisions still required
+
+1. **Same-boot recovery**: whether a trusted quiesce oracle is sufficient to
+   recover without a fresh boot. This changes ADR 0026/0027 semantics; it is
+   documented, not implemented.
+2. **Production reconciliation verifier**: production has no
+   `ReconciliationVerifier` wired, so reconciliation/reopen is unavailable
+   outside fixtures. Wiring one is an owner decision (new trusted component).
+3. **Host auto-start prevention beyond macOS**: I97 currently attests launchd;
+   other platforms fail closed and cannot yield a positive restart claim.
+4. **Historical journals**: unresolved journals remain in containment and need
+   an explicit owner reconciliation; nothing here reopens them.

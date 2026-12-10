@@ -1,0 +1,1130 @@
+diff --git a/README.it.md b/README.it.md
+index 7ca02cf..7aeab19 100644
+--- a/README.it.md
++++ b/README.it.md
+@@ -18,7 +18,7 @@ La CI Windows controlla compilazione, identità file e lock specifici di Windows
+ 
+ M1 Execution Integrity è stata accettata tecnicamente il 2026-11-28 nel perimetro offline personal-first verificato. Il [report finale M1](M1-FINAL-REPORT.md) registra evidenze e limiti; [STATUS.md](docs/it/grill/STATUS.md) segue le milestone successive. Non è l'accettazione della release hardened v1: fencing remoto e M2–M5 restano aperti.
+ 
+-Il prodotto espone `vibe offline run-plan`, `vibe offline resume`, `vibe offline recover-result` senza replay e `vibe offline contain --db JOURNAL` per il contenimento ADR 0026. Gli ingressi hardened supportati sono `vibe offline run-plan`, `vibe offline resume`, `vibe offline recover-result` e `vibe offline contain`, più la composizione guest/host `vibe-phaseb`; `plan`, `prd convert`, `run`, `resume` e `recover` sono rifiutati dal dispatcher di prodotto. `offline execute` diretto è dismesso: un attempt preregistrato non autorizza lo scope. Planner/Reviewer/PRD Convert ed esecuzione agentica generale CLI/Web restano fail-closed fino a M2; le utility model-free restano disponibili.
++Il prodotto espone `vibe offline run-plan`, `vibe offline resume`, `vibe offline recover-result` senza replay e `vibe offline contain --db JOURNAL` per il contenimento ADR 0026. Gli ingressi hardened supportati sono `vibe offline run-plan`, `vibe offline resume`, `vibe offline recover-result` e `vibe offline contain`. `vibe-phaseb` è la composizione Phase B **test-only** (lifecycle agentico hardened, validato in fixture, non incluso in `make dist`); l'ingresso agentico di prodotto resta fail-closed; `plan`, `prd convert`, `run`, `resume` e `recover` sono rifiutati dal dispatcher di prodotto. `offline execute` diretto è dismesso: un attempt preregistrato non autorizza lo scope. Planner/Reviewer/PRD Convert ed esecuzione agentica generale CLI/Web restano fail-closed fino a M2; le utility model-free restano disponibili.
+ 
+ `vibe offline run-plan` usa ora lifecycle del planner e scheduler seriale esistenti: richiede `--plan` (JSON deterministico), `--prd`, una nuova `--run`, `--run-dir` privata esistente, `--workspace`, `--baseline`, `--approve-plan` esplicito e gli stessi flag attendibili di runtime/stato e agent/model/message offline. Non fornire `--attempt`, `--intent` o `--change`: lo scheduler crea l'attempt e deriva i percorsi candidati dagli `expected_files` persistiti del task (percorsi di file espliciti). La migrazione SQLite 0009 conserva lo scope immutabile della run. Il comando si ferma a `verifying`; review, gate e accettazione restano indisponibili fino a M2. Il successo esecutivo non completa la run. Il recupero della registrazione nello scheduler rivalida il risultato senza rilanciare il container. L’autorità locale dell’account OS è indipendente dai flag dei percorsi. La suite termina controller reali prima/dopo 14 confini del protocollo, distinguendo recovery e contenimento.
+ 
+diff --git a/README.md b/README.md
+index 53eadb0..f2ed9cb 100644
+--- a/README.md
++++ b/README.md
+@@ -18,7 +18,7 @@ Windows CI checks compilation and the Windows file identity and lock boundaries;
+ 
+ M3 Verification Integrity is implemented in the hermetic perimeter authorised by the owner: an explicit immutable `runs.hardened` classification (migration 0014), the owner-side `vibe verify` CLI, owner-versioned acceptance criteria and trusted policy, admitted disposal candidate verification with owner-protected tests restored over agent-modified ones, canonical manifest/evidence hashes, full attested applicability for hardened approval, atomic lifecycle checks, crash-consistency seams and bounded read-only Changes/Evidence/Timeline projections. See [docs/en/M3-VERIFICATION-INTEGRITY.md](docs/en/M3-VERIFICATION-INTEGRITY.md). A synthetic Linux ARM64 live run completed with two trusted verification manifests on 2026-12-05; its authority used placeholder VM IDs, so real incarnation binding still needs a new live run. See [the M2-V1.4 closure report](M2-V1.4-CLOSURE-REPORT.md). The M2 hostile matrix and ADR 0026 fencing remain open; three historical journals stay contained. M2 is not accepted and no real provider call was made. M3 full acceptance remains pending.
+ 
+-The product exposes `vibe offline run-plan`, `vibe offline resume`, no-replay `vibe offline recover-result`, and `vibe offline contain --db JOURNAL` for ADR 0026 containment. The supported hardened entrypoints are `vibe offline run-plan`, `vibe offline resume`, `vibe offline recover-result` and `vibe offline contain`, plus the `vibe-phaseb` guest/host composition; `plan`, `prd convert`, `run`, `resume` and `recover` are refused by the product dispatcher. Direct `offline execute` is retired: a preregistered attempt is not scope authorization. Planner/Reviewer/PRD Convert and general CLI/Web agent execution remain fail-closed pending M2; model-free inspection stays available.
++The product exposes `vibe offline run-plan`, `vibe offline resume`, no-replay `vibe offline recover-result`, and `vibe offline contain --db JOURNAL` for ADR 0026 containment. The supported hardened entrypoints are `vibe offline run-plan`, `vibe offline resume`, `vibe offline recover-result` and `vibe offline contain`. `vibe-phaseb` is the **test-only** Phase B composition (agentic hardened lifecycle, fixture-validated, not part of `make dist`); the agentic product entry remains fail-closed; `plan`, `prd convert`, `run`, `resume` and `recover` are refused by the product dispatcher. Direct `offline execute` is retired: a preregistered attempt is not scope authorization. Planner/Reviewer/PRD Convert and general CLI/Web agent execution remain fail-closed pending M2; model-free inspection stays available.
+ 
+ `vibe offline run-plan` now uses the existing planner lifecycle and serial scheduler: supply `--plan` (deterministic JSON), `--prd`, a new `--run`, existing private `--run-dir`, `--workspace`, `--baseline`, and explicit `--approve-plan`, together with the same trusted runtime/state flags and offline agent/model/message. Do not supply `--attempt`, `--intent` or `--change`: the scheduler creates the attempt and derives candidate paths from persisted task `expected_files` (explicit file paths). Run scope is immutable in SQLite migration 0009. The command stops at `verifying`; review, gates and task acceptance remain unavailable pending M2. Execution success is not run completion. Recovery of scheduler bookkeeping revalidates the existing result and never launches again. The local OS-account domain authority is independent of CLI path flags. The crash suite kills actual controllers before/after 14 protocol boundaries and distinguishes recovery from containment.
+ 
+diff --git a/docs/en/GETTING-STARTED.md b/docs/en/GETTING-STARTED.md
+index 94e4771..976609c 100644
+--- a/docs/en/GETTING-STARTED.md
++++ b/docs/en/GETTING-STARTED.md
+@@ -10,10 +10,13 @@ dashboard.
+ 
+ > **Release note (2026-12-09).** The product dispatcher refuses the general
+ > X/Y/R entries (`plan`, `prd convert`, `run`, `resume`, `recover`). The
+-> supported hardened path is the offline lifecycle
+-> (`vibe offline run-plan|resume|recover-result|contain`) with `vibe-phaseb`
+-> for the VM guest/host composition. Sections 5–7 describe the legacy loop
+-> used by fixtures and tests; they are not reachable from the product binary.
++> supported hardened path is the offline deterministic lifecycle
++> (`vibe offline run-plan|resume|recover-result|contain`). The agentic hardened
++> lifecycle lives in the **test-only** Phase B composition
++> (`vibe-phaseb`, not shipped by `make dist`); fixture/test-only entrypoints
++> are those tools and the fixture scripts. Sections 5–7 describe the legacy
++> loop used by fixtures and tests; they are not reachable from the product
++> binary and the general agentic entries stay fail-closed.
+ 
+ 
+ Conventions used below: `go run ./cmd/vibe …` runs the CLI from the
+diff --git a/docs/en/HARDENED-V1-READINESS.md b/docs/en/HARDENED-V1-READINESS.md
+index e8d2d59..c1e098d 100644
+--- a/docs/en/HARDENED-V1-READINESS.md
++++ b/docs/en/HARDENED-V1-READINESS.md
+@@ -19,21 +19,24 @@ owner decision; nothing here substitutes the owner sign-off.
+ 
+ ## Known limits carried into the sign-off
+ 
+-- H.2–H.5 are partial: symlink/hardlink/device, registry allow/deny, DNS/proxy,
+-  CPU/RAM/PID/OOM, runtime-incompatibility and full CLI/Web ingress are pinned
+-  hermetically (I88–I97), not executed live.
+-- A denied tool call quarantines as `launch_uncertain` by design (ADR 0026).
+-- No real-provider or real-peer-agent call has been made; all live campaigns use
+-  the synthetic in-process upstream.
++- H.2–H.5 were completed live on 2026-12-09 (cards `H-2-L…H-5-L`); the
++  remaining limits are declared per card: runtime-incompatible images are
++  unreachable by the pinned-digest policy, the full Web ingress matrix and CPU
++  saturation stay hermetic/attested, and a denied tool call quarantines as
++  `launch_uncertain` by design (ADR 0026).
++- Real-provider runs were executed within owner caps (M3.5 baseline and the
++  FreeHand pilot); no unrestricted provider traffic is claimed.
+ 
+ ## Sign-off block (owner)
+ 
+ ```
+-decision: GO
+-scope: Hardened V1 (isolation + verification + operational maturity)
+-evidence refs: docs/en/evidence/*.yaml, M2-FINAL-REPORT.md, M3/M4 reports,
+-  docs/en/FREEHAND-PILOT-REPORT.md
+-residual accepted: H.2-H.5 partial (owner option A), SMOKE via the M3.5 real
+-  baseline, FreeHand pilot executed with NO-GO on role switching
+-decided by: owner, 2026-12-09
++recorded: GO, owner, 2026-12-09 - for the M2-M4 evidence set and the live
++  campaigns listed above
++scope: that evidence set; residuals named below
++perimeter: this is NOT hardened v1 release acceptance. The release checkboxes
++  in docs/en/grill/RELEASE-ACCEPTANCE.md remain open, M5 is not demonstrated,
++  and the hardened release is not evaluated or declared accepted here.
++residuals: H.2-H.5 limits as declared per card; SMOKE via the M3.5 real
++  baseline; FreeHand pilot executed with NO-GO on role switching.
+ ```
++
+diff --git a/docs/en/INVARIANTS.md b/docs/en/INVARIANTS.md
+index b650919..ab366e4 100644
+--- a/docs/en/INVARIANTS.md
++++ b/docs/en/INVARIANTS.md
+@@ -134,9 +134,9 @@ renegotiated explicitly (ADR) before the code changes.
+ | I112 | isolation | The trusted relay can pin the intent at container creation: a harness that cannot set headers reaches the gateway, a worker-provided intent value never overrides the pinned one, and an invalid pinned identifier is refused. | `internal/gateway/relay.go`, `cmd/vibe-m2-relay/main.go`, `internal/recovery/podmanruntime/m2_launcher.go` | `TestFixedRelayPinnedIntentOverridesWorkerHeader` |
+ | I113 | gate | Provider request validation is engine-scoped: the OpenCode shape is unchanged, the FreeHand openai-chat shape is accepted with the route model, JSON stream and output bound enforced, and any field outside the documented allowlist is refused. | `internal/gateway/gateway.go` | `TestValidBodyForFreeHand` |
+ | I114 | budget | A worker that disconnects after the provider's terminal marker does not turn a completed call into an intent failure: the retained terminal stream is accounted with a detached context, while any stream short of the terminal marker still fails closed. | `internal/gateway/gateway.go` | `TestShouldFailStream`, `TestCopyBoundedClassifiesClientClose` |
+-| I115 | authz | A seeded plan decision is never implicit: a deterministic owner-supplied plan is approved with an explicit reason, an agentic plan is approved only inside a configuration that declares fixture pre-authorization, that flag is rejected for deterministic plans, and a product agentic plan stays awaiting the owner through the existing approval lifecycle. | `internal/phaseb/phaseb.go` | `TestSeededPlanApprovalMatrix`, `TestSeedDeterministicPlanIsApproved`, `TestSeedAgenticWithoutFixtureRecordsNoApproval`, `TestValidateRejectsFixturePreAuthorizationOnDeterministicPlan` |
+-| I116 | recovery | A guest controller cannot be held past the caller's cancellation by a silent peer: the response read is bounded by the context, the abandoned reader ends at EOF or peer close, and the controller exits on interrupt without residual goroutines. | `internal/runtimeauthority/bidirectional.go`, `internal/phaseb/guest.go` | `TestRoundTripCancelBoundsBlockedRead` |
+-| I117 | state | The runtime-observation trust chain is explicit: the trusted launcher attests existence, intent ownership, state and immutable identity before ObserveEffect, the verifier then enforces the intent/expected-effect binding and the immutable 64-hex identity, and an unbound or malformed observation is refused. | `internal/recovery/offline/product_verifier.go` | `TestProductVerifierRuntimeObservationContract` |
++| I115 | authz | A seeded plan decision is never implicit and never misattributed: a deterministic owner-supplied plan is approved as owner with an explicit reason, an agentic plan is approved only inside an explicitly pre-authorized fixture and recorded under a fixture actor (never the owner), the fixture flag is rejected for deterministic plans, the product ingress requires explicit `--approve-plan` and exposes no fixture knob, and a pending agentic plan is unblocked only by the normal owner lifecycle. | `internal/phaseb/phaseb.go`, `internal/cli/offline.go` | `TestSeededPlanApprovalMatrix`, `TestSeedDeterministicPlanIsApproved`, `TestSeedAgenticWithoutFixtureRecordsNoApproval`, `TestSeedFixtureApprovalUsesFixtureActorAndProceeds`, `TestOwnerApprovalLifecycleUnblocksPendingAgenticPlan`, `TestValidateRejectsFixturePreAuthorizationOnDeterministicPlan`, `TestProductIngressRequiresExplicitPlanApproval` |
++| I116 | recovery | A guest controller cannot be held by a silent peer: read and write are bounded by the context, transports that support deadlines are interrupted through them (real pipes, controller exits on interrupt), a closable transport releases its resources instead of pretending a no-op cancels I/O, and the abandoned I/O goroutine ends without a test-side peer release or permanent leak. | `internal/runtimeauthority/bidirectional.go`, `internal/phaseb/guest.go` | `TestRoundTripCancelBoundsBlockedRead`, `TestRoundTripCancelBoundsBlockedWrite`, `TestGuestMainExitsOnInterruptWithSilentHost` |
++| I117 | state | The runtime-observation trust chain is explicit: the trusted launcher attests existence, intent ownership, state and immutable identity before ObserveEffect; the verifier enforces the intent/expected-effect binding, a 64-hex immutable identity, and that a started container's identity is the same container id named by the effect resource; unbound, foreign or malformed observations are refused, and the real launcher path is pinned to bind resource and identity from the created container. | `internal/recovery/offline/product_verifier.go` | `TestProductVerifierRuntimeObservationContract`, `TestLauncherObservesRuntimeIdentityFromCreatedContainer` |
+ ## How to use this list
+ 
+ - A review finding is **actionable** only if it names the invariant it
+diff --git a/docs/en/adr/notes/AUD-10-RECOVERY-INCARNATION.md b/docs/en/adr/notes/AUD-10-RECOVERY-INCARNATION.md
+index ea82c94..8ee06ac 100644
+--- a/docs/en/adr/notes/AUD-10-RECOVERY-INCARNATION.md
++++ b/docs/en/adr/notes/AUD-10-RECOVERY-INCARNATION.md
+@@ -48,3 +48,28 @@ proves no writer remains (no termination of the backend), that is a normative
+ change: it needs a new ADR clause defining the evidence set and the admission
+ re-enablement, plus tests. It is deliberately not implemented here. The
+ accepted decision (ADR 0027 machine-vs-incarnation separation) stays in force.
++
++## Relationship with runtime-identity retirement
++
++Retirement is a separate, already accepted decision: `Reopen`/`Activate`
++rotate the generation and epoch, the old guest is rejected (`stale_epoch`),
++the grant is revoked, and M2 §22 records the live sequence
++(termination → `recovery_hold` → reconciliation proof → reopen epoch 3).
++`BeginRecovery` implements the entry into `recovery_hold` for a machine that
++was terminated; it does not itself retire identity, reopen admissions or
++reconcile journals. Machine identity is preserved (same `MachineID`) while the
++boot incarnation changes, which is exactly the machine-versus-incarnation
++separation ADR 0027 names.
++
++## Owner decisions still required
++
++1. **Same-boot recovery**: whether a trusted quiesce oracle is sufficient to
++   recover without a fresh boot. This changes ADR 0026/0027 semantics; it is
++   documented, not implemented.
++2. **Production reconciliation verifier**: production has no
++   `ReconciliationVerifier` wired, so reconciliation/reopen is unavailable
++   outside fixtures. Wiring one is an owner decision (new trusted component).
++3. **Host auto-start prevention beyond macOS**: I97 currently attests launchd;
++   other platforms fail closed and cannot yield a positive restart claim.
++4. **Historical journals**: unresolved journals remain in containment and need
++   an explicit owner reconciliation; nothing here reopens them.
+diff --git a/docs/en/grill/RELEASE-ACCEPTANCE.md b/docs/en/grill/RELEASE-ACCEPTANCE.md
+index 7bec9ca..657958e 100644
+--- a/docs/en/grill/RELEASE-ACCEPTANCE.md
++++ b/docs/en/grill/RELEASE-ACCEPTANCE.md
+@@ -1,6 +1,8 @@
+ # Hardened v1 release acceptance
+ 
+-Status: hardened v1 release not evaluated. All release checkboxes remain open; the narrower accepted M1 evidence is recorded in [STATUS.md](STATUS.md). The original PRD §14, RELEASE.md, `make check`, live OpenCode contract and coverage ratchet remain applicable where not superseded. Documentation checks validate this merge, not the new runtime requirements.
++Status: hardened v1 release not evaluated. All release checkboxes remain open; the narrower accepted M1 evidence is recorded in [STATUS.md](STATUS.md).
++
++**Evidence snapshot 2026-12-09 (recorded, not acceptance).** M2 H.1 and F.2 were accepted by the Architect (M2 §21/§22, ADR 0026/0027); M4 delivered ADR 0040–0044 and I98–I102. Live campaigns executed FM-08/09/10-L/12-L, FM-22 and the H.2–H.5 set with the limits declared in each evidence card; M3.5 real-provider baseline PASS within owner caps; the FreeHand pilot was executed with a NO-GO on role switching. RC1 findings AUD-01/02/03/10/11 are closed in this snapshot. **None of this ticks a release checkbox below**: M5 is not demonstrated, the hardened release remains not evaluated, and the owner sign-off in [HARDENED-V1-READINESS](../HARDENED-V1-READINESS.md) covers the evidence set, not release acceptance. The original PRD §14, RELEASE.md, `make check`, live OpenCode contract and coverage ratchet remain applicable where not superseded. Documentation checks validate this merge, not the new runtime requirements.
+ 
+ ## Technical release blockers (D46)
+ - [ ] Concurrent execution: two engines targeting identical, aliased or overlapping workspaces cannot both write; isolated worktrees safe; orphan processes cannot outlive ownership.
+diff --git a/docs/en/grill/STATUS.md b/docs/en/grill/STATUS.md
+index 44107cb..4be7878 100644
+--- a/docs/en/grill/STATUS.md
++++ b/docs/en/grill/STATUS.md
+@@ -37,3 +37,13 @@ The imported overlay was written against the original baseline and assessed no i
+ | H18 | Yes, D63 | Not assessed against current implementation | Pending |
+ | H19 | Yes, D64 | Not assessed against current implementation | Pending |
+ | H20 | Yes, D65 | Not assessed against current implementation | Pending |
++
++## Evidence snapshot 2026-12-09 (recorded)
++
++M2 H.1 and F.2 are accepted (M2 §21/§22); M4 delivered ADR 0040–0044 and
++I98–I102. Live campaigns FM-08/09/10-L/12-L, FM-22 and H.2–H.5 were executed
++with the limits declared per card; the M3.5 real-provider baseline is PASS
++within owner caps; the FreeHand pilot closed with a NO-GO on role switching.
++RC1 findings AUD-01/02/03/10/11 are closed. The H01–H07 table above is not
++changed by this evidence: H04, H06 and H07 still depend on M3–M5, and
++[RELEASE-ACCEPTANCE](RELEASE-ACCEPTANCE.md) keeps every checkbox open.
+diff --git a/docs/it/GETTING-STARTED.md b/docs/it/GETTING-STARTED.md
+index 35dc640..fa96c36 100644
+--- a/docs/it/GETTING-STARTED.md
++++ b/docs/it/GETTING-STARTED.md
+@@ -10,10 +10,13 @@ una run completata e a una dashboard live.
+ 
+ > **Nota di release (2026-12-09).** Il dispatcher di prodotto rifiuta gli
+ > ingressi generali X/Y/R (`plan`, `prd convert`, `run`, `resume`, `recover`).
+-> Il percorso hardened supportato è il lifecycle offline
+-> (`vibe offline run-plan|resume|recover-result|contain`) con `vibe-phaseb`
+-> per la composizione guest/host nella VM. Le sezioni 5–7 descrivono il loop
+-> legacy usato da fixture e test; non è raggiungibile dal binario di prodotto.
++> Il percorso hardened supportato è il lifecycle offline deterministico
++> (`vibe offline run-plan|resume|recover-result|contain`). Il lifecycle
++> agentico hardened vive nella composizione Phase B **test-only**
++> (`vibe-phaseb`, non incluso in `make dist`); gli ingressi fixture/test-only
++> sono quei tool e gli script di fixture. Le sezioni 5–7 descrivono il loop
++> legacy usato da fixture e test; non è raggiungibile dal binario di prodotto
++> e gli ingressi agentici generali restano fail-closed.
+ 
+ 
+ Convenzioni: `go run ./cmd/vibe …` esegue la CLI dalla root del repo.
+diff --git a/docs/it/HARDENED-V1-READINESS.md b/docs/it/HARDENED-V1-READINESS.md
+index bc6ddce..289fdeb 100644
+--- a/docs/it/HARDENED-V1-READINESS.md
++++ b/docs/it/HARDENED-V1-READINESS.md
+@@ -19,19 +19,23 @@ decisione dell'owner; nulla qui sostituisce il sign-off.
+ 
+ ## Limiti noti portati al sign-off
+ 
+-- H.2–H.5 parziali: symlink/hardlink/device, registry allow/deny, DNS/proxy,
+-  CPU/RAM/PID/OOM, immagini runtime-incompatibili e l'intera matrice ingress
+-  CLI/Web sono pinnate ermeticamente (I88–I97), non eseguite live.
+-- Una tool call negata va in quarantena `launch_uncertain` per design (ADR 0026).
+-- Nessuna chiamata real-provider o a peer-agent reale è stata fatta; tutte le
+-  campagne live usano l'upstream sintetico in-process.
++- H.2–H.5 sono state completate live il 2026-12-09 (card `H-2-L…H-5-L`); i
++  limiti residui sono dichiarati per card: immagini runtime-incompatibili
++  irraggiungibili per policy del digest pinnato, matrice ingress Web completa e
++  saturazione CPU restano ermetiche/attestate, e una tool call negata va in
++  quarantena `launch_uncertain` per design (ADR 0026).
++- Run real-provider eseguite entro i cap owner (baseline M3.5 e pilota
++  FreeHand); nessun traffico provider illimitato è rivendicato.
+ 
+ ## Blocco di sign-off (owner)
+ 
+ ```
+-decisione: GO | NO-GO | DEFER
+-scope: Hardened V1 (isolamento + verifica + maturità operativa)
+-rif. evidenze: docs/en/evidence/*.yaml, M2-FINAL-REPORT.md, report M3/M4
+-residui accettati: H.2-H.5 parziali, SMOKE reale, M3.5, pilota FreeHand
+-data / firma:
++registrato: GO, owner, 2026-12-09 - per l'insieme di evidenze M2-M4 e le
++  campagne live elencate sopra
++scope: quell'insieme di evidenze; residui indicati sotto
++perimetro: NON è accettazione della release hardened v1. Le caselle in
++  docs/en/grill/RELEASE-ACCEPTANCE.md restano aperte, M5 non è dimostrata, e la
++  release hardened non è valutata né dichiarata accettata qui.
++residui: limiti H.2-H.5 come dichiarati per card; SMOKE via baseline reale
++  M3.5; pilota FreeHand eseguito con NO-GO sullo switch di ruoli.
+ ```
+diff --git a/docs/it/INVARIANTS.md b/docs/it/INVARIANTS.md
+index f8b0a7d..29f0695 100644
+--- a/docs/it/INVARIANTS.md
++++ b/docs/it/INVARIANTS.md
+@@ -136,9 +136,9 @@ codice.
+ | I112 | isolation | Il relay trusted può fissare l'intent alla creazione del container: un harness che non sa impostare header raggiunge il gateway, un valore di intent inviato dal worker non sovrascrive mai quello pinned, e un identificatore pinned invalido è rifiutato. | `internal/gateway/relay.go`, `cmd/vibe-m2-relay/main.go`, `internal/recovery/podmanruntime/m2_launcher.go` | `TestFixedRelayPinnedIntentOverridesWorkerHeader` |
+ | I113 | gate | La validazione delle richieste provider è legata all'engine: la forma OpenCode resta invariata, la forma openai-chat di FreeHand è accettata con model di route, stream JSON e bound di output imposti, e ogni campo fuori dall'allowlist documentata è rifiutato. | `internal/gateway/gateway.go` | `TestValidBodyForFreeHand` |
+ | I114 | budget | Un worker che si disconnette dopo il marker terminale del provider non trasforma una chiamata completata in un intent fallito: lo stream terminale trattenuto è contabilizzato con un contesto staccato, mentre qualsiasi stream privo del marker terminale fallisce comunque chiuso. | `internal/gateway/gateway.go` | `TestShouldFailStream`, `TestCopyBoundedClassifiesClientClose` |
+-| I115 | authz | Una decisione di piano seed non è mai implicita: un piano deterministico fornito dall'owner è approvato con motivo esplicito, un piano agentico è approvato solo in una configurazione che dichiara la pre-autorizzazione di fixture, il flag è rifiutato per piani deterministici, e un piano agentico di prodotto resta in attesa dell'owner tramite il lifecycle di approvazione esistente. | `internal/phaseb/phaseb.go` | `TestSeededPlanApprovalMatrix`, `TestSeedDeterministicPlanIsApproved`, `TestSeedAgenticWithoutFixtureRecordsNoApproval`, `TestValidateRejectsFixturePreAuthorizationOnDeterministicPlan` |
+-| I116 | recovery | Un controller guest non può essere trattenuto oltre la cancellazione del chiamante da un peer silenzioso: la lettura della risposta è limitata dal contesto, il reader abbandonato termina a EOF o alla chiusura del peer, e il controller esce su interrupt senza goroutine residue. | `internal/runtimeauthority/bidirectional.go`, `internal/phaseb/guest.go` | `TestRoundTripCancelBoundsBlockedRead` |
+-| I117 | state | La catena di fiducia delle osservazioni runtime è esplicita: il launcher trusted attesta esistenza, appartenenza all'intent, stato e identità immutabile prima di ObserveEffect, il verifier impone il binding intent/effetto atteso e l'identità 64-hex immutabile, e un'osservazione non bound o malformata è rifiutata. | `internal/recovery/offline/product_verifier.go` | `TestProductVerifierRuntimeObservationContract` |
++| I115 | authz | Una decisione di piano seed non è mai implicita né attribuita erroneamente: un piano deterministico owner-supplied è approvato come owner con motivo esplicito, un piano agentico è approvato solo dentro una fixture pre-autorizzata esplicitamente e registrato con actor di fixture (mai owner), il flag è rifiutato per piani deterministici, l'ingresso prodotto richiede `--approve-plan` esplicito e non espone alcun knob di fixture, e un piano agentico pendente si sblocca solo col lifecycle owner normale. | `internal/phaseb/phaseb.go`, `internal/cli/offline.go` | `TestSeededPlanApprovalMatrix`, `TestSeedDeterministicPlanIsApproved`, `TestSeedAgenticWithoutFixtureRecordsNoApproval`, `TestSeedFixtureApprovalUsesFixtureActorAndProceeds`, `TestOwnerApprovalLifecycleUnblocksPendingAgenticPlan`, `TestValidateRejectsFixturePreAuthorizationOnDeterministicPlan`, `TestProductIngressRequiresExplicitPlanApproval` |
++| I116 | recovery | Un controller guest non può essere trattenuto da un peer silenzioso: lettura e scrittura sono limitate dal contesto, i trasporti con deadline vengono interrotti tramite esse (pipe reali, exit su interrupt), un trasporto closable rilascia le risorse invece di fingere che un no-op annulli l'I/O, e la goroutine I/O abbandonata termina senza rilascio artificiale del peer né leak permanente. | `internal/runtimeauthority/bidirectional.go`, `internal/phaseb/guest.go` | `TestRoundTripCancelBoundsBlockedRead`, `TestRoundTripCancelBoundsBlockedWrite`, `TestGuestMainExitsOnInterruptWithSilentHost` |
++| I117 | state | La catena di fiducia delle osservazioni runtime è esplicita: il launcher trusted attesta esistenza, appartenenza all'intent, stato e identità immutabile prima di ObserveEffect; il verifier impone il binding intent/effetto atteso, un'identità 64-hex immutabile, e che l'identità di un container avviato sia lo stesso container id nominato dalla risorsa dell'effetto; osservazioni non bound, estranee o malformate sono rifiutate, e il percorso reale del launcher è pinnato a legare risorsa e identità dal container creato. | `internal/recovery/offline/product_verifier.go` | `TestProductVerifierRuntimeObservationContract`, `TestLauncherObservesRuntimeIdentityFromCreatedContainer` |
+ ## Come si usa questa lista
+ 
+ - Un finding di review è **azionabile** solo se nomina l'invariante
+diff --git a/docs/it/adr/notes/AUD-10-RECOVERY-INCARNATION.md b/docs/it/adr/notes/AUD-10-RECOVERY-INCARNATION.md
+index 1f890b5..30a34ba 100644
+--- a/docs/it/adr/notes/AUD-10-RECOVERY-INCARNATION.md
++++ b/docs/it/adr/notes/AUD-10-RECOVERY-INCARNATION.md
+@@ -42,3 +42,29 @@ Ammettere recovery sulla *stessa incarnazione* dopo un quiesce oracle trusted
+ clausola ADR con l'evidenza richiesta e la riapertura delle admission, più
+ test. Deliberatamente non implementato. La decisione accettata (ADR 0027)
+ resta in vigore.
++
++## Rapporto con il retirement dell'identità runtime
++
++Il retirement è una decisione separata e già accettata: `Reopen`/`Activate`
++ruotano generazione ed epoch, il vecchio guest è rifiutato (`stale_epoch`), il
++grant è revocato, e M2 §22 registra la sequenza live (terminazione →
++`recovery_hold` → proof → reopen epoch 3). `BeginRecovery` implementa
++l'ingresso in `recovery_hold` per una macchina terminata; non ritira l'identità
++da sé, non riapre le admission e non riconcilia i journal. L'identità macchina
++è preservata (`MachineID` uguale) mentre cambia l'incarnazione di boot:
++esattamente la separazione machine-vs-incarnation di ADR 0027.
++
++## Decisioni owner ancora necessarie
++
++1. **Recovery same-boot**: se un quiesce oracle trusted basta per recuperare
++   senza un boot fresco. Cambia la semantica di ADR 0026/0027; documentato,
++   non implementato.
++2. **Reconciliation verifier di produzione**: in produzione non è cablato un
++   `ReconciliationVerifier`, quindi reconciliation/reopen non è disponibile
++   fuori dalle fixture. Cablarlo è una decisione owner (nuovo componente
++   trusted).
++3. **Prevenzione host auto-start fuori da macOS**: I97 attesta oggi launchd;
++   altre piattaforme falliscono chiuse e non possono produrre un claim
++   positivo di restart.
++4. **Journal storici**: restano in contenimento e richiedono una riconciliazione
++   esplicita dell'owner; nulla qui li riapre.
+diff --git a/docs/it/grill/RELEASE-ACCEPTANCE.md b/docs/it/grill/RELEASE-ACCEPTANCE.md
+new file mode 100644
+index 0000000..54c13ef
+--- /dev/null
++++ b/docs/it/grill/RELEASE-ACCEPTANCE.md
+@@ -0,0 +1,18 @@
++# Accettazione release hardened v1
++
++Stato: **release hardened v1 non valutata.** Tutte le caselle restano aperte;
++l'evidenza M1 più ristretta è in [STATUS.md](STATUS.md). La matrice completa
++delle caselle e dei blocchi tecnici è in
++[`docs/en/grill/RELEASE-ACCEPTANCE.md`](../../en/grill/RELEASE-ACCEPTANCE.md);
++questa pagina ne registra stato e perimetro senza duplicare la matrice.
++
++**Snapshot di evidenza 2026-12-09 (registrato, non accettazione).** M2 H.1 e
++F.2 accettate dall'Architect (M2 §21/§22, ADR 0026/0027); M4 ha consegnato ADR
++0040–0044 e I98–I102. Campagne live eseguite: FM-08/09/10-L/12-L, FM-22 e
++H.2–H.5 con i limiti dichiarati in ogni card; baseline real-provider M3.5 PASS
++entro i cap owner; pilota FreeHand eseguito con NO-GO sullo switch di ruoli.
++Finding RC1 AUD-01/02/03/10/11 chiusi in questo snapshot. **Nessuna di queste
++voci barra una casella di release**: M5 non è dimostrata, la release hardened
++resta non valutata, e il sign-off owner in
++[HARDENED-V1-READINESS](../HARDENED-V1-READINESS.md) copre l'insieme di
++evidenze, non l'accettazione della release.
+diff --git a/docs/it/grill/STATUS.md b/docs/it/grill/STATUS.md
+index 133d9a4..34f954e 100644
+--- a/docs/it/grill/STATUS.md
++++ b/docs/it/grill/STATUS.md
+@@ -21,3 +21,13 @@ Le decisioni D1–D65 sono registrate come obiettivi di disegno; la revisione 1.
+ H08–H20 (D53–D65) sono concordati come obiettivi di disegno. Questa integrazione documentale non ne attesta l'implementazione né la verifica indipendente. Le evidenze M1 sopra riportate restano valide nel loro perimetro; il benchmark diagnostico B non cambia le soglie originali A/C.
+ 
+ **Priorità attuale:** la portabilità dell'host nativo Linux/Windows è secondaria. Il pre-commit verifica l'host corrente e gli invarianti di sicurezza necessari; build e fixture specifiche delle piattaforme sono controlli separati. Resta obbligatorio l'isolamento del guest Linux previsto da H03.
++
++## Snapshot di evidenza 2026-12-09 (registrato)
++
++M2 H.1 e F.2 sono accettate (M2 §21/§22); M4 ha consegnato ADR 0040–0044 e
++I98–I102. Campagne live FM-08/09/10-L/12-L, FM-22 e H.2–H.5 eseguite con i
++limiti dichiarati per card; baseline real-provider M3.5 PASS entro i cap
++owner; pilota FreeHand chiuso con NO-GO sullo switch di ruoli. Finding RC1
++AUD-01/02/03/10/11 chiusi. La tabella H01–H07 sopra non cambia con questa
++evidenza: H04, H06 e H07 dipendono ancora da M3–M5, e
++[RELEASE-ACCEPTANCE](RELEASE-ACCEPTANCE.md) mantiene ogni casella aperta.
+diff --git a/internal/cli/cli.go b/internal/cli/cli.go
+index 9ddc153..1b83fcc 100644
+--- a/internal/cli/cli.go
++++ b/internal/cli/cli.go
+@@ -161,7 +161,7 @@ Supported hardened entrypoints:
+   offline resume        recover an authorized offline run without rebinding scope
+   offline recover-result   verify a settled offline attempt after controller restart
+   offline contain --db JOURNAL   ADR 0026 containment of an unresolved journal
+-    (VM guest/host composition: vibe-phaseb --check|--run|--guest, private config)
++    (test-only Phase B composition: vibe-phaseb --check|--run|--guest; not in make dist)
+   verify ...           trusted verification lifecycle (no live runtime in this build)
+   fence ...            read-only authority status and persisted fencing intent
+   init, doctor, prd check, status, tasks, logs, failures, report,
+diff --git a/internal/cli/product_ingress_test.go b/internal/cli/product_ingress_test.go
+new file mode 100644
+index 0000000..2286072
+--- /dev/null
++++ b/internal/cli/product_ingress_test.go
+@@ -0,0 +1,40 @@
++package cli_test
++
++import (
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/BoNzO/vibe-boilerplate-go/internal/cli"
++)
++
++// I115: the supported product ingress never approves a plan implicitly, and it
++// exposes no fixture knob: fixture pre-authorization exists only in the
++// test-only phase-B composition.
++func TestProductIngressRequiresExplicitPlanApproval(t *testing.T) {
++	ws := t.TempDir()
++	chdir(t, ws)
++	writeConfig(t, ws, "/bin/false")
++	root := t.TempDir()
++	args := []string{"offline", "run-plan",
++		"--db", filepath.Join(root, "state.db"),
++		"--control", filepath.Join(root, "control"),
++		"--stages", filepath.Join(root, "stages"),
++		"--records", filepath.Join(root, "records"),
++		"--proofs", filepath.Join(root, "proofs"),
++		"--connection", "dedicated", "--podman", "/bin/true",
++		"--image-id", "sha256:" + strings.Repeat("a", 64),
++		"--run", "r1", "--run-dir", filepath.Join(root, "run"),
++		"--plan", filepath.Join(root, "plan.json"), "--prd", filepath.Join(root, "prd.md"),
++		"--workspace", root, "--baseline", strings.Repeat("b", 40),
++		"--agent", "build", "--model", "m", "--message", "x",
++	}
++	code, _, errOut := runCLI(t, args...)
++	if code == cli.ExitOK || !strings.Contains(errOut, "explicit plan approval") {
++		t.Fatalf("implicit approval accepted: exit=%d err=%q", code, errOut)
++	}
++	code, _, errOut = runCLI(t, append(args, "--fixture-pre-authorized")...)
++	if code == cli.ExitOK {
++		t.Fatalf("product ingress accepted a fixture-only flag: %q", errOut)
++	}
++}
+diff --git a/internal/phaseb/guest.go b/internal/phaseb/guest.go
+index 989dc2e..1c450f5 100644
+--- a/internal/phaseb/guest.go
++++ b/internal/phaseb/guest.go
+@@ -10,6 +10,7 @@ import (
+ 	"os/signal"
+ 	"path/filepath"
+ 	"strings"
++	"sync"
+ 	"time"
+ 
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/controller"
+@@ -117,12 +118,72 @@ func (g *GuestComposition) Run(ctx context.Context) (orchestrator.LoopResult, er
+ 
+ // stdioTransport turns the process stdin/stdout pair into the exclusive
+ // bidirectional transport the authority protocol requires.
++// stdioTransport is the guest's stdio pipe to the host. Cancellation is
++// effective through the deadlines the underlying files support (os.Pipe and
++// pipes do); Close marks the transport closed for its own future operations
++// but never claims to interrupt blocked I/O - the standard streams are owned
++// by the process, and the controller exits on interrupt.
+ type stdioTransport struct {
+ 	io.Reader
+ 	io.Writer
++	mu     *sync.Mutex
++	closed *bool
+ }
+ 
+-func (s stdioTransport) Close() error { return nil }
++func newStdioTransport(r io.Reader, w io.Writer) stdioTransport {
++	t := stdioTransport{Reader: r, Writer: w, mu: &sync.Mutex{}, closed: new(bool)}
++	return t
++}
++
++func (s stdioTransport) errClosed() error {
++	if s.mu == nil || s.closed == nil {
++		return nil
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if *s.closed {
++		return errors.New("phaseb: guest transport closed")
++	}
++	return nil
++}
++
++func (s stdioTransport) Read(p []byte) (int, error) {
++	if err := s.errClosed(); err != nil {
++		return 0, err
++	}
++	return s.Reader.Read(p)
++}
++
++func (s stdioTransport) Write(p []byte) (int, error) {
++	if err := s.errClosed(); err != nil {
++		return 0, err
++	}
++	return s.Writer.Write(p)
++}
++
++func (s stdioTransport) Close() error {
++	if s.mu == nil || s.closed == nil {
++		return nil
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	*s.closed = true
++	return nil
++}
++
++func (s stdioTransport) SetReadDeadline(t time.Time) error {
++	if d, ok := s.Reader.(interface{ SetReadDeadline(time.Time) error }); ok {
++		return d.SetReadDeadline(t)
++	}
++	return errors.New("phaseb: guest transport has no read deadline")
++}
++
++func (s stdioTransport) SetWriteDeadline(t time.Time) error {
++	if d, ok := s.Writer.(interface{ SetWriteDeadline(time.Time) error }); ok {
++		return d.SetWriteDeadline(t)
++	}
++	return errors.New("phaseb: guest transport has no write deadline")
++}
+ 
+ // guestLoopConfig derives the guest loop from the private phase-B config. Only
+ // scheduler knobs are copied; authority, database and host commands stay host
+@@ -178,7 +239,7 @@ func GuestMain(configPath string, stdin io.Reader, stdout, stderr io.Writer) int
+ 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+ 	defer cancel()
+ 
+-	client, err := runtimeauthority.NewGuestClient(stdioTransport{Reader: stdin, Writer: stdout})
++	client, err := runtimeauthority.NewGuestClient(newStdioTransport(stdin, stdout))
+ 	if err != nil {
+ 		fmt.Fprintln(stderr, err)
+ 		return 1
+diff --git a/internal/phaseb/guest_signal_internal_test.go b/internal/phaseb/guest_signal_internal_test.go
+new file mode 100644
+index 0000000..8199211
+--- /dev/null
++++ b/internal/phaseb/guest_signal_internal_test.go
+@@ -0,0 +1,80 @@
++package phaseb
++
++import (
++	"encoding/json"
++	"io"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++// TestGuestMainSignalHelper runs the real controller in a child process.
++func TestGuestMainSignalHelper(t *testing.T) {
++	if os.Getenv("VIBE_GUEST_SIGNAL_HELPER") != "1" {
++		t.Skip("subprocess helper")
++	}
++	os.Exit(GuestMain(os.Getenv("VIBE_GUEST_CONFIG"), os.Stdin, os.Stdout, os.Stderr))
++}
++
++// I116: with a silent host (nobody answers on stdin) an interrupt must end the
++// controller promptly - real process, real pipes, no test-side release.
++func TestGuestMainExitsOnInterruptWithSilentHost(t *testing.T) {
++	root, err := filepath.EvalSymlinks(t.TempDir())
++	if err != nil {
++		t.Fatal(err)
++	}
++	cfg := map[string]any{
++		"domain_ref": "d", "journal_ref": "j",
++		"root": root, "source": filepath.Join(root, "source"),
++		"control": filepath.Join(root, "control"), "stages": filepath.Join(root, "stages"),
++		"records": filepath.Join(root, "records"), "proofs": filepath.Join(root, "proofs"),
++		"run_id": "run-guest", "vm_name": "vm-guest",
++		"machine_id": "machine", "instance_id": "instance", "guest_token": "token", "epoch": 1,
++		"podman": "/usr/bin/podman", "agent": "build", "model": "m", "message": "x",
++		"gate_command": []string{"true"},
++	}
++	raw, err := json.Marshal(cfg)
++	if err != nil {
++		t.Fatal(err)
++	}
++	cfgPath := filepath.Join(root, "guest.json")
++	if err := os.WriteFile(cfgPath, raw, 0o600); err != nil {
++		t.Fatal(err)
++	}
++	stdinR, stdinW, err := os.Pipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = stdinW.Close(); _ = stdinR.Close() }()
++	stdoutR, stdoutW, err := os.Pipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = stdoutR.Close(); _ = stdoutW.Close() }()
++	// Drain the one request the controller writes; the host never answers.
++	go func() { _, _ = io.Copy(io.Discard, stdoutR) }()
++	child := exec.Command(os.Args[0], "-test.run=^TestGuestMainSignalHelper$")
++	child.Env = append(os.Environ(), "VIBE_GUEST_SIGNAL_HELPER=1", "VIBE_GUEST_CONFIG="+cfgPath)
++	child.Stdin, child.Stdout, child.Stderr = stdinR, stdoutW, io.Discard
++	if err := child.Start(); err != nil {
++		t.Fatal(err)
++	}
++	time.Sleep(300 * time.Millisecond) // the controller is now blocked reading
++	start := time.Now()
++	if err := child.Process.Signal(os.Interrupt); err != nil {
++		t.Fatal(err)
++	}
++	done := make(chan struct{}, 1)
++	go func() { _ = child.Wait(); close(done) }()
++	select {
++	case <-done:
++		if elapsed := time.Since(start); elapsed > 2*time.Second {
++			t.Fatalf("controller exit took %s", elapsed)
++		}
++	case <-time.After(3 * time.Second):
++		_ = child.Process.Kill()
++		t.Fatal("controller did not exit on interrupt")
++	}
++}
+diff --git a/internal/phaseb/phaseb.go b/internal/phaseb/phaseb.go
+index 9399e7b..9d2d490 100644
+--- a/internal/phaseb/phaseb.go
++++ b/internal/phaseb/phaseb.go
+@@ -660,8 +660,8 @@ func (c *Composition) Seed(ctx context.Context) error {
+ 	if err != nil {
+ 		return err
+ 	}
+-	if approve, reason := seededPlanApproval(c.Config.Plan != nil, c.Config.FixturePreAuthorized); approve {
+-		if err := orchestrator.ApprovePlan(ctx, c.DB, nil, c.Config.RunID, planned.ApprovalID, "owner", true, reason, ""); err != nil {
++	if approve, approver, reason := seededPlanApproval(c.Config.Plan != nil, c.Config.FixturePreAuthorized); approve {
++		if err := orchestrator.ApprovePlan(ctx, c.DB, nil, c.Config.RunID, planned.ApprovalID, approver, true, reason, ""); err != nil {
+ 			return err
+ 		}
+ 	}
+@@ -814,12 +814,15 @@ func (c *Composition) Close() error {
+ // agentic (X) plan is approved only inside an explicitly pre-authorized
+ // fixture. Otherwise the run stays awaiting the owner through the normal
+ // approval lifecycle.
+-func seededPlanApproval(deterministic, fixturePreAuthorized bool) (bool, string) {
++func seededPlanApproval(deterministic, fixturePreAuthorized bool) (bool, string, string) {
+ 	if deterministic {
+-		return true, "owner-supplied deterministic plan"
++		return true, "owner", "owner-supplied deterministic plan"
+ 	}
+ 	if fixturePreAuthorized {
+-		return true, "fixture-preauthorized agentic plan"
++		// A fixture decision is recorded under its own actor: an automatic
++		// approval can never be attributed to the owner, so it cannot be
++		// mistaken for product acceptance downstream.
++		return true, "fixture-preauthorized", "fixture-preauthorized agentic plan"
+ 	}
+-	return false, ""
++	return false, "", ""
+ }
+diff --git a/internal/phaseb/seed_approval_internal_test.go b/internal/phaseb/seed_approval_internal_test.go
+index b3d66ce..292345e 100644
+--- a/internal/phaseb/seed_approval_internal_test.go
++++ b/internal/phaseb/seed_approval_internal_test.go
+@@ -2,10 +2,16 @@ package phaseb
+ 
+ import (
+ 	"context"
++	"encoding/json"
++	"os"
+ 	"path/filepath"
+ 	"testing"
++	"time"
+ 
++	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
++	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
+ 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+ )
+ 
+@@ -16,18 +22,18 @@ func TestSeededPlanApprovalMatrix(t *testing.T) {
+ 	cases := []struct {
+ 		deterministic, fixture bool
+ 		approve                bool
+-		reason                 string
++		approver, reason       string
+ 	}{
+-		{true, false, true, "owner-supplied deterministic plan"},
+-		{true, true, true, "owner-supplied deterministic plan"}, // rejected by Validate, never reached
+-		{false, true, true, "fixture-preauthorized agentic plan"},
+-		{false, false, false, ""},
++		{true, false, true, "owner", "owner-supplied deterministic plan"},
++		{true, true, true, "owner", "owner-supplied deterministic plan"}, // rejected by Validate, never reached
++		{false, true, true, "fixture-preauthorized", "fixture-preauthorized agentic plan"},
++		{false, false, false, "", ""},
+ 	}
+ 	for _, c := range cases {
+-		approve, reason := seededPlanApproval(c.deterministic, c.fixture)
+-		if approve != c.approve || reason != c.reason {
+-			t.Fatalf("deterministic=%v fixture=%v => %v %q, want %v %q",
+-				c.deterministic, c.fixture, approve, reason, c.approve, c.reason)
++		approve, approver, reason := seededPlanApproval(c.deterministic, c.fixture)
++		if approve != c.approve || approver != c.approver || reason != c.reason {
++			t.Fatalf("deterministic=%v fixture=%v => %v %q %q, want %v %q %q",
++				c.deterministic, c.fixture, approve, approver, reason, c.approve, c.approver, c.reason)
+ 		}
+ 	}
+ }
+@@ -103,3 +109,108 @@ func TestValidateRejectsFixturePreAuthorizationOnDeterministicPlan(t *testing.T)
+ 		t.Fatal("fixture pre-authorization accepted for a deterministic plan")
+ 	}
+ }
++
++// I115: an authorized fixture approves its own X plan under a fixture actor,
++// never as the owner, and the run proceeds through the normal lifecycle.
++func TestSeedFixtureApprovalUsesFixtureActorAndProceeds(t *testing.T) {
++	cfg, helper := fixture(t)
++	cfg.Plan = nil
++	cfg.FixturePreAuthorized = true
++	cfg.PlannerAgent, cfg.PlannerModel, cfg.PlanSchema = "plan", "vibe-fixture/plan", filepath.Join(cfg.Root, "plan.schema.json")
++	if err := os.WriteFile(cfg.PlanSchema, []byte(`{}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	plan := contracts.Plan{SchemaVersion: contracts.SchemaVersion,
++		Requirements: []contracts.Requirement{{ID: "FR-01", Text: "app", AcceptanceCriteria: "app"}},
++		Tasks: []contracts.PlanTask{{ID: "t1", Title: "A", Description: "do A", DependsOn: []string{},
++			RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"A"},
++			ExpectedFiles: []string{"a.txt"}, Verification: []string{"go version"}}},
++		Risks: []string{}, OpenQuestions: []string{}}
++	raw, _ := json.Marshal(plan)
++	old := newPlannerRunner
++	newPlannerRunner = func(Config, *podmanruntime.OfflineLauncher, *storage.DB, string) (orchestrator.AgentRunner, error) {
++		return opencode.FuncRunner(func(context.Context, opencode.RunConfig) (opencode.Outcome, error) {
++			return opencode.Outcome{SessionID: "ses_plan_x", Result: opencode.Result{Texts: []string{string(raw)}, TerminalReason: "stop"}}, nil
++		}), nil
++	}
++	defer func() { newPlannerRunner = old }()
++	comp, err := ComposeWithCommand(context.Background(), cfg, helper)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = comp.Close() }()
++	if err := comp.Seed(context.Background()); err != nil {
++		t.Fatal(err)
++	}
++	run, err := comp.DB.GetRun(context.Background(), comp.DB, cfg.RunID)
++	if err != nil || run.Status != "ready" {
++		t.Fatalf("run=%+v err=%v", run, err)
++	}
++	var by, reason string
++	if err := comp.DB.QueryRowContext(context.Background(), `SELECT decided_by, reason FROM approvals WHERE run_id=?`, cfg.RunID).Scan(&by, &reason); err != nil {
++		t.Fatal(err)
++	}
++	if by == "owner" {
++		t.Fatal("fixture approval attributed to the owner")
++	}
++	if by != "fixture-preauthorized" || reason != "fixture-preauthorized agentic plan" {
++		t.Fatalf("decision by=%q reason=%q", by, reason)
++	}
++}
++
++// I115: the supported product path never approves a plan implicitly; an owner
++// decision on a pending agentic plan uses the normal lifecycle and unblocks it.
++func TestOwnerApprovalLifecycleUnblocksPendingAgenticPlan(t *testing.T) {
++	cfg, _ := fixture(t)
++	db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = db.Close() })
++	if err := db.Migrate(context.Background()); err != nil {
++		t.Fatal(err)
++	}
++	runDir := cfg.runDir()
++	if err := os.MkdirAll(runDir, 0o700); err != nil {
++		t.Fatal(err)
++	}
++	schema := filepath.Join(cfg.Root, "plan.schema.json")
++	if err := os.WriteFile(schema, []byte(`{}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	plan := contracts.Plan{SchemaVersion: contracts.SchemaVersion,
++		Requirements: []contracts.Requirement{{ID: "FR-01", Text: "app", AcceptanceCriteria: "app"}},
++		Tasks: []contracts.PlanTask{{ID: "t1", Title: "A", Description: "do A", DependsOn: []string{},
++			RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"A"},
++			ExpectedFiles: []string{"a.txt"}, Verification: []string{"go version"}}},
++		Risks: []string{}, OpenQuestions: []string{}}
++	raw, _ := json.Marshal(plan)
++	runner := opencode.FuncRunner(func(context.Context, opencode.RunConfig) (opencode.Outcome, error) {
++		return opencode.Outcome{SessionID: "ses_plan_x", Result: opencode.Result{Texts: []string{string(raw)}, TerminalReason: "stop"}}, nil
++	})
++	planned, err := orchestrator.PlanRun(context.Background(), db, runner, orchestrator.PlanRequest{
++		RunID: cfg.RunID, PRDMarkdown: cfg.PRD, RunDir: runDir, WorkspaceRoot: cfg.Root,
++		Hardened: true, OfflineScope: &orchestrator.OfflineScope{Workspace: cfg.Source, Baseline: cfg.Baseline},
++		MaxAttempts: 1, CorrelationID: "phaseb", RequireApproval: true,
++		Agent: "plan", Model: "vibe-fixture/plan", SchemaRef: schema, Executable: cfg.Podman,
++		Timeout: time.Minute, MaxOutputBytes: 8 << 20,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	run, err := db.GetRun(context.Background(), db, cfg.RunID)
++	if err != nil || run.Status != string(orchestrator.RunAwaitingPlanApproval) {
++		t.Fatalf("pending run=%+v err=%v", run, err)
++	}
++	if err := orchestrator.ApprovePlan(context.Background(), db, nil, cfg.RunID, planned.ApprovalID, "owner", true, "owner decision", "test"); err != nil {
++		t.Fatal(err)
++	}
++	run, err = db.GetRun(context.Background(), db, cfg.RunID)
++	if err != nil || run.Status != string(orchestrator.RunReady) {
++		t.Fatalf("approved run=%+v err=%v", run, err)
++	}
++	var by string
++	if err := db.QueryRowContext(context.Background(), `SELECT decided_by FROM approvals WHERE id=?`, planned.ApprovalID).Scan(&by); err != nil || by != "owner" {
++		t.Fatalf("owner decision not recorded: %q %v", by, err)
++	}
++}
+diff --git a/internal/recovery/offline/authority_pipeline_internal_test.go b/internal/recovery/offline/authority_pipeline_internal_test.go
+index 0bd065d..6b79251 100644
+--- a/internal/recovery/offline/authority_pipeline_internal_test.go
++++ b/internal/recovery/offline/authority_pipeline_internal_test.go
+@@ -505,14 +505,20 @@ func TestProductVerifierRuntimeObservationContract(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	resource := "start:" + strings.Repeat("b", 64)
+-	if _, err := db.ExpectExecutionEffect(ctx, intent.ID, "runtime", resource, "sha256:"+strings.Repeat("c", 64)); err != nil {
++	cid := strings.Repeat("b", 64)
++	resource := "start:" + cid
++	if _, err := db.ExpectExecutionEffect(ctx, intent.ID, "runtime", resource, cid); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", resource, strings.Repeat("d", 64)); err != nil {
++	if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", resource, cid); err != nil {
+ 		t.Fatalf("bound runtime observation rejected: %v", err)
+ 	}
+-	if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", "start:"+strings.Repeat("e", 64), strings.Repeat("d", 64)); err == nil {
++	// A well-formed identity that names another container must never become
++	// an observed effect.
++	if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", resource, strings.Repeat("d", 64)); err == nil {
++		t.Fatal("foreign runtime identity accepted for a start effect")
++	}
++	if err := verifier.VerifyEffect(ctx, intent.ID, "runtime", "start:"+strings.Repeat("e", 64), cid); err == nil {
+ 		t.Fatal("unbound runtime observation accepted")
+ 	}
+ 	for _, bad := range []string{"", strings.Repeat("d", 63), strings.Repeat("z", 64)} {
+diff --git a/internal/recovery/offline/product_verifier.go b/internal/recovery/offline/product_verifier.go
+index dc769b0..818d339 100644
+--- a/internal/recovery/offline/product_verifier.go
++++ b/internal/recovery/offline/product_verifier.go
+@@ -204,6 +204,15 @@ func (v *ProductVerifier) VerifyEffect(ctx context.Context, intentID, kind, reso
+ 		if _, err := hex.DecodeString(identity); err != nil {
+ 			return errors.New("offline product verifier: runtime identity is not hexadecimal")
+ 		}
++		// A started container's resource names the container id it was
++		// created from: the observed identity must be that same id, never a
++		// different (even well-formed) one. Other runtime resources name a
++		// logical object (network, relay) whose id is generated on create.
++		if kind == "runtime" {
++			if cid, ok := strings.CutPrefix(resource, "start:"); ok && cid != identity {
++				return errors.New("offline product verifier: runtime identity belongs to another container")
++			}
++		}
+ 	default:
+ 		return errors.New("offline product verifier: unsupported effect kind")
+ 	}
+diff --git a/internal/recovery/podmanruntime/launcher_test.go b/internal/recovery/podmanruntime/launcher_test.go
+index db29f4b..37869d8 100644
+--- a/internal/recovery/podmanruntime/launcher_test.go
++++ b/internal/recovery/podmanruntime/launcher_test.go
+@@ -43,11 +43,6 @@ func (l *testLedger) ObserveEffect(_ context.Context, _, kind, resource, identit
+ }
+ func (l *testLedger) QuarantineEffect(context.Context, string, string) error { return nil }
+ 
+-func launchFixture(t *testing.T, r *podmanruntime.Runtime, image string) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease) {
+-	t.Helper()
+-	return launchFixtureAt(t, r, image, t.TempDir())
+-}
+-
+ func launchFixtureAt(t *testing.T, r *podmanruntime.Runtime, image, dir string) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease) {
+ 	t.Helper()
+ 	root, err := filepath.EvalSymlinks(dir)
+@@ -141,6 +136,14 @@ func fakeLauncher(t *testing.T) (*podmanruntime.OfflineLauncher, recovery.Intent
+ }
+ 
+ func fakeLauncherForImage(t *testing.T, image string) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease, string) {
++	t.Helper()
++	l, i, lease, d, _ := fakeLauncherWithRoot(t, image)
++	return l, i, lease, d
++}
++
++// fakeLauncherWithRoot also returns the fixture root, so tests can inspect
++// the durable journal the real launcher wrote.
++func fakeLauncherWithRoot(t *testing.T, image string) (*podmanruntime.OfflineLauncher, recovery.Intent, *workspace.Lease, string, string) {
+ 	t.Helper()
+ 	d := t.TempDir()
+ 	bin := filepath.Join(d, "podman")
+@@ -167,7 +170,11 @@ esac
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	l, i, lease := launchFixture(t, r, image)
++	root, err := filepath.EvalSymlinks(t.TempDir())
++	if err != nil {
++		t.Fatal(err)
++	}
++	l, i, lease := launchFixtureAt(t, r, image, root)
+ 	for _, s := range []string{"created", "exited"} {
+ 		obj := []any{map[string]any{"Id": id, "Image": id, "Mounts": []any{map[string]any{"Type": "bind", "Source": l.StagePath(i.ID), "Destination": "/workspace", "RW": true}, map[string]any{"Type": "tmpfs", "Source": "tmpfs", "Destination": "/tmp", "RW": true}}, "Pod": "", "State": map[string]any{"Status": s, "Running": false, "Paused": false, "Restarting": false, "Pid": 0}, "Config": map[string]any{"Entrypoint": []string{}, "Cmd": []string{"--pure", "run", "--format", "json", "--agent", "build", "--model", "offline/fixture", "--dir", "/workspace", "--", "synthetic"}, "Labels": map[string]string{"io.vibe.managed": "1", "io.vibe.intent": i.ID, "io.vibe.run": i.RunID, "io.vibe.workspace": i.Workspace, "io.vibe.stage": l.StagePath(i.ID)}}, "HostConfig": map[string]any{"NetworkMode": "none", "ReadonlyRootfs": true, "Privileged": false, "RestartPolicy": map[string]string{"Name": "no"}, "CapAdd": []string{}, "CapDrop": []string{"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID", "CAP_KILL", "CAP_NET_BIND_SERVICE", "CAP_SETFCAP", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_CHROOT"}, "SecurityOpt": []string{"no-new-privileges"}, "PidMode": "private", "IpcMode": "shareable", "UtsMode": "private", "PublishAllPorts": false, "PortBindings": map[string]any{}}, "NetworkSettings": map[string]any{"Networks": map[string]any{"none": map[string]any{}}}}}
+ 		b, e := json.Marshal(obj)
+@@ -180,7 +187,7 @@ esac
+ 		}
+ 		write(t, filepath.Join(d, name), string(b))
+ 	}
+-	return l, i, lease, d
++	return l, i, lease, d, root
+ }
+ 
+ func TestPinnedOpenCodeStageRejectedBeforeContainerCreate(t *testing.T) {
+@@ -377,3 +384,42 @@ func TestOfflineLauncherRejectsUnexpectedMount(t *testing.T) {
+ 		t.Fatal("started unsafe container")
+ 	}
+ }
++
++// I117: through the real launcher path, the observed runtime identity for a
++// started container is the container id the create step returned - the same
++// id embedded in the effect resource - so a foreign identity cannot be
++// recorded by this caller.
++func TestLauncherObservesRuntimeIdentityFromCreatedContainer(t *testing.T) {
++	l, i, lease, _, root := fakeLauncherWithRoot(t, "sha256:"+id)
++	out, err := l.Launch(context.Background(), i, lease, launchConfig())
++	if err != nil || out.SessionID != "fixture" {
++		t.Fatalf("launch: %+v %v", out, err)
++	}
++	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = db.Close() }()
++	rows, err := db.QueryContext(context.Background(), `SELECT resource, identity FROM execution_effects WHERE intent_id=? AND kind='runtime' AND resource LIKE 'start:%'`, i.ID)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = rows.Close() }()
++	seen := 0
++	for rows.Next() {
++		var resource, identity string
++		if err := rows.Scan(&resource, &identity); err != nil {
++			t.Fatal(err)
++		}
++		seen++
++		if got := strings.TrimPrefix(resource, "start:"); got != identity || len(identity) != 64 {
++			t.Fatalf("runtime observation %q binds identity %q", resource, identity)
++		}
++	}
++	if err := rows.Err(); err != nil {
++		t.Fatal(err)
++	}
++	if seen == 0 {
++		t.Fatal("no started-container observation recorded")
++	}
++}
+diff --git a/internal/runtimeauthority/bidirectional.go b/internal/runtimeauthority/bidirectional.go
+index 05aa1fb..3442d1e 100644
+--- a/internal/runtimeauthority/bidirectional.go
++++ b/internal/runtimeauthority/bidirectional.go
+@@ -13,6 +13,7 @@ import (
+ 	"strings"
+ 	"sync"
+ 	"sync/atomic"
++	"time"
+ )
+ 
+ // ProtocolVersion identifies the trusted host/guest session protocol. V1.1
+@@ -166,6 +167,14 @@ func (c *GuestClient) release() {
+ 	}
+ }
+ 
++// transportDeadlines is implemented by transports that can interrupt blocked
++// I/O with a deadline (os.File pipes, net.Conn). When present, cancellation
++// is effective without closing the peer or leaking a reader goroutine.
++type transportDeadlines interface {
++	SetReadDeadline(time.Time) error
++	SetWriteDeadline(time.Time) error
++}
++
+ func (c *GuestClient) roundTrip(ctx context.Context, build func(string) wireRequest) (wireResponse, error) {
+ 	if c == nil || c.transport == nil {
+ 		return wireResponse{}, fmt.Errorf("%w: client is not initialized", ErrProtocol)
+@@ -197,25 +206,51 @@ func (c *GuestClient) roundTrip(ctx context.Context, build func(string) wireRequ
+ 
+ 	done := make(chan struct{})
+ 	watcherDone := make(chan struct{})
++	deadlines, hasDeadlines := c.transport.(transportDeadlines)
+ 	go func() {
+ 		defer close(watcherDone)
+ 		select {
+ 		case <-ctx.Done():
++			if hasDeadlines {
++				_ = deadlines.SetReadDeadline(time.Now())
++				_ = deadlines.SetWriteDeadline(time.Now())
++			}
+ 			_ = c.close()
+ 		case <-done:
+ 		}
+ 	}()
++	if hasDeadlines {
++		if deadline, ok := ctx.Deadline(); ok {
++			_ = deadlines.SetReadDeadline(deadline)
++			_ = deadlines.SetWriteDeadline(deadline)
++		}
++		defer func() {
++			_ = deadlines.SetReadDeadline(time.Time{})
++			_ = deadlines.SetWriteDeadline(time.Time{})
++		}()
++	}
+ 	defer func() {
+ 		close(done)
+ 		<-watcherDone
+ 	}()
+ 
+-	if err := writeFrame(c.transport, append(raw, '\n')); err != nil {
++	type writeResult struct{ err error }
++	writeCh := make(chan writeResult, 1)
++	go func() {
++		writeCh <- writeResult{err: writeFrame(c.transport, append(raw, '\n'))}
++	}()
++	select {
++	case <-ctx.Done():
+ 		_ = c.close()
+-		if ctxErr := ctx.Err(); ctxErr != nil {
+-			return wireResponse{}, ctxErr
++		return wireResponse{}, ctx.Err()
++	case wr := <-writeCh:
++		if wr.err != nil {
++			_ = c.close()
++			if ctxErr := ctx.Err(); ctxErr != nil {
++				return wireResponse{}, ctxErr
++			}
++			return wireResponse{}, fmt.Errorf("%w: write request: %v", ErrSessionClosed, wr.err)
+ 		}
+-		return wireResponse{}, fmt.Errorf("%w: write request: %v", ErrSessionClosed, err)
+ 	}
+ 	// The read runs in its own goroutine so a peer that never answers cannot
+ 	// hold the controller past the caller's cancellation. The abandoned
+diff --git a/internal/runtimeauthority/cancel_read_internal_test.go b/internal/runtimeauthority/cancel_read_internal_test.go
+index e330645..586b5cd 100644
+--- a/internal/runtimeauthority/cancel_read_internal_test.go
++++ b/internal/runtimeauthority/cancel_read_internal_test.go
+@@ -3,44 +3,36 @@ package runtimeauthority
+ import (
+ 	"context"
+ 	"errors"
++	"io"
++	"os"
+ 	"runtime"
+-	"sync"
+ 	"testing"
+ 	"time"
+ )
+ 
+-// silentPeer is a transport whose reader blocks until the test releases it:
+-// no net.Pipe, no sockets, the same shape as an unresponsive stdio peer.
+-type silentPeer struct {
+-	release chan struct{}
+-	once    sync.Once
+-	writes  chan []byte
++// pipeTransport is a real OS pipe pair with deadline support: no net.Pipe and
++// no artificial release of the peer after cancellation.
++type pipeTransport struct {
++	*os.File
++	writer io.Writer
+ }
+ 
+-func newSilentPeer() *silentPeer {
+-	return &silentPeer{release: make(chan struct{}), writes: make(chan []byte, 4)}
++func (p pipeTransport) Write(b []byte) (int, error) { return p.writer.Write(b) }
++func (p pipeTransport) Close() error                { return p.File.Close() }
++func (p pipeTransport) SetWriteDeadline(time.Time) error {
++	return nil // the writer is a discard sink in these tests
+ }
+ 
+-func (p *silentPeer) Read(b []byte) (int, error) {
+-	<-p.release
+-	return 0, errors.New("peer closed")
+-}
+-
+-func (p *silentPeer) Write(b []byte) (int, error) {
+-	p.writes <- append([]byte(nil), b...)
+-	return len(b), nil
+-}
+-
+-func (p *silentPeer) Close() error { return nil }
+-
+-func (p *silentPeer) Release() { p.once.Do(func() { close(p.release) }) }
+-
+ // I116: a peer that never answers cannot hold the guest controller past the
+-// caller's cancellation; once the peer is released no reader goroutine
+-// remains.
++// cancellation deadline, and the reader goroutine exits through the deadline
++// itself - the peer stays open.
+ func TestRoundTripCancelBoundsBlockedRead(t *testing.T) {
+-	peer := newSilentPeer()
+-	client, err := NewGuestClient(peer)
++	r, w, err := os.Pipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = w.Close(); _ = r.Close() })
++	client, err := NewGuestClient(pipeTransport{File: r, writer: io.Discard})
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -50,13 +42,13 @@ func TestRoundTripCancelBoundsBlockedRead(t *testing.T) {
+ 	start := time.Now()
+ 	err = client.ValidateSession(ctx, Guest{DomainRef: "d", JournalRef: "j", VMName: "vm", MachineID: "m", InstanceID: "i", Epoch: 1, Token: "t"})
+ 	elapsed := time.Since(start)
+-	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
++	if !errors.Is(err, context.DeadlineExceeded) {
+ 		t.Fatalf("err = %v, want context deadline", err)
+ 	}
+ 	if elapsed > time.Second {
+ 		t.Fatalf("cancellation took %s", elapsed)
+ 	}
+-	peer.Release()
++	// The peer pipe is still open: no test-side release.
+ 	deadline := time.Now().Add(2 * time.Second)
+ 	for runtime.NumGoroutine() > baseline && time.Now().Before(deadline) {
+ 		time.Sleep(10 * time.Millisecond)
+@@ -64,4 +56,58 @@ func TestRoundTripCancelBoundsBlockedRead(t *testing.T) {
+ 	if n := runtime.NumGoroutine(); n > baseline {
+ 		t.Fatalf("goroutines leaked: baseline=%d now=%d", baseline, n)
+ 	}
++	_ = w.Close()
++}
++
++// blockingWriter blocks until its deadline expires: the write path must be
++// bounded by cancellation exactly like the read path.
++type blockingWriter struct {
++	block chan struct{}
++}
++
++func (b *blockingWriter) Write(p []byte) (int, error) {
++	<-b.block
++	return len(p), nil
++}
++
++func (b *blockingWriter) SetWriteDeadline(t time.Time) error {
++	if !t.IsZero() && !t.After(time.Now()) {
++		select {
++		case <-b.block:
++		default:
++			close(b.block)
++		}
++	} else if t.After(time.Now()) {
++		go func() {
++			time.Sleep(time.Until(t))
++			select {
++			case <-b.block:
++			default:
++				close(b.block)
++			}
++		}()
++	}
++	return nil
++}
++
++func (b *blockingWriter) SetReadDeadline(time.Time) error { return nil }
++func (b *blockingWriter) Read([]byte) (int, error)        { select {} }
++func (b *blockingWriter) Close() error                    { return nil }
++
++func TestRoundTripCancelBoundsBlockedWrite(t *testing.T) {
++	w := &blockingWriter{block: make(chan struct{})}
++	client, err := NewGuestClient(w)
++	if err != nil {
++		t.Fatal(err)
++	}
++	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
++	defer cancel()
++	start := time.Now()
++	err = client.ValidateSession(ctx, Guest{DomainRef: "d", JournalRef: "j", VMName: "vm", MachineID: "m", InstanceID: "i", Epoch: 1, Token: "t"})
++	if !errors.Is(err, context.DeadlineExceeded) {
++		t.Fatalf("err = %v, want context deadline", err)
++	}
++	if elapsed := time.Since(start); elapsed > time.Second {
++		t.Fatalf("write cancellation took %s", elapsed)
++	}
+ }

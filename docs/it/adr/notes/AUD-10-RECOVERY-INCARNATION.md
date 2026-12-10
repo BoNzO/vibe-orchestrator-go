@@ -42,3 +42,29 @@ Ammettere recovery sulla *stessa incarnazione* dopo un quiesce oracle trusted
 clausola ADR con l'evidenza richiesta e la riapertura delle admission, più
 test. Deliberatamente non implementato. La decisione accettata (ADR 0027)
 resta in vigore.
+
+## Rapporto con il retirement dell'identità runtime
+
+Il retirement è una decisione separata e già accettata: `Reopen`/`Activate`
+ruotano generazione ed epoch, il vecchio guest è rifiutato (`stale_epoch`), il
+grant è revocato, e M2 §22 registra la sequenza live (terminazione →
+`recovery_hold` → proof → reopen epoch 3). `BeginRecovery` implementa
+l'ingresso in `recovery_hold` per una macchina terminata; non ritira l'identità
+da sé, non riapre le admission e non riconcilia i journal. L'identità macchina
+è preservata (`MachineID` uguale) mentre cambia l'incarnazione di boot:
+esattamente la separazione machine-vs-incarnation di ADR 0027.
+
+## Decisioni owner ancora necessarie
+
+1. **Recovery same-boot**: se un quiesce oracle trusted basta per recuperare
+   senza un boot fresco. Cambia la semantica di ADR 0026/0027; documentato,
+   non implementato.
+2. **Reconciliation verifier di produzione**: in produzione non è cablato un
+   `ReconciliationVerifier`, quindi reconciliation/reopen non è disponibile
+   fuori dalle fixture. Cablarlo è una decisione owner (nuovo componente
+   trusted).
+3. **Prevenzione host auto-start fuori da macOS**: I97 attesta oggi launchd;
+   altre piattaforme falliscono chiuse e non possono produrre un claim
+   positivo di restart.
+4. **Journal storici**: restano in contenimento e richiedono una riconciliazione
+   esplicita dell'owner; nulla qui li riapre.

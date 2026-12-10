@@ -204,6 +204,15 @@ func (v *ProductVerifier) VerifyEffect(ctx context.Context, intentID, kind, reso
 		if _, err := hex.DecodeString(identity); err != nil {
 			return errors.New("offline product verifier: runtime identity is not hexadecimal")
 		}
+		// A started container's resource names the container id it was
+		// created from: the observed identity must be that same id, never a
+		// different (even well-formed) one. Other runtime resources name a
+		// logical object (network, relay) whose id is generated on create.
+		if kind == "runtime" {
+			if cid, ok := strings.CutPrefix(resource, "start:"); ok && cid != identity {
+				return errors.New("offline product verifier: runtime identity belongs to another container")
+			}
+		}
 	default:
 		return errors.New("offline product verifier: unsupported effect kind")
 	}

@@ -660,8 +660,8 @@ func (c *Composition) Seed(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if approve, reason := seededPlanApproval(c.Config.Plan != nil, c.Config.FixturePreAuthorized); approve {
-		if err := orchestrator.ApprovePlan(ctx, c.DB, nil, c.Config.RunID, planned.ApprovalID, "owner", true, reason, ""); err != nil {
+	if approve, approver, reason := seededPlanApproval(c.Config.Plan != nil, c.Config.FixturePreAuthorized); approve {
+		if err := orchestrator.ApprovePlan(ctx, c.DB, nil, c.Config.RunID, planned.ApprovalID, approver, true, reason, ""); err != nil {
 			return err
 		}
 	}
@@ -814,12 +814,15 @@ func (c *Composition) Close() error {
 // agentic (X) plan is approved only inside an explicitly pre-authorized
 // fixture. Otherwise the run stays awaiting the owner through the normal
 // approval lifecycle.
-func seededPlanApproval(deterministic, fixturePreAuthorized bool) (bool, string) {
+func seededPlanApproval(deterministic, fixturePreAuthorized bool) (bool, string, string) {
 	if deterministic {
-		return true, "owner-supplied deterministic plan"
+		return true, "owner", "owner-supplied deterministic plan"
 	}
 	if fixturePreAuthorized {
-		return true, "fixture-preauthorized agentic plan"
+		// A fixture decision is recorded under its own actor: an automatic
+		// approval can never be attributed to the owner, so it cannot be
+		// mistaken for product acceptance downstream.
+		return true, "fixture-preauthorized", "fixture-preauthorized agentic plan"
 	}
-	return false, ""
+	return false, "", ""
 }

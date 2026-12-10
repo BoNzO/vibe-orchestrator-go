@@ -19,21 +19,24 @@ owner decision; nothing here substitutes the owner sign-off.
 
 ## Known limits carried into the sign-off
 
-- H.2–H.5 are partial: symlink/hardlink/device, registry allow/deny, DNS/proxy,
-  CPU/RAM/PID/OOM, runtime-incompatibility and full CLI/Web ingress are pinned
-  hermetically (I88–I97), not executed live.
-- A denied tool call quarantines as `launch_uncertain` by design (ADR 0026).
-- No real-provider or real-peer-agent call has been made; all live campaigns use
-  the synthetic in-process upstream.
+- H.2–H.5 were completed live on 2026-12-09 (cards `H-2-L…H-5-L`); the
+  remaining limits are declared per card: runtime-incompatible images are
+  unreachable by the pinned-digest policy, the full Web ingress matrix and CPU
+  saturation stay hermetic/attested, and a denied tool call quarantines as
+  `launch_uncertain` by design (ADR 0026).
+- Real-provider runs were executed within owner caps (M3.5 baseline and the
+  FreeHand pilot); no unrestricted provider traffic is claimed.
 
 ## Sign-off block (owner)
 
 ```
-decision: GO
-scope: Hardened V1 (isolation + verification + operational maturity)
-evidence refs: docs/en/evidence/*.yaml, M2-FINAL-REPORT.md, M3/M4 reports,
-  docs/en/FREEHAND-PILOT-REPORT.md
-residual accepted: H.2-H.5 partial (owner option A), SMOKE via the M3.5 real
-  baseline, FreeHand pilot executed with NO-GO on role switching
-decided by: owner, 2026-12-09
+recorded: GO, owner, 2026-12-09 - for the M2-M4 evidence set and the live
+  campaigns listed above
+scope: that evidence set; residuals named below
+perimeter: this is NOT hardened v1 release acceptance. The release checkboxes
+  in docs/en/grill/RELEASE-ACCEPTANCE.md remain open, M5 is not demonstrated,
+  and the hardened release is not evaluated or declared accepted here.
+residuals: H.2-H.5 limits as declared per card; SMOKE via the M3.5 real
+  baseline; FreeHand pilot executed with NO-GO on role switching.
 ```
+
