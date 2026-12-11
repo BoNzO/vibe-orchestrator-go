@@ -288,7 +288,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		}
 		if found {
 			candidate := effectAt(ledger[past.ID], "candidate", claim.CandidateRef)
-			outputPath := filepath.Join(filepath.Dir(d.observer.StagePath(past.ID)), ".outputs", filepath.Base(d.observer.StagePath(past.ID))+".jsonl")
+			outputPath, _, _ := outputFor(past, ledger[past.ID], d.observer)
 			output := effectAt(ledger[past.ID], "output", outputPath)
 			if past.Phase != "settled" || claim.IntentID != past.ID || claim.Evidence == "" || candidate.Kind != "candidate" || candidate.State != "observed" || candidate.ExpectedIdentity != past.CheckpointCommit || candidate.Identity != claim.CandidateCommit || output.Kind != "output" || output.ExpectedIdentity != claim.OutputHash {
 				return resolver.Inventory{}, errors.New("discovery: result not bound to candidate and output effects")
@@ -362,7 +362,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 				}
 				continue
 			}
-			outputPath := filepath.Join(filepath.Dir(d.observer.StagePath(past.ID)), ".outputs", filepath.Base(d.observer.StagePath(past.ID))+".jsonl")
+			outputPath, _, _ := outputFor(past, ledger[past.ID], d.observer)
 			output := effectAt(ledger[past.ID], "output", outputPath)
 			if past != i || past.Phase != "authorized" || currentCandidates != 1 || effect.State != "observed" || effect.ExpectedIdentity != past.CheckpointCommit || output.Kind != "output" || output.State != "observed" || output.Identity != output.ExpectedIdentity {
 				all := make([]string, 0, len(ledger[past.ID]))
@@ -380,19 +380,31 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 	if !foundCurrent {
 		return resolver.Inventory{}, errors.New("discovery: current intent absent from history")
 	}
-	stage := d.observer.StagePath(i.ID)
-	parent := filepath.Dir(stage)
-	if err := privateRoot(parent); err != nil {
+	stage, _, err := stageFor(i, ledger[i.ID], d.observer)
+	if err != nil {
 		return resolver.Inventory{}, err
 	}
-	if overlap(parent, i.Workspace) || overlap(parent, d.root) || overlap(d.root, i.Workspace) {
-		return resolver.Inventory{}, errors.New("discovery: overlapping roots")
+	parent := ""
+	if stage != "" {
+		parent = filepath.Dir(stage)
+		if err := privateRoot(parent); err != nil {
+			return resolver.Inventory{}, err
+		}
+		if overlap(parent, i.Workspace) || overlap(parent, d.root) || overlap(d.root, i.Workspace) {
+			return resolver.Inventory{}, errors.New("discovery: overlapping roots")
+		}
+		h := sha256.Sum256([]byte(i.ID))
+		if filepath.Join(parent, hex.EncodeToString(h[:])) != stage {
+			return resolver.Inventory{}, errors.New("discovery: stage identity mismatch")
+		}
 	}
-	h := sha256.Sum256([]byte(i.ID))
-	if filepath.Join(parent, hex.EncodeToString(h[:])) != stage {
-		return resolver.Inventory{}, errors.New("discovery: stage identity mismatch")
+	var entries []os.DirEntry
+	if parent != "" {
+		entries, err = os.ReadDir(parent)
+		if err != nil {
+			return resolver.Inventory{}, err
+		}
 	}
-	entries, err := os.ReadDir(parent)
 	if err != nil {
 		return resolver.Inventory{}, err
 	}
@@ -411,8 +423,8 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		}
 		matched := false
 		for _, past := range history {
-			pastStage := d.observer.StagePath(past.ID)
-			if e.Name() != filepath.Base(pastStage) {
+			pastStage, _, stageErr := stageFor(past, ledger[past.ID], d.observer)
+			if stageErr != nil || pastStage == "" || filepath.Dir(pastStage) != parent || e.Name() != filepath.Base(pastStage) {
 				continue
 			}
 			if past.Phase != "authorized" && past.Phase != "settled" {
@@ -425,7 +437,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			if past.ID == i.ID {
 				roots = append(roots, stage)
 			} else {
-				historicalRoots = append(historicalRoots, d.observer.StagePath(past.ID))
+				historicalRoots = append(historicalRoots, pastStage)
 			}
 			seenStages[past.ID] = true
 			matched = true
@@ -436,9 +448,56 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		}
 	}
 	for _, past := range history {
-		stageEffect := effectAt(ledger[past.ID], "staging", d.observer.StagePath(past.ID))
-		if stageEffect.Kind == "staging" && stageEffect.State == "observed" && !seenStages[past.ID] {
-			return resolver.Inventory{}, errors.New("discovery: observed staging missing")
+		stagePath, stageEffect, err := stageFor(past, ledger[past.ID], d.observer)
+		if err != nil {
+			return resolver.Inventory{}, err
+		}
+		if stagePath == "" {
+			continue
+		}
+		if stageEffect.State == "observed" && !seenStages[past.ID] {
+			if err := validateOwnedStage(stagePath, past.ID); err != nil {
+				return resolver.Inventory{}, err
+			}
+			seenStages[past.ID] = true
+			if past.ID != i.ID {
+				historicalRoots = append(historicalRoots, stagePath)
+			}
+		}
+	}
+	// DA-01: every stage parent that owns a journaled stage is scanned, not
+	// only the current run's parent. Unknown objects under those authorized
+	// roots remain fail-closed.
+	stageParents := map[string]map[string]bool{}
+	for _, past := range history {
+		stagePath, _, err := stageFor(past, ledger[past.ID], d.observer)
+		if err != nil {
+			return resolver.Inventory{}, err
+		}
+		if stagePath == "" {
+			continue
+		}
+		parent := filepath.Dir(stagePath)
+		if stageParents[parent] == nil {
+			stageParents[parent] = map[string]bool{}
+		}
+		stageParents[parent][filepath.Base(stagePath)] = true
+	}
+	for parent, allowed := range stageParents {
+		entries, err := os.ReadDir(parent)
+		if err != nil {
+			return resolver.Inventory{}, err
+		}
+		for _, entry := range entries {
+			if entry.Name() == ".outputs" {
+				if !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || privateRoot(filepath.Join(parent, ".outputs")) != nil {
+					return resolver.Inventory{}, errors.New("discovery: unsafe output root")
+				}
+				continue
+			}
+			if !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !allowed[entry.Name()] {
+				return resolver.Inventory{}, errors.New("discovery: unknown staging effect")
+			}
 		}
 	}
 	for hostRoot, checkpoints := range checkpointsByWorkspace {
@@ -479,7 +538,11 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 	seenContainers := make(map[string]bool, len(containers))
 	for _, c := range containers {
 		past := known[c.IntentID]
-		if past.ID == "" || c.Stage != d.observer.StagePath(past.ID) || (past.ID == i.ID && len(roots) != 1) {
+		containerStage := ""
+		if past.ID != "" {
+			containerStage, _, _ = stageFor(past, ledger[past.ID], d.observer)
+		}
+		if past.ID == "" || c.Stage != containerStage || (past.ID == i.ID && len(roots) != 1) {
 			return resolver.Inventory{}, errors.New("discovery: container without matching stage")
 		}
 		if past.ID != i.ID && !slices.Contains(historicalRoots, c.Stage) {
@@ -544,6 +607,10 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 	}
 	// A stage without a container can be a partial export; preserve it without
 	// claiming successful execution. The caller must exclude delayed create.
+	roots = uniqueSorted(roots)
+	historicalRoots = uniqueSorted(historicalRoots)
+	slices.SortFunc(containers, func(a, b podmanruntime.RetainedEffect) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(results, func(a, b Result) int { return strings.Compare(a.IntentID, b.IntentID) })
 	rec := record{3, i, roots, historicalRoots, containers, outputs, results}
 	b, err := json.Marshal(rec)
 	if err != nil {
@@ -576,42 +643,70 @@ func acknowledgedRuntimeEffect(i recovery.Intent, e Effect) bool {
 		(e.Resource == "relay-create:"+relay && e.ExpectedIdentity == relay)
 }
 
-func (d *Discovery) verifyOutputs(ctx context.Context, parent string, history []recovery.Intent, ledger map[string]map[string]Effect) ([]capturedOutput, error) {
-	root := filepath.Join(parent, ".outputs")
+func (d *Discovery) verifyOutputs(ctx context.Context, _ string, history []recovery.Intent, ledger map[string]map[string]Effect) ([]capturedOutput, error) {
 	expected := make(map[string]capturedOutput)
+	roots := make(map[string]bool)
 	for _, past := range history {
-		path := filepath.Join(root, filepath.Base(d.observer.StagePath(past.ID))+".jsonl")
-		for _, effect := range ledger[past.ID] {
-			if effect.Kind == "output" && canonicalPathKey(effect.Resource) != canonicalPathKey(path) {
-				return nil, errors.New("discovery: output path differs from intent identity")
+		stagePath, _, stageErr := stageFor(past, ledger[past.ID], d.observer)
+		if stageErr != nil {
+			return nil, stageErr
+		}
+		if stagePath != "" {
+			outRoot := filepath.Join(filepath.Dir(stagePath), ".outputs")
+			if _, err := os.Lstat(outRoot); err == nil {
+				roots[outRoot] = true
 			}
 		}
-		if effect := effectAt(ledger[past.ID], "output", path); effect.Kind == "output" {
-			if len(effect.ExpectedIdentity) != 64 || strings.Trim(effect.ExpectedIdentity, "0123456789abcdef") != "" {
-				return nil, errors.New("discovery: invalid output digest")
+		path, effect, err := outputFor(past, ledger[past.ID], d.observer)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range ledger[past.ID] {
+			if row.Kind == "output" && canonicalPathKey(row.Resource) != canonicalPathKey(path) {
+				return nil, errors.New("discovery: multiple output resources for intent")
 			}
-			expected[path] = capturedOutput{past.ID, path, effect.ExpectedIdentity}
+		}
+		if effect.Kind != "output" {
+			continue
+		}
+		if effect.State != "expected" && effect.State != "observed" {
+			return nil, errors.New("discovery: uncertain output effect")
+		}
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+			return nil, errors.New("discovery: noncanonical output path")
+		}
+		if len(effect.ExpectedIdentity) != 64 || strings.Trim(effect.ExpectedIdentity, "0123456789abcdef") != "" {
+			return nil, errors.New("discovery: invalid output digest")
+		}
+		if effect.State == "observed" && effect.Identity != effect.ExpectedIdentity {
+			return nil, errors.New("discovery: output identity differs from expectation")
+		}
+		expected[path] = capturedOutput{past.ID, path, effect.ExpectedIdentity}
+		roots[filepath.Dir(path)] = true
+	}
+	for root := range roots {
+		if err := privateRoot(root); err != nil {
+			return nil, err
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			path := filepath.Join(root, entry.Name())
+			if _, ok := expected[path]; !ok || !entry.Type().IsRegular() {
+				return nil, errors.New("discovery: unjournaled or unsafe output")
+			}
 		}
 	}
-	if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) && len(expected) == 0 {
-		return nil, nil
-	} else if err != nil {
-		return nil, err
+	paths := make([]string, 0, len(expected))
+	for path := range expected {
+		paths = append(paths, path)
 	}
-	if err := privateRoot(root); err != nil {
-		return nil, err
-	}
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return nil, err
-	}
+	slices.Sort(paths)
 	var outputs []capturedOutput
-	for _, entry := range entries {
-		path := filepath.Join(root, entry.Name())
-		want, ok := expected[path]
-		if !ok || !entry.Type().IsRegular() {
-			return nil, errors.New("discovery: unjournaled or unsafe output")
-		}
+	for _, path := range paths {
+		want := expected[path]
 		st, err := os.Lstat(path)
 		if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Size() > 8<<20 {
 			return nil, errors.New("discovery: unsafe output file")
@@ -638,18 +733,12 @@ func (d *Discovery) verifyOutputs(ctx context.Context, parent string, history []
 				verified = verified || (row.Kind == "output" && row.Resource == path && row.State == "observed" && row.Identity == want.SHA256)
 			}
 			if !verified {
-				return nil, errors.New("discovery: output identity not durable")
+				return nil, errors.New("discovery: output observation not durable")
 			}
-		} else if effect.Identity != want.SHA256 {
-			return nil, errors.New("discovery: output identity changed")
 		}
 		outputs = append(outputs, want)
-		delete(expected, path)
 	}
-	if len(expected) != 0 {
-		return nil, errors.New("discovery: expected output missing")
-	}
-	return outputs, ctx.Err()
+	return outputs, nil
 }
 
 func (d *Discovery) publish(ctx context.Context, id string, b []byte) (err error) {
@@ -721,4 +810,106 @@ func effectAt(m map[string]Effect, kind, resource string) Effect {
 		return e
 	}
 	return m[kind+"\x00"+canonicalPathKey(resource)]
+}
+
+func stageFor(past recovery.Intent, ledger map[string]Effect, observer Observer) (string, Effect, error) {
+	var found Effect
+	var path string
+	for _, e := range ledger {
+		if e.Kind != "staging" {
+			continue
+		}
+		if found.Kind != "" && path != e.Resource {
+			return "", Effect{}, errors.New("discovery: multiple staging resources for intent")
+		}
+		found, path = e, e.Resource
+	}
+	if found.Kind == "" {
+		return "", Effect{}, nil
+	}
+	if found.State != "expected" && found.State != "observed" {
+		return "", Effect{}, errors.New("discovery: invalid staging state")
+	}
+	if err := validateStagePath(path, past.ID, found.State == "observed"); err != nil {
+		return "", Effect{}, err
+	}
+	return path, found, nil
+}
+
+// validateStagePath validates identity and, when the effect is observed,
+// physical materialization. An expected stage may not exist yet; an observed
+// stage must be a canonical private directory.
+func validateStagePath(path, intentID string, requirePhysical bool) error {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return errors.New("discovery: noncanonical staging path")
+	}
+	h := sha256.Sum256([]byte(intentID))
+	if filepath.Base(path) != hex.EncodeToString(h[:]) {
+		return errors.New("discovery: staging path does not match intent identity")
+	}
+	parent := filepath.Dir(path)
+	if _, err := os.Lstat(parent); err == nil {
+		if err := privateRoot(parent); err != nil {
+			return err
+		}
+		actual, err := filepath.EvalSymlinks(parent)
+		if err != nil || actual != parent {
+			return errors.New("discovery: staging parent is not canonical")
+		}
+	} else if requirePhysical {
+		return errors.New("discovery: staging parent missing")
+	}
+	if info, err := os.Lstat(path); err == nil {
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+			return errors.New("discovery: staging path is not a private directory")
+		}
+		actual, err := filepath.EvalSymlinks(path)
+		if err != nil || actual != path {
+			return errors.New("discovery: staging path is not canonical")
+		}
+	} else if requirePhysical {
+		return errors.New("discovery: observed staging missing")
+	}
+	return nil
+}
+
+func validateOwnedStage(path, intentID string) error {
+	return validateStagePath(path, intentID, true)
+}
+
+func outputFor(past recovery.Intent, ledger map[string]Effect, observer Observer) (string, Effect, error) {
+	stage, _, err := stageFor(past, ledger, observer)
+	if err != nil {
+		return "", Effect{}, err
+	}
+	expectedPath := ""
+	if stage != "" {
+		expectedPath = filepath.Join(filepath.Dir(stage), ".outputs", filepath.Base(stage)+".jsonl")
+	}
+	for _, e := range ledger {
+		if e.Kind != "output" {
+			continue
+		}
+		if expectedPath == "" || canonicalPathKey(e.Resource) != canonicalPathKey(expectedPath) {
+			return "", Effect{}, errors.New("discovery: output path differs from intent identity")
+		}
+		return e.Resource, e, nil
+	}
+	if expectedPath == "" {
+		return "", Effect{}, nil
+	}
+	return expectedPath, Effect{}, nil
+}
+
+func uniqueSorted(in []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		if v != "" && !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
