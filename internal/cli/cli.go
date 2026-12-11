@@ -76,6 +76,8 @@ func runLegacy(args []string, stdout, stderr io.Writer, legacyTest bool) int {
 		return c.cmdRunLoop(rest)
 	case "offline":
 		return c.cmdOffline(rest)
+	case "lifecycle":
+		return c.cmdLifecycle(rest)
 	case "status":
 		return c.cmdStatus(rest)
 	case "tasks":
@@ -161,7 +163,8 @@ Supported hardened entrypoints:
   offline resume        recover an authorized offline run without rebinding scope
   offline recover-result   verify a settled offline attempt after controller restart
   offline contain --db JOURNAL   ADR 0026 containment of an unresolved journal
-    (test-only Phase B composition: vibe-phaseb --check|--run|--guest; not in make dist)
+    lifecycle --config F --check|--plan|--run
+        agentic hardened lifecycle inside vibe: X plan -> owner approval
   verify ...           trusted verification lifecycle (no live runtime in this build)
   fence ...            read-only authority status and persisted fencing intent
   init, doctor, prd check, status, tasks, logs, failures, report,

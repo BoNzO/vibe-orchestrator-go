@@ -97,6 +97,14 @@ type Config struct {
 	PlanSchema           string                `json:"plan_schema,omitempty"`
 	ReviewerAgent        string                `json:"reviewer_agent,omitempty"`
 	ReviewerModel        string                `json:"reviewer_model,omitempty"`
+	MaxAttempts          int                   `json:"max_attempts,omitempty"`
+	MaxReplans           int                   `json:"max_replans,omitempty"`
+	MaxWallSeconds       int64                 `json:"max_wall_seconds,omitempty"`
+	MaxInputTokens       int64                 `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens      int64                 `json:"max_output_tokens,omitempty"`
+	MaxCostUSD           float64               `json:"max_cost_usd,omitempty"`
+	RecoveryReserveUSD   float64               `json:"recovery_reserve_usd,omitempty"`
+	WallSemantics        string                `json:"wall_semantics,omitempty"`
 	PromptVariant        string                `json:"prompt_variant,omitempty"`
 	Criteria             verification.Criteria `json:"criteria"`
 	Policy               verification.Policy   `json:"policy"`
@@ -211,6 +219,9 @@ func (c Config) runDir() string {
 // Validate rejects unsafe or incomplete experimental prerequisites before any
 // operational mutation or external command.
 func (c Config) Validate() error {
+	if err := validateLayoutPaths(c); err != nil {
+		return err
+	}
 	if !filepath.IsAbs(c.Root) || filepath.Clean(c.Root) != c.Root || c.Root == "/" || c.Root == os.Getenv("HOME") || strings.Contains(c.Root, "/Library/") || strings.Contains(c.Root, "/.local/share/") {
 		return errors.New("phaseb: unsafe fixture root")
 	}
@@ -630,6 +641,9 @@ func (c *Composition) ServeAuthority(ctx context.Context, transport io.ReadWrite
 // and policy through the normal application APIs. It never fabricates a
 // verified result, manifest or integrated head.
 func (c *Composition) Seed(ctx context.Context) error {
+	if err := validateLayoutPaths(c.Config); err != nil {
+		return err
+	}
 	if c == nil || c.DB == nil {
 		return errors.New("phaseb: composition not ready")
 	}

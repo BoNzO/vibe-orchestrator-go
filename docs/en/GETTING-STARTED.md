@@ -12,8 +12,8 @@ dashboard.
 > X/Y/R entries (`plan`, `prd convert`, `run`, `resume`, `recover`). The
 > supported hardened path is the offline deterministic lifecycle
 > (`vibe offline run-plan|resume|recover-result|contain`). The agentic hardened
-> lifecycle lives in the **test-only** Phase B composition
-> (`vibe-phaseb`, not shipped by `make dist`); fixture/test-only entrypoints
+> lifecycle is reachable through `vibe lifecycle --config F --check|--plan|--run`;
+> `vibe-phaseb` remains internal/test-only (not shipped by `make dist`); fixture/test-only entrypoints
 > are those tools and the fixture scripts. Sections 5–7 describe the legacy
 > loop used by fixtures and tests; they are not reachable from the product
 > binary and the general agentic entries stay fail-closed.
