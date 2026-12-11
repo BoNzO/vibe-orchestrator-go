@@ -60,6 +60,7 @@ Un task è fatto quando valgono tutte queste condizioni:
 - Un'attestazione che non può mai diventare positiva è un rifiuto codificato, non un controllo: dimostra il ramo positivo con un test, o elimina la dichiarazione.
 - Nelle architetture host/guest, le chiavi di ledger con path devono essere view-indipendenti (identità relativa): lettori sui due lati calcolano le chiavi dal proprio punto di vista.
 - L'intent vive nel workspace dell'agente che lo esegue (execution repo), non nella fixture: altrimenti la verifica del candidato fallisce.
+- Per i check limitati a un task o a una run, zero check applicabili richiedono zero effetti runtime; confronta sia il totale degli effetti sia quelli osservati validi, così effetti aggiuntivi, pendenti o non corrispondenti non passano.
 
 ## Riferimenti
 
