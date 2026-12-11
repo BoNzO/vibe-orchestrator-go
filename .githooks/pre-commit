@@ -9,7 +9,14 @@ if git rev-parse --verify HEAD >/dev/null 2>&1 \
   echo "pre-commit: identical index and HEAD, gate skipped."
   exit 0
 fi
-# Git may pass a relative index path to hooks. Nested temporary Git repos in
-# the full gate must use their own indexes, including linked worktrees.
-unset GIT_INDEX_FILE
+# Git exports repository-local variables (GIT_DIR, GIT_WORK_TREE,
+# GIT_INDEX_FILE, GIT_COMMON_DIR, GIT_PREFIX, ...) to hooks. Nested temporary
+# Git repositories in the full gate must not inherit them, especially in a
+# linked worktree where GIT_DIR points at the worktree gitdir.
+root=$(git rev-parse --show-toplevel)
+local_vars=$(git rev-parse --local-env-vars)
+for var in $local_vars; do
+  unset "$var"
+done
+cd "$root"
 ./scripts/check
