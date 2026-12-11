@@ -83,7 +83,7 @@ func BuildDeliveryManifest(ctx context.Context, db *storage.DB, journal LoopJour
 	} else {
 		return m, err
 	}
-	if fp, err := LastConfigFingerprint(ctx, db, runID); err == nil {
+	if fp, err := RecordedRunConfig(ctx, db, runID); err == nil {
 		m.ConfigFingerprint = fp
 		if fp == "" {
 			m.Incomplete = append(m.Incomplete, "config_fingerprint_missing")

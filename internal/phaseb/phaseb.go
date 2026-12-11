@@ -500,9 +500,6 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
-	// Record the effective configuration on the host: the guest loop has
-	// no database, and the manifest must cite the config that ran.
-	_ = orchestrator.RecordRunConfig(context.Background(), db, c.RunID, orchestrator.ConfigFingerprint(orchestrator.LoopConfig{ArchitectAgent: c.Agent, ArchitectModel: c.Model, DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: c.ReviewerAgent != "", ReviewerAgent: c.ReviewerAgent, ReviewerModel: c.ReviewerModel, MaxAttempts: 1, MaxReplans: 1, GateCommand: c.GateCommand}), orchestrator.ActorOrchestrator, "phaseb")
 	loop := orchestrator.LoopConfig{RunID: c.RunID, RunDir: c.runDir(), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.Model, DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: c.ReviewerAgent != "", ReviewerAgent: c.ReviewerAgent, ReviewerModel: c.ReviewerModel, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: time.Minute, TimeoutGate: time.Minute, TimeoutReview: time.Minute, TimeoutPlan: time.Minute, MaxOutputBytes: 8 << 20, MaxAttempts: 1, MaxReplans: 1, PromptVariant: c.PromptVariant, CorrelationID: "phaseb", Offline: offlineExec}
 
 	verifier, err := offline.NewProductVerifier(db, c.Proofs, c.Stages, c.Root)
@@ -696,6 +693,11 @@ func (c *Composition) Run(ctx context.Context) (orchestrator.LoopResult, error) 
 		return out, errors.New("phaseb: composition not ready")
 	}
 	if err := c.Seed(ctx); err != nil {
+		return out, err
+	}
+	// Bind the effective configuration on the host: the guest loop has no
+	// database, and the manifest must cite the config that ran.
+	if err := orchestrator.EnsureRunConfig(ctx, c.DB, c.Config.RunID, orchestrator.ConfigFingerprint(orchestrator.LoopConfig{ArchitectAgent: c.Config.Agent, ArchitectModel: c.Config.Model, DeveloperAgent: c.Config.Agent, DeveloperModel: c.Config.Model, ReviewerEnabled: c.Config.ReviewerAgent != "", ReviewerAgent: c.Config.ReviewerAgent, ReviewerModel: c.Config.ReviewerModel, MaxAttempts: 1, MaxReplans: 1, GateCommand: c.Config.GateCommand}), orchestrator.ActorOrchestrator, "phaseb"); err != nil {
 		return out, err
 	}
 	if c.Config.GuestMode || c.guestCmd == nil {
