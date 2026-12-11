@@ -58,4 +58,5 @@ type Limits struct {
 	MaxOutputTokens    int64
 	MaxCostUSD         float64
 	RecoveryReserveUSD float64
+	WallSemantics      string
 }

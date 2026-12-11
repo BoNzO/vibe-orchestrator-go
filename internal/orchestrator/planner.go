@@ -74,6 +74,8 @@ type PlanRequest struct {
 	MaxAttempts       int
 	Env               []string
 	RequireApproval   bool
+	ConfigFingerprint string
+	BudgetLimits      *Limits
 	// RequireAcceptance enables the strict readiness rule (every
 	// requirement row declares acceptance criteria). Off by default.
 	RequireAcceptance bool
@@ -213,6 +215,19 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 		return nil
 	}); err != nil {
 		return out, err
+	}
+
+	if req.ConfigFingerprint != "" {
+		if err := EnsureRunConfig(ctx, db, req.RunID, req.ConfigFingerprint, ActorOrchestrator, req.CorrelationID); err != nil {
+			return out, err
+		}
+	}
+	if req.BudgetLimits != nil {
+		if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			return ensureBudget(ctx, db, conn, req.RunID, *req.BudgetLimits)
+		}); err != nil {
+			return out, err
+		}
 	}
 
 	snapshotPath := filepath.Join(runDir, "prd.md")

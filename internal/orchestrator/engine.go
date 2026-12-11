@@ -464,7 +464,7 @@ func ensureBudget(ctx context.Context, db *storage.DB, conn storage.Conn, runID 
 		RunID: runID, MaxAttempts: int64(lim.MaxAttempts),
 		MaxReplans: int64(lim.MaxReplans), MaxWallSeconds: lim.MaxWallSeconds,
 		MaxInputTokens: lim.MaxInputTokens, MaxOutputTokens: lim.MaxOutputTokens,
-		MaxCostUSD: lim.MaxCostUSD, RecoveryReserveUSD: lim.RecoveryReserveUSD,
+		MaxCostUSD: lim.MaxCostUSD, RecoveryReserveUSD: lim.RecoveryReserveUSD, WallSemantics: lim.WallSemantics,
 	})
 }
 
