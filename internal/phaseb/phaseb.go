@@ -647,8 +647,11 @@ func (c *Composition) Seed(ctx context.Context) error {
 	if c == nil || c.DB == nil {
 		return errors.New("phaseb: composition not ready")
 	}
-	if _, err := c.DB.GetRun(ctx, c.DB, c.Config.RunID); err == nil {
-		return nil
+	if run, err := c.DB.GetRun(ctx, c.DB, c.Config.RunID); err == nil {
+		if err := verifyPlanMaterial(ctx, c.DB, c.Config, run.PlanVersionID); err != nil {
+			return err
+		}
+		return orchestrator.EnsureRunConfig(ctx, c.DB, c.Config.RunID, orchestrator.ConfigFingerprint(c.Loop), orchestrator.ActorOrchestrator, "phaseb")
 	}
 	runDir := c.Config.runDir()
 	if err := os.Mkdir(runDir, 0o700); err != nil && !os.IsExist(err) {
@@ -673,6 +676,12 @@ func (c *Composition) Seed(ctx context.Context) error {
 	}
 	planned, err := orchestrator.PlanRun(ctx, c.DB, planner, req)
 	if err != nil {
+		return err
+	}
+	if err := orchestrator.EnsureRunConfig(ctx, c.DB, c.Config.RunID, orchestrator.ConfigFingerprint(c.Loop), orchestrator.ActorOrchestrator, "phaseb"); err != nil {
+		return err
+	}
+	if _, err := recordPlanMaterial(ctx, c.DB, c.Config, planned); err != nil {
 		return err
 	}
 	if approve, approver, reason := seededPlanApproval(c.Config.Plan != nil, c.Config.FixturePreAuthorized); approve {

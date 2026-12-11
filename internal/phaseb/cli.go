@@ -140,7 +140,12 @@ func hostMain(cfg Config, o hostArgs, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "vibe-phaseb: plan has no recorded configuration")
 			return 1
 		}
-		out, _ := json.Marshal(map[string]any{"run_id": cfg.RunID, "status": run.Status, "config_fingerprint": fingerprint})
+		_, material, err := LatestPlanMaterial(ctx, comp.DB, cfg.RunID)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		out, _ := json.Marshal(map[string]any{"run_id": cfg.RunID, "status": run.Status, "config_fingerprint": fingerprint, "plan_material_sha256": material})
 		fmt.Fprintln(stdout, string(out))
 		return 0
 	}
