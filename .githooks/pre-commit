@@ -13,7 +13,7 @@ fi
 # GIT_INDEX_FILE, GIT_COMMON_DIR, GIT_PREFIX, ...) to hooks. Nested temporary
 # Git repositories in the full gate must not inherit them, especially in a
 # linked worktree where GIT_DIR points at the worktree gitdir.
-root=$(git rev-parse --show-toplevel)
+root=$(pwd -P)
 local_vars=$(git rev-parse --local-env-vars)
 for var in $local_vars; do
   unset "$var"
