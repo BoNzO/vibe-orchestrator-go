@@ -182,6 +182,26 @@ func (db *DB) ReserveGatewayRequest(ctx context.Context, intentID, tokenHash str
 				return ErrGatewayConflict
 			}
 		}
+		wall, err := db.AccountWall(ctx, c, runID, db.Now())
+		if err != nil {
+			return ErrGatewayConflict
+		}
+		if wall.MaxWallSeconds > 0 {
+			if wall.WallSemantics == WallSemanticsActiveV2 {
+				if wall.WallConsumedSeconds >= wall.MaxWallSeconds {
+					return ErrGatewayConflict
+				}
+			} else {
+				run, err := db.GetRun(ctx, c, runID)
+				if err != nil {
+					return ErrGatewayConflict
+				}
+				created, err := time.Parse(time.RFC3339Nano, run.CreatedAt)
+				if err != nil || db.Now().Sub(created) >= time.Duration(wall.MaxWallSeconds)*time.Second {
+					return ErrGatewayConflict
+				}
+			}
+		}
 		if _, err := c.ExecContext(ctx, `INSERT INTO gateway_requests(intent_id,ordinal,state,reserved_cost_usd,reserved_output_tokens,reserved_input_tokens,created_at,updated_at) VALUES(?,?,'expected',?,?,?,?,?)`, intentID, ordinal, requestCost, requestOutputTokens, requestInputTokens, db.now(), db.now()); err != nil {
 			return err
 		}

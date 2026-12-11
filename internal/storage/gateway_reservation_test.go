@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
@@ -284,5 +285,61 @@ func TestGatewayUsageEmptyAndRevokeAllWithoutGrants(t *testing.T) {
 	}
 	if _, err := db.GatewayUsage(ctx, "intent-a"); !errors.Is(err, storage.ErrGatewayConflict) {
 		t.Fatalf("empty usage not refused: %v", err)
+	}
+}
+
+func TestReservationHonorsCumulativeWallBudget(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openMigrated(t)
+	gatewayIntent(t, db, "intent-a", "run-a")
+	p := gatewayPolicy(1)
+	if err := db.AuthorizeGateway(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return db.CreateBudget(ctx, conn, storage.Budget{RunID: "run-a", MaxAttempts: 1, MaxWallSeconds: 1, WallSemantics: storage.WallSemanticsActiveV2})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		_, err := db.AccountWall(ctx, conn, "run-a", db.Now().Add(2*time.Second))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	container, err := db.ExpectExecutionEffect(ctx, "intent-a", "container", "vibe-worker", "sha256:"+strings.Repeat("d", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RecordExecutionEffect(ctx, "intent-a", "container", "vibe-worker", container.Revision, strings.Repeat("c", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReserveGatewayRequest(ctx, p.IntentID, p.TokenHash); !errors.Is(err, storage.ErrGatewayConflict) {
+		t.Fatalf("exhausted wall accepted: %v", err)
+	}
+}
+
+func TestReservationAllowsLegacyWallWithinLimit(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openMigrated(t)
+	gatewayIntent(t, db, "intent-a", "run-a")
+	p := gatewayPolicy(1)
+	if err := db.AuthorizeGateway(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return db.CreateBudget(ctx, conn, storage.Budget{RunID: "run-a", MaxAttempts: 1, MaxWallSeconds: 100})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	container, err := db.ExpectExecutionEffect(ctx, "intent-a", "container", "vibe-worker", "sha256:"+strings.Repeat("d", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RecordExecutionEffect(ctx, "intent-a", "container", "vibe-worker", container.Revision, strings.Repeat("c", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReserveGatewayRequest(ctx, p.IntentID, p.TokenHash); err != nil {
+		t.Fatalf("legacy wall within limit refused: %v", err)
 	}
 }

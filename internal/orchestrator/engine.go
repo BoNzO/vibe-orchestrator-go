@@ -492,12 +492,22 @@ func checkPersistedBudget(ctx context.Context, db *storage.DB, conn storage.Conn
 		return err
 	}
 	if b.MaxWallSeconds > 0 {
-		created, err := time.Parse(time.RFC3339Nano, run.CreatedAt)
-		if err != nil {
-			return fmt.Errorf("orchestrator: run %s has an unreadable creation time: %w", runID, err)
-		}
-		if db.Now().Sub(created) >= time.Duration(b.MaxWallSeconds)*time.Second {
-			return fmt.Errorf("orchestrator: wall-time budget exhausted")
+		if b.WallSemantics == storage.WallSemanticsActiveV2 {
+			accounted, err := db.AccountWall(ctx, conn, runID, db.Now())
+			if err != nil {
+				return err
+			}
+			if accounted.WallConsumedSeconds >= b.MaxWallSeconds {
+				return fmt.Errorf("orchestrator: wall-time budget exhausted")
+			}
+		} else {
+			created, err := time.Parse(time.RFC3339Nano, run.CreatedAt)
+			if err != nil {
+				return fmt.Errorf("orchestrator: run %s has an unreadable creation time: %w", runID, err)
+			}
+			if db.Now().Sub(created) >= time.Duration(b.MaxWallSeconds)*time.Second {
+				return fmt.Errorf("orchestrator: wall-time budget exhausted")
+			}
 		}
 	}
 	switch operation {

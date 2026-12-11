@@ -328,7 +328,7 @@ func TestExecutionEffectsUpgradeAndAuditRollback(t *testing.T) {
 		`DROP TABLE IF EXISTS verification_manifests`,
 		`DROP TABLE IF EXISTS verification_policies`,
 		`DROP TABLE IF EXISTS verification_criteria`,
-		`ALTER TABLE runs DROP COLUMN hardened`,
+		`ALTER TABLE runs DROP COLUMN hardened`, `ALTER TABLE budgets DROP COLUMN wall_semantics`, `ALTER TABLE budgets DROP COLUMN wall_consumed_seconds`, `ALTER TABLE budgets DROP COLUMN wall_accounted_at`, `ALTER TABLE budgets DROP COLUMN wall_paused`,
 		`DELETE FROM schema_migrations WHERE version >= 6`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
@@ -397,7 +397,7 @@ func TestExecutionOutputMigrationPreservesVersionSixLedger(t *testing.T) {
 		`DROP TABLE IF EXISTS verification_manifests`,
 		`DROP TABLE IF EXISTS verification_policies`,
 		`DROP TABLE IF EXISTS verification_criteria`,
-		`ALTER TABLE runs DROP COLUMN hardened`,
+		`ALTER TABLE runs DROP COLUMN hardened`, `ALTER TABLE budgets DROP COLUMN wall_semantics`, `ALTER TABLE budgets DROP COLUMN wall_consumed_seconds`, `ALTER TABLE budgets DROP COLUMN wall_accounted_at`, `ALTER TABLE budgets DROP COLUMN wall_paused`,
 		`DELETE FROM schema_migrations WHERE version >= 7`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
