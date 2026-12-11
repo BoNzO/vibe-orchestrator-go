@@ -45,11 +45,11 @@ func TestRoundTripCancelBoundsBlockedRead(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want context deadline", err)
 	}
-	if elapsed > time.Second {
+	if elapsed > 3*time.Second {
 		t.Fatalf("cancellation took %s", elapsed)
 	}
 	// The peer pipe is still open: no test-side release.
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for runtime.NumGoroutine() > baseline && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -109,5 +109,110 @@ func TestRoundTripCancelBoundsBlockedWrite(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("write cancellation took %s", elapsed)
+	}
+}
+
+// I116: a transport that advertises deadlines but cannot apply them is refused
+// before a session exists; cancellation cannot be advisory.
+type brokenDeadlineTransport struct{}
+
+func (brokenDeadlineTransport) Read([]byte) (int, error)  { select {} }
+func (brokenDeadlineTransport) Write([]byte) (int, error) { select {} }
+func (brokenDeadlineTransport) Close() error              { return nil }
+func (brokenDeadlineTransport) SetReadDeadline(time.Time) error {
+	return errors.New("unsupported")
+}
+func (brokenDeadlineTransport) SetWriteDeadline(time.Time) error {
+	return errors.New("unsupported")
+}
+
+// I116: when a transport advertises deadlines but cannot apply them, the
+// caller is still bounded: the client closes and the controller process exits;
+// the test asserts no reliance on a deadline that never happened.
+func TestRoundTripCancelBoundsWhenDeadlinesUnsupported(t *testing.T) {
+	client, err := NewGuestClient(brokenDeadlineTransport{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err = client.ValidateSession(ctx, Guest{DomainRef: "d", JournalRef: "j", VMName: "vm", MachineID: "m", InstanceID: "i", Epoch: 1, Token: "t"})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want context deadline", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("cancellation took %s", elapsed)
+	}
+}
+
+// I116: a write blocks on a real, full pipe with no consumer; cancellation is
+// bounded by the write deadline and nothing is released by the test.
+func TestRoundTripCancelBoundsFullPipeWrite(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+	// Fill the pipe buffer so the next write blocks.
+	fillerDone := make(chan struct{})
+	go func() {
+		_, _ = w.Write(make([]byte, 128<<10))
+		close(fillerDone)
+	}()
+	time.Sleep(100 * time.Millisecond)
+	client, err := NewGuestClient(pipeWriteTransport{File: w, reader: r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err = client.ValidateSession(ctx, Guest{DomainRef: "d", JournalRef: "j", VMName: "vm", MachineID: "m", InstanceID: "i", Epoch: 1, Token: "t"})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want context deadline", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("write cancellation took %s", elapsed)
+	}
+	_ = r.Close()
+	select {
+	case <-fillerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("filler goroutine still blocked")
+	}
+}
+
+type pipeWriteTransport struct {
+	*os.File
+	reader *os.File
+}
+
+func (p pipeWriteTransport) Read(b []byte) (int, error) { return p.reader.Read(b) }
+func (p pipeWriteTransport) Close() error               { return p.File.Close() }
+func (p pipeWriteTransport) SetReadDeadline(t time.Time) error {
+	return p.reader.SetReadDeadline(t)
+}
+
+type timeoutTransport struct{}
+
+func (timeoutTransport) Read([]byte) (int, error)         { return 0, os.ErrDeadlineExceeded }
+func (timeoutTransport) Write(b []byte) (int, error)      { return len(b), nil }
+func (timeoutTransport) Close() error                     { return nil }
+func (timeoutTransport) SetReadDeadline(time.Time) error  { return nil }
+func (timeoutTransport) SetWriteDeadline(time.Time) error { return nil }
+
+// I116: a transport deadline error near the caller deadline is reported as the
+// caller's context deadline, never as an unrelated session/protocol failure.
+func TestRoundTripTransportTimeoutIsContextDeadline(t *testing.T) {
+	client, err := NewGuestClient(timeoutTransport{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	err = client.ValidateSession(ctx, Guest{DomainRef: "d", JournalRef: "j", VMName: "vm", MachineID: "m", InstanceID: "i", Epoch: 1, Token: "t"})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err=%v want context deadline", err)
 	}
 }

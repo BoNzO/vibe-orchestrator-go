@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -86,6 +87,10 @@ func NewGuestClient(transport io.ReadWriteCloser) (*GuestClient, error) {
 	if transport == nil {
 		return nil, fmt.Errorf("%w: transport is required", ErrProtocol)
 	}
+	// Transports may advertise deadlines but fail to apply them (exec pipes
+	// on some platforms). Cancellation then falls back to closing the client
+	// and the controller exits; a deadline failure is never treated as proof
+	// of interruption.
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, err
@@ -249,6 +254,14 @@ func (c *GuestClient) roundTrip(ctx context.Context, build func(string) wireRequ
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return wireResponse{}, ctxErr
 			}
+			// A transport timeout caused by the caller's own deadline is a
+			// cancellation, not a protocol failure.
+			if _, ok := ctx.Deadline(); ok && errors.Is(wr.err, os.ErrDeadlineExceeded) {
+				return wireResponse{}, context.DeadlineExceeded
+			}
+			if dl, ok := ctx.Deadline(); ok && !time.Now().Before(dl) {
+				return wireResponse{}, context.DeadlineExceeded
+			}
 			return wireResponse{}, fmt.Errorf("%w: write request: %v", ErrSessionClosed, wr.err)
 		}
 	}
@@ -276,6 +289,12 @@ func (c *GuestClient) roundTrip(ctx context.Context, build func(string) wireRequ
 		_ = c.close()
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return wireResponse{}, ctxErr
+		}
+		if _, ok := ctx.Deadline(); ok && errors.Is(err, os.ErrDeadlineExceeded) {
+			return wireResponse{}, context.DeadlineExceeded
+		}
+		if dl, ok := ctx.Deadline(); ok && !time.Now().Before(dl) {
+			return wireResponse{}, context.DeadlineExceeded
 		}
 		return wireResponse{}, fmt.Errorf("%w: read response: %v", ErrSessionClosed, err)
 	}
