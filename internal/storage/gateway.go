@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,9 @@ type GatewayAuthorization struct {
 	MaxRequests                                int
 	MaxRequestBytes, MaxResponseBytes          int64
 	MaxOutputTokens                            int64
+	MaxRequestCostUSD                          float64
+	MaxRequestInputTokens                      int64
+	RequireCostBound                           bool
 	Timeout                                    time.Duration
 }
 
@@ -40,7 +44,7 @@ type GatewayAuthorization struct {
 // grant cannot be replaced, including after controller restart.
 func (db *DB) AuthorizeGateway(ctx context.Context, p GatewayAuthorization) error {
 	decoded, _ := hex.DecodeString(p.TokenHash)
-	if !validLedgerText(p.IntentID) || len(decoded) != 32 || hex.EncodeToString(decoded) != p.TokenHash || p.Provider != "opencode-go" || !validLedgerText(p.Model) || (p.Path != "/v1/chat/completions" && p.Path != "/openai/v1/chat/completions" && p.Path != "/openai/v1/responses") || p.MaxRequests < 1 || p.MaxRequests > 100 || p.MaxRequestBytes < 1 || p.MaxRequestBytes > 1<<20 || p.MaxResponseBytes < 1 || p.MaxResponseBytes > 8<<20 || p.MaxOutputTokens < 0 || p.MaxOutputTokens > 4096 || p.Timeout < time.Second || p.Timeout > 30*time.Minute || !p.ExpiresAt.After(db.Now()) {
+	if !validLedgerText(p.IntentID) || len(decoded) != 32 || hex.EncodeToString(decoded) != p.TokenHash || p.Provider != "opencode-go" || !validLedgerText(p.Model) || (p.Path != "/v1/chat/completions" && p.Path != "/openai/v1/chat/completions" && p.Path != "/openai/v1/responses") || p.MaxRequests < 1 || p.MaxRequests > 100 || p.MaxRequestBytes < 1 || p.MaxRequestBytes > 1<<20 || p.MaxResponseBytes < 1 || p.MaxResponseBytes > 8<<20 || p.MaxOutputTokens < 0 || p.MaxOutputTokens > 4096 || p.MaxRequestCostUSD < 0 || p.MaxRequestCostUSD > 1 || math.IsNaN(p.MaxRequestCostUSD) || math.IsInf(p.MaxRequestCostUSD, 0) || p.MaxRequestInputTokens < 0 || p.MaxRequestInputTokens > 1<<20 || (p.RequireCostBound && p.MaxRequestCostUSD <= 0) || p.Timeout < time.Second || p.Timeout > 30*time.Minute || !p.ExpiresAt.After(db.Now()) {
 		return ErrGatewayConflict
 	}
 	return db.Transact(ctx, func(ctx context.Context, c Conn) error {
@@ -55,7 +59,7 @@ func (db *DB) AuthorizeGateway(ctx context.Context, p GatewayAuthorization) erro
 		if blocked != 0 {
 			return ErrExecutionQuarantined
 		}
-		result, err := c.ExecContext(ctx, `INSERT INTO gateway_authorizations(intent_id,token_hash,provider,model,path,expires_at,max_requests,max_request_bytes,max_response_bytes,max_output_tokens,timeout_ms,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(intent_id) DO NOTHING`, p.IntentID, p.TokenHash, p.Provider, p.Model, p.Path, p.ExpiresAt.UTC().Format(timestampFormat), p.MaxRequests, p.MaxRequestBytes, p.MaxResponseBytes, p.MaxOutputTokens, p.Timeout.Milliseconds(), db.now(), db.now())
+		result, err := c.ExecContext(ctx, `INSERT INTO gateway_authorizations(intent_id,token_hash,provider,model,path,expires_at,max_requests,max_request_bytes,max_response_bytes,max_output_tokens,max_request_cost_usd,max_request_input_tokens,require_cost_bound,timeout_ms,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(intent_id) DO NOTHING`, p.IntentID, p.TokenHash, p.Provider, p.Model, p.Path, p.ExpiresAt.UTC().Format(timestampFormat), p.MaxRequests, p.MaxRequestBytes, p.MaxResponseBytes, p.MaxOutputTokens, p.MaxRequestCostUSD, p.MaxRequestInputTokens, boolValue(p.RequireCostBound), p.Timeout.Milliseconds(), db.now(), db.now())
 		if err != nil {
 			return err
 		}
@@ -97,10 +101,84 @@ func (db *DB) ReserveGatewayRequest(ctx context.Context, intentID, tokenHash str
 			return ErrGatewayConflict
 		}
 		var runID string
-		if err := c.QueryRowContext(ctx, `SELECT a.reserved,i.run_id FROM gateway_authorizations a JOIN execution_intents i ON i.id=a.intent_id WHERE a.intent_id=?`, intentID).Scan(&ordinal, &runID); err != nil {
+		var requestCost float64
+		var requestOutputTokens, requestInputTokens int64
+		var requireBound int
+		if err := c.QueryRowContext(ctx, `SELECT a.reserved,i.run_id,a.max_request_cost_usd,a.max_output_tokens,a.max_request_input_tokens,a.require_cost_bound FROM gateway_authorizations a JOIN execution_intents i ON i.id=a.intent_id WHERE a.intent_id=?`, intentID).Scan(&ordinal, &runID, &requestCost, &requestOutputTokens, &requestInputTokens, &requireBound); err != nil {
 			return err
 		}
-		if _, err := c.ExecContext(ctx, `INSERT INTO gateway_requests(intent_id,ordinal,state,created_at,updated_at) VALUES(?,?,'expected',?,?)`, intentID, ordinal, db.now(), db.now()); err != nil {
+		if requireBound != 0 {
+			if requestCost <= 0 || math.IsNaN(requestCost) || math.IsInf(requestCost, 0) || requestInputTokens <= 0 || requestOutputTokens <= 0 {
+				return ErrGatewayConflict
+			}
+			var recorded int
+			if err := c.QueryRowContext(ctx, `SELECT COUNT(*) FROM run_configs WHERE run_id=?`, runID).Scan(&recorded); err != nil || recorded != 1 {
+				return ErrGatewayConflict
+			}
+		}
+		if requestCost > 0 {
+			var maxCost, usedCost, reserve, outstandingCost float64
+			if err := c.QueryRowContext(ctx, `SELECT COALESCE(c.max_cost_usd,0),COALESCE(b.used_cost,0),COALESCE(c.recovery_reserve_usd,0) FROM budgets b LEFT JOIN run_budget_caps c ON c.run_id=b.run_id WHERE b.run_id=?`, runID).Scan(&maxCost, &usedCost, &reserve); err != nil {
+				return ErrGatewayConflict
+			}
+			if requireBound != 0 && maxCost <= 0 {
+				return ErrGatewayConflict
+			}
+			if math.IsNaN(maxCost) || math.IsInf(maxCost, 0) || math.IsNaN(usedCost) || math.IsInf(usedCost, 0) || math.IsNaN(reserve) || math.IsInf(reserve, 0) || maxCost < 0 || usedCost < 0 || reserve < 0 || reserve > maxCost {
+				return ErrGatewayConflict
+			}
+			if maxCost > 0 {
+				if err := c.QueryRowContext(ctx, `SELECT COALESCE(SUM(r.reserved_cost_usd),0) FROM gateway_requests r JOIN execution_intents i ON i.id=r.intent_id WHERE i.run_id=? AND r.state IN ('expected','uncertain')`, runID).Scan(&outstandingCost); err != nil {
+					return ErrGatewayConflict
+				}
+				if math.IsNaN(outstandingCost) || math.IsInf(outstandingCost, 0) || outstandingCost < 0 || usedCost+outstandingCost > maxCost-reserve || requestCost > maxCost-reserve-usedCost-outstandingCost {
+					return ErrGatewayConflict
+				}
+			}
+		}
+		if requestInputTokens > 0 {
+			var maxIn, usedIn, outstandingIn int64
+			if err := c.QueryRowContext(ctx, `SELECT COALESCE(c.max_input_tokens,0),COALESCE(b.used_input_tokens,0) FROM budgets b LEFT JOIN run_budget_caps c ON c.run_id=b.run_id WHERE b.run_id=?`, runID).Scan(&maxIn, &usedIn); err != nil {
+				if errors.Is(err, sql.ErrNoRows) && requireBound == 0 {
+					maxIn = 0
+				} else {
+					return ErrGatewayConflict
+				}
+			}
+			if requireBound != 0 && maxIn <= 0 {
+				return ErrGatewayConflict
+			}
+			if maxIn < 0 || usedIn < 0 || maxIn > 0 && (usedIn > maxIn || func() bool {
+				if err := c.QueryRowContext(ctx, `SELECT COALESCE(SUM(r.reserved_input_tokens),0) FROM gateway_requests r JOIN execution_intents i ON i.id=r.intent_id WHERE i.run_id=? AND r.state IN ('expected','uncertain')`, runID).Scan(&outstandingIn); err != nil || outstandingIn < 0 || outstandingIn > maxIn-usedIn || requestInputTokens > maxIn-usedIn-outstandingIn {
+					return true
+				}
+				return false
+			}()) {
+				return ErrGatewayConflict
+			}
+		}
+		if requestOutputTokens > 0 {
+			var maxOut, usedOut, outstandingOut int64
+			if err := c.QueryRowContext(ctx, `SELECT COALESCE(c.max_output_tokens,0),COALESCE(b.used_output_tokens,0) FROM budgets b LEFT JOIN run_budget_caps c ON c.run_id=b.run_id WHERE b.run_id=?`, runID).Scan(&maxOut, &usedOut); err != nil {
+				if errors.Is(err, sql.ErrNoRows) && requireBound == 0 {
+					maxOut = 0
+				} else {
+					return ErrGatewayConflict
+				}
+			}
+			if requireBound != 0 && maxOut <= 0 {
+				return ErrGatewayConflict
+			}
+			if maxOut < 0 || usedOut < 0 || maxOut > 0 && (usedOut > maxOut || func() bool {
+				if err := c.QueryRowContext(ctx, `SELECT COALESCE(SUM(r.reserved_output_tokens),0) FROM gateway_requests r JOIN execution_intents i ON i.id=r.intent_id WHERE i.run_id=? AND r.state IN ('expected','uncertain')`, runID).Scan(&outstandingOut); err != nil || outstandingOut < 0 || outstandingOut > maxOut-usedOut || requestOutputTokens > maxOut-usedOut-outstandingOut {
+					return true
+				}
+				return false
+			}()) {
+				return ErrGatewayConflict
+			}
+		}
+		if _, err := c.ExecContext(ctx, `INSERT INTO gateway_requests(intent_id,ordinal,state,reserved_cost_usd,reserved_output_tokens,reserved_input_tokens,created_at,updated_at) VALUES(?,?,'expected',?,?,?,?,?)`, intentID, ordinal, requestCost, requestOutputTokens, requestInputTokens, db.now(), db.now()); err != nil {
 			return err
 		}
 		return db.auditGateway(ctx, c, runID, intentID, "request.expected", map[string]any{"ordinal": ordinal})
@@ -134,6 +212,9 @@ func (db *DB) ObserveGatewayRequest(ctx context.Context, intentID string, ordina
 		}
 		var runID string
 		if err := c.QueryRowContext(ctx, `SELECT run_id FROM execution_intents WHERE id=?`, intentID).Scan(&runID); err != nil {
+			return err
+		}
+		if _, err := c.ExecContext(ctx, `UPDATE budgets SET used_input_tokens=used_input_tokens+?, used_output_tokens=used_output_tokens+?, used_cost=used_cost+?, updated_at=? WHERE run_id=?`, usage.InputTokens, usage.OutputTokens, usage.MonetaryCostUSD, db.now(), runID); err != nil {
 			return err
 		}
 		return db.auditGateway(ctx, c, runID, intentID, "request.observed", map[string]any{"ordinal": ordinal, "input_tokens": usage.InputTokens, "output_tokens": usage.OutputTokens, "cost_usd": usage.MonetaryCostUSD, "allowance_usd": usage.AllowanceUSD, "billing_source": usage.BillingSource})
@@ -246,4 +327,11 @@ func (db *DB) RevokeAllGateway(ctx context.Context) error {
 		errs = append(errs, db.RevokeGateway(ctx, id))
 	}
 	return errors.Join(errs...)
+}
+
+func boolValue(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }

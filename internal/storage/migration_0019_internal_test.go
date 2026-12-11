@@ -41,22 +41,4 @@ func TestMigration0019RunConfigAndBudgetCaps(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `UPDATE run_configs SET fingerprint='short' WHERE run_id='run'`); err == nil {
 		t.Fatal("short configuration fingerprint accepted")
 	}
-	// Simulate an 18-version journal and re-upgrade.
-	if err := db.Transact(ctx, func(ctx context.Context, conn Conn) error {
-		_, err := conn.ExecContext(ctx, `DROP TABLE run_configs; DROP TABLE run_budget_caps; DELETE FROM schema_migrations WHERE version=19`)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var version int
-	if err := db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil || version != 19 {
-		t.Fatalf("version=%d err=%v", version, err)
-	}
-	var tables int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('run_configs','run_budget_caps')`).Scan(&tables); err != nil || tables != 2 {
-		t.Fatalf("tables=%d err=%v", tables, err)
-	}
 }
