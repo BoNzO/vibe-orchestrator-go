@@ -19,7 +19,7 @@ var migrationsFS embed.FS
 const splitMarker = "-- migrate: split"
 
 // currentVersion is the latest embedded migration version.
-const currentVersion = 20
+const currentVersion = 21
 
 // Migrate brings the database to currentVersion, applying every missing
 // migration in order, each in its own transaction. When an existing

@@ -17,7 +17,7 @@ func TestMigration0020PreventiveReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]string{
-		"gateway_authorizations": {"max_request_cost_usd", "max_request_input_tokens", "require_cost_bound"},
+		"gateway_authorizations": {"max_request_cost_usd", "max_request_input_tokens", "require_cost_bound", "config_fingerprint"},
 		"gateway_requests":       {"reserved_cost_usd", "reserved_output_tokens", "reserved_input_tokens"},
 	}
 	check := func() {
@@ -53,10 +53,11 @@ func TestMigration0020PreventiveReservation(t *testing.T) {
 		`ALTER TABLE gateway_authorizations DROP COLUMN max_request_cost_usd`,
 		`ALTER TABLE gateway_authorizations DROP COLUMN max_request_input_tokens`,
 		`ALTER TABLE gateway_authorizations DROP COLUMN require_cost_bound`,
+		`ALTER TABLE gateway_authorizations DROP COLUMN config_fingerprint`,
 		`ALTER TABLE gateway_requests DROP COLUMN reserved_cost_usd`,
 		`ALTER TABLE gateway_requests DROP COLUMN reserved_output_tokens`,
 		`ALTER TABLE gateway_requests DROP COLUMN reserved_input_tokens`,
-		`DELETE FROM schema_migrations WHERE version=20`,
+		`DELETE FROM schema_migrations WHERE version>=20`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)

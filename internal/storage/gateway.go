@@ -59,7 +59,7 @@ func (db *DB) AuthorizeGateway(ctx context.Context, p GatewayAuthorization) erro
 		if blocked != 0 {
 			return ErrExecutionQuarantined
 		}
-		result, err := c.ExecContext(ctx, `INSERT INTO gateway_authorizations(intent_id,token_hash,provider,model,path,expires_at,max_requests,max_request_bytes,max_response_bytes,max_output_tokens,max_request_cost_usd,max_request_input_tokens,require_cost_bound,timeout_ms,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(intent_id) DO NOTHING`, p.IntentID, p.TokenHash, p.Provider, p.Model, p.Path, p.ExpiresAt.UTC().Format(timestampFormat), p.MaxRequests, p.MaxRequestBytes, p.MaxResponseBytes, p.MaxOutputTokens, p.MaxRequestCostUSD, p.MaxRequestInputTokens, boolValue(p.RequireCostBound), p.Timeout.Milliseconds(), db.now(), db.now())
+		result, err := c.ExecContext(ctx, `INSERT INTO gateway_authorizations(intent_id,token_hash,provider,model,path,expires_at,max_requests,max_request_bytes,max_response_bytes,max_output_tokens,max_request_cost_usd,max_request_input_tokens,require_cost_bound,timeout_ms,created_at,updated_at,config_fingerprint) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE((SELECT rc.fingerprint FROM run_configs rc WHERE rc.run_id=(SELECT ei.run_id FROM execution_intents ei WHERE ei.id=?)),'')) ON CONFLICT(intent_id) DO NOTHING`, p.IntentID, p.TokenHash, p.Provider, p.Model, p.Path, p.ExpiresAt.UTC().Format(timestampFormat), p.MaxRequests, p.MaxRequestBytes, p.MaxResponseBytes, p.MaxOutputTokens, p.MaxRequestCostUSD, p.MaxRequestInputTokens, boolValue(p.RequireCostBound), p.Timeout.Milliseconds(), db.now(), db.now(), p.IntentID)
 		if err != nil {
 			return err
 		}
@@ -112,7 +112,11 @@ func (db *DB) ReserveGatewayRequest(ctx context.Context, intentID, tokenHash str
 				return ErrGatewayConflict
 			}
 			var recorded int
-			if err := c.QueryRowContext(ctx, `SELECT COUNT(*) FROM run_configs WHERE run_id=?`, runID).Scan(&recorded); err != nil || recorded != 1 {
+			var recordedFingerprint, authorizedFingerprint string
+			if err := c.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE((SELECT fingerprint FROM run_configs WHERE run_id=?),''),(SELECT config_fingerprint FROM gateway_authorizations WHERE intent_id=?)`, runID, intentID).Scan(&recorded, &recordedFingerprint, &authorizedFingerprint); err != nil || recorded != 1 {
+				return ErrGatewayConflict
+			}
+			if authorizedFingerprint == "" || authorizedFingerprint != recordedFingerprint {
 				return ErrGatewayConflict
 			}
 		}

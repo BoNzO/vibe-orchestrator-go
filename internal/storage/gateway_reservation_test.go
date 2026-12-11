@@ -27,6 +27,9 @@ func TestPreventiveReservationRequiresRecordedConfigAndCaps(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO run_configs(run_id,fingerprint,created_at) VALUES('run-a',?,'now')`, strings.Repeat("a", 64)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.ExecContext(ctx, `UPDATE gateway_authorizations SET config_fingerprint=? WHERE intent_id='intent-a'`, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.ReserveGatewayRequest(ctx, "intent-a", p.TokenHash); !errors.Is(err, storage.ErrGatewayConflict) {
 		t.Fatalf("missing persisted caps accepted: %v", err)
 	}
@@ -55,6 +58,9 @@ func TestPreventiveReservationReservesAndAccountsBoundedRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO run_configs(run_id,fingerprint,created_at) VALUES('run-a',?,'now')`, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE gateway_authorizations SET config_fingerprint=? WHERE intent_id='intent-a'`, strings.Repeat("a", 64)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
@@ -112,6 +118,9 @@ func TestPreventiveReservationCountsExpectedAndUncertain(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO run_configs(run_id,fingerprint,created_at) VALUES('run-a',?,'now')`, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE gateway_authorizations SET config_fingerprint=? WHERE intent_id='intent-a'`, strings.Repeat("a", 64)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
@@ -190,5 +199,90 @@ func TestPreventiveReservationRejectsNegativeCaps(t *testing.T) {
 	}
 	if _, err := db.ReserveGatewayRequest(ctx, p.IntentID, p.TokenHash); !errors.Is(err, storage.ErrGatewayConflict) {
 		t.Fatalf("negative caps accepted: %v", err)
+	}
+}
+
+func TestPreventiveReservationRejectsConfigDrift(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openMigrated(t)
+	gatewayIntent(t, db, "intent-a", "run-a")
+	if _, err := db.ExecContext(ctx, `INSERT INTO run_configs(run_id,fingerprint,created_at) VALUES('run-a',?,'now')`, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	p := gatewayPolicy(1)
+	p.RequireCostBound = true
+	p.MaxRequestCostUSD = 0.01
+	p.MaxRequestInputTokens = 10
+	p.MaxOutputTokens = 10
+	if err := db.AuthorizeGateway(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE run_configs SET fingerprint=? WHERE run_id='run-a'`, strings.Repeat("b", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return db.CreateBudget(ctx, conn, storage.Budget{RunID: "run-a", MaxAttempts: 1, MaxInputTokens: 10, MaxOutputTokens: 10, MaxCostUSD: 1})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	container, err := db.ExpectExecutionEffect(ctx, "intent-a", "container", "vibe-worker", "sha256:"+strings.Repeat("d", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RecordExecutionEffect(ctx, "intent-a", "container", "vibe-worker", container.Revision, strings.Repeat("c", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReserveGatewayRequest(ctx, p.IntentID, p.TokenHash); !errors.Is(err, storage.ErrGatewayConflict) {
+		t.Fatalf("drifted configuration accepted: %v", err)
+	}
+}
+
+func TestPreventiveReservationRejectsResidualAndReserveOverrun(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openMigrated(t)
+	gatewayIntent(t, db, "intent-a", "run-a")
+	if _, err := db.ExecContext(ctx, `INSERT INTO run_configs(run_id,fingerprint,created_at) VALUES('run-a',?,'now')`, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	p := gatewayPolicy(1)
+	p.RequireCostBound = true
+	p.MaxRequestCostUSD = 0.01
+	p.MaxRequestInputTokens = 10
+	p.MaxOutputTokens = 10
+	if err := db.AuthorizeGateway(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		return db.CreateBudget(ctx, conn, storage.Budget{RunID: "run-a", MaxAttempts: 1, MaxInputTokens: 5, MaxOutputTokens: 5, MaxCostUSD: 1})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	container, err := db.ExpectExecutionEffect(ctx, "intent-a", "container", "vibe-worker", "sha256:"+strings.Repeat("d", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RecordExecutionEffect(ctx, "intent-a", "container", "vibe-worker", container.Revision, strings.Repeat("c", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReserveGatewayRequest(ctx, p.IntentID, p.TokenHash); !errors.Is(err, storage.ErrGatewayConflict) {
+		t.Fatalf("token residual exceeded: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE run_budget_caps SET max_input_tokens=10,max_output_tokens=10,recovery_reserve_usd=2 WHERE run_id='run-a'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReserveGatewayRequest(ctx, p.IntentID, p.TokenHash); !errors.Is(err, storage.ErrGatewayConflict) {
+		t.Fatalf("reserve overrun accepted: %v", err)
+	}
+}
+
+func TestGatewayUsageEmptyAndRevokeAllWithoutGrants(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openMigrated(t)
+	gatewayIntent(t, db, "intent-a", "run-a")
+	if err := db.RevokeAllGateway(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.GatewayUsage(ctx, "intent-a"); !errors.Is(err, storage.ErrGatewayConflict) {
+		t.Fatalf("empty usage not refused: %v", err)
 	}
 }
