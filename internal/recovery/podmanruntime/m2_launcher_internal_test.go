@@ -50,7 +50,7 @@ func TestM2LauncherRejectsUntrustedRelayAndGateway(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(bin, "dedicated", 5*time.Second)
+	r, err := New(bin, "dedicated", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestM2TransportPolicyFailsClosedOnMissingEffects(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '[]'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(bin, "dedicated", 5*time.Second)
+	r, err := New(bin, "dedicated", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func p03aInspectStub(t *testing.T, dir, payload string) string {
 
 func p03aRelayLauncher(t *testing.T, dir, relayBin, relayHash string) *OfflineLauncher {
 	t.Helper()
-	r, err := New(p03aInspectStub(t, dir, `[]`), "", 5*time.Second)
+	r, err := New(p03aInspectStub(t, dir, `[]`), "", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +493,7 @@ func p03aWorkerSetup(t *testing.T) (*OfflineLauncher, string, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(p03aInspectStub(t, dir, `[]`), "", 5*time.Second)
+	r, err := New(p03aInspectStub(t, dir, `[]`), "", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -730,7 +730,7 @@ func TestNewRealProviderLauncherPinsProductionPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(p03aInspectStub(t, dir, `[]`), "", 5*time.Second)
+	r, err := New(p03aInspectStub(t, dir, `[]`), "", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

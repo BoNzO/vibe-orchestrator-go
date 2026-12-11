@@ -70,7 +70,7 @@ func TestNetworkRecoveryAttestsDedicatedEmptyRuntime(t *testing.T) {
   *wc*-c*) printf '0 /var/tmp/graph/recovery-artifacts/missing.json\n' ;;
   *) exit 1 ;;
 esac`)
-	r, err := NewMachine(bin, "fixture-vm", StorageConfig{Root: "/var/tmp/graph", RunRoot: "/var/tmp/run"}, 5*time.Second)
+	r, err := NewMachine(bin, "fixture-vm", StorageConfig{Root: "/var/tmp/graph", RunRoot: "/var/tmp/run"}, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

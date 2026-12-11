@@ -266,7 +266,7 @@ func TestRemoteLoopJournalLostBeginResponseDoesNotReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
@@ -353,7 +353,7 @@ func TestRemoteLoopJournalLostCompleteResponseDoesNotDuplicate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {

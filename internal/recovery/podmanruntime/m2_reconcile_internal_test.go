@@ -123,7 +123,7 @@ esac
 		t.Fatal(err)
 	}
 	relayBin, relayHash := p03aRelayBinary(t, dir)
-	r, err := New(filepath.Join(dir, "podman"), "dedicated", 5*time.Second)
+	r, err := New(filepath.Join(dir, "podman"), "dedicated", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

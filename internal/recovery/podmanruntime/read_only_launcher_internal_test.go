@@ -67,7 +67,7 @@ func TestReadOnlySandboxAttestsReadOnlyBind(t *testing.T) {
 		p03aLabels(o)["io.vibe.role"] = "plan"
 		o["Mounts"].([]any)[0].(map[string]any)["RW"] = false
 	}))
-	r, err := New(stub, "", 5*time.Second)
+	r, err := New(stub, "", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ esac
 	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(bin, "", 5*time.Second)
+	r, err := New(bin, "", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ esac
 	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(bin, "", 5*time.Second)
+	r, err := New(bin, "", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

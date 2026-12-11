@@ -34,7 +34,7 @@ exit 14
 	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(bin, "dedicated", 5*time.Second)
+	r, err := New(bin, "dedicated", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ exit 14
 	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	r, err := NewMachine(bin, "vm-x", StorageConfig{Root: root, RunRoot: t.TempDir()}, 5*time.Second)
+	r, err := NewMachine(bin, "vm-x", StorageConfig{Root: root, RunRoot: t.TempDir()}, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

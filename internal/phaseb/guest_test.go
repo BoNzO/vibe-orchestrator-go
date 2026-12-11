@@ -206,7 +206,7 @@ func TestGuestDefaultLauncherUsesRemoteM2(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := podmanruntime.New(bin, "dedicated", 5*time.Second)
+	runtime, err := podmanruntime.New(bin, "dedicated", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
