@@ -4,7 +4,9 @@ Boilerplate Go per sviluppo assistito da AI con OpenCode.
 Default: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 test ermetici, docs bilingui (EN/IT).
 
-[English](README.md) · Ultimo aggiornamento: 2026-12-09
+[English](README.md) · Ultimo aggiornamento: 2026-12-11
+
+La verifica Podman richiede un runtime osservato per ogni check applicabile; uno scope senza check non richiede effetti runtime (I125).
 
 La [revisione 1.2 del disegno di hardening](docs/en/grill/README-HARDENING.md) aggiunge le decisioni obiettivo D53–D65 e i requisiti H08–H20. La [verifica di compatibilità](docs/en/grill/V1.2-INTEGRATION.md) documenta la rinumerazione degli ADR e le modifiche potenzialmente incompatibili; questi documenti non estendono l'accettazione M1 né attestano l'implementazione runtime.
 

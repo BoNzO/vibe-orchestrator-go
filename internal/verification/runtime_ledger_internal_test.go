@@ -68,6 +68,33 @@ func TestRuntimeLedgerBindsAdmissionAndRejectsLostResponseReplay(t *testing.T) {
 	}
 }
 
+func TestRuntimeLedgerAllowsNoApplicableChecksOnlyWithoutRuntimeEffects(t *testing.T) {
+	db, _ := fixture(t)
+	ctx := context.Background()
+	image := "sha256:" + strings.Repeat("a", 64)
+	adm, err := AdmitVerification(ctx, db, AdmitRequest{RunID: testRun, Scope: ScopeTask, TaskID: "task-1", AttemptID: "attempt-1", CandidateCommit: strings.Repeat("b", 40), BaselineCommit: strings.Repeat("c", 40), RuntimeIdentity: "podman:" + image, DependencyIdentity: "deps", ProtectedTestsHash: strings.Repeat("d", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyRuntimeEffects(ctx, db, adm, 0); err != nil {
+		t.Fatalf("no applicable checks require no runtime: %v", err)
+	}
+	ledger := RuntimeLedger{DB: db}
+	resource := "verify:vibe-verify-unexpected"
+	if err := ledger.ExpectEffect(ctx, adm.ID, "runtime", resource, image); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyRuntimeEffects(ctx, db, adm, 0); err == nil {
+		t.Fatal("unexpected runtime effect accepted")
+	}
+	if err := ledger.ObserveEffect(ctx, adm.ID, "runtime", resource, strings.Repeat("e", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyRuntimeEffects(ctx, db, adm, 0); err == nil {
+		t.Fatal("unexpected observed runtime accepted")
+	}
+}
+
 func TestVerificationLostRuntimeResponseNeverReplays(t *testing.T) {
 	db, _ := fixture(t)
 	ctx := context.Background()
