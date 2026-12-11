@@ -51,7 +51,11 @@ type Usage struct {
 // Limits bounds one run. Persisted MaxReplans follows config
 // semantics, where zero forbids replanning.
 type Limits struct {
-	MaxAttempts    int
-	MaxReplans     int
-	MaxWallSeconds int64
+	MaxAttempts        int
+	MaxReplans         int
+	MaxWallSeconds     int64
+	MaxInputTokens     int64
+	MaxOutputTokens    int64
+	MaxCostUSD         float64
+	RecoveryReserveUSD float64
 }

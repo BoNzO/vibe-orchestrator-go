@@ -16,35 +16,39 @@ import (
 // against the workspace; schemas are the agent-readable files the CLI
 // materializes from the embedded contracts.
 type LoopConfig struct {
-	Offline         *OfflineExecution
-	RunID           string
-	RunDir          string
-	WorkspaceRoot   string
-	WorkDir         string
-	Executable      string
-	CLIVersion      string
-	ArchitectAgent  string
-	ArchitectModel  string
-	DeveloperAgent  string
-	DeveloperModel  string
-	ReviewerAgent   string
-	ReviewerModel   string
-	ReviewerEnabled bool
-	EngineOwner     string
-	Env             []string
-	GateCommand     []string
-	SchemaPlan      string
-	SchemaDeveloper string
-	SchemaReview    string
-	TimeoutAttempt  time.Duration
-	TimeoutGate     time.Duration
-	TimeoutReview   time.Duration
-	TimeoutPlan     time.Duration
-	MaxOutputBytes  int64
-	MaxAttempts     int
-	MaxReplans      int
-	MaxWallSeconds  int64
-	MaxIterations   int
+	Offline            *OfflineExecution
+	RunID              string
+	RunDir             string
+	WorkspaceRoot      string
+	WorkDir            string
+	Executable         string
+	CLIVersion         string
+	ArchitectAgent     string
+	ArchitectModel     string
+	DeveloperAgent     string
+	DeveloperModel     string
+	ReviewerAgent      string
+	ReviewerModel      string
+	ReviewerEnabled    bool
+	EngineOwner        string
+	Env                []string
+	GateCommand        []string
+	SchemaPlan         string
+	SchemaDeveloper    string
+	SchemaReview       string
+	TimeoutAttempt     time.Duration
+	TimeoutGate        time.Duration
+	TimeoutReview      time.Duration
+	TimeoutPlan        time.Duration
+	MaxOutputBytes     int64
+	MaxAttempts        int
+	MaxReplans         int
+	MaxWallSeconds     int64
+	MaxInputTokens     int64
+	MaxOutputTokens    int64
+	MaxCostUSD         float64
+	RecoveryReserveUSD float64
+	MaxIterations      int
 	// RequireAcceptance enables strict readiness on plan and replan.
 	RequireAcceptance bool
 	// PromptVariant selects the Y prompt policy ("" = standard).

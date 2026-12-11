@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,10 @@ func ConfigFingerprint(cfg LoopConfig) string {
 		fmt.Sprintf("max_attempts=%d", cfg.MaxAttempts),
 		fmt.Sprintf("max_replans=%d", cfg.MaxReplans),
 		fmt.Sprintf("gate=%s", strings.Join(cfg.GateCommand, " ")),
+		fmt.Sprintf("max_input_tokens=%d", cfg.MaxInputTokens),
+		fmt.Sprintf("max_output_tokens=%d", cfg.MaxOutputTokens),
+		fmt.Sprintf("max_cost_usd=%s", strconv.FormatFloat(cfg.MaxCostUSD, 'g', -1, 64)),
+		fmt.Sprintf("recovery_reserve_usd=%s", strconv.FormatFloat(cfg.RecoveryReserveUSD, 'g', -1, 64)),
 	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
 	return hex.EncodeToString(sum[:])

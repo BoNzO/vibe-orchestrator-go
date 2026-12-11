@@ -463,6 +463,8 @@ func ensureBudget(ctx context.Context, db *storage.DB, conn storage.Conn, runID 
 	return db.CreateBudget(ctx, conn, storage.Budget{
 		RunID: runID, MaxAttempts: int64(lim.MaxAttempts),
 		MaxReplans: int64(lim.MaxReplans), MaxWallSeconds: lim.MaxWallSeconds,
+		MaxInputTokens: lim.MaxInputTokens, MaxOutputTokens: lim.MaxOutputTokens,
+		MaxCostUSD: lim.MaxCostUSD, RecoveryReserveUSD: lim.RecoveryReserveUSD,
 	})
 }
 
