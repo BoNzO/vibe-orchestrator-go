@@ -90,6 +90,14 @@ func executeOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 		}
 		changes = append(changes, workspace.CandidateChange{Path: p})
 	}
+	pre, ok := cfg.Offline.Pipeline.(interface{ Preflight(context.Context) error })
+	if !ok {
+		if run.Hardened {
+			return zero, fmt.Errorf("orchestrator: hardened offline pipeline lacks admission preflight")
+		}
+	} else if err := pre.Preflight(ctx); err != nil {
+		return zero, err
+	}
 	start, err := journal.BeginTaskAttempt(ctx, TaskAttemptRequest{RunID: cfg.RunID, TaskID: taskID, MaxAttempts: cfg.MaxAttempts, CorrelationID: cfg.CorrelationID})
 	if err != nil {
 		return zero, err

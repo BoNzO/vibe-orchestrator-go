@@ -205,6 +205,23 @@ func (p *Pipeline) Quiesce(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// Preflight checks the runtime inventory before an attempt is consumed. It
+// reuses the same inventory that admission will require, so unknown or active
+// containers fail before any attempt/budget consumption.
+func (p *Pipeline) Preflight(ctx context.Context) error {
+	if p == nil || p.runtime == nil {
+		return errors.New("offline: preflight runtime unavailable")
+	}
+	workers, err := p.runtime.Inventory(ctx)
+	if err != nil {
+		return fmt.Errorf("offline preflight inventory: %w", err)
+	}
+	if len(workers) != 0 {
+		return errors.New("offline preflight: writer present; recovery required")
+	}
+	return nil
+}
+
 // ExecuteSettled runs through verified durable settlement and leaves result
 // binding for RecoverResult. A crash after this return never replays the
 // launcher; the pending settlement blocks fresh admission until completion.
