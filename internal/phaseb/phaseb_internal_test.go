@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -523,15 +524,27 @@ func runHermeticGuestProcess(t *testing.T, agentic bool) {
 	if agentic {
 		cfg.Plan = nil
 		cfg.PlannerAgent, cfg.PlannerModel = "plan", "vibe-fixture/plan"
+		cfg.ReviewerAgent, cfg.ReviewerModel = "plan", "vibe-fixture/review"
 		cfg.PlanSchema = filepath.Join(cfg.Root, "plan.schema.json")
 		if err := os.WriteFile(cfg.PlanSchema, []byte(`{}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		oldPlanner := newPlannerRunner
+		oldReviewer := newReviewerRunner
 		newPlannerRunner = func(Config, *podmanruntime.OfflineLauncher, *storage.DB, string) (orchestrator.AgentRunner, error) {
 			return hermeticAgentAdapter{role: "plan", text: syntheticPlanJSON}, nil
 		}
-		t.Cleanup(func() { newPlannerRunner = oldPlanner })
+		newReviewerRunner = func(c Config, _ *podmanruntime.OfflineLauncher, db *storage.DB, _ string) (orchestrator.AgentRunner, error) {
+			tasks, err := db.ListTasks(context.Background(), db, c.RunID)
+			if err != nil {
+				return nil, err
+			}
+			if len(tasks) != 1 {
+				return nil, fmt.Errorf("review fixture expected one task, got %d", len(tasks))
+			}
+			return hermeticAgentAdapter{role: "review", text: syntheticReview(tasks[0].ID)}, nil
+		}
+		t.Cleanup(func() { newPlannerRunner, newReviewerRunner = oldPlanner, oldReviewer })
 	} else {
 		cfg.Plan.Tasks[0].ExpectedFiles = []string{"app.txt"}
 	}
@@ -649,6 +662,10 @@ func runHermeticGuestProcess(t *testing.T, agentic bool) {
 		t.Fatalf("run.completed events = %d, want 1", completed)
 	}
 	if agentic {
+		var reviews int
+		if err := comp.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM reviews WHERE attempt_id IN (SELECT id FROM attempts WHERE run_id=?)`, cfg.RunID).Scan(&reviews); err != nil || reviews == 0 {
+			t.Fatalf("review R missing from completed run: count=%d err=%v", reviews, err)
+		}
 		manifest := filepath.Join(cfg.runDir(), "delivery-manifest.json")
 		raw, err := os.ReadFile(manifest)
 		if err != nil {
