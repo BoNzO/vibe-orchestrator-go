@@ -511,8 +511,30 @@ func (r fixtureVerifyRuntime) Run(ctx context.Context, req verification.RuntimeR
 }
 
 func TestPhaseBHermeticGuestProcessCompletesAndHostVerifies(t *testing.T) {
+	runHermeticGuestProcess(t, false)
+}
+
+func TestPhaseBAgenticGuestProcessCompletesAfterApproval(t *testing.T) {
+	runHermeticGuestProcess(t, true)
+}
+
+func runHermeticGuestProcess(t *testing.T, agentic bool) {
 	cfg, _ := fixture(t)
-	cfg.Plan.Tasks[0].ExpectedFiles = []string{"app.txt"}
+	if agentic {
+		cfg.Plan = nil
+		cfg.PlannerAgent, cfg.PlannerModel = "plan", "vibe-fixture/plan"
+		cfg.PlanSchema = filepath.Join(cfg.Root, "plan.schema.json")
+		if err := os.WriteFile(cfg.PlanSchema, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		oldPlanner := newPlannerRunner
+		newPlannerRunner = func(Config, *podmanruntime.OfflineLauncher, *storage.DB, string) (orchestrator.AgentRunner, error) {
+			return hermeticAgentAdapter{role: "plan", text: syntheticPlanJSON}, nil
+		}
+		t.Cleanup(func() { newPlannerRunner = oldPlanner })
+	} else {
+		cfg.Plan.Tasks[0].ExpectedFiles = []string{"app.txt"}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
@@ -591,6 +613,18 @@ func TestPhaseBHermeticGuestProcessCompletesAndHostVerifies(t *testing.T) {
 		t.Fatalf("host guest info invalid: %v (%+v)", err, comp.guestInfo)
 	}
 
+	if agentic {
+		if err := comp.Seed(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var approvalID string
+		if err := comp.DB.QueryRowContext(ctx, `SELECT id FROM approvals WHERE run_id=? AND status='pending'`, cfg.RunID).Scan(&approvalID); err != nil {
+			t.Fatal(err)
+		}
+		if err := orchestrator.ApprovePlan(ctx, comp.DB, nil, cfg.RunID, approvalID, "owner", true, "hermetic approved plan", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
 	result, err := comp.Run(ctx)
 	if err != nil {
 		if comp.Authority != nil {
@@ -613,6 +647,21 @@ func TestPhaseBHermeticGuestProcessCompletesAndHostVerifies(t *testing.T) {
 	}
 	if completed != 1 {
 		t.Fatalf("run.completed events = %d, want 1", completed)
+	}
+	if agentic {
+		manifest := filepath.Join(cfg.runDir(), "delivery-manifest.json")
+		raw, err := os.ReadFile(manifest)
+		if err != nil {
+			t.Fatalf("completed run has no delivery manifest: %v", err)
+		}
+		var delivery orchestrator.DeliveryManifest
+		if err := json.Unmarshal(raw, &delivery); err != nil || delivery.RunID != cfg.RunID || delivery.Completion != string(orchestrator.RunCompleted) || delivery.ConfigFingerprint == "" || len(delivery.Intents) != 1 {
+			t.Fatalf("delivery does not bind completed run: %+v err=%v", delivery, err)
+		}
+		var delivered int
+		if err := comp.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE run_id=? AND type='delivery.manifest'`, cfg.RunID).Scan(&delivered); err != nil || delivered != 1 {
+			t.Fatalf("delivery events=%d err=%v", delivered, err)
+		}
 	}
 }
 

@@ -814,6 +814,9 @@ func (c *Composition) verifyGuestCompletion(ctx context.Context) (orchestrator.L
 	if err := verifyExecutionCompletion(ctx, c.DB, c.Config.RunID, c.RequireM2); err != nil {
 		return out, err
 	}
+	if _, err := orchestrator.WriteDeliveryManifest(ctx, c.DB, orchestrator.NewLocalLoopJournal(c.DB), c.Loop); err != nil {
+		return out, fmt.Errorf("phaseb: delivery manifest: %w", err)
+	}
 	return orchestrator.LoopResult{RunStatus: run.Status, Completed: true, Reason: "guest scheduler completed"}, nil
 }
 
