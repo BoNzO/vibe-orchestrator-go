@@ -192,6 +192,16 @@ func TestProductPlanContinuityIsHermetic(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("planner replayed on run: %d calls", calls)
 	}
+	if err := os.WriteFile(cfg.PlanSchema, []byte(`{"changed":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	errOut.Reset()
+	if code := ProductMainWithIO([]string{"--config", configPath, "--run"}, strings.NewReader(""), &out, &errOut); code == 0 || strings.Contains(errOut.String(), "approved guest dispatch reached") {
+		t.Fatalf("changed schema reached guest: exit=%d err=%s", code, errOut.String())
+	}
+	if err := os.WriteFile(cfg.PlanSchema, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	errOut.Reset()
 	if code := ProductMainWithIO([]string{"--config", configPath, "--plan"}, strings.NewReader(""), &out, &errOut); code == 0 {
 		t.Fatal("second plan reseeded an approved run")
