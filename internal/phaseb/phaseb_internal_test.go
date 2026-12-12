@@ -1,6 +1,7 @@
 package phaseb
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -512,20 +513,35 @@ func (r fixtureVerifyRuntime) Run(ctx context.Context, req verification.RuntimeR
 }
 
 func TestPhaseBHermeticGuestProcessCompletesAndHostVerifies(t *testing.T) {
-	runHermeticGuestProcess(t, false)
+	runHermeticGuestProcess(t, false, false)
 }
 
 func TestPhaseBAgenticGuestProcessCompletesAfterApproval(t *testing.T) {
-	runHermeticGuestProcess(t, true)
+	runHermeticGuestProcess(t, true, false)
 }
 
-func runHermeticGuestProcess(t *testing.T, agentic bool) {
+func TestPhaseBProductRunCompletesAfterApproval(t *testing.T) {
+	runHermeticGuestProcess(t, true, true)
+}
+
+func runHermeticGuestProcess(t *testing.T, agentic, product bool) {
 	cfg, _ := fixture(t)
+	if product {
+		if err := os.Chmod(cfg.Root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if agentic {
 		cfg.Plan = nil
 		cfg.PlannerAgent, cfg.PlannerModel = "plan", "vibe-fixture/plan"
 		cfg.ReviewerAgent, cfg.ReviewerModel = "plan", "vibe-fixture/review"
 		cfg.PlanSchema = filepath.Join(cfg.Root, "plan.schema.json")
+		if product {
+			cfg.MaxAttempts, cfg.MaxReplans = 1, 1
+			cfg.MaxInputTokens, cfg.MaxOutputTokens, cfg.MaxWallSeconds = 250000, 16384, 900
+			cfg.MaxCostUSD, cfg.RecoveryReserveUSD = 1, 0.2
+			cfg.WallSemantics = storage.WallSemanticsActiveV2
+		}
 		if err := os.WriteFile(cfg.PlanSchema, []byte(`{}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -557,7 +573,7 @@ func runHermeticGuestProcess(t *testing.T, agentic bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.GuestMode = true
+	cfg.GuestMode = !product
 	cfg.DomainRef = record.DomainRef
 	cfg.JournalRef = record.JournalRef
 	cfg.Policy.Checks = append(cfg.Policy.Checks, verification.Check{
@@ -638,7 +654,53 @@ func runHermeticGuestProcess(t *testing.T, agentic bool) {
 			t.Fatal(err)
 		}
 	}
-	result, err := comp.Run(ctx)
+	var result orchestrator.LoopResult
+	if product {
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		configPath := filepath.Join(cfg.Root, "product.json")
+		if err := os.WriteFile(configPath, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := comp.Close(); err != nil {
+			t.Fatal(err)
+		}
+		oldRunCompose := runCompose
+		runCompose = func(ctx context.Context, got Config) (*Composition, error) {
+			next, err := ComposeWithCommand(ctx, got, nil)
+			if err != nil {
+				return nil, err
+			}
+			next.RequireM2 = false
+			next.newGuest = func() (*exec.Cmd, error) {
+				cmd := exec.Command(os.Args[0], "-test.run=TestPhaseBGuestMainHelper")
+				cmd.Env = helper.Env
+				return cmd, nil
+			}
+			return next, nil
+		}
+		defer func() { runCompose = oldRunCompose }()
+		var stdout, stderr bytes.Buffer
+		if code := ProductMainWithIO([]string{"--config", configPath, "--run"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+			t.Fatalf("product run exit=%d err=%s", code, stderr.String())
+		}
+		var response struct {
+			RunStatus string `json:"run_status"`
+			Completed bool   `json:"completed"`
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
+			t.Fatal(err)
+		}
+		result.RunStatus, result.Completed = response.RunStatus, response.Completed
+		comp.DB, err = storage.Open(filepath.Join(cfg.stateRoot(), "state.db"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		result, err = comp.Run(ctx)
+	}
 	if err != nil {
 		if comp.Authority != nil {
 			t.Logf("guest stderr: %s", comp.Authority.Stderr())
