@@ -157,6 +157,7 @@ var newPodmanVerification = func(podman, image string, ledger verification.Runti
 var newPlannerRunner = func(c Config, launcher *podmanruntime.OfflineLauncher, db *storage.DB, runDir string) (orchestrator.AgentRunner, error) {
 	return newIsolatedPlanner(c, launcher, db, runDir)
 }
+var newWorkerLauncher = podmanruntime.NewMockOpenCodeLauncher
 
 // newReviewerRunner builds the isolated read-only reviewer (R). It is only used
 // when ReviewerAgent is configured; otherwise the fixture oracle stays.
@@ -444,7 +445,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
-	launcher, err := podmanruntime.NewMockOpenCodeLauncher(rt, journal, c.Stages, c.DeveloperImage, workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20}, db, gw, port, c.RelayBinary, c.RelayHash)
+	launcher, err := newWorkerLauncher(rt, journal, c.Stages, c.DeveloperImage, workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20}, db, gw, port, c.RelayBinary, c.RelayHash)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
