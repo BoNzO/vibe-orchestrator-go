@@ -511,7 +511,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
-	loop := orchestrator.LoopConfig{RunID: c.RunID, RunDir: c.runDir(), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.Model, DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: c.ReviewerAgent != "", ReviewerAgent: c.ReviewerAgent, ReviewerModel: c.ReviewerModel, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: time.Minute, TimeoutGate: time.Minute, TimeoutReview: time.Minute, TimeoutPlan: time.Minute, MaxOutputBytes: 8 << 20, MaxAttempts: 1, MaxReplans: 1, PromptVariant: c.PromptVariant, CorrelationID: "phaseb", Offline: offlineExec}
+	loop := orchestrator.LoopConfig{RunID: c.RunID, RunDir: c.runDir(), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.Model, DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: c.ReviewerAgent != "", ReviewerAgent: c.ReviewerAgent, ReviewerModel: c.ReviewerModel, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: time.Minute, TimeoutGate: time.Minute, TimeoutReview: time.Minute, TimeoutPlan: time.Minute, MaxOutputBytes: 8 << 20, MaxAttempts: max(1, c.MaxAttempts), MaxReplans: c.MaxReplans, MaxWallSeconds: c.MaxWallSeconds, MaxInputTokens: c.MaxInputTokens, MaxOutputTokens: c.MaxOutputTokens, MaxCostUSD: c.MaxCostUSD, RecoveryReserveUSD: c.RecoveryReserveUSD, PromptVariant: c.PromptVariant, CorrelationID: "phaseb", Offline: offlineExec}
 
 	verifier, err := offline.NewProductVerifier(db, c.Proofs, c.Stages, c.Root)
 	if err != nil {
@@ -724,7 +724,7 @@ func (c *Composition) Run(ctx context.Context) (orchestrator.LoopResult, error) 
 	}
 	// Bind the effective configuration on the host: the guest loop has no
 	// database, and the manifest must cite the config that ran.
-	if err := orchestrator.EnsureRunConfig(ctx, c.DB, c.Config.RunID, orchestrator.ConfigFingerprint(orchestrator.LoopConfig{ArchitectAgent: c.Config.Agent, ArchitectModel: c.Config.Model, DeveloperAgent: c.Config.Agent, DeveloperModel: c.Config.Model, ReviewerEnabled: c.Config.ReviewerAgent != "", ReviewerAgent: c.Config.ReviewerAgent, ReviewerModel: c.Config.ReviewerModel, MaxAttempts: 1, MaxReplans: 1, GateCommand: c.Config.GateCommand}), orchestrator.ActorOrchestrator, "phaseb"); err != nil {
+	if err := orchestrator.EnsureRunConfig(ctx, c.DB, c.Config.RunID, orchestrator.ConfigFingerprint(c.Loop), orchestrator.ActorOrchestrator, "phaseb"); err != nil {
 		return out, err
 	}
 	if c.Config.GuestMode || c.guestCmd == nil {

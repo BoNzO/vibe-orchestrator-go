@@ -4,7 +4,7 @@ Go project boilerplate for AI-assisted development with OpenCode.
 Opinionated defaults: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 hermetic tests, bilingual docs (EN/IT).
 
-[Italiano](README.it.md) · Last updated: 2026-12-11
+[Italiano](README.it.md) · Last updated: 2026-12-12
 
 Podman verification requires one observed runtime per applicable check; a scope with no checks requires no runtime effect (I125).
 

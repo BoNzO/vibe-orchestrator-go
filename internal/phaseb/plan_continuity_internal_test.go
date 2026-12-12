@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,7 +63,7 @@ func TestProductPlanContinuityIsHermetic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	oldRunner, oldCompose := newPlannerRunner, planCompose
+	oldRunner, oldCompose, oldRunCompose := newPlannerRunner, planCompose, runCompose
 	calls := 0
 	budgetBeforePlanner := false
 	newPlannerRunner = func(_ Config, _ *podmanruntime.OfflineLauncher, db *storage.DB, _ string) (orchestrator.AgentRunner, error) {
@@ -86,7 +88,7 @@ func TestProductPlanContinuityIsHermetic(t *testing.T) {
 	planCompose = func(ctx context.Context, got Config) (*Composition, error) {
 		return ComposeWithCommand(ctx, got, helper)
 	}
-	t.Cleanup(func() { newPlannerRunner, planCompose = oldRunner, oldCompose })
+	t.Cleanup(func() { newPlannerRunner, planCompose, runCompose = oldRunner, oldCompose, oldRunCompose })
 
 	var out, errOut bytes.Buffer
 	if code := ProductMainWithIO([]string{"--config", configPath, "--plan"}, strings.NewReader(""), &out, &errOut); code != 0 {
@@ -172,6 +174,23 @@ func TestProductPlanContinuityIsHermetic(t *testing.T) {
 	}
 	if run, err := db.GetRun(ctx, db, cfg.RunID); err != nil || run.Status != "ready" || run.PlanVersionID != version {
 		t.Fatalf("approved run=%+v err=%v", run, err)
+	}
+	// Reopen through the product run action. The transport constructor is a
+	// deterministic marker after Seed and config validation, before any worker.
+	runCompose = func(ctx context.Context, got Config) (*Composition, error) {
+		comp, err := ComposeWithCommand(ctx, got, helper)
+		if err != nil {
+			return nil, err
+		}
+		comp.newGuest = func() (*exec.Cmd, error) { return nil, errors.New("approved guest dispatch reached") }
+		return comp, nil
+	}
+	errOut.Reset()
+	if code := ProductMainWithIO([]string{"--config", configPath, "--run"}, strings.NewReader(""), &out, &errOut); code == 0 || !strings.Contains(errOut.String(), "approved guest dispatch reached") {
+		t.Fatalf("approved run did not reach guest dispatch: exit=%d err=%s", code, errOut.String())
+	}
+	if calls != 1 {
+		t.Fatalf("planner replayed on run: %d calls", calls)
 	}
 	errOut.Reset()
 	if code := ProductMainWithIO([]string{"--config", configPath, "--plan"}, strings.NewReader(""), &out, &errOut); code == 0 {

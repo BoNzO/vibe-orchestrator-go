@@ -94,6 +94,7 @@ func MainWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // planCompose is the composition constructor for the plan action; tests inject
 // a hermetic composition with the same Phase B code path.
 var planCompose = Compose
+var runCompose = Compose
 
 func hostMain(cfg Config, o hostArgs, stdout, stderr io.Writer) int {
 	if o.check {
@@ -154,7 +155,7 @@ func hostMain(cfg Config, o hostArgs, stdout, stderr io.Writer) int {
 	if o.reconcileNetwork || o.reconcileAbsentNetwork || o.reconcileAbsentRelay {
 		comp, err = ComposeRecovery(ctx, cfg)
 	} else {
-		comp, err = Compose(ctx, cfg)
+		comp, err = runCompose(ctx, cfg)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
