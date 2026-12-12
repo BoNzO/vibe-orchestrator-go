@@ -124,9 +124,8 @@ func TestHermeticPodmanRPC(t *testing.T) {
 	os.Exit(podmanfixture.Serve(root, args, os.Stdout))
 }
 
-// TestHermeticProductVerticalSlice drives X -> durable plan -> approval gate ->
-// StartRun -> Y candidate on the same run through the hermetic adapters. It does
-// not claim review/gate/delivery completion.
+// TestHermeticProductVerticalSlice drives X, approval, and Y on one run,
+// then verifies that a red trusted gate blocks completion.
 func TestHermeticProductVerticalSlice(t *testing.T) {
 	ctx := context.Background()
 	cfg, helper := fixture(t)
@@ -206,8 +205,12 @@ func TestHermeticProductVerticalSlice(t *testing.T) {
 	if err != nil || run.Status != "ready" {
 		t.Fatalf("after approval: %+v %v", run, err)
 	}
-	if _, err := comp.Run(ctx); err != nil {
+	resultRun, err := comp.Run(ctx)
+	if err != nil {
 		t.Fatalf("vertical slice Y failed after approval (run=%s plan=%s approval=%s): %v", cfg.RunID, run.PlanVersionID, approvalID, err)
+	}
+	if resultRun.RunStatus != string(orchestrator.RunBlocked) || resultRun.Completed || !strings.Contains(resultRun.Reason, "recorded gates are red") {
+		t.Fatalf("red gate authorized completion: %+v", resultRun)
 	}
 	history, err := comp.DB.ExecutionIntentHistory(ctx)
 	if err != nil || len(history) != 1 || history[0].RunID != cfg.RunID {
