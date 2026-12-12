@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 )
@@ -63,6 +64,7 @@ func TestRoundTripCancelBoundsBlockedRead(t *testing.T) {
 // bounded by cancellation exactly like the read path.
 type blockingWriter struct {
 	block chan struct{}
+	once  sync.Once
 }
 
 func (b *blockingWriter) Write(p []byte) (int, error) {
@@ -72,19 +74,11 @@ func (b *blockingWriter) Write(p []byte) (int, error) {
 
 func (b *blockingWriter) SetWriteDeadline(t time.Time) error {
 	if !t.IsZero() && !t.After(time.Now()) {
-		select {
-		case <-b.block:
-		default:
-			close(b.block)
-		}
+		b.once.Do(func() { close(b.block) })
 	} else if t.After(time.Now()) {
 		go func() {
 			time.Sleep(time.Until(t))
-			select {
-			case <-b.block:
-			default:
-				close(b.block)
-			}
+			b.once.Do(func() { close(b.block) })
 		}()
 	}
 	return nil
