@@ -1,0 +1,75 @@
+# M5 A/B/C benchmark protocol
+
+Status: owner limits frozen for ratification, 2026-12-15. **No measured run is authorized by this file alone.** The owner must ratify the completed protocol, the protected evaluator and the campaign controls before the first run.
+
+This is the canonical owner protocol. The historical proposal remains in [M5-PROTOCOL-PROPOSAL](grill/M5-PROTOCOL-PROPOSAL.md); where they differ, this file wins.
+
+## Owner decisions
+
+| Field | Frozen value |
+|---|---|
+| Consumption metric | Model consumption is monitored in **USD**, independent of account balance or OpenCode allowance. The allowance is recorded separately and is never a substitute for the USD measure. |
+| Campaign ceiling | **10.70 USD**, shared by every arm and every run. |
+| Per-run ceiling | **3.21 USD** for each run. |
+| Campaign timeout | **One hour** for the entire campaign, measured by the campaign coordinator. |
+| Developer model (Y) | `opencode-go/deepseek-v4.1-flash` |
+| Planner model (X) | `opencode-go/claude-haiku-5-5` |
+| Reviewer model (R) | `opencode-go/claude-haiku-5-5` |
+| Evaluator | Francesco owns and protects the hidden tests, verifies their validity against the criteria, keeps the signed results outside every worker context and independently judges outcomes. |
+| Provider / CLI measured | OpenCode CLI `1.18.34`; Podman `6.2.0`; host Go `1.27.4` (darwin/arm64). The provider catalogue is verified against the installed catalogue on 2026-12-15 for the exact model IDs above. |
+| Model settings | No unapproved overrides. Provider defaults apply. Before ratification, record the effective values of temperature, reasoning effort, context limit, seed (if supported) and tool permissions; a material change requires a new protocol version and new run IDs. |
+| Runtime image | To be measured on the selected fixture host and frozen as an immutable digest before ratification. |
+| Evaluator image | To be built after the evaluator is named and frozen as an immutable digest before ratification. |
+| B-arm scripts | Exact versioned scripts and allowed workflow must be reviewed and frozen before ratification. |
+| Recovery injection roster | Case IDs, timing and expected safe outcomes must be approved prospectively. |
+
+## Cost accounting in USD
+
+1. Every model call, including planner X, developer Y and reviewer R, records a per-call USD cost together with the model, arm, run and call ID.
+2. The provider response field `usage.cost` is the measured USD source. `usage.opencode.allowance` and `billing_source` are recorded separately and never replace `cost`.
+3. The amount includes retries and failed or aborted runs. A failed run does not erase its observed cost.
+4. A missing, malformed or unverifiable cost is recorded as `unknown`, never as zero. An unknown cost remains observable in per-run and campaign totals and fails closed for further budget admission.
+5. Costs aggregate at call, run, arm and campaign levels. The campaign total is the sum across A, B and C and across all 45 slots.
+6. Before any measured run, one non-counted probe call must demonstrate that the recorded `cost` field reflects the model's USD consumption even when the account uses OpenCode allowance. If the provider does not expose a reliable per-call USD value, the campaign is blocked.
+7. A zero monetary charge is recorded as zero only when the provider explicitly reports a verified zero cost; otherwise the value is unknown.
+
+## Shared campaign controls
+
+The campaign coordinator is shared by all arms:
+
+- It enforces the global **10.70 USD** ceiling across A, B and C, not only C.
+- It enforces the **3.21 USD** per-run ceiling before every call.
+- It reserves a trusted per-call bound before dispatch and checks observed cost plus outstanding reservations atomically, so parallel runs and retries cannot overshoot the ceiling.
+- It stops new calls when the per-run ceiling, the campaign ceiling, or the campaign deadline is reached.
+- The campaign timeout is **one hour for the entire campaign**. At the deadline, in-flight work is interrupted or stopped as far as the runtime permits, and every not-yet-completed slot is recorded with an explicit timeout status according to the protocol. No result is invented for an uncompleted slot.
+- The fixed order in [run-order.csv](../../tests/benchmark/m5/run-order.csv) is immutable. Slots cannot be reordered or duplicated; a failure, timeout or budget stop remains in the report and the schedule continues only as allowed by the protocol.
+- A and B use the external accounting shim; C uses the durable Vibe lifecycle and gateway accounting. All three write the same measured/unknown cost fields and are subject to the same global coordinator.
+
+## Existing evaluation and record rules
+
+The population, assignments, independent acceptance, timing, intervention accounting, failures, recovery, critical approval and evidence rules remain those of the proposal, with the owner decisions above replacing the earlier currency and timeout open questions. In particular:
+
+- Five public projects P1–P5, three repetitions, three arms: 45 runs, in the fixed order.
+- Each arm starts from a fresh isolated copy of the exact source commit and tree, with the same visible PRD version and initial data and the same model/settings where possible.
+- Arm A is direct OpenCode implementation; Arm B is a competent guarded OpenCode diagnostic with frozen scripts; Arm C is the Vibe product lifecycle through `--check`, `--plan`, ordinary owner plan approval and `--run` on the same durable run.
+- Francesco owns protected cases and the independent rubric. Workers never see protected cases, expected answers or evaluator code. A waiver, skip or unobserved result is not fulfilled.
+- The report retains all 45 scheduled slots, including failures, timeouts, budget exhaustion, aborts and unknowns. Unknown cost or unknown outcome is never reported as zero or success.
+- The final report includes USD consumption per call summary, run, arm and whole campaign, together with version/settings, timings, interventions, failures, unknowns, evidence digests and the evaluated per-run results.
+
+## Ratification
+
+Before any measured run, the owner must:
+
+1. record the effective model settings, runtime image digest, evaluator image digest, B-arm scripts, baseline/PRD hashes and recovery roster;
+2. verify the non-counted provider USD probe;
+3. run the campaign-accounting and cap/timeout test gates and `make check`;
+4. freeze the final protocol text and record its SHA-256 digest in the signed owner decision.
+
+The digest is computed over this document with the digest line itself omitted. A material change requires a new protocol version and new run IDs; historical criteria are never revised.
+
+## Limits
+
+- This protocol does not by itself demonstrate the full hardened lifecycle, release acceptance or universal safety. The hermetic lifecycle test and the live/release gates remain separate prerequisites.
+- a9/a10 remain contained; multi-root discovery does not resolve foreign private refs in their shared source.
+
+Protocol digest (SHA-256, digest line omitted): 0093a2d0c88eca846a2e62c00beba01e350f69d758758dfa60f210ebb23ee67a

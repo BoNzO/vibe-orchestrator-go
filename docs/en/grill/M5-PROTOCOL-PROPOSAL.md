@@ -1,6 +1,6 @@
 # M5 A/B/C benchmark protocol proposal
 
-Status: proposed, 2026-12-15. **No measured run is authorized by this file.** The owner must approve the completed protocol, independent rubric, protected evaluator and limits before the first run. Source commits and original-suite evidence are in [M5-BASELINE-LOCK](M5-BASELINE-LOCK.md). The six release thresholds in [RELEASE-ACCEPTANCE](RELEASE-ACCEPTANCE.md) are unchanged.
+Status: historical proposal, 2026-12-15. Superseded by the canonical [M5 protocol](../M5-PROTOCOL.md). **No measured run is authorized by this file.** The owner must approve the completed protocol, independent rubric, protected evaluator and limits before the first run. Source commits and original-suite evidence are in [M5-BASELINE-LOCK](M5-BASELINE-LOCK.md). The six release thresholds in [RELEASE-ACCEPTANCE](RELEASE-ACCEPTANCE.md) are unchanged.
 
 ## Population and assignments
 
@@ -20,7 +20,7 @@ Equivalent budget ceilings are imposed externally on A and B and through durable
 |---|---|---|
 | Provider and exact model IDs for implementation, planning and review | OpenCode Go: `opencode-go/deepseek-v4.1-flash` for developer Y in all arms; `opencode-go/claude-haiku-5-5` for planner X and reviewer in C | Supplied by Francesco; exact IDs verified against the installed provider catalogue on 2026-12-15 |
 | Model settings | Temperature, reasoning effort, context limit, seed if supported, tool permissions | No overrides supplied; defaults and effective settings must be recorded before ratification |
-| Per-run ceiling and whole-campaign ceiling | €3 per run, €10 for the campaign, one-hour time limit | Supplied by Francesco; cost basis, currency conversion and whether the hour applies per run remain open |
+| Per-run ceiling and whole-campaign ceiling | USD 3.21 per run, USD 10.70 for the campaign, one-hour campaign timeout | Frozen in [M5-PROTOCOL](../M5-PROTOCOL.md); consumption measured in USD independently of allowance |
 | Evaluator | Francesco owns the protected tests and independently judges results | Supplied by Francesco; protected cases and evaluator code must stay outside all worker contexts |
 | Runtime image | Immutable image digest, Go/OpenCode/Podman versions and capability probe | To be measured on selected host |
 | Evaluator image | Immutable digest, independent hidden-test store and access policy | To be built after evaluator is named |
@@ -29,7 +29,7 @@ Equivalent budget ceilings are imposed externally on A and B and through durable
 
 Credentials are supplied at runtime through approved secret handling, never written in this document, manifests, logs or agent workspaces. Record provider usage and price source with timestamp; missing cost is `unknown`, not zero. Freeze the completed values and their SHA-256 digest in a signed owner decision before any measured run. A material change requires a new protocol version and new run IDs; never revise historical criteria.
 
-OpenCode Go reports included allowance separately from monetary cost. Before ratification, specify whether the €10 includes an existing subscription, whether the €3 and €10 count allowance consumption or only additional charges, and the exchange-rate rule used for the USD-denominated provider figures. A zero monetary charge is not proof of zero allowance consumption. The campaign-wide ceiling requires a separate aggregate stop across A, B and C; a per-run Vibe limit alone does not enforce it. No measured call starts until these controls are specified and tested.
+The owner resolved the cost basis in [M5-PROTOCOL](../M5-PROTOCOL.md): the ceilings and measurements are in USD, independent of balance or allowance; allowance is recorded separately. A zero monetary charge is not proof of zero allowance consumption. The campaign-wide ceiling requires a separate aggregate stop across A, B and C; a per-run Vibe limit alone does not enforce it. No measured call starts until these controls are specified and tested.
 
 ## Independent acceptance
 

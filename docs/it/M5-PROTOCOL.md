@@ -1,0 +1,75 @@
+# Protocollo benchmark M5 A/B/C
+
+Stato: limiti owner congelati per la ratifica, 2026-12-15. **Nessun run misurato è autorizzato da questo solo file.** Il proprietario deve ratificare il protocollo completo, il valutatore protetto e i controlli di campagna prima del primo run.
+
+Questo è il protocollo canonico del proprietario. La proposta storica resta in [M5-PROTOCOL-PROPOSAL](../en/grill/M5-PROTOCOL-PROPOSAL.md); in caso di differenza prevale questo file.
+
+## Decisioni del proprietario
+
+| Campo | Valore congelato |
+|---|---|
+| Metrica di consumo | Il consumo dei modelli è monitorato in **USD**, indipendentemente da saldo o allowance OpenCode. L'allowance è registrata separatamente e non sostituisce mai la misura in USD. |
+| Tetto campagna | **10,70 USD**, condiviso tra tutti gli arm e tutti i run. |
+| Tetto per run | **3,21 USD** per ogni run. |
+| Timeout campagna | **Un'ora** per l'intera campagna, misurata dal coordinatore di campagna. |
+| Modello sviluppo (Y) | `opencode-go/deepseek-v4.1-flash` |
+| Modello planner (X) | `opencode-go/claude-haiku-5-5` |
+| Modello reviewer (R) | `opencode-go/claude-haiku-5-5` |
+| Valutatore | Francesco custodisce e protegge i test nascosti, ne verifica la validità rispetto ai criteri, conserva i risultati firmati fuori da ogni contesto worker e giudica gli esiti in modo indipendente. |
+| Provider / CLI misurati | OpenCode CLI `1.18.34`; Podman `6.2.0`; host Go `1.27.4` (darwin/arm64). Il catalogo provider è verificato rispetto al catalogo installato il 2026-12-15 per gli ID modello esatti sopra. |
+| Impostazioni modelli | Nessun override non concordato. Valgono i default del provider. Prima della ratifica registrare i valori effettivi di temperature, reasoning effort, context limit, seed (se supportato) e tool permissions; un cambiamento materiale richiede nuova versione del protocollo e nuovi run ID. |
+| Immagine runtime | Da misurare sull'host della fixture selezionato e da congelare come digest immutabile prima della ratifica. |
+| Immagine valutatore | Da costruire dopo la nomina del valutatore e da congelare come digest immutabile prima della ratifica. |
+| Script arm B | Gli script esatti e il workflow consentito devono essere revisionati e congelati prima della ratifica. |
+| Roster iniezioni recovery | Case ID, timing ed esiti sicuri attesi devono essere approvati in modo prospettico. |
+
+## Contabilità dei costi in USD
+
+1. Ogni chiamata al modello, inclusi planner X, developer Y e reviewer R, registra un costo USD per chiamata insieme a modello, arm, run e call ID.
+2. Il campo provider `usage.cost` è la fonte USD misurata. `usage.opencode.allowance` e `billing_source` sono registrati separatamente e non sostituiscono mai `cost`.
+3. L'importo include retry e run falliti o interrotti. Un run fallito non cancella il costo osservato.
+4. Un costo mancante, malformato o non verificabile è registrato come `unknown`, mai come zero. Un costo unknown resta visibile nei totali per run e campagna e ferma in modo fail-closed l'ammissione di nuovo budget.
+5. I costi si aggregano a livello chiamata, run, arm e campagna. Il totale di campagna è la somma su A, B e C e su tutti i 45 slot.
+6. Prima di ogni run misurato, una chiamata di prova non conteggiata deve dimostrare che il campo `cost` registrato riflette il consumo USD del modello anche quando l'account usa allowance OpenCode. Se il provider non espone un valore USD per chiamata affidabile, la campagna è bloccata.
+7. Un addebito monetario zero è registrato come zero solo quando il provider riporta esplicitamente un costo zero verificato; altrimenti il valore è unknown.
+
+## Controlli condivisi di campagna
+
+Il coordinatore di campagna è condiviso da tutti gli arm:
+
+- Impone il tetto globale di **10,70 USD** su A, B e C, non solo su C.
+- Impone il tetto di **3,21 USD** per run prima di ogni chiamata.
+- Prenota un bound trusted per chiamata prima del dispatch e controlla in modo atomico costo osservato più prenotazioni in sospeso, così run paralleli e retry non possono superare il tetto.
+- Ferma nuove chiamate quando viene raggiunto il tetto per run, il tetto di campagna o la deadline di campagna.
+- Il timeout di campagna è **un'ora per l'intera campagna**. Alla deadline, il lavoro in corso viene interrotto o fermato per quanto il runtime consente, e ogni slot non ancora completato è registrato con uno stato di timeout esplicito secondo il protocollo. Nessun risultato viene inventato per uno slot non completato.
+- L'ordine fisso in [run-order.csv](../../tests/benchmark/m5/run-order.csv) è immutabile. Gli slot non possono essere riordinati o duplicati; un fallimento, timeout o stop di budget resta nel report e la programmazione continua solo come consentito dal protocollo.
+- A e B usano lo shim di contabilità esterno; C usa il lifecycle Vibe durevole e la contabilità gateway. Tutti e tre scrivono gli stessi campi costo misurato/unknown e sono soggetti allo stesso coordinatore globale.
+
+## Regole esistenti di valutazione e record
+
+Popolazione, assegnazioni, accettazione indipendente, timing, contabilità interventi, fallimenti, recovery, approvazione critica e regole di evidenza restano quelle della proposta, con le decisioni owner sopra che sostituiscono le precedenti domande aperte su valuta e timeout. In particolare:
+
+- Cinque progetti pubblici P1–P5, tre ripetizioni, tre arm: 45 run nell'ordine fissato.
+- Ogni arm parte da una copia isolata fresca dell'esatto commit e tree sorgente, con la stessa versione PRD visibile, dati iniziali e stessi modello/impostazioni dove possibile.
+- Arm A è implementazione OpenCode diretta; Arm B è diagnostica OpenCode guardata con script congelati; Arm C è il lifecycle product Vibe tramite `--check`, `--plan`, normale approvazione owner del piano e `--run` sullo stesso run durevole.
+- Francesco custodisce casi protetti e rubric indipendente. I worker non vedono mai casi protetti, risposte attese o codice del valutatore. Waiver, skip o risultato non osservato non sono fulfilled.
+- Il report conserva tutti i 45 slot programmati, inclusi fallimenti, timeout, esaurimento budget, abort e unknown. Costo unknown o esito unknown non sono mai riportati come zero o successo.
+- Il report finale include consumo USD per riepilogo chiamate, run, arm e intera campagna, insieme a versione/impostazioni, tempi, interventi, fallimenti, unknown, digest evidenze e risultati valutati per run.
+
+## Ratifica
+
+Prima di ogni run misurato, il proprietario deve:
+
+1. registrare impostazioni effettive dei modelli, digest immagine runtime, digest immagine valutatore, script arm B, hash baseline/PRD e roster recovery;
+2. verificare la probe USD non conteggiata sul provider;
+3. eseguire i gate di test di contabilità e cap/timeout della campagna e `make check`;
+4. congelare il testo finale del protocollo e registrare il suo digest SHA-256 nella decisione owner firmata.
+
+Il digest è calcolato su questo documento con la riga del digest stessa omessa. Un cambiamento materiale richiede nuova versione del protocollo e nuovi run ID; i criteri storici non vengono mai rivisti.
+
+## Limiti
+
+- Questo protocollo non dimostra da solo il lifecycle hardened completo, l'accettazione release o sicurezza universale. Il test lifecycle ermetico e i gate live/release restano prerequisiti separati.
+- a9/a10 restano in contenimento; la discovery multi-root non risolve i ref privati estranei nella loro source condivisa.
+
+Digest del protocollo canonico inglese (SHA-256, riga digest omessa): 0093a2d0c88eca846a2e62c00beba01e350f69d758758dfa60f210ebb23ee67a
