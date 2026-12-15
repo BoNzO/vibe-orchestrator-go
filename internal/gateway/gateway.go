@@ -154,6 +154,21 @@ func NewDurable(rawURL string, providerKey []byte, transport http.RoundTripper, 
 	return newGateway(rawURL, providerKey, transport, ledger)
 }
 
+// NewCampaign builds the production provider proxy for benchmark arms that do
+// not use the M1 intent journal. The campaign guard is the durable accounting
+// authority for every call.
+func NewCampaign(rawURL string, providerKey []byte, guard CampaignGuard) (*Gateway, error) {
+	if guard == nil {
+		return nil, errors.New("gateway: campaign guard required")
+	}
+	g, err := newGateway(rawURL, providerKey, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	g.campaign = guard
+	return g, nil
+}
+
 func newGateway(rawURL string, providerKey []byte, transport http.RoundTripper, ledger *storage.DB) (*Gateway, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || len(providerKey) == 0 {

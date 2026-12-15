@@ -168,3 +168,19 @@ func TestGatewayCampaignGuardRecordsUnknownWhenUsageUnavailable(t *testing.T) {
 		t.Fatalf("unknown not recorded: %v", guard.unknown)
 	}
 }
+
+func TestNewCampaignRequiresGuardAndUsesProductionUpstream(t *testing.T) {
+	g, err := NewCampaign("https://opencode.ai/inference/go", []byte("provider-key"), &fakeCampaignGuard{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.ledger != nil || g.campaign == nil {
+		t.Fatalf("campaign gateway wiring: ledger=%v guard=%v", g.ledger, g.campaign)
+	}
+	if _, err := NewCampaign("https://opencode.ai/inference/go", []byte("provider-key"), nil); err == nil {
+		t.Fatal("missing campaign guard accepted")
+	}
+	if _, err := NewCampaign("http://127.0.0.1:1", []byte("provider-key"), &fakeCampaignGuard{}); err == nil {
+		t.Fatal("fixture upstream accepted for production campaign gateway")
+	}
+}
