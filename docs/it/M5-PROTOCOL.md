@@ -18,6 +18,7 @@ Questo è il protocollo canonico del proprietario. La proposta storica resta in 
 | Valutatore | Francesco custodisce e protegge i test nascosti, ne verifica la validità rispetto ai criteri, conserva i risultati firmati fuori da ogni contesto worker e giudica gli esiti in modo indipendente. |
 | Provider / CLI misurati | OpenCode CLI `1.18.34`; Podman `6.2.0`; host Go `1.27.4` (darwin/arm64). Il catalogo provider è verificato rispetto al catalogo installato il 2026-12-15 per gli ID modello esatti sopra. |
 | Impostazioni modelli | Nessun override non concordato. Valgono i default del provider. Prima della ratifica registrare i valori effettivi di temperature, reasoning effort, context limit, seed (se supportato) e tool permissions; un cambiamento materiale richiede nuova versione del protocollo e nuovi run ID. |
+| Base di prezzo modelli | Claude Haiku 5.5 è tariffato 0,10 USD per 1.000.000 di caratteri input e 0,50 USD per 1.000.000 di caratteri output; gli altri modelli approvati usano la tariffa per token in allowlist. I bound locali worst-case usano i limiti in byte di request e response come limite superiore conservativo sui caratteri. |
 | Immagine runtime | Da misurare sull'host della fixture selezionato e da congelare come digest immutabile prima della ratifica. |
 | Immagine valutatore | Da costruire dopo la nomina del valutatore e da congelare come digest immutabile prima della ratifica. |
 | Script arm B | Gli script esatti e il workflow consentito devono essere revisionati e congelati prima della ratifica. |
@@ -72,4 +73,4 @@ Il digest è calcolato su questo documento con la riga del digest stessa omessa.
 - Questo protocollo non dimostra da solo il lifecycle hardened completo, l'accettazione release o sicurezza universale. Il test lifecycle ermetico e i gate live/release restano prerequisiti separati.
 - a9/a10 restano in contenimento; la discovery multi-root non risolve i ref privati estranei nella loro source condivisa.
 
-Digest del protocollo canonico inglese (SHA-256, riga digest omessa): 1ac8477b66e064e21553909f543b9ab5e5c824bb432f551c0786be7fe5527bf9
+Digest del protocollo canonico inglese (SHA-256, riga digest omessa): 7e48035636d373ec8fca32d00c34efc5e7c06ee0e7786f460408fc4b51784feb

@@ -840,3 +840,21 @@ func TestGLM53AllowlistedBudget(t *testing.T) {
 		t.Fatalf("glm-5.3 worst case %g exceeds cap", worst)
 	}
 }
+
+func TestClaudeHaiku55AllowlistedCharacterPricing(t *testing.T) {
+	name, output, ok := M2RealModel("claude-haiku-5-5")
+	if !ok || name != "Claude Haiku 5.5" || output != 4096 {
+		t.Fatalf("Claude Haiku 5.5 unavailable: name=%q output=%d ok=%v", name, output, ok)
+	}
+	spec := m2RealModels["claude-haiku-5-5"]
+	if spec.InputUSDPerMillion != 0.10 || spec.OutputUSDPerMillion != 0.50 || spec.PriceBasis != "characters" || spec.Context != 1000000 {
+		t.Fatalf("Claude Haiku 5.5 pricing drifted: %+v", spec)
+	}
+	limits := m2RealLimits(spec, 30*time.Second, M2RealMaxRequests, M2RealMaxCostUSD)
+	if worst := m2WorstCaseCost(spec, limits); worst <= 0 || worst > M2RealMaxCostUSD {
+		t.Fatalf("Claude Haiku 5.5 worst case %g exceeds cap", worst)
+	}
+	if _, err := m2Config("intent-haiku", "vibe-gateway/claude-haiku-5-5", "vibe-m2-relay-x", "token"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -18,6 +18,7 @@ This is the canonical owner protocol. The historical proposal remains in [M5-PRO
 | Evaluator | Francesco owns and protects the hidden tests, verifies their validity against the criteria, keeps the signed results outside every worker context and independently judges outcomes. |
 | Provider / CLI measured | OpenCode CLI `1.18.34`; Podman `6.2.0`; host Go `1.27.4` (darwin/arm64). The provider catalogue is verified against the installed catalogue on 2026-12-15 for the exact model IDs above. |
 | Model settings | No unapproved overrides. Provider defaults apply. Before ratification, record the effective values of temperature, reasoning effort, context limit, seed (if supported) and tool permissions; a material change requires a new protocol version and new run IDs. |
+| Model pricing basis | Claude Haiku 5.5 is priced at 0.10 USD per 1,000,000 input characters and 0.50 USD per 1,000,000 output characters; the other approved models use their allowlisted per-token schedule. Local worst-case bounds use request and response byte ceilings as conservative upper bounds on characters. |
 | Runtime image | To be measured on the selected fixture host and frozen as an immutable digest before ratification. |
 | Evaluator image | To be built after the evaluator is named and frozen as an immutable digest before ratification. |
 | B-arm scripts | Exact versioned scripts and allowed workflow must be reviewed and frozen before ratification. |
@@ -72,4 +73,4 @@ The digest is computed over this document with the digest line itself omitted. A
 - This protocol does not by itself demonstrate the full hardened lifecycle, release acceptance or universal safety. The hermetic lifecycle test and the live/release gates remain separate prerequisites.
 - a9/a10 remain contained; multi-root discovery does not resolve foreign private refs in their shared source.
 
-Protocol digest (SHA-256, digest line omitted): 1ac8477b66e064e21553909f543b9ab5e5c824bb432f551c0786be7fe5527bf9
+Protocol digest (SHA-256, digest line omitted): 7e48035636d373ec8fca32d00c34efc5e7c06ee0e7786f460408fc4b51784feb

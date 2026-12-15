@@ -87,6 +87,7 @@ type m2RealModel struct {
 	Output              int
 	InputUSDPerMillion  float64
 	OutputUSDPerMillion float64
+	PriceBasis          string
 }
 
 // m2RealModels is the closed production allowlist. Only chat-completions
@@ -104,6 +105,7 @@ var m2RealModels = map[string]m2RealModel{
 	"minimax-m3":                 {Name: "MiniMax M3", Context: 65536, Output: 256, InputUSDPerMillion: 0.30, OutputUSDPerMillion: 1.20},
 	"qwen3.8-max":                {Name: "Qwen3.8 Max", Context: 65536, Output: 256, InputUSDPerMillion: 2.00, OutputUSDPerMillion: 6.00},
 	"kimi-k2.7-code":             {Name: "Kimi K2.7 Code", Context: 65536, Output: 256, InputUSDPerMillion: 0.95, OutputUSDPerMillion: 4.00},
+	"claude-haiku-5-5":           {Name: "Claude Haiku 5.5", Context: 1000000, Output: 4096, InputUSDPerMillion: 0.10, OutputUSDPerMillion: 0.50, PriceBasis: "characters"},
 }
 
 // M2RealModel reports whether id is an allowlisted production model and
@@ -119,6 +121,9 @@ func M2RealModel(id string) (name string, output int, ok bool) {
 func m2RequestCostBound(spec m2RealModel, limits gateway.Limits) float64 {
 	input := float64(limits.MaxRequestBytes) * spec.InputUSDPerMillion / 1e6
 	output := float64(limits.MaxOutputTokens) * spec.OutputUSDPerMillion / 1e6
+	if spec.PriceBasis == "characters" {
+		output = float64(limits.MaxResponseBytes) * spec.OutputUSDPerMillion / 1e6
+	}
 	return input + output
 }
 
