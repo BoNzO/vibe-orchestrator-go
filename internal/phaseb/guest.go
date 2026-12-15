@@ -197,7 +197,7 @@ func guestLoopConfig(c Config) orchestrator.LoopConfig {
 		Executable:         c.Podman,
 		CLIVersion:         "phaseb-guest",
 		ArchitectAgent:     c.Agent,
-		ArchitectModel:     c.Model,
+		ArchitectModel:     c.architectModel(),
 		DeveloperAgent:     c.Agent,
 		DeveloperModel:     c.Model,
 		ReviewerEnabled:    false,

@@ -8,6 +8,8 @@ test ermetici, docs bilingui (EN/IT).
 
 Il [corpus candidato M5](docs/en/grill/M5-CORPUS-REGISTER.md) ha cinque test pubblici sui gap delle baseline e una [proposta di protocollo](docs/en/grill/M5-PROTOCOL-PROPOSAL.md); la valutazione protetta e l'approvazione del proprietario sono ancora da completare.
 
+Phase B agentica usa il modello planner per X e quello developer per Y, conservando la separazione fra agente reviewer e supervisore (I131).
+
 La verifica Podman richiede un runtime osservato per ogni check applicabile; uno scope senza check non richiede effetti runtime (I125).
 
 La [revisione 1.2 del disegno di hardening](docs/en/grill/README-HARDENING.md) aggiunge le decisioni obiettivo D53–D65 e i requisiti H08–H20. La [verifica di compatibilità](docs/en/grill/V1.2-INTEGRATION.md) documenta la rinumerazione degli ADR e le modifiche potenzialmente incompatibili; questi documenti non estendono l'accettazione M1 né attestano l'implementazione runtime.

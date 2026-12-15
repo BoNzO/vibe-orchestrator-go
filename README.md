@@ -8,6 +8,8 @@ hermetic tests, bilingual docs (EN/IT).
 
 The [M5 candidate corpus](docs/en/grill/M5-CORPUS-REGISTER.md) has five public baseline gap tests and a [protocol proposal](docs/en/grill/M5-PROTOCOL-PROPOSAL.md); protected evaluation and owner approval remain pending.
 
+Agentic Phase B routes X through the configured planner model and Y through the developer model while preserving the reviewer/supervisor agent separation (I131).
+
 Podman verification requires one observed runtime per applicable check; a scope with no checks requires no runtime effect (I125).
 
 The [hardening design revision 1.2](docs/en/grill/README-HARDENING.md) adds target decisions D53–D65 and requirements H08–H20. Its [compatibility review](docs/en/grill/V1.2-INTEGRATION.md) records ADR renumbering and prospective breaking changes; these design updates do not extend the accepted M1 scope or claim runtime implementation.

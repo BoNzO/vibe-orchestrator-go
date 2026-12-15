@@ -2,8 +2,47 @@ package phaseb
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 )
+
+func TestHostLoopSeparatesAgenticRoles(t *testing.T) {
+	c, helper := fixture(t)
+	c.Plan = nil
+	c.PlannerAgent, c.PlannerModel = "plan", "opencode-go/claude-haiku-5-5"
+	c.PlanSchema = filepath.Join(c.Root, "plan.schema.json")
+	if err := os.WriteFile(c.PlanSchema, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.Agent, c.Model = "build", "opencode-go/deepseek-v4.1-flash"
+	c.ReviewerAgent, c.ReviewerModel = "plan", "opencode-go/claude-haiku-5-5"
+	comp, err := ComposeWithCommand(context.Background(), c, helper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = comp.Close() }()
+	got := comp.Loop
+	if got.ArchitectAgent != c.Agent || got.ArchitectModel != c.PlannerModel || got.DeveloperAgent != c.Agent || got.DeveloperModel != c.Model || got.ReviewerAgent != c.ReviewerAgent || got.ReviewerModel != c.ReviewerModel {
+		t.Fatalf("host role routing differs from configured models: %+v", got)
+	}
+}
+
+func TestGuestLoopSeparatesAgenticRoles(t *testing.T) {
+	c := Config{PlannerAgent: "plan", PlannerModel: "opencode-go/claude-haiku-5-5", Agent: "build", Model: "opencode-go/deepseek-v4.1-flash", ReviewerAgent: "plan", ReviewerModel: "opencode-go/claude-haiku-5-5"}
+	got := guestLoopConfig(c)
+	if got.ArchitectAgent != c.Agent || got.ArchitectModel != c.PlannerModel || got.DeveloperAgent != c.Agent || got.DeveloperModel != c.Model || got.ReviewerEnabled {
+		t.Fatalf("guest role routing differs from configured models: %+v", got)
+	}
+}
+
+func TestGuestLoopDeterministicRoleFallback(t *testing.T) {
+	c := Config{Agent: "build", Model: "vibe-fixture/developer"}
+	got := guestLoopConfig(c)
+	if got.ArchitectAgent != c.Agent || got.ArchitectModel != c.Model {
+		t.Fatalf("deterministic role fallback differs from developer config: %+v", got)
+	}
+}
 
 func TestHostLoopUsesConfiguredLimits(t *testing.T) {
 	c, helper := fixture(t)
