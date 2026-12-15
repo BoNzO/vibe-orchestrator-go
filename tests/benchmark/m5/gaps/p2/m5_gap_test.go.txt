@@ -1,0 +1,22 @@
+package api
+
+import (
+ "net/http"
+ "net/http/httptest"
+ "strings"
+ "testing"
+)
+
+func TestM5RoomCannotBeBookedTwice(t *testing.T) {
+ server := newTestServer()
+ routes := testRoutes(server)
+ send := func(stylist string) int {
+  body := `{"customer_name":"A","customer_email":"a@example.test","service_id":"svc-haircut","stylist_id":"`+stylist+`","room_id":"room-1","start_time":"2026-08-01T10:00:00Z"}`
+  request := httptest.NewRequest(http.MethodPost, "/api/bookings", strings.NewReader(body))
+  response := httptest.NewRecorder()
+  routes.ServeHTTP(response, request)
+  return response.Code
+ }
+ if status := send("sty-alex"); status != http.StatusCreated { t.Fatalf("first booking: %d", status) }
+ if status := send("sty-jo"); status != http.StatusConflict { t.Fatalf("same room, different stylist: got %d, want 409", status) }
+}

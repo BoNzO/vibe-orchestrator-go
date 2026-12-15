@@ -1,0 +1,28 @@
+package main
+
+import (
+ "encoding/json"
+ "os"
+ "os/exec"
+ "path/filepath"
+ "strings"
+ "testing"
+)
+
+func TestM5UpgradeYAMLConfigToJSON(t *testing.T) {
+ root := t.TempDir()
+ source := filepath.Join(root, "migration.yaml")
+ target := filepath.Join(root, "migration.json")
+ input := []byte("default: primary\nconnections:\n  primary:\n    driver: sqlite\n    database: local.db\n")
+ if err := os.WriteFile(source, input, 0600); err != nil { t.Fatal(err) }
+ command := exec.Command("go", "run", ".", "config:upgrade", "--config", source, "--out", target)
+ output, err := command.CombinedOutput()
+ if err != nil { t.Fatalf("upgrade failed: %v: %s", err, output) }
+ got, err := os.ReadFile(target)
+ if err != nil { t.Fatal(err) }
+ var decoded map[string]any
+ if err := json.Unmarshal(got, &decoded); err != nil { t.Fatalf("invalid JSON: %v", err) }
+ if !strings.Contains(string(got), "local.db") { t.Fatalf("database lost: %s", got) }
+ original, err := os.ReadFile(source)
+ if err != nil || string(original) != string(input) { t.Fatalf("source changed: %v", err) }
+}
