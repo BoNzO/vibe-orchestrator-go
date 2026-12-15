@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BoNzO/vibe-boilerplate-go/internal/campaign"
+
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/controller"
@@ -106,6 +108,7 @@ type Config struct {
 	RecoveryReserveUSD   float64               `json:"recovery_reserve_usd,omitempty"`
 	WallSemantics        string                `json:"wall_semantics,omitempty"`
 	PromptVariant        string                `json:"prompt_variant,omitempty"`
+	CampaignID           string                `json:"campaign_id,omitempty"`
 	Criteria             verification.Criteria `json:"criteria"`
 	Policy               verification.Policy   `json:"policy"`
 	Agent                string                `json:"agent"`
@@ -262,6 +265,9 @@ func (c Config) Validate() error {
 	}
 	if c.FixturePreAuthorized && c.Plan != nil {
 		return errors.New("phaseb: fixture pre-authorization applies only to agentic plans")
+	}
+	if c.CampaignID != "" && !campaign.ValidID(c.CampaignID) {
+		return errors.New("phaseb: invalid campaign id")
 	}
 	if c.ReviewerAgent != "" && (c.ReviewerAgent != "plan" || c.ReviewerModel == "") {
 		return errors.New("phaseb: incomplete reviewer configuration")
@@ -446,6 +452,19 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 	if err != nil {
 		_ = db.Close()
 		return nil, err
+	}
+	if c.CampaignID != "" {
+		campaignLedger, err := campaign.New(db)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		guard, err := campaignLedger.GatewayGuard(c.CampaignID)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		gw.SetCampaignGuard(guard)
 	}
 	server, port, err := serveGateway(gw, ctx)
 	if err != nil {

@@ -45,7 +45,7 @@ func TestMigration0022WallSemantics(t *testing.T) {
 		`ALTER TABLE budgets DROP COLUMN wall_consumed_seconds`,
 		`ALTER TABLE budgets DROP COLUMN wall_accounted_at`,
 		`ALTER TABLE budgets DROP COLUMN wall_paused`,
-		`DELETE FROM schema_migrations WHERE version=22`,
+		`DELETE FROM schema_migrations WHERE version>=22`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)

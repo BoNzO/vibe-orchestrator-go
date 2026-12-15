@@ -116,10 +116,14 @@ func M2RealModel(id string) (name string, output int, ok bool) {
 // m2WorstCaseCost bounds one intent: every request body is capped by
 // MaxRequestBytes, and one byte is at least one token, so bytes/1e6 * price
 // is an upper bound on input cost; output is capped by MaxOutputTokens.
-func m2WorstCaseCost(spec m2RealModel, limits gateway.Limits) float64 {
+func m2RequestCostBound(spec m2RealModel, limits gateway.Limits) float64 {
 	input := float64(limits.MaxRequestBytes) * spec.InputUSDPerMillion / 1e6
 	output := float64(limits.MaxOutputTokens) * spec.OutputUSDPerMillion / 1e6
-	return (input + output) * float64(limits.MaxRequests)
+	return input + output
+}
+
+func m2WorstCaseCost(spec m2RealModel, limits gateway.Limits) float64 {
+	return m2RequestCostBound(spec, limits) * float64(limits.MaxRequests)
 }
 
 // m2RealLimits derives the bounded production policy for one model. The
@@ -129,7 +133,7 @@ func m2RealLimits(spec m2RealModel, timeout time.Duration, maxRequests int, maxC
 	if t > 90*time.Second {
 		t = 90 * time.Second
 	}
-	return gateway.Limits{
+	limits := gateway.Limits{
 		MaxRequests:      maxRequests,
 		MaxRequestBytes:  256 << 10,
 		MaxResponseBytes: 256 << 10,
@@ -142,6 +146,8 @@ func m2RealLimits(spec m2RealModel, timeout time.Duration, maxRequests int, maxC
 		RequireIncludedAllowance: true,
 		RequireSession:           true,
 	}
+	limits.MaxRequestCostUSD = m2RequestCostBound(spec, limits)
+	return limits
 }
 
 // NewMockOpenCodeLauncher reuses the M1 launcher, journal and candidate path.

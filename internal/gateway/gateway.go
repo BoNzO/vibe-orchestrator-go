@@ -54,12 +54,13 @@ type Route struct {
 // cannot undo an in-flight request, so it is a local guard, not a
 // provider-side cap. Zero disables it (mock profile).
 type Limits struct {
-	MaxRequests      int
-	MaxRequestBytes  int64
-	MaxResponseBytes int64
-	MaxOutputTokens  int64
-	MaxCostUSD       float64
-	Timeout          time.Duration
+	MaxRequests       int
+	MaxRequestBytes   int64
+	MaxResponseBytes  int64
+	MaxOutputTokens   int64
+	MaxRequestCostUSD float64
+	MaxCostUSD        float64
+	Timeout           time.Duration
 	// StrictRequest rejects request fields that can multiply billable work
 	// (multiple generations, reasoning, best-of). Used by the real profile.
 	StrictRequest bool
@@ -104,6 +105,29 @@ type Gateway struct {
 	client   *http.Client
 	byToken  map[[32]byte]*grant
 	byIntent map[string]*grant
+	campaign CampaignGuard
+}
+
+type CampaignGuard interface {
+	Reserve(ctx context.Context, intent, model string, boundUSD float64) (string, error)
+	Release(ctx context.Context, intent, callID string) error
+	Observe(ctx context.Context, intent, callID string, usage Usage) error
+	ObserveUnknown(ctx context.Context, intent, callID string) error
+}
+
+func (g *Gateway) SetCampaignGuard(guard CampaignGuard) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	g.campaign = guard
+	g.mu.Unlock()
+}
+
+func (g *Gateway) campaignGuard() CampaignGuard {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.campaign
 }
 
 // BoundToJournal proves this handler reserves requests in the same M1 journal
@@ -154,7 +178,7 @@ func newGateway(rawURL string, providerKey []byte, transport http.RoundTripper, 
 
 // Authorize mints a single opaque bearer credential bound to one intent.
 func (g *Gateway) Authorize(intent string, route Route, limits Limits, expires time.Time) (string, error) {
-	if !safeID.MatchString(intent) || route.Provider != "opencode-go" || !safeID.MatchString(route.Model) || (route.Path != "/openai/v1/responses" && route.Path != "/openai/v1/chat/completions" && route.Path != "/v1/chat/completions") || limits.MaxRequests < 1 || limits.MaxRequests > 100 || limits.MaxRequestBytes < 1 || limits.MaxRequestBytes > 1<<20 || limits.MaxResponseBytes < 1 || limits.MaxResponseBytes > 8<<20 || limits.MaxOutputTokens < 0 || limits.MaxOutputTokens > 4096 || (g.ledger != nil && limits.MaxOutputTokens == 0) || math.IsNaN(limits.MaxCostUSD) || math.IsInf(limits.MaxCostUSD, 0) || limits.MaxCostUSD < 0 || limits.MaxCostUSD > 1 || limits.Timeout < time.Second || limits.Timeout > 30*time.Minute {
+	if !safeID.MatchString(intent) || route.Provider != "opencode-go" || !safeID.MatchString(route.Model) || (route.Path != "/openai/v1/responses" && route.Path != "/openai/v1/chat/completions" && route.Path != "/v1/chat/completions") || limits.MaxRequests < 1 || limits.MaxRequests > 100 || limits.MaxRequestBytes < 1 || limits.MaxRequestBytes > 1<<20 || limits.MaxResponseBytes < 1 || limits.MaxResponseBytes > 8<<20 || limits.MaxOutputTokens < 0 || limits.MaxOutputTokens > 4096 || (g.ledger != nil && limits.MaxOutputTokens == 0) || math.IsNaN(limits.MaxCostUSD) || math.IsInf(limits.MaxCostUSD, 0) || limits.MaxCostUSD < 0 || limits.MaxCostUSD > 1 || math.IsNaN(limits.MaxRequestCostUSD) || math.IsInf(limits.MaxRequestCostUSD, 0) || limits.MaxRequestCostUSD < 0 || limits.MaxRequestCostUSD > 1 || limits.Timeout < time.Second || limits.Timeout > 30*time.Minute {
 		return "", errors.New("gateway: invalid authorization policy")
 	}
 	var random [32]byte
@@ -284,10 +308,41 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ordinal := 0
+	guard := g.campaignGuard()
+	var campaignCall string
+	campaignObserved := false
+	if guard != nil {
+		if state.limits.MaxRequestCostUSD <= 0 || math.IsNaN(state.limits.MaxRequestCostUSD) || math.IsInf(state.limits.MaxRequestCostUSD, 0) {
+			g.fail(state)
+			http.Error(w, "gateway: campaign request bound unavailable", http.StatusForbidden)
+			return
+		}
+		var campaignErr error
+		campaignCall, campaignErr = guard.Reserve(ctx, state.intent, state.route.Model, state.limits.MaxRequestCostUSD)
+		if campaignErr != nil {
+			log.Printf("gateway: campaign reserve denied: %v", campaignErr)
+			g.fail(state)
+			http.Error(w, "gateway: request denied", http.StatusForbidden)
+			return
+		}
+		defer func() {
+			if campaignCall != "" && !campaignObserved {
+				unknownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				if err := guard.ObserveUnknown(unknownCtx, state.intent, campaignCall); err != nil {
+					log.Printf("gateway: campaign unknown observation failed: %v", err)
+				}
+			}
+		}()
+	}
 	if g.ledger != nil {
 		recovery.Transition(ctx, "before.m2.gateway.reserve")
 		ordinal, err = g.ledger.ReserveGatewayRequest(ctx, state.intent, hex.EncodeToString(state.token[:]))
 		if err != nil {
+			if guard != nil && campaignCall != "" {
+				_ = guard.Release(ctx, state.intent, campaignCall)
+				campaignCall = ""
+			}
 			log.Printf("gateway: reserve denied: %v", err)
 			g.fail(state)
 			http.Error(w, "gateway: request denied", http.StatusForbidden)
@@ -372,6 +427,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			recovery.Transition(ctx, "after.m2.gateway.observe")
 		}
+		if guard != nil {
+			if err := guard.Observe(ctx, state.intent, campaignCall, usage); err != nil {
+				g.fail(state)
+				http.Error(w, "gateway: accounting unavailable", http.StatusBadGateway)
+				return
+			}
+			campaignObserved = true
+		}
 		g.recordUsage(state, usage)
 		if state.limits.RequireIncludedAllowance && g.billingPolicyViolation(state.intent, usage) {
 			g.fail(state)
@@ -405,15 +468,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.fail(state)
 		return
 	}
+	obsCtx := ctx
+	if clientClosed {
+		var cancel context.CancelFunc
+		obsCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+	}
 	if g.ledger != nil {
-		// Accounting must survive a worker hang-up: when the client closed we
-		// already hold the terminal bytes, and the request context is gone.
-		obsCtx := ctx
-		if clientClosed {
-			var cancel context.CancelFunc
-			obsCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			defer cancel()
-		}
 		recovery.Transition(ctx, "before.m2.gateway.observe")
 		if err := g.ledger.ObserveGatewayRequest(obsCtx, state.intent, ordinal, storage.GatewayUsage{InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, MonetaryCostUSD: usage.MonetaryCostUSD, AllowanceUSD: usage.AllowanceUSD, BillingSource: usage.BillingSource}); err != nil {
 			log.Printf("gateway: usage observe failed ordinal=%d: %v", ordinal, err)
@@ -421,6 +482,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		recovery.Transition(ctx, "after.m2.gateway.observe")
+	}
+	if guard != nil {
+		if err := guard.Observe(obsCtx, state.intent, campaignCall, usage); err != nil {
+			log.Printf("gateway: campaign observe failed: %v", err)
+			g.fail(state)
+			return
+		}
+		campaignObserved = true
 	}
 	g.recordUsage(state, usage)
 	if state.limits.RequireIncludedAllowance && g.billingPolicyViolation(state.intent, usage) {

@@ -28,7 +28,7 @@
     "model_ids": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}},
     "started_at": {"type": "string", "format": "date-time"},
     "stopped_at": {"type": "string", "format": "date-time"},
-    "status": {"enum": ["completed", "failed", "aborted", "timed_out", "budget_exhausted", "inconclusive"]},
+    "status": {"enum": ["completed", "failed", "aborted", "timed_out", "budget_exhausted", "campaign_timeout", "inconclusive"]},
     "elapsed_seconds": {"type": "number", "minimum": 0},
     "provider_cost": {"$ref": "#/$defs/cost"},
     "interventions": {"type": "array", "items": {"$ref": "#/$defs/intervention"}},

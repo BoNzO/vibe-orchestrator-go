@@ -67,3 +67,18 @@ func TestGuestLoopUsesConfiguredLimits(t *testing.T) {
 		t.Fatalf("guest limits differ from authorized config: %+v", got)
 	}
 }
+
+func TestCampaignIDValidationAndGuardComposition(t *testing.T) {
+	c, _ := fixture(t)
+	c.CampaignID = "bad id"
+	if err := c.Validate(); err == nil {
+		t.Fatal("invalid campaign id accepted")
+	}
+	c, helper := fixture(t)
+	c.CampaignID = "m5"
+	comp, err := ComposeWithCommand(context.Background(), c, helper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = comp.Close()
+}
