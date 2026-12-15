@@ -43,7 +43,7 @@ Il coordinatore di campagna è condiviso da tutti gli arm:
 - Ferma nuove chiamate quando viene raggiunto il tetto per run, il tetto di campagna o la deadline di campagna.
 - Il timeout di campagna è **un'ora per l'intera campagna**. Alla deadline, il lavoro in corso viene interrotto o fermato per quanto il runtime consente, e ogni slot non ancora completato è registrato con uno stato di timeout esplicito secondo il protocollo. Nessun risultato viene inventato per uno slot non completato.
 - L'ordine fisso in [run-order.csv](../../tests/benchmark/m5/run-order.csv) è immutabile. Gli slot non possono essere riordinati o duplicati; un fallimento, timeout o stop di budget resta nel report e la programmazione continua solo come consentito dal protocollo.
-- A e B usano lo shim di contabilità esterno; C usa il lifecycle Vibe durevole e la contabilità gateway. Tutti e tre scrivono gli stessi campi costo misurato/unknown e sono soggetti allo stesso coordinatore globale.
+- A e B usano lo shim di contabilità esterno; C usa il lifecycle Vibe durevole e la contabilità gateway. Tutti e tre scrivono gli stessi campi costo misurato/unknown e sono soggetti allo stesso coordinatore globale. Nell'arm C, il campo di configurazione Phase B `campaign_id` lega il gateway product al ledger di campagna; un run C M5 è ammesso solo quando la campagna esiste e il run ha uno slot ammesso.
 
 ## Regole esistenti di valutazione e record
 
@@ -72,4 +72,4 @@ Il digest è calcolato su questo documento con la riga del digest stessa omessa.
 - Questo protocollo non dimostra da solo il lifecycle hardened completo, l'accettazione release o sicurezza universale. Il test lifecycle ermetico e i gate live/release restano prerequisiti separati.
 - a9/a10 restano in contenimento; la discovery multi-root non risolve i ref privati estranei nella loro source condivisa.
 
-Digest del protocollo canonico inglese (SHA-256, riga digest omessa): 0093a2d0c88eca846a2e62c00beba01e350f69d758758dfa60f210ebb23ee67a
+Digest del protocollo canonico inglese (SHA-256, riga digest omessa): 1ac8477b66e064e21553909f543b9ab5e5c824bb432f551c0786be7fe5527bf9

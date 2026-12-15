@@ -43,7 +43,7 @@ The campaign coordinator is shared by all arms:
 - It stops new calls when the per-run ceiling, the campaign ceiling, or the campaign deadline is reached.
 - The campaign timeout is **one hour for the entire campaign**. At the deadline, in-flight work is interrupted or stopped as far as the runtime permits, and every not-yet-completed slot is recorded with an explicit timeout status according to the protocol. No result is invented for an uncompleted slot.
 - The fixed order in [run-order.csv](../../tests/benchmark/m5/run-order.csv) is immutable. Slots cannot be reordered or duplicated; a failure, timeout or budget stop remains in the report and the schedule continues only as allowed by the protocol.
-- A and B use the external accounting shim; C uses the durable Vibe lifecycle and gateway accounting. All three write the same measured/unknown cost fields and are subject to the same global coordinator.
+- A and B use the external accounting shim; C uses the durable Vibe lifecycle and gateway accounting. All three write the same measured/unknown cost fields and are subject to the same global coordinator. In arm C, the Phase B configuration field `campaign_id` binds the product gateway to the campaign ledger; an M5 C run is admitted only when the campaign exists and the run has an admitted slot.
 
 ## Existing evaluation and record rules
 
@@ -72,4 +72,4 @@ The digest is computed over this document with the digest line itself omitted. A
 - This protocol does not by itself demonstrate the full hardened lifecycle, release acceptance or universal safety. The hermetic lifecycle test and the live/release gates remain separate prerequisites.
 - a9/a10 remain contained; multi-root discovery does not resolve foreign private refs in their shared source.
 
-Protocol digest (SHA-256, digest line omitted): 0093a2d0c88eca846a2e62c00beba01e350f69d758758dfa60f210ebb23ee67a
+Protocol digest (SHA-256, digest line omitted): 1ac8477b66e064e21553909f543b9ab5e5c824bb432f551c0786be7fe5527bf9
