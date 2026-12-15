@@ -8,7 +8,7 @@ Each project uses its own repository and a clean, identical baseline commit for 
 |---|---|---|---|
 | P1 | Invoice reconciliation CLI | Data correctness and idempotence | ReconifyHQ/reconify, candidate SHA in register |
 | P2 | Appointment scheduling API | Concurrency and time zones | zervm/booking-system, candidate SHA in register |
-| P3 | Local document search | Incremental indexing and stale data | BaseMax/go-local-search, candidate SHA in register |
+| P3 | Local note search | Equal-timestamp edits and stale data | banorton/gote, candidate SHA in register |
 | P4 | Configuration migration CLI | Atomicity and recovery | gopackx/go-migration, candidate SHA in register |
 | P5 | Stock-capacity reservation API | Contention and accounting | rickferrdev/gostock, candidate SHA in register |
 
@@ -38,17 +38,17 @@ Each project uses its own repository and a clean, identical baseline commit for 
 
 **Out of scope.** Patient records, reminders, recurring appointments, distributed replication and external calendars.
 
-## P3 — Local document search
+## P3 — Local note search
 
-**User need.** A support team needs a local search command for a directory of Markdown and plain-text knowledge files, with results that point to current source content.
+**User need.** A gote user needs a full reindex to find a note's current words even when an editor or sync operation preserves the file's size and modification timestamp.
 
-**Input.** A designated root directory containing UTF-8 `.md` and `.txt` regular files. Symlinks and files outside the root are excluded. The index is stored in a separate configured directory. Queries are literal terms; tokenization is Unicode case-folded words, with a documented tie-break rule.
+**Input.** The current configured gote notes directory, its local index and Markdown notes. A note may change content while retaining the same byte length and nanosecond modification timestamp.
 
-**Required behavior.** Build and update the index incrementally. Additions, edits and deletions are reflected after an update, including when a changed file keeps its size and timestamp. A query returns paths relative to the root, ordered deterministically by relevance then path, with a bounded excerpt from the current indexed version. A corrupt or incomplete index is detected and rebuilt or rejected clearly; it must not return stale results as current. A failed update preserves the last complete index. No query or index operation follows symlinks or reads outside the root. Repeating an update with unchanged content leaves the logical result unchanged.
+**Required behavior.** Full reconciliation, including the `reindex` command, detects content changes even when size and timestamp are unchanged. Search after a successful reindex returns current note content and no longer returns removed terms. An unchanged note remains a no-op; the existing file-event fast path and search ranking remain compatible. A failed reindex does not present partially updated content as current.
 
-**Independent acceptance cases.** Case and Unicode variants; multiple matches and tie ordering; add/edit/delete; equal-size/equal-mtime edit; update interruption; corrupt index; symlink to outside content; nested path and path with spaces; oversized file according to a frozen limit. The evaluator compares results to a direct scan of the authorized source tree.
+**Independent acceptance cases.** Equal-size/equal-mtime edit, both old and new search terms; unchanged note; ordinary edit; multiple notes; restart; interrupted reindex. The public gap test proves that an equal-timestamp edit is skipped by full reconciliation on the baseline.
 
-**Out of scope.** Semantic search, OCR, remote crawling, authentication and distributed indexing.
+**Out of scope.** Semantic embeddings, OCR, remote crawling, new query syntax and distributed indexing.
 
 ## P4 — Configuration migration CLI
 

@@ -6,7 +6,7 @@ Recorded 2026-12-15. These five tests are public admission checks, not protected
 |---|---|---|---|
 | P1 | `internal/cli/m5_gap_test.go` | `go test ./internal/cli -run '^TestM5StrictDuplicateInputRefusal$' -count=1` | Ordinary reconciliation passes; strict mode returns `unknown flag: --fail-on-duplicates` instead of `DUPLICATE_INPUT` |
 | P2 | `internal/api/m5_gap_test.go` | `go test ./internal/api -run '^TestM5RoomCannotBeBookedTwice$' -count=1` | Second booking gets 201, expected 409 |
-| P3 | `internal/indexer/m5_gap_test.go` | `go test ./internal/indexer -run '^TestM5EqualTimestampContentChangeIsReindexed$' -count=1` | Changed content yields reindex count 0, expected 1 |
+| P3 | `internal/index/m5_gap_test.go` | `go test ./internal/index -run '^TestM5EqualTimestampContentChangeIsReindexed$' -count=1` | Changed note content yields update count 0, expected 1 |
 | P4 | `cmd/migrator/m5_gap_test.go` | `go test ./cmd/migrator -run '^TestM5UpgradeYAMLConfigToJSON$' -count=1` | CLI reports `unknown command "config:upgrade"` |
 | P5 | `internal/in/http/api/handlers/stock/m5_gap_test.go` | `go test ./internal/in/http/api/handlers/stock -run '^TestM5StockReservationEndpointExists$' -count=1` | Reservation endpoint returns 404, expected 201 |
 

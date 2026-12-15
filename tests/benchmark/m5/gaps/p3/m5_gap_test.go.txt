@@ -1,22 +1,22 @@
-package indexer
+package index
 
 import (
  "os"
  "path/filepath"
  "testing"
-
- "github.com/BaseMax/go-local-search/internal/index"
 )
 
 func TestM5EqualTimestampContentChangeIsReindexed(t *testing.T) {
- root := t.TempDir()
- path := filepath.Join(root, "note.txt")
- if err := os.WriteFile(path, []byte("alpha"), 0600); err != nil { t.Fatal(err) }
- idx := NewIndexer(index.NewInvertedIndex())
- if count, err := idx.IndexDirectory(root); err != nil || count != 1 { t.Fatalf("first index: count=%d err=%v", count, err) }
+ root, st, idx := setup(t)
+ write(t, root, "note.md", "alpha")
+ first := reconcile(t, idx)
+ if first.Added != 1 { t.Fatalf("first index = %+v", first) }
+ path := filepath.Join(root, "note.md")
  before, err := os.Stat(path)
  if err != nil { t.Fatal(err) }
- if err := os.WriteFile(path, []byte("bravo"), 0600); err != nil { t.Fatal(err) }
+ write(t, root, "note.md", "bravo")
  if err := os.Chtimes(path, before.ModTime(), before.ModTime()); err != nil { t.Fatal(err) }
- if count, err := idx.IndexDirectory(root); err != nil || count != 1 { t.Fatalf("changed content with same timestamp: count=%d err=%v, want 1", count, err) }
+ second := reconcile(t, idx)
+ if second.Updated != 1 { t.Fatalf("same timestamp content edit = %+v, want one update", second) }
+ if got := count(t, st, "SELECT count(*) FROM notes_fts WHERE notes_fts MATCH 'bravo'"); got != 1 { t.Fatalf("new content search hits = %d, want 1", got) }
 }
