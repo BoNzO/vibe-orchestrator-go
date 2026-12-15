@@ -6,7 +6,7 @@ test ermetici, docs bilingui (EN/IT).
 
 [English](README.md) · Ultimo aggiornamento: 2026-12-15
 
-Il [corpus candidato M5](docs/en/grill/M5-CORPUS-REGISTER.md) ha cinque test pubblici sui gap delle baseline e un [protocollo owner](docs/en/M5-PROTOCOL.md) ([proposta storica](docs/en/grill/M5-PROTOCOL-PROPOSAL.md)); la valutazione protetta e l'approvazione del proprietario sono ancora da completare.
+Il [corpus candidato M5](docs/en/grill/M5-CORPUS-REGISTER.md) ha cinque test pubblici sui gap delle baseline e un [protocollo owner](docs/en/M5-PROTOCOL.md) ([proposta storica](docs/en/grill/M5-PROTOCOL-PROPOSAL.md)) e il piano di controllo `vibe m5 init|run|report` con report Markdown; la valutazione protetta e l'approvazione del proprietario sono ancora da completare.
 
 Phase B agentica usa il modello planner per X e quello developer per Y, conservando la separazione fra agente reviewer e supervisore (I131).
 

@@ -78,6 +78,8 @@ func runLegacy(args []string, stdout, stderr io.Writer, legacyTest bool) int {
 		return c.cmdOffline(rest)
 	case "lifecycle":
 		return c.cmdLifecycle(rest)
+	case "m5":
+		return c.cmdM5(rest)
 	case "status":
 		return c.cmdStatus(rest)
 	case "tasks":
@@ -165,6 +167,8 @@ Supported hardened entrypoints:
   offline contain --db JOURNAL   ADR 0026 containment of an unresolved journal
     lifecycle --config F --check|--plan|--run
         agentic hardened lifecycle inside vibe: X plan -> owner approval
+    m5 init|run|report
+        M5 campaign ledger: init order, run one admitted slot, Markdown report
   verify ...           trusted verification lifecycle (no live runtime in this build)
   fence ...            read-only authority status and persisted fencing intent
   init, doctor, prd check, status, tasks, logs, failures, report,

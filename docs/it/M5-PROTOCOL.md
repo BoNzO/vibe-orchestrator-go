@@ -19,6 +19,7 @@ Questo è il protocollo canonico del proprietario. La proposta storica resta in 
 | Provider / CLI misurati | OpenCode CLI `1.18.34`; Podman `6.2.0`; host Go `1.27.4` (darwin/arm64). Il catalogo provider è verificato rispetto al catalogo installato il 2026-12-15 per gli ID modello esatti sopra. |
 | Impostazioni modelli | Nessun override non concordato. Valgono i default del provider. Prima della ratifica registrare i valori effettivi di temperature, reasoning effort, context limit, seed (se supportato) e tool permissions; un cambiamento materiale richiede nuova versione del protocollo e nuovi run ID. |
 | Base di prezzo modelli | Claude Haiku 5.5 è tariffato 0,10 USD per 1.000.000 di caratteri input e 0,50 USD per 1.000.000 di caratteri output; gli altri modelli approvati usano la tariffa per token in allowlist. I bound locali worst-case usano i limiti in byte di request e response come limite superiore conservativo sui caratteri. |
+| Cap di sicurezza output | Claude Haiku 5.5 è limitato a 4096 token output dalla policy del profilo reale M5; gli altri modelli approvati mantengono i cap output già in allowlist. |
 | Immagine runtime | Da misurare sull'host della fixture selezionato e da congelare come digest immutabile prima della ratifica. |
 | Immagine valutatore | Da costruire dopo la nomina del valutatore e da congelare come digest immutabile prima della ratifica. |
 | Script arm B | Gli script esatti e il workflow consentito devono essere revisionati e congelati prima della ratifica. |
@@ -45,6 +46,23 @@ Il coordinatore di campagna è condiviso da tutti gli arm:
 - Il timeout di campagna è **un'ora per l'intera campagna**. Alla deadline, il lavoro in corso viene interrotto o fermato per quanto il runtime consente, e ogni slot non ancora completato è registrato con uno stato di timeout esplicito secondo il protocollo. Nessun risultato viene inventato per uno slot non completato.
 - L'ordine fisso in [run-order.csv](../../tests/benchmark/m5/run-order.csv) è immutabile. Gli slot non possono essere riordinati o duplicati; un fallimento, timeout o stop di budget resta nel report e la programmazione continua solo come consentito dal protocollo.
 - A e B usano lo shim di contabilità esterno; C usa il lifecycle Vibe durevole e la contabilità gateway. Tutti e tre scrivono gli stessi campi costo misurato/unknown e sono soggetti allo stesso coordinatore globale. Nell'arm C, il campo di configurazione Phase B `campaign_id` lega il gateway product al ledger di campagna; un run C M5 è ammesso solo quando la campagna esiste e il run ha uno slot ammesso.
+
+## Driver operativo
+
+Il binario product espone il piano di controllo della campagna come `vibe m5`:
+
+- `vibe m5 init --db F --campaign ID --protocol SHA256 --run-order CSV`
+  crea la campagna con i cap owner e la deadline di un'ora.
+- `vibe m5 run --db F --campaign ID --slot N --run-id ID -- <comando arm>`
+  ammette uno slot nell'ordine immutabile, esegue il comando arm con
+  l'ambiente della campagna e registra completamento o fallimento.
+  `--dry-run` esegue il comando senza ammettere né mutare la campagna.
+- `vibe m5 report --db F --campaign ID [--out FILE]` produce il report
+  Markdown con tabelle summary, arm, run e per-call.
+
+L'ambiente del comando include `VIBE_M5_DB`, `VIBE_M5_CAMPAIGN`,
+`VIBE_M5_RUN_ID`, `VIBE_M5_SLOT`, `VIBE_M5_ARM` e, per i dry run,
+`VIBE_M5_DRY_RUN=1`.
 
 ## Regole esistenti di valutazione e record
 
@@ -73,4 +91,4 @@ Il digest è calcolato su questo documento con la riga del digest stessa omessa.
 - Questo protocollo non dimostra da solo il lifecycle hardened completo, l'accettazione release o sicurezza universale. Il test lifecycle ermetico e i gate live/release restano prerequisiti separati.
 - a9/a10 restano in contenimento; la discovery multi-root non risolve i ref privati estranei nella loro source condivisa.
 
-Digest del protocollo canonico inglese (SHA-256, riga digest omessa): 7e48035636d373ec8fca32d00c34efc5e7c06ee0e7786f460408fc4b51784feb
+Digest del protocollo canonico inglese (SHA-256, riga digest omessa): bb616318ceb07d2bca5d5b2e464513c94042699d0e08802ff8b6e5dd4921a1fd

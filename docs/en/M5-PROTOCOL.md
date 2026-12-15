@@ -19,6 +19,7 @@ This is the canonical owner protocol. The historical proposal remains in [M5-PRO
 | Provider / CLI measured | OpenCode CLI `1.18.34`; Podman `6.2.0`; host Go `1.27.4` (darwin/arm64). The provider catalogue is verified against the installed catalogue on 2026-12-15 for the exact model IDs above. |
 | Model settings | No unapproved overrides. Provider defaults apply. Before ratification, record the effective values of temperature, reasoning effort, context limit, seed (if supported) and tool permissions; a material change requires a new protocol version and new run IDs. |
 | Model pricing basis | Claude Haiku 5.5 is priced at 0.10 USD per 1,000,000 input characters and 0.50 USD per 1,000,000 output characters; the other approved models use their allowlisted per-token schedule. Local worst-case bounds use request and response byte ceilings as conservative upper bounds on characters. |
+| Model output safety cap | Claude Haiku 5.5 is capped at 4096 output tokens by the M5 real-profile policy; the other approved models keep their existing allowlisted output caps. |
 | Runtime image | To be measured on the selected fixture host and frozen as an immutable digest before ratification. |
 | Evaluator image | To be built after the evaluator is named and frozen as an immutable digest before ratification. |
 | B-arm scripts | Exact versioned scripts and allowed workflow must be reviewed and frozen before ratification. |
@@ -45,6 +46,23 @@ The campaign coordinator is shared by all arms:
 - The campaign timeout is **one hour for the entire campaign**. At the deadline, in-flight work is interrupted or stopped as far as the runtime permits, and every not-yet-completed slot is recorded with an explicit timeout status according to the protocol. No result is invented for an uncompleted slot.
 - The fixed order in [run-order.csv](../../tests/benchmark/m5/run-order.csv) is immutable. Slots cannot be reordered or duplicated; a failure, timeout or budget stop remains in the report and the schedule continues only as allowed by the protocol.
 - A and B use the external accounting shim; C uses the durable Vibe lifecycle and gateway accounting. All three write the same measured/unknown cost fields and are subject to the same global coordinator. In arm C, the Phase B configuration field `campaign_id` binds the product gateway to the campaign ledger; an M5 C run is admitted only when the campaign exists and the run has an admitted slot.
+
+## Operational driver
+
+The product binary exposes the campaign control plane as `vibe m5`:
+
+- `vibe m5 init --db F --campaign ID --protocol SHA256 --run-order CSV`
+  creates the campaign with the owner caps and the one-hour deadline.
+- `vibe m5 run --db F --campaign ID --slot N --run-id ID -- <arm command>`
+  admits one slot in immutable order, runs the arm command with the campaign
+  environment, and records completion or failure. `--dry-run` executes the
+  command without admitting or mutating the campaign.
+- `vibe m5 report --db F --campaign ID [--out FILE]` renders the Markdown
+  report with summary, arm, run and per-call tables.
+
+The command environment includes `VIBE_M5_DB`, `VIBE_M5_CAMPAIGN`,
+`VIBE_M5_RUN_ID`, `VIBE_M5_SLOT`, `VIBE_M5_ARM` and, for dry runs,
+`VIBE_M5_DRY_RUN=1`.
 
 ## Existing evaluation and record rules
 
@@ -73,4 +91,4 @@ The digest is computed over this document with the digest line itself omitted. A
 - This protocol does not by itself demonstrate the full hardened lifecycle, release acceptance or universal safety. The hermetic lifecycle test and the live/release gates remain separate prerequisites.
 - a9/a10 remain contained; multi-root discovery does not resolve foreign private refs in their shared source.
 
-Protocol digest (SHA-256, digest line omitted): 7e48035636d373ec8fca32d00c34efc5e7c06ee0e7786f460408fc4b51784feb
+Protocol digest (SHA-256, digest line omitted): bb616318ceb07d2bca5d5b2e464513c94042699d0e08802ff8b6e5dd4921a1fd
