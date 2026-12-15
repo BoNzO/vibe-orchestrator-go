@@ -41,10 +41,14 @@ var (
 		// adapters: no local SQLite handle and no provider credential exist in
 		// the VM. The relay path is the /fence artifact and the gateway port is
 		// the host-only loopback listener reached through the pinned relay.
+		mode, requests, cost := podmanruntime.M2ModeMock, 0, 0.0
+		if c.realProvider() {
+			mode, requests, cost = podmanruntime.M2ModeReal, c.providerRequests(), c.providerCost()
+		}
 		return podmanruntime.NewRemoteM2Launcher(real, m2journal, c.Stages, c.DeveloperImage,
 			workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20},
 			m2journal, m2gateway, c.GatewayPort, c.RelayBinary, c.RelayHash,
-			podmanruntime.M2ModeMock, 0, 0)
+			mode, requests, cost)
 	}
 )
 

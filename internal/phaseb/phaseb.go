@@ -109,6 +109,10 @@ type Config struct {
 	WallSemantics        string                `json:"wall_semantics,omitempty"`
 	PromptVariant        string                `json:"prompt_variant,omitempty"`
 	CampaignID           string                `json:"campaign_id,omitempty"`
+	ProviderMode         string                `json:"provider_mode,omitempty"`
+	ProviderKeyFile      string                `json:"provider_key_file,omitempty"`
+	ProviderMaxRequests  int                   `json:"provider_max_requests,omitempty"`
+	ProviderMaxCostUSD   float64               `json:"provider_max_cost_usd,omitempty"`
 	Criteria             verification.Criteria `json:"criteria"`
 	Policy               verification.Policy   `json:"policy"`
 	Agent                string                `json:"agent"`
@@ -121,6 +125,24 @@ func (c Config) architectModel() string {
 		return c.PlannerModel
 	}
 	return c.Model
+}
+
+func (c Config) realProvider() bool {
+	return c.ProviderMode == "real"
+}
+
+func (c Config) providerRequests() int {
+	if c.ProviderMaxRequests == 0 {
+		return podmanruntime.M2RealMaxRequests
+	}
+	return c.ProviderMaxRequests
+}
+
+func (c Config) providerCost() float64 {
+	if c.ProviderMaxCostUSD == 0 {
+		return podmanruntime.M2RealMaxCostUSD
+	}
+	return c.ProviderMaxCostUSD
 }
 
 // Composition is the constructed real runtime. No guest process is started
@@ -168,6 +190,18 @@ var newPlannerRunner = func(c Config, launcher *podmanruntime.OfflineLauncher, d
 	return newIsolatedPlanner(c, launcher, db, runDir)
 }
 var newWorkerLauncher = podmanruntime.NewMockOpenCodeLauncher
+
+var newRealWorkerLauncher = func(rt *podmanruntime.Runtime, journal podmanruntime.EffectLedger, root, image string, limits workspace.BaselineLimits, db *storage.DB, g *gateway.Gateway, port int, relayBinary, relayHash string, maxRequests int, maxCostUSD float64) (*podmanruntime.OfflineLauncher, error) {
+	return podmanruntime.NewRealProviderLauncher(rt, journal, root, image, limits, db, g, port, relayBinary, relayHash, maxRequests, maxCostUSD)
+}
+
+var providerPreflight = func(ctx context.Context, g *gateway.Gateway) error {
+	status, err := g.ProbeUsage(ctx)
+	if err != nil || !status.Ready() {
+		return errors.New("phaseb: provider usage preflight refused the run")
+	}
+	return nil
+}
 
 // newReviewerRunner builds the isolated read-only reviewer (R). It is only used
 // when ReviewerAgent is configured; otherwise the fixture oracle stays.
@@ -282,8 +316,29 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("phaseb: unknown synthetic_variant %q", c.SyntheticVariant)
 	}
-	if !loopback(c.SyntheticUpstream) {
-		return errors.New("phaseb: provider upstream must be loopback synthetic")
+	switch c.ProviderMode {
+	case "", "synthetic":
+		if !loopback(c.SyntheticUpstream) {
+			return errors.New("phaseb: provider upstream must be loopback synthetic")
+		}
+		if c.ProviderKeyFile != "" {
+			return errors.New("phaseb: provider key file requires real provider mode")
+		}
+	case "real":
+		if c.SyntheticUpstream != "" {
+			return errors.New("phaseb: synthetic upstream conflicts with real provider mode")
+		}
+		if c.CampaignID == "" {
+			return errors.New("phaseb: real provider requires campaign_id")
+		}
+		if err := validateProviderKeyPath(c.ProviderKeyFile, c); err != nil {
+			return err
+		}
+		if err := validateProviderLimits(c); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("phaseb: unknown provider_mode %q", c.ProviderMode)
 	}
 	for _, e := range os.Environ() {
 		name, _, _ := strings.Cut(e, "=")
@@ -358,6 +413,18 @@ func (c Config) validateGuest() error {
 	if c.GatewayPort < 1 || c.GatewayPort > 65535 {
 		return errors.New("phaseb guest: gateway port is required")
 	}
+	switch c.ProviderMode {
+	case "", "synthetic":
+	case "real":
+		if c.ProviderKeyFile != "" {
+			return errors.New("phaseb guest: provider key file forbidden")
+		}
+		if err := validateProviderLimits(c); err != nil {
+			return err
+		}
+	default:
+		return errors.New("phaseb guest: invalid provider mode")
+	}
 	if !loopbackGatewayPort(c.GatewayPort) {
 		return errors.New("phaseb guest: gateway must be host loopback")
 	}
@@ -378,6 +445,7 @@ func (c Config) GuestSettings() Config {
 	g.Authority = ""
 	g.Continuity = ""
 	g.StateRoot = ""
+	g.ProviderKeyFile = ""
 	// The guest talks to its own local rootless Podman. A host machine name
 	// would make it try to reach a podman-machine that does not exist there.
 	g.Connection = ""
@@ -443,15 +511,34 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, errors.New("phaseb: relay artifact missing")
 	}
-	var key [32]byte
-	if _, err := rand.Read(key[:]); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	gw, err := gateway.NewDurable(c.SyntheticUpstream, []byte(hex.EncodeToString(key[:])), newSyntheticUpstream(c.SyntheticVariant), db)
-	if err != nil {
-		_ = db.Close()
-		return nil, err
+	var gw *gateway.Gateway
+	if c.realProvider() {
+		key, err := readProviderKeyFile(c.ProviderKeyFile)
+		if err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("phaseb: provider credential: %w", err)
+		}
+		defer func() {
+			for i := range key {
+				key[i] = 0
+			}
+		}()
+		gw, err = gateway.NewDurable("https://opencode.ai/inference/go", key, nil, db)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	} else {
+		var key [32]byte
+		if _, err := rand.Read(key[:]); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		gw, err = gateway.NewDurable(c.SyntheticUpstream, []byte(hex.EncodeToString(key[:])), newSyntheticUpstream(c.SyntheticVariant), db)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
 	}
 	if c.CampaignID != "" {
 		campaignLedger, err := campaign.New(db)
@@ -466,12 +553,24 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		}
 		gw.SetCampaignGuard(guard)
 	}
+	if c.realProvider() {
+		if err := providerPreflight(ctx, gw); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
 	server, port, err := serveGateway(gw, ctx)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	launcher, err := newWorkerLauncher(rt, journal, c.Stages, c.DeveloperImage, workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20}, db, gw, port, c.RelayBinary, c.RelayHash)
+	baselineLimits := workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20}
+	var launcher *podmanruntime.OfflineLauncher
+	if c.realProvider() {
+		launcher, err = newRealWorkerLauncher(rt, journal, c.Stages, c.DeveloperImage, baselineLimits, db, gw, port, c.RelayBinary, c.RelayHash, c.providerRequests(), c.providerCost())
+	} else {
+		launcher, err = newWorkerLauncher(rt, journal, c.Stages, c.DeveloperImage, baselineLimits, db, gw, port, c.RelayBinary, c.RelayHash)
+	}
 	if err != nil {
 		_ = db.Close()
 		return nil, err
