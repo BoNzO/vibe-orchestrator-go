@@ -944,6 +944,7 @@ type usageRecord struct {
 	OpenCode         struct {
 		BillingSource string   `json:"billing_source"`
 		Allowance     *float64 `json:"allowance"`
+		ListCost      *float64 `json:"list_cost"`
 	} `json:"opencode"`
 }
 
@@ -952,7 +953,7 @@ func (u usageRecord) summary() (Usage, error) {
 	if in == nil || out == nil {
 		in, out = u.PromptTokens, u.CompletionTokens
 	}
-	if in == nil || out == nil || *in < 0 || *out < 0 || u.Cost == nil || math.IsNaN(*u.Cost) || math.IsInf(*u.Cost, 0) || *u.Cost < 0 {
+	if in == nil || out == nil || *in < 0 || *out < 0 {
 		return Usage{}, ErrAccountingUnavailable
 	}
 	switch u.OpenCode.BillingSource {
@@ -960,7 +961,17 @@ func (u usageRecord) summary() (Usage, error) {
 	default:
 		return Usage{}, ErrAccountingUnavailable
 	}
-	usage := Usage{InputTokens: *in, OutputTokens: *out, MonetaryCostUSD: *u.Cost, BillingSource: u.OpenCode.BillingSource}
+	listCost := u.OpenCode.ListCost
+	if listCost == nil {
+		if u.OpenCode.BillingSource == "go" || u.OpenCode.BillingSource == "go-plus" {
+			return Usage{}, ErrAccountingUnavailable
+		}
+		listCost = u.Cost
+	}
+	if listCost == nil || math.IsNaN(*listCost) || math.IsInf(*listCost, 0) || *listCost < 0 {
+		return Usage{}, ErrAccountingUnavailable
+	}
+	usage := Usage{InputTokens: *in, OutputTokens: *out, MonetaryCostUSD: *listCost, BillingSource: u.OpenCode.BillingSource}
 	if u.OpenCode.BillingSource == "go" || u.OpenCode.BillingSource == "go-plus" {
 		if u.OpenCode.Allowance == nil || *u.OpenCode.Allowance < 0 || math.IsNaN(*u.OpenCode.Allowance) || math.IsInf(*u.OpenCode.Allowance, 0) {
 			return Usage{}, ErrAccountingUnavailable

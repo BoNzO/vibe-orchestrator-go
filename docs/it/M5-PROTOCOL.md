@@ -28,12 +28,12 @@ Questo è il protocollo canonico del proprietario. La proposta storica resta in 
 ## Contabilità dei costi in USD
 
 1. Ogni chiamata al modello, inclusi planner X, developer Y e reviewer R, registra un costo USD per chiamata insieme a modello, arm, run e call ID.
-2. Il campo provider `usage.cost` è la fonte USD misurata. `usage.opencode.allowance` e `billing_source` sono registrati separatamente e non sostituiscono mai `cost`.
+2. Il campo provider `usage.opencode.list_cost` è la fonte USD misurata del consumo modello. `usage.cost` è l'importo addebitato al saldo ed è zero con l'allowance Go; `usage.opencode.allowance`, `usage.cost` e `billing_source` sono registrati separatamente e non sostituiscono mai `list_cost`.
 3. L'importo include retry e run falliti o interrotti. Un run fallito non cancella il costo osservato.
 4. Un costo mancante, malformato o non verificabile è registrato come `unknown`, mai come zero. Un costo unknown resta visibile nei totali per run e campagna e ferma in modo fail-closed l'ammissione di nuovo budget.
 5. I costi si aggregano a livello chiamata, run, arm e campagna. Il totale di campagna è la somma su A, B e C e su tutti i 45 slot.
-6. Prima di ogni run misurato, una chiamata di prova non conteggiata deve dimostrare che il campo `cost` registrato riflette il consumo USD del modello anche quando l'account usa allowance OpenCode. Se il provider non espone un valore USD per chiamata affidabile, la campagna è bloccata.
-7. Un addebito monetario zero è registrato come zero solo quando il provider riporta esplicitamente un costo zero verificato; altrimenti il valore è unknown.
+6. Prima di ogni run misurato, una chiamata di prova non conteggiata per ciascun modello deve dimostrare che `usage.opencode.list_cost` è presente e positivo quando l'account usa l'allowance OpenCode. Un `list_cost` mancante con `go` o `go-plus` fallisce chiuso, mai zero. Se il provider non espone un valore USD per chiamata affidabile, la campagna è bloccata.
+7. Un consumo monetario zero è registrato come zero solo quando il provider riporta esplicitamente `list_cost` zero; altrimenti il valore è unknown. L'evidenza della probe live del 2026-12-15 è in `docs/en/evidence/M5-USD-PROBE-L.yaml` con risposte grezze sanificate e hash.
 
 ## Controlli condivisi di campagna
 
@@ -91,4 +91,4 @@ Il digest è calcolato su questo documento con la riga del digest stessa omessa.
 - Questo protocollo non dimostra da solo il lifecycle hardened completo, l'accettazione release o sicurezza universale. Il test lifecycle ermetico e i gate live/release restano prerequisiti separati.
 - a9/a10 restano in contenimento; la discovery multi-root non risolve i ref privati estranei nella loro source condivisa.
 
-Digest del protocollo canonico inglese (SHA-256, riga digest omessa): bb616318ceb07d2bca5d5b2e464513c94042699d0e08802ff8b6e5dd4921a1fd
+Digest del protocollo canonico inglese (SHA-256, riga digest omessa): 0e74cb112863988f2d02526dce775045f86fa074bc7077dd2ed70213e88518a7

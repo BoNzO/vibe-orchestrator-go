@@ -1,0 +1,35 @@
+{
+  "endpoint": "https://opencode.ai/inference/go/openai/v1/chat/completions",
+  "opencode_version": "1.18.34",
+  "provider": "opencode-go",
+  "requested_at_utc": "2026-12-15T15:37:56.489579+00:00",
+  "requested_model": "opencode-go/deepseek-v4.1-flash",
+  "response_created_utc": "2026-12-15T15:37:57+00:00",
+  "response_id": "gw-28ad77a97edc-46af05",
+  "response_model": "deepseek-v4.1-flash",
+  "usage": {
+    "completion_tokens": 8,
+    "completion_tokens_details": {
+      "reasoning_tokens": 6
+    },
+    "cost": 0,
+    "opencode": {
+      "allowance": 6.03e-06,
+      "billing_source": "go",
+      "list_cost": 1.005e-05,
+      "tokens": {
+        "cache_read": 0,
+        "cache_write_1h": 0,
+        "cache_write_5m": 0,
+        "input": 35,
+        "output": 8,
+        "reasoning": 6
+      }
+    },
+    "prompt_tokens": 35,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "total_tokens": 43
+  }
+}

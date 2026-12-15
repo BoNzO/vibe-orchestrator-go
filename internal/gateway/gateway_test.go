@@ -114,7 +114,7 @@ func TestGatewayStreamsGoUsageWithoutLeakingProviderKey(t *testing.T) {
 		w.Header().Set("X-Provider-Secret", "trusted-provider-key")
 		_, _ = io.WriteString(w, "event: response.output_text.delta\ndata: {\"delta\":\"hello\"}\n\n")
 		w.(http.Flusher).Flush()
-		_, _ = io.WriteString(w, "event: response.completed\ndata: {\"response\":{\"usage\":{\"input_tokens\":4,\"output_tokens\":2,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"allowance\":0.002}}}}\n\n")
+		_, _ = io.WriteString(w, "event: response.completed\ndata: {\"response\":{\"usage\":{\"input_tokens\":4,\"output_tokens\":2,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0,\"allowance\":0.002}}}}\n\n")
 	})
 	token := testGrant(t, g, "intent-a", time.Now().Add(time.Minute))
 	w := request(t, g, token, "intent-a", "/openai/v1/responses", "coder")
@@ -136,7 +136,7 @@ func TestGatewayChatCompletionJSONAccountsAuxiliaryRequest(t *testing.T) {
 			t.Errorf("non-streaming request advertised %q", r.Header.Get("Accept"))
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"id":"fixture","object":"chat.completion","choices":[{"message":{"role":"assistant","content":"title"}}],"usage":{"prompt_tokens":5,"completion_tokens":2,"cost":0,"opencode":{"billing_source":"go","allowance":0.001}}}`)
+		_, _ = io.WriteString(w, `{"id":"fixture","object":"chat.completion","choices":[{"message":{"role":"assistant","content":"title"}}],"usage":{"prompt_tokens":5,"completion_tokens":2,"cost":0,"opencode":{"billing_source":"go","list_cost":0,"allowance":0.001}}}`)
 	})
 	token, err := g.Authorize("intent-title", gateway.Route{Provider: "opencode-go", Model: "coder", Path: "/v1/chat/completions"}, gateway.Limits{MaxRequests: 1, MaxRequestBytes: 4096, MaxResponseBytes: 4096, MaxOutputTokens: 1024, Timeout: time.Second}, time.Now().Add(time.Minute))
 	if err != nil {
@@ -236,7 +236,7 @@ func TestGatewayRejectsRedirectOversizeAndRequestCap(t *testing.T) {
 	good, _ := testGateway(t, func(w http.ResponseWriter, _ *http.Request) {
 		sent.Add(1)
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "event: response.completed\ndata: {\"response\":{\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"allowance\":0.001}}}}\n\n")
+		_, _ = io.WriteString(w, "event: response.completed\ndata: {\"response\":{\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0,\"allowance\":0.001}}}}\n\n")
 	})
 	limited, err := good.Authorize("intent-limit", gateway.Route{Provider: "opencode-go", Model: "coder", Path: "/openai/v1/responses"}, gateway.Limits{MaxRequests: 1, MaxRequestBytes: 80, MaxResponseBytes: 4096, Timeout: time.Second}, time.Now().Add(time.Minute))
 	if err != nil {
@@ -294,7 +294,7 @@ func TestGatewayEnforcesResponseAndRequestCountLimits(t *testing.T) {
 	g, _ := testGateway(t, func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "event: response.completed\ndata: {\"response\":{\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"allowance\":0.001}}}}\n\n")
+		_, _ = io.WriteString(w, "event: response.completed\ndata: {\"response\":{\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0,\"allowance\":0.001}}}}\n\n")
 	})
 	token, err := g.Authorize("intent-once", gateway.Route{Provider: "opencode-go", Model: "coder", Path: "/openai/v1/responses"}, gateway.Limits{MaxRequests: 1, MaxRequestBytes: 4096, MaxResponseBytes: 4096, Timeout: time.Second}, time.Now().Add(time.Minute))
 	if err != nil {
@@ -327,7 +327,7 @@ func TestGatewayRejectsAmbiguousModelAndIncompleteFinalAccounting(t *testing.T) 
 	g, _ := testGateway(t, func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "event: response.output_text.delta\ndata: {\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"allowance\":0.001}}\n\nevent: response.completed\ndata: {\"response\":{}}\n\n")
+		_, _ = io.WriteString(w, "event: response.output_text.delta\ndata: {\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0,\"allowance\":0.001}}\n\nevent: response.completed\ndata: {\"response\":{}}\n\n")
 	})
 	token := testGrant(t, g, "intent-ambiguous", time.Now().Add(time.Minute))
 	req := httptest.NewRequest(http.MethodPost, "/openai/v1/responses", strings.NewReader(`{"model":"other","model":"coder","stream":true}`))
@@ -376,7 +376,7 @@ func TestGatewayUsesM0ChatCompletionEndpoint(t *testing.T) {
 			t.Errorf("M0 protocol mismatch: path=%q session=%q agent=%q", r.URL.Path, r.Header.Get("X-Opencode-Session"), r.Header.Get("User-Agent"))
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"allowance\":0.001}}}\n\ndata: [DONE]\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0,\"allowance\":0.001}}}\n\ndata: [DONE]\n\n")
 	})
 	token, err := g.Authorize("intent-m0", gateway.Route{Provider: "opencode-go", Model: "coder", Path: "/v1/chat/completions"}, gateway.Limits{MaxRequests: 1, MaxRequestBytes: 4096, MaxResponseBytes: 4096, Timeout: time.Second}, time.Now().Add(time.Minute))
 	if err != nil {
@@ -409,7 +409,7 @@ func TestDurableGatewayBindsAuthorizedIntentAndUsage(t *testing.T) {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"allowance\":0.002}}}\n\ndata: [DONE]\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0,\"allowance\":0.002}}}\n\ndata: [DONE]\n\n")
 	}))
 	t.Cleanup(server.Close)
 	g, err := gateway.NewDurable(server.URL, []byte("fixture-key"), server.Client().Transport, db)

@@ -120,7 +120,7 @@ func streamResponse(req *http.Request, payload []byte) *http.Response {
 	}
 }
 
-const syntheticUsage = `"usage":{"prompt_tokens":8,"completion_tokens":2,"cost":0.0,"opencode":{"billing_source":"go","allowance":1.0}}`
+const syntheticUsage = `"usage":{"prompt_tokens":8,"completion_tokens":2,"cost":0.0,"opencode":{"billing_source":"go","list_cost":0,"allowance":1.0}}`
 
 func titleBody() []byte {
 	return []byte(`{"id":"chatcmpl-vibe-title","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"fixture turn"},"finish_reason":"stop"}],` + syntheticUsage + `}`)

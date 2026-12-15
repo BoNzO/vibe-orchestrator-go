@@ -183,7 +183,7 @@ func gatewayBillingFixture(t *testing.T, run, intent, source string) (*Gateway, 
 	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"object":"chat.completion","usage":{"prompt_tokens":4,"completion_tokens":2,"cost":0.0001,"opencode":{"billing_source":%q,"allowance":0.001}}}`, source)
+		_, _ = fmt.Fprintf(w, `{"object":"chat.completion","usage":{"prompt_tokens":4,"completion_tokens":2,"cost":0.0001,"opencode":{"billing_source":%q,"list_cost":0.0001,"allowance":0.001}}}`, source)
 	}))
 	t.Cleanup(upstream.Close)
 	g, err := NewDurable(upstream.URL, []byte("provider-key"), upstream.Client().Transport, db)
@@ -266,7 +266,7 @@ func TestGatewaySessionAuthority(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			got = r.Header.Get("X-Opencode-Session")
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"object":"chat.completion","usage":{"prompt_tokens":1,"completion_tokens":1,"cost":0,"opencode":{"billing_source":"go","allowance":0.001}}}`))
+			_, _ = w.Write([]byte(`{"object":"chat.completion","usage":{"prompt_tokens":1,"completion_tokens":1,"cost":0,"opencode":{"billing_source":"go","list_cost":0,"allowance":0.001}}}`))
 		}))
 		defer srv.Close()
 		g, err := New(srv.URL, []byte("provider-key"), srv.Client().Transport)
@@ -342,7 +342,7 @@ func TestRequestStructureNeverIncludesContent(t *testing.T) {
 
 func TestParseChatUsageAcceptsFinishReasonChunk(t *testing.T) {
 	stream := []byte("data: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"finish_reason\":null,\"delta\":{\"role\":\"assistant\",\"content\":\"hi\"}}]}\n\n" +
-		"data: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{}}],\"usage\":{\"prompt_tokens\":37,\"completion_tokens\":2,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"allowance\":0.0000081}}}\n\n" +
+		"data: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{}}],\"usage\":{\"prompt_tokens\":37,\"completion_tokens\":2,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0,\"allowance\":0.0000081}}}\n\n" +
 		"data: [DONE]\n\n")
 	usage, err := parseUsage(stream, "/openai/v1/chat/completions")
 	if err != nil || usage.BillingSource != "go" || usage.InputTokens != 37 || usage.OutputTokens != 2 {
@@ -472,5 +472,33 @@ func TestCopyBoundedClassifiesClientClose(t *testing.T) {
 	}
 	if shouldFailStream(err, stream) {
 		t.Fatal("completed call failed on client close")
+	}
+}
+
+func TestUsageListCostIsModelConsumptionUnderGoAllowance(t *testing.T) {
+	raw := []byte(`{"id":"probe","object":"chat.completion","choices":[{"index":0,"finish_reason":"length","message":{"role":"assistant","content":"OK"}}],"usage":{"prompt_tokens":35,"completion_tokens":8,"total_tokens":43,"cost":0,"opencode":{"billing_source":"go","list_cost":0.00001005,"allowance":0.00000603,"tokens":{"input":35,"output":8,"reasoning":7,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0}}}}`)
+	usage, err := parseJSONUsage(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage.MonetaryCostUSD != 0.00001005 || usage.AllowanceUSD != 0.00000603 || usage.BillingSource != "go" {
+		t.Fatalf("list cost not separated from allowance: %+v", usage)
+	}
+	if usage.InputTokens != 35 || usage.OutputTokens != 8 {
+		t.Fatalf("tokens: %+v", usage)
+	}
+}
+
+func TestUsageMissingListCostUnderGoFailsClosed(t *testing.T) {
+	in, out, cost, allowance := int64(10), int64(2), 0.0, 0.0001
+	usage := usageRecord{InputTokens: &in, OutputTokens: &out, Cost: &cost}
+	usage.OpenCode.BillingSource = "go"
+	usage.OpenCode.Allowance = &allowance
+	if _, err := usage.summary(); !errors.Is(err, ErrAccountingUnavailable) {
+		t.Fatalf("missing list_cost accepted: %v", err)
+	}
+	usage.OpenCode.BillingSource = "balance"
+	if got, err := usage.summary(); err != nil || got.MonetaryCostUSD != 0 {
+		t.Fatalf("explicit balance cost not used as fallback: %+v %v", got, err)
 	}
 }

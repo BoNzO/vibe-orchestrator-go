@@ -1190,7 +1190,7 @@ func newM2SyntheticProviderWithKey(t *testing.T, providerKey string) *m2Syntheti
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"id": "chatcmpl-title", "object": "chat.completion", "model": "fixture-coder",
 				"choices": []any{map[string]any{"index": 0, "message": map[string]any{"role": "assistant", "content": "fixture title"}, "finish_reason": "stop"}},
-				"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "cost": 0, "opencode": map[string]any{"billing_source": "go", "allowance": 0.001}},
+				"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "cost": 0, "opencode": map[string]any{"billing_source": "go", "list_cost": 0, "allowance": 0.001}},
 			})
 			return
 		}
@@ -1246,7 +1246,7 @@ func newM2SyntheticProviderWithKey(t *testing.T, providerKey string) *m2Syntheti
 		}
 		// Mirror the real Go stream: usage arrives on a final chunk that still
 		// carries finish_reason in a non-empty choices array.
-		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"allowance\":0.001}}}\n\ndata: [DONE]\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0,\"allowance\":0.001}}}\n\ndata: [DONE]\n\n")
 		w.(http.Flusher).Flush()
 	}))
 	t.Cleanup(p.Close)

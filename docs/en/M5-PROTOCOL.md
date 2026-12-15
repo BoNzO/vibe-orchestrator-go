@@ -28,12 +28,12 @@ This is the canonical owner protocol. The historical proposal remains in [M5-PRO
 ## Cost accounting in USD
 
 1. Every model call, including planner X, developer Y and reviewer R, records a per-call USD cost together with the model, arm, run and call ID.
-2. The provider response field `usage.cost` is the measured USD source. `usage.opencode.allowance` and `billing_source` are recorded separately and never replace `cost`.
+2. The provider response field `usage.opencode.list_cost` is the measured model-consumption USD source. `usage.cost` is the amount charged to balance and is zero under the Go allowance; `usage.opencode.allowance`, `usage.cost` and `billing_source` are recorded separately and never replace `list_cost`.
 3. The amount includes retries and failed or aborted runs. A failed run does not erase its observed cost.
 4. A missing, malformed or unverifiable cost is recorded as `unknown`, never as zero. An unknown cost remains observable in per-run and campaign totals and fails closed for further budget admission.
 5. Costs aggregate at call, run, arm and campaign levels. The campaign total is the sum across A, B and C and across all 45 slots.
-6. Before any measured run, one non-counted probe call must demonstrate that the recorded `cost` field reflects the model's USD consumption even when the account uses OpenCode allowance. If the provider does not expose a reliable per-call USD value, the campaign is blocked.
-7. A zero monetary charge is recorded as zero only when the provider explicitly reports a verified zero cost; otherwise the value is unknown.
+6. Before any measured run, one non-counted probe call for each model must demonstrate that `usage.opencode.list_cost` is present and positive when the account uses OpenCode allowance. A missing `list_cost` under `go` or `go-plus` is fail-closed, never zero. If the provider does not expose a reliable per-call USD value, the campaign is blocked.
+7. A zero monetary consumption is recorded as zero only when the provider explicitly reports `list_cost` zero; otherwise the value is unknown. The 2026-12-15 live probe evidence is recorded in `docs/en/evidence/M5-USD-PROBE-L.yaml` with sanitized raw responses and hashes.
 
 ## Shared campaign controls
 
@@ -91,4 +91,4 @@ The digest is computed over this document with the digest line itself omitted. A
 - This protocol does not by itself demonstrate the full hardened lifecycle, release acceptance or universal safety. The hermetic lifecycle test and the live/release gates remain separate prerequisites.
 - a9/a10 remain contained; multi-root discovery does not resolve foreign private refs in their shared source.
 
-Protocol digest (SHA-256, digest line omitted): bb616318ceb07d2bca5d5b2e464513c94042699d0e08802ff8b6e5dd4921a1fd
+Protocol digest (SHA-256, digest line omitted): 0e74cb112863988f2d02526dce775045f86fa074bc7077dd2ed70213e88518a7
