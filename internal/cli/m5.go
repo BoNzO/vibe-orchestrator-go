@@ -105,6 +105,7 @@ func (c *command) cmdM5Init(args []string) int {
 
 func (c *command) cmdM5Run(args []string) int {
 	var dbPath, campaignID, runID string
+	var arm, providerKeyFile, model, workspace, phasebConfig string
 	var slot int
 	var dryRun bool
 	fs, ok := c.parseFlags("m5 run", "", args, func(fs *flag.FlagSet) {
@@ -113,6 +114,11 @@ func (c *command) cmdM5Run(args []string) int {
 		fs.IntVar(&slot, "slot", 0, "run-order slot (required)")
 		fs.StringVar(&runID, "run-id", "", "durable run id (required)")
 		fs.BoolVar(&dryRun, "dry-run", false, "run the command without admitting or mutating the campaign")
+		fs.StringVar(&arm, "arm", "", "run arm A, B or C")
+		fs.StringVar(&providerKeyFile, "provider-key-file", "", "private owner-only provider key file for A/B")
+		fs.StringVar(&model, "model", "deepseek-v4.1-flash", "developer model for A/B")
+		fs.StringVar(&workspace, "workspace", "", "workspace directory for A/B")
+		fs.StringVar(&phasebConfig, "phaseb-config", "", "Phase B config for arm C")
 	})
 	if !ok {
 		return ExitError
@@ -120,8 +126,25 @@ func (c *command) cmdM5Run(args []string) int {
 	if dbPath == "" || campaignID == "" || runID == "" || slot < 1 {
 		return c.fail("m5 run requires --db, --campaign, --slot and --run-id")
 	}
-	if fs.NArg() == 0 {
-		return c.fail("m5 run requires a command after --")
+	if arm != "" && arm != "A" && arm != "B" && arm != "C" {
+		return c.fail("m5 run --arm must be A, B or C")
+	}
+	if dryRun && arm != "" {
+		return c.fail("m5 run --dry-run cannot be combined with --arm; use a separate campaign database")
+	}
+	if arm == "C" {
+		if phasebConfig == "" || fs.NArg() != 0 {
+			return c.fail("m5 run --arm C requires --phaseb-config and no command after --")
+		}
+	} else {
+		if fs.NArg() == 0 {
+			return c.fail("m5 run requires a command after --")
+		}
+		if arm == "A" || arm == "B" {
+			if providerKeyFile == "" {
+				return c.fail("m5 run --arm %s requires --provider-key-file", arm)
+			}
+		}
 	}
 	ledger, db, err := openM5Ledger(dbPath)
 	if err != nil {
@@ -142,6 +165,9 @@ func (c *command) cmdM5Run(args []string) int {
 	}
 	if target == nil {
 		return c.fail("slot %d not found in campaign %s", slot, campaignID)
+	}
+	if arm != "" && target.Arm != arm {
+		return c.fail("slot %d belongs to arm %s, not %s", slot, target.Arm, arm)
 	}
 	if !dryRun {
 		if err := ledger.AdmitRun(ctx, campaignID, slot, runID); err != nil {
@@ -168,12 +194,20 @@ func (c *command) cmdM5Run(args []string) int {
 		runCtx, cancel = context.WithDeadline(ctx, snap.Deadline)
 		defer cancel()
 	}
-	cmd := exec.CommandContext(runCtx, fs.Args()[0], fs.Args()[1:]...)
-	cmd.Env = env
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = c.out
-	cmd.Stderr = c.err
-	runErr := cmd.Run()
+	var runErr error
+	switch arm {
+	case "A", "B":
+		runErr = runM5ArmAB(runCtx, ledger, campaignID, runID, arm, model, providerKeyFile, workspace, fs.Args(), env, c.out, c.err)
+	case "C":
+		runErr = runM5ArmC(runCtx, db, absDB, campaignID, runID, phasebConfig, c.out, c.err)
+	default:
+		cmd := exec.CommandContext(runCtx, fs.Args()[0], fs.Args()[1:]...)
+		cmd.Env = env
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = c.out
+		cmd.Stderr = c.err
+		runErr = cmd.Run()
+	}
 	if dryRun {
 		status := "dry_run_ok"
 		if runErr != nil {
@@ -205,6 +239,9 @@ func (c *command) cmdM5Run(args []string) int {
 	c.emitJSON(map[string]any{
 		"campaign_id": campaignID, "slot": slot, "run_id": runID, "arm": target.Arm, "status": status,
 	})
+	if runErr != nil {
+		fmt.Fprintf(c.err, "vibe: m5 run failed: %v\n", runErr)
+	}
 	if expired || runErr != nil {
 		return ExitError
 	}

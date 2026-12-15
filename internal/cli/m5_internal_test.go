@@ -3,12 +3,16 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/campaign"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/gateway"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
@@ -20,6 +24,9 @@ func TestM5CommandHelperProcess(t *testing.T) {
 		if os.Getenv(key) == "" {
 			os.Exit(2)
 		}
+	}
+	if os.Getenv("M5_REQUIRE_OPENCODE_CONFIG") == "1" && os.Getenv("OPENCODE_CONFIG_CONTENT") == "" {
+		os.Exit(6)
 	}
 	if os.Getenv("VIBE_M5_FAIL") == "1" {
 		os.Exit(7)
@@ -160,5 +167,122 @@ func TestM5CLIRefusals(t *testing.T) {
 	}
 	if code, _, _ := runM5CLI("init", "--db", filepath.Join(blocker, "state.db"), "--campaign", "m5", "--protocol", protocol, "--run-order", order); code == ExitOK {
 		t.Fatal("unwritable database accepted")
+	}
+}
+
+func TestM5HelpersAndArmConfig(t *testing.T) {
+	if normalizeM5Model("opencode-go/deepseek-v4.1-flash") != "deepseek-v4.1-flash" || normalizeM5Model("vibe-gateway/claude-haiku-5-5") != "claude-haiku-5-5" || normalizeM5Model("x") != "x" {
+		t.Fatal("model normalization mismatch")
+	}
+	raw, err := m5OpenCodeConfig("http://127.0.0.1:1234/openai/v1", "tok", "intent", "deepseek-v4.1-flash", "DeepSeek", 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg["model"] != "vibe-gateway/deepseek-v4.1-flash" {
+		t.Fatalf("opencode config model: %v", cfg["model"])
+	}
+	if _, err := m5NewProviderGateway([]byte("provider-key"), &fakeGuard{}); err != nil {
+		t.Fatalf("default provider gateway constructor: %v", err)
+	}
+}
+
+type fakeGuard struct{}
+
+func (f *fakeGuard) Reserve(context.Context, string, string, float64) (string, error) {
+	return "call", nil
+}
+func (f *fakeGuard) Release(context.Context, string, string) error                { return nil }
+func (f *fakeGuard) Observe(context.Context, string, string, gateway.Usage) error { return nil }
+func (f *fakeGuard) ObserveUnknown(context.Context, string, string) error         { return nil }
+
+func TestM5CLIArmABExecutionAndRefusals(t *testing.T) {
+	t.Setenv("GO_WANT_M5_HELPER", "1")
+	t.Setenv("M5_REQUIRE_OPENCODE_CONFIG", "1")
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "state.db")
+	order := filepath.Join(dir, "order.csv")
+	csv := "slot,block,project,repetition,position,arm,block_order\n1,P1-R1,P1,1,1,A,ABC\n2,P1-R1,P1,1,2,B,ABC\n3,P1-R1,P1,1,3,C,ABC\n"
+	if err := os.WriteFile(order, []byte(csv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, _ := runM5CLI("init", "--db", dbPath, "--campaign", "m5", "--protocol", strings.Repeat("a", 64), "--run-order", order)
+	if code != ExitOK {
+		t.Fatal("init failed")
+	}
+	keyDir, err := os.MkdirTemp("", "m5-cli-key-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(keyDir) })
+	keyDir, err = filepath.EvalSymlinks(keyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(keyDir, "provider.key")
+	if err := os.WriteFile(keyPath, []byte("provider-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(dir, "workspace")
+	if err := os.MkdirAll(filepath.Join(workspace, "scripts", "m5"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "scripts", "m5", "arm-b-visible-check.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldGateway := m5NewProviderGateway
+	defer func() { m5NewProviderGateway = oldGateway }()
+	m5NewProviderGateway = func(providerKey []byte, guard gateway.CampaignGuard) (*gateway.Gateway, error) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[]}`))
+		}))
+		t.Cleanup(server.Close)
+		g, err := gateway.New(server.URL, providerKey, server.Client().Transport)
+		if err != nil {
+			return nil, err
+		}
+		g.SetCampaignGuard(guard)
+		return g, nil
+	}
+	if code, out, errOut := runM5CLI("run", "--db", dbPath, "--campaign", "m5", "--slot", "1", "--run-id", "run-a", "--arm", "A", "--provider-key-file", keyPath, "--workspace", workspace, "--", os.Args[0], "-test.run=^TestM5CommandHelperProcess$"); code != ExitOK || !strings.Contains(out, `"status": "completed"`) {
+		t.Fatalf("arm A run: code=%d out=%q err=%q", code, out, errOut)
+	}
+	if code, out, errOut := runM5CLI("run", "--db", dbPath, "--campaign", "m5", "--slot", "2", "--run-id", "run-b", "--arm", "B", "--provider-key-file", keyPath, "--workspace", workspace, "--", os.Args[0], "-test.run=^TestM5CommandHelperProcess$"); code != ExitOK || !strings.Contains(out, `"status": "completed"`) {
+		t.Fatalf("arm B run: code=%d out=%q err=%q", code, out, errOut)
+	}
+	if code, out, _ := runM5CLI("run", "--db", dbPath, "--campaign", "m5", "--slot", "3", "--run-id", "run-c", "--arm", "C", "--phaseb-config", filepath.Join(dir, "missing.json")); code == ExitOK || !strings.Contains(out, `"status": "failed"`) {
+		t.Fatalf("arm C missing config: code=%d out=%q", code, out)
+	}
+	baseEnv := []string{"VIBE_M5_DB=" + dbPath, "VIBE_M5_CAMPAIGN=m5", "VIBE_M5_RUN_ID=run-x", "VIBE_M5_SLOT=1", "VIBE_M5_ARM=A"}
+	if err := runM5ArmAB(context.Background(), nil, "m5", "run-x", "A", "missing-model", keyPath, workspace, []string{os.Args[0]}, baseEnv, &bytes.Buffer{}, &bytes.Buffer{}); err == nil {
+		t.Fatal("unknown model accepted")
+	}
+	ledger, storageDB, err := openM5Ledger(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = storageDB.Close() }()
+	if err := runM5ArmAB(context.Background(), ledger, "m5", "missing-run", "A", "deepseek-v4.1-flash", keyPath, workspace, []string{os.Args[0], "-test.run=^TestM5CommandHelperProcess$"}, baseEnv, &bytes.Buffer{}, &bytes.Buffer{}); err == nil {
+		t.Fatal("unknown run accepted")
+	}
+	if err := runM5ArmAB(context.Background(), ledger, "m5", "run-a", "B", "deepseek-v4.1-flash", keyPath, filepath.Join(dir, "missing"), []string{os.Args[0]}, baseEnv, &bytes.Buffer{}, &bytes.Buffer{}); err == nil {
+		t.Fatal("missing workspace accepted")
+	}
+	if err := runM5ArmAB(context.Background(), ledger, "m5", "run-a", "A", "deepseek-v4.1-flash", filepath.Join(dir, "missing.key"), workspace, []string{os.Args[0]}, baseEnv, &bytes.Buffer{}, &bytes.Buffer{}); err == nil {
+		t.Fatal("missing provider key accepted")
+	}
+	for _, args := range [][]string{
+		{"run", "--db", dbPath, "--campaign", "m5", "--slot", "1", "--run-id", "x", "--arm", "D", "--", "x"},
+		{"run", "--db", dbPath, "--campaign", "m5", "--slot", "1", "--run-id", "x", "--arm", "A", "--dry-run", "--provider-key-file", keyPath, "--", "x"},
+		{"run", "--db", dbPath, "--campaign", "m5", "--slot", "1", "--run-id", "x", "--arm", "C"},
+		{"run", "--db", dbPath, "--campaign", "m5", "--slot", "1", "--run-id", "x", "--arm", "C", "--phaseb-config", filepath.Join(dir, "missing.json")},
+	} {
+		if res, _, _ := runM5CLI(args...); res == ExitOK {
+			t.Fatalf("invalid arm args accepted: %v", args)
+		}
 	}
 }

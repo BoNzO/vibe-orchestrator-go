@@ -19,6 +19,13 @@ func (l *Ledger) RunGuard(campaignID, runID, arm string) (*RunGuard, error) {
 	if l == nil || l.db == nil || !validID(campaignID) || !validID(runID) || !validArm(arm) {
 		return nil, ErrInvalid
 	}
+	var count int
+	if err := l.db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM campaign_runs WHERE campaign_id=? AND run_id=? AND arm=?`, campaignID, runID, arm).Scan(&count); err != nil {
+		return nil, err
+	}
+	if count != 1 {
+		return nil, ErrRunNotFound
+	}
 	return &RunGuard{ledger: l, campaignID: campaignID, runID: runID, arm: arm}, nil
 }
 
