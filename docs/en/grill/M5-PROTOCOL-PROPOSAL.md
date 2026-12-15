@@ -18,16 +18,18 @@ Equivalent budget ceilings are imposed externally on A and B and through durable
 
 | Field | Required recorded value | Current state |
 |---|---|---|
-| Provider and exact model IDs for implementation, planning and optional review | IDs and versions available to all arms | Awaiting owner |
-| Model settings | Temperature, reasoning effort, context limit, seed if supported, tool permissions | Awaiting owner |
-| Per-run ceiling and whole-campaign ceiling | Currency, provider spend, tokens/requests, active wall time, elapsed timeout and recovery reserve | Awaiting owner |
-| Evaluator | Person/team separate from the workers, access owner for protected tests | Awaiting owner |
+| Provider and exact model IDs for implementation, planning and review | OpenCode Go: `opencode-go/deepseek-v4.1-flash` for developer Y in all arms; `opencode-go/claude-haiku-5-5` for planner X and reviewer in C | Supplied by Francesco; exact IDs verified against the installed provider catalogue on 2026-12-15 |
+| Model settings | Temperature, reasoning effort, context limit, seed if supported, tool permissions | No overrides supplied; defaults and effective settings must be recorded before ratification |
+| Per-run ceiling and whole-campaign ceiling | €3 per run, €10 for the campaign, one-hour time limit | Supplied by Francesco; cost basis, currency conversion and whether the hour applies per run remain open |
+| Evaluator | Francesco owns the protected tests and independently judges results | Supplied by Francesco; protected cases and evaluator code must stay outside all worker contexts |
 | Runtime image | Immutable image digest, Go/OpenCode/Podman versions and capability probe | To be measured on selected host |
 | Evaluator image | Immutable digest, independent hidden-test store and access policy | To be built after evaluator is named |
 | B-arm scripts | Exact versioned scripts and allowed workflow | To be reviewed |
 | Recovery injection roster | Case IDs, timing and expected safe outcomes | To be approved prospectively |
 
 Credentials are supplied at runtime through approved secret handling, never written in this document, manifests, logs or agent workspaces. Record provider usage and price source with timestamp; missing cost is `unknown`, not zero. Freeze the completed values and their SHA-256 digest in a signed owner decision before any measured run. A material change requires a new protocol version and new run IDs; never revise historical criteria.
+
+OpenCode Go reports included allowance separately from monetary cost. Before ratification, specify whether the €10 includes an existing subscription, whether the €3 and €10 count allowance consumption or only additional charges, and the exchange-rate rule used for the USD-denominated provider figures. A zero monetary charge is not proof of zero allowance consumption. The campaign-wide ceiling requires a separate aggregate stop across A, B and C; a per-run Vibe limit alone does not enforce it. No measured call starts until these controls are specified and tested.
 
 ## Independent acceptance
 
