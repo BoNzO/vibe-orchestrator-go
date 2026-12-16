@@ -190,7 +190,8 @@ func reviewStage(ctx context.Context, c Config, db *storage.DB, intentID, stage,
 	if err := copyTrusted(schemaPath, filepath.Join(trusted, filepath.Base(schemaPath))); err != nil {
 		return "", "", "", err
 	}
-	rewritten := strings.ReplaceAll(message, filepath.Dir(promptPath), "/workspace/.vibe-review")
+	rewritten := strings.ReplaceAll(message, schemaPath, "/workspace/.vibe-review/"+filepath.Base(schemaPath))
+	rewritten = strings.ReplaceAll(rewritten, filepath.Dir(promptPath), "/workspace/.vibe-review")
 	return rewritten, cand.Ref, cand.Commit, nil
 }
 

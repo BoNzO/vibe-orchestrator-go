@@ -452,7 +452,7 @@ func TestReviewStageExportsCandidateAndPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	prompt := filepath.Join(runDir, "prompts", "review.md")
-	schema := filepath.Join(dir, "review.schema.json")
+	schema := filepath.Join(runDir, "review.schema.json")
 	if err := os.WriteFile(prompt, []byte("review"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -474,6 +474,12 @@ func TestReviewStageExportsCandidateAndPrompt(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(stage, ".vibe-review", "review.md")); err != nil {
 		t.Fatalf("prompt not staged: %v", err)
+	}
+	if !strings.Contains(got, "/workspace/.vibe-review/review.schema.json") || strings.Contains(got, schema) {
+		t.Fatalf("schema path not rewritten: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(stage, ".vibe-review", "review.schema.json")); err != nil {
+		t.Fatalf("schema not staged: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(stage, "b.txt")); err != nil {
 		t.Fatalf("candidate not exported: %v", err)
