@@ -14,6 +14,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/testsupport/podmanfixture"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 )
 
@@ -151,6 +152,15 @@ func TestHermeticProductVerticalSlice(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Podman = script
+	cfg.Policy.Checks = append(cfg.Policy.Checks, verification.Check{
+		ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true,
+		Covers: []string{"C1"}, Scope: verification.ScopeTask,
+	})
+	oldVerify := newPodmanVerification
+	newPodmanVerification = func(_ string, image string, ledger verification.RuntimeEffectLedger) (verification.Runtime, error) {
+		return fixtureVerifyRuntime{ledger: ledger, image: image}, nil
+	}
+	defer func() { newPodmanVerification = oldVerify }()
 	t.Setenv("VIBE_FIXTURE_ROOT", cfg.Root)
 	t.Setenv("VIBE_FIXTURE_MARKER", "RC3_LIVE_A_OK\n")
 	t.Setenv("VIBE_FIXTURE_IMAGE", podmanruntime.OpenCodeM2ImageID)

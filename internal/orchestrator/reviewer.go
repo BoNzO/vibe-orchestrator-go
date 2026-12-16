@@ -245,21 +245,12 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 	// other tasks' work, harness scaffolding and build outputs are
 	// legitimate dirt that must never read as scope violations.
 	scope := taskScope(task)
-	gatesRows, err := db.ListGateResults(ctx, db, req.AttemptID)
+	proof, err := taskGateProof(ctx, db, req.TaskID, req.AttemptID)
 	if err != nil {
-		return out, blockTask(ctx, db, req, "review gate lookup failed: "+logging.Redact(err.Error()))
+		return out, blockTask(ctx, db, req, "review gate proof rejected: "+logging.Redact(err.Error()))
 	}
-	var gateSummary strings.Builder
-	gatePassed := len(gatesRows) > 0
-	for _, g := range gatesRows {
-		status := "pass"
-		if !g.Passed {
-			status = "FAIL"
-			gatePassed = false
-		}
-		fmt.Fprintf(&gateSummary, "- %s: %s (exit %d)\n", g.CommandJSON, status, g.ExitCode)
-	}
-	if !gatePassed {
+	gateSummary := proof.Summary
+	if !proof.Passed {
 		// The attempt reached verifying with red recorded gates: do not
 		// spend reviewer calls on it, send it back for rework.
 		return reworkOrBlock(ctx, db, req, attemptN, "recorded gates are red")
@@ -352,7 +343,7 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		}
 	}
 	if req.ReviewerEnabled && !rDone {
-		rPrompt := BuildReviewPrompt(task, scope, gateSummary.String(), schemaRef, req.TaskID)
+		rPrompt := BuildReviewPrompt(task, scope, gateSummary, schemaRef, req.TaskID)
 		if _, err := runReview(req.ReviewerAgent, req.ReviewerModel, req.ReviewerAgent, rPrompt); err != nil {
 			_ = RecordFailureClass(ctx, db, req.RunID, req.TaskID, req.AttemptID, err)
 			return failReview(ctx, db, req, "reviewer run failed: "+logging.Redact(err.Error()))
@@ -376,7 +367,7 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		xReview = *persistedX
 		log.Info("review reused", map[string]any{"run": req.RunID, "task": req.TaskID, "by": req.SupervisorAgent})
 	} else {
-		xPrompt := BuildSupervisorPrompt(task, scope, gateSummary.String(), prior, schemaRef, req.TaskID)
+		xPrompt := BuildSupervisorPrompt(task, scope, gateSummary, prior, schemaRef, req.TaskID)
 		var err error
 		xReview, err = runReview(req.SupervisorAgent, req.SupervisorModel, req.SupervisorAgent, xPrompt)
 		if err != nil {

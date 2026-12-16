@@ -92,22 +92,12 @@ func BuildApprovalInput(ctx context.Context, db *storage.DB, taskID, attemptID, 
 			return fmt.Errorf("orchestrator: attempt %s is %s, approvals require a succeeded attempt", attemptID, attempt.Status)
 		}
 		in.RequirementIDs = append([]string(nil), task.RequirementIDs...)
-		gates, err := db.ListGateResults(ctx, conn, attemptID)
+		proof, err := taskGateProofTx(ctx, db, conn, taskID, attemptID)
 		if err != nil {
-			return err
+			return fmt.Errorf("orchestrator: no valid gate proof for attempt %s: %w", attemptID, err)
 		}
-		if len(gates) == 0 {
-			return fmt.Errorf("orchestrator: no recorded gate results for attempt %s", attemptID)
-		}
-		in.GatePassed = true
-		var parts []string
-		for _, g := range gates {
-			if !g.Passed {
-				in.GatePassed = false
-			}
-			parts = append(parts, g.CommandJSON+"="+itoa(g.ExitCode))
-		}
-		in.GateEvidence = strings.Join(parts, " ")
+		in.GatePassed = proof.Passed
+		in.GateEvidence = strings.TrimSpace(proof.Summary)
 		reviews, err := db.ListReviews(ctx, conn, attemptID)
 		if err != nil {
 			return err
