@@ -524,7 +524,15 @@ func TestPhaseBProductRunCompletesAfterApproval(t *testing.T) {
 	runHermeticGuestProcess(t, true, true)
 }
 
+func TestHermeticPositiveReviewApprovalDeliveryCompletion(t *testing.T) {
+	runHermeticGuestProcessWithTaskCheck(t, true, false, false)
+}
+
 func runHermeticGuestProcess(t *testing.T, agentic, product bool) {
+	runHermeticGuestProcessWithTaskCheck(t, agentic, product, true)
+}
+
+func runHermeticGuestProcessWithTaskCheck(t *testing.T, agentic, product, taskCheck bool) {
 	cfg, _ := fixture(t)
 	if product {
 		if err := os.Chmod(cfg.Root, 0o700); err != nil {
@@ -576,10 +584,12 @@ func runHermeticGuestProcess(t *testing.T, agentic, product bool) {
 	cfg.GuestMode = !product
 	cfg.DomainRef = record.DomainRef
 	cfg.JournalRef = record.JournalRef
-	cfg.Policy.Checks = append(cfg.Policy.Checks, verification.Check{
-		ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true,
-		Covers: []string{"C1"}, Scope: verification.ScopeTask,
-	})
+	if taskCheck {
+		cfg.Policy.Checks = append(cfg.Policy.Checks, verification.Check{
+			ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true,
+			Covers: []string{"C1"}, Scope: verification.ScopeTask,
+		})
+	}
 
 	guestCfg := cfg
 	guestCfg.Authority = ""
