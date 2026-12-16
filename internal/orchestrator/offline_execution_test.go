@@ -15,16 +15,18 @@ import (
 )
 
 type schedulerPipeline struct {
-	db    *storage.DB
-	calls int
-	fail  bool
-	t     *testing.T
+	db      *storage.DB
+	calls   int
+	fail    bool
+	message string
+	t       *testing.T
 }
 
 func (p *schedulerPipeline) Quiesce(context.Context) error { return nil }
 
-func (p *schedulerPipeline) Execute(ctx context.Context, r admission.Request, _ opencode.RunConfig, changes []workspace.CandidateChange, id string) (opencode.Outcome, storage.ExecutionResult, error) {
+func (p *schedulerPipeline) Execute(ctx context.Context, r admission.Request, cfg opencode.RunConfig, changes []workspace.CandidateChange, id string) (opencode.Outcome, storage.ExecutionResult, error) {
 	p.calls++
+	p.message = cfg.Message
 	if id == "" || id != r.AttemptID || len(changes) != 1 || changes[0].Path != "vibe.yaml" {
 		p.t.Fatalf("bad scheduler request: %+v %+v", r, changes)
 	}
@@ -89,6 +91,11 @@ func TestOfflineSchedulerCreatesAttemptWithoutApprovingTask(t *testing.T) {
 			}
 			if tasks[0].Status != want || tasks[0].AttemptCount != 1 || pipe.calls != 1 || out.Completed {
 				t.Fatalf("tasks=%+v out=%+v calls=%d", tasks, out, pipe.calls)
+			}
+			for _, want := range []string{tasks[0].ID, "Setup", "Set up", "vibe.yaml", "doctor green", "go version", "UNTRUSTED DATA"} {
+				if !strings.Contains(pipe.message, want) {
+					t.Fatalf("offline task prompt missing %q:\n%s", want, pipe.message)
+				}
 			}
 			_, _ = orchestrator.Loop(ctx, db, nil, cfg)
 			if pipe.calls != 1 {

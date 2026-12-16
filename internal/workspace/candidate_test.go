@@ -184,6 +184,23 @@ func TestCandidateRejectsUnsafeFiles(t *testing.T) {
 	}
 }
 
+func TestCandidateRejectsTrackedFileMissingFromStage(t *testing.T) {
+	source, agent, base := candidateFixture(t)
+	if _, err := os.Lstat(filepath.Join(agent.Root(), "app.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("fixture stage unexpectedly contains tracked baseline file: %v", err)
+	}
+	_, err := workspace.ImportCandidate(context.Background(), source, agent, "run", "missing-stage", base, []workspace.CandidateChange{{Path: "app.txt"}}, candidateLimits())
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("tracked baseline file absent from stage was not refused as absent: %v", err)
+	}
+	if got := wtGit(t, source.Root(), "show", base+":app.txt"); got != "baseline" {
+		t.Fatalf("baseline changed after refused import: %q", got)
+	}
+	if _, err := workspace.VerifyCheckpoint(context.Background(), source, "run", "missing-stage", base); !errors.Is(err, workspace.ErrCheckpointConflict) {
+		t.Fatalf("refused import left a checkpoint: %v", err)
+	}
+}
+
 func TestCandidateRejectsUnsupportedBaseline(t *testing.T) {
 	source, agent, _ := candidateFixture(t)
 	if err := os.Symlink("app.txt", filepath.Join(source.Root(), "symlink")); err != nil {
