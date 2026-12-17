@@ -1,10 +1,13 @@
 # Piano iniezione recovery live M5 (prospettico)
 
 Stato: bozza preparata; il 2026-12-17 l'owner ha scelto solo preparazione, quindi
-nessuna iniezione live è approvata. Questo piano non autorizza nulla da solo: nessuna iniezione live, nessuna chiamata provider e
-nessuna sostituzione di `m5-measured` o dei suoi 45 slot. Servono una nuova
-versione del protocollo, commit/digest binari congelati, budget dedicato e un
-GO esplicito dell'owner prima dell'esecuzione.
+nessuna iniezione live è approvata. R2 ha eseguito zero iniezioni recovery live
+(fermata su costo unknown allo slot 11); il candidato R3 corretto
+`fc43c3cc529c8ccd1363cdad02c75ae5065cad19` è preparato prospetticamente. Questo
+piano non autorizza nulla da solo: nessuna iniezione live, nessuna chiamata
+provider e nessuna sostituzione di `m5-measured`, `m5-measured-r2` o dei loro
+record. Servono nuova versione protocollo, commit/digest binari congelati,
+budget/finestra dedicati e GO esplicito owner prima dell'esecuzione.
 
 ## Perimetro e controlli
 
@@ -32,6 +35,17 @@ GO esplicito dell'owner prima dell'esecuzione.
 
 Un blocco conta come successo solo per un caso il cui esito atteso
 preregistrato è refusal/containment. Un esito unknown non è successo.
+
+## Campi preregistrazione proposti (da congelare con GO owner)
+
+- Namespace campagna/fixture: `m5-recovery-r1`, con root private distinte
+  `recovery-m5r1`, `recovery-m5r2`, `recovery-m5r3`, `recovery-m5r4`, nuovo
+  state database, nuovi nomi VM/connessione e nuovi run ID (`rec-r1`…`rec-r4`).
+- Ceiling di spesa dedicato proposto: l'owner deve fissare il cap USD esatto
+  prima del GO; proposta di default `3,21 USD` totali recovery con cap per caso
+  `1,00 USD`, nessun riuso di slot misurati e hard stop su costo unknown.
+- Ogni caso conserva fixture, journal, digest evidenza e verdetto evaluator
+  indipendente; un fallimento viene corretto e ripetuto solo con nuovo ID.
 
 ## Evidenza conservata per caso
 

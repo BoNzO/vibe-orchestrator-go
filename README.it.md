@@ -14,6 +14,8 @@ Gli audit arm C degli effetti storici di campagna fidano solo righe durevoli roo
 
 Il prospettico [protocollo M5 R2](docs/en/M5-PROTOCOL-R2.md), [freeze](docs/en/M5-FREEZE-R2.md), [GO finale owner](docs/en/M5-OWNER-DECISION-R2.md) e [piano recovery live](docs/it/M5-LIVE-RECOVERY-INJECTION-PLAN.md) registrano GO per la campagna misurata R2; l'esecuzione recovery live resta solo preparazione e non autorizzata.
 
+Il prospettico [protocollo M5 R3](docs/en/M5-PROTOCOL-R3.md), [freeze](docs/en/M5-FREEZE-R3.md) e [record di preparazione](docs/en/M5-OWNER-DECISION-R3.md) contengono le correzioni follow-up R2 (baseline parent reviewer, verifica planner shell-free, ceiling chat normalizzato misurato A/B 2 MiB); GO/NO-GO finale R3 ed esecuzione recovery live restano pendenti.
+
 La verifica Podman richiede un runtime osservato per ogni check applicabile; uno scope senza check non richiede effetti runtime (I125).
 
 La [revisione 1.2 del disegno di hardening](docs/en/grill/README-HARDENING.md) aggiunge le decisioni obiettivo D53–D65 e i requisiti H08–H20. La [verifica di compatibilità](docs/en/grill/V1.2-INTEGRATION.md) documenta la rinumerazione degli ADR e le modifiche potenzialmente incompatibili; questi documenti non estendono l'accettazione M1 né attestano l'implementazione runtime.

@@ -1,9 +1,13 @@
 # M5 live recovery injection plan (prospective)
 
 Status: draft prepared; on 2026-12-17 the owner selected preparation only, so no
-live injection is approved yet. This plan authorizes nothing by itself: no live injection, no provider call and no replacement of
-`m5-measured` or its 45 slots. A new protocol version, frozen commit/binary
-digests, dedicated budget and explicit owner GO are required before execution.
+live injection is approved yet. R2 executed zero live recovery injections (it
+stopped on unknown cost at slot 11); the corrected R3 candidate commit
+`fc43c3cc529c8ccd1363cdad02c75ae5065cad19` is prepared prospectively. This plan
+authorizes nothing by itself: no live injection, no provider call and no
+replacement of `m5-measured`, `m5-measured-r2` or their records. A new protocol
+version, frozen commit/binary digests, dedicated budget/window and explicit
+owner GO are required before execution.
 
 ## Scope and controls
 
@@ -31,6 +35,17 @@ digests, dedicated budget and explicit owner GO are required before execution.
 
 A block counts as success only for a case whose preregistered expected outcome
 is refusal/containment. Unknown outcome is not success.
+
+## Proposed preregistration fields (to be frozen with owner GO)
+
+- Campaign/fixture namespace: `m5-recovery-r1`, with distinct private roots
+  `recovery-m5r1`, `recovery-m5r2`, `recovery-m5r3`, `recovery-m5r4`, new state
+  database, new VM/connection names and new run IDs (`rec-r1`…`rec-r4`).
+- Proposed dedicated spending ceiling: owner must set the exact USD cap before
+  GO; default proposal is `3.21 USD` total recovery cap with per-case cap
+  `1.00 USD`, no measured-campaign slot reuse and hard stop on unknown cost.
+- Each case retains its own fixture, journal, evidence digest and independent
+  evaluator verdict; a case failure is fixed and repeated only with a new ID.
 
 ## Evidence retained per case
 
