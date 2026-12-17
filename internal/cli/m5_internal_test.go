@@ -197,6 +197,47 @@ func TestM5CLIReportAllTerminalSlots(t *testing.T) {
 	}
 }
 
+func TestM5CLIInitMinFreeBytesGuard(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "state.db")
+	order := filepath.Join(dir, "order.csv")
+	csv := "slot,block,project,repetition,position,arm,block_order\n1,P1-R1,P1,1,1,A,ABC\n"
+	if err := os.WriteFile(order, []byte(csv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	protocol := strings.Repeat("a", 64)
+	huge := fmt.Sprintf("%d", uint64(1)<<62)
+	if code, _, _ := runM5CLI("init", "--db", dbPath, "--campaign", "m5", "--protocol", protocol, "--run-order", order, "--min-free-bytes", huge); code == ExitOK {
+		t.Fatal("preflight accepted insufficient disk space")
+	}
+	code, out, errOut := runM5CLI("init", "--db", dbPath, "--campaign", "m5", "--protocol", protocol, "--run-order", order, "--min-free-bytes", "1")
+	if code != ExitOK || !strings.Contains(out, `"min_free_bytes": 1`) {
+		t.Fatalf("init min-free: code=%d out=%q err=%q", code, out, errOut)
+	}
+	db, err := storage.Open(dbPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var stored uint64
+	if err := db.QueryRowContext(context.Background(), `SELECT min_free_bytes FROM campaign_disk_limits WHERE campaign_id='m5'`).Scan(&stored); err != nil || stored != 1 {
+		t.Fatalf("stored min_free_bytes=%d err=%v", stored, err)
+	}
+	if _, err := db.ExecContext(context.Background(), `UPDATE campaign_disk_limits SET min_free_bytes=? WHERE campaign_id='m5'`, uint64(1)<<62); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := runM5CLI("run", "--db", dbPath, "--campaign", "m5", "--slot", "1", "--run-id", "run-a", "--", os.Args[0], "-test.run=^TestM5CommandHelperProcess$"); code == ExitOK {
+		t.Fatal("admission ran with insufficient disk space")
+	}
+	snap := m5Snapshot(t, dbPath, "m5")
+	if snap.Runs[0].Status != campaign.RunPending {
+		t.Fatalf("blocked slot not pending: %+v", snap.Runs[0])
+	}
+}
+
 func TestM5CLIRefusals(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "state.db")

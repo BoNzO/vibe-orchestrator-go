@@ -65,6 +65,7 @@ type Config struct {
 	PerRunCapUSD   float64
 	Deadline       time.Time
 	Slots          []Slot
+	MinFreeBytes   uint64
 }
 
 type Slot struct {

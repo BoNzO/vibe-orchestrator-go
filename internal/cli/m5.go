@@ -53,6 +53,7 @@ func openM5Ledger(path string) (*campaign.Ledger, *storage.DB, error) {
 func (c *command) cmdM5Init(args []string) int {
 	var dbPath, campaignID, protocol, runOrder string
 	var globalCap, runCap float64
+	var minFreeBytes uint64
 	var timeout time.Duration
 	fs, ok := c.parseFlags("m5 init", "", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&dbPath, "db", "", "campaign SQLite state path (required)")
@@ -61,6 +62,7 @@ func (c *command) cmdM5Init(args []string) int {
 		fs.StringVar(&runOrder, "run-order", "", "immutable run-order CSV (required)")
 		fs.Float64Var(&globalCap, "global-cap", 10.70, "campaign ceiling in USD")
 		fs.Float64Var(&runCap, "run-cap", 3.21, "per-run ceiling in USD")
+		fs.Uint64Var(&minFreeBytes, "min-free-bytes", 0, "minimum free bytes required at start and before each slot admission (0 disables)")
 		fs.DurationVar(&timeout, "timeout", time.Hour, "campaign timeout")
 	})
 	if !ok {
@@ -91,14 +93,14 @@ func (c *command) cmdM5Init(args []string) int {
 	defer func() { _ = db.Close() }()
 	cfg := campaign.Config{
 		ID: campaignID, ProtocolSHA256: protocol, GlobalCapUSD: globalCap, PerRunCapUSD: runCap,
-		Deadline: db.Now().Add(timeout), Slots: slots,
+		Deadline: db.Now().Add(timeout), Slots: slots, MinFreeBytes: minFreeBytes,
 	}
 	if err := ledger.Start(context.Background(), cfg); err != nil {
 		return c.fail("%v", err)
 	}
 	c.emitJSON(map[string]any{
 		"campaign_id": campaignID, "status": "started", "slots": len(slots),
-		"deadline": cfg.Deadline.UTC().Format(time.RFC3339Nano),
+		"deadline": cfg.Deadline.UTC().Format(time.RFC3339Nano), "min_free_bytes": minFreeBytes,
 	})
 	return ExitOK
 }

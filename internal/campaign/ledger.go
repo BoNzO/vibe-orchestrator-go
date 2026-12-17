@@ -25,6 +25,7 @@ type campaignRow struct {
 	perRunCapUSD   float64
 	deadline       time.Time
 	status         string
+	minFreeBytes   uint64
 }
 
 func New(db *storage.DB) (*Ledger, error) {
@@ -42,6 +43,11 @@ func (l *Ledger) Start(ctx context.Context, cfg Config) error {
 	if l == nil || l.db == nil || validateConfig(cfg) != nil || !cfg.Deadline.After(l.db.Now()) {
 		return ErrInvalid
 	}
+	if cfg.MinFreeBytes > 0 {
+		if _, err := CheckFreeSpace(filepath.Dir(l.db.Path()), cfg.MinFreeBytes); err != nil {
+			return err
+		}
+	}
 	return l.db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		var count int
 		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM campaigns WHERE id=?`, cfg.ID).Scan(&count); err != nil {
@@ -54,6 +60,11 @@ func (l *Ledger) Start(ctx context.Context, cfg Config) error {
 		if _, err := conn.ExecContext(ctx, `INSERT INTO campaigns(id,protocol_sha256,global_cap_usd,per_run_cap_usd,deadline_at,status,created_at) VALUES(?,?,?,?,?,'open',?)`,
 			cfg.ID, cfg.ProtocolSHA256, cfg.GlobalCapUSD, cfg.PerRunCapUSD, formatTime(cfg.Deadline), now); err != nil {
 			return err
+		}
+		if cfg.MinFreeBytes > 0 {
+			if _, err := conn.ExecContext(ctx, `INSERT INTO campaign_disk_limits(campaign_id,min_free_bytes) VALUES(?,?)`, cfg.ID, cfg.MinFreeBytes); err != nil {
+				return err
+			}
 		}
 		for _, slot := range cfg.Slots {
 			if _, err := conn.ExecContext(ctx, `INSERT INTO campaign_runs(campaign_id,slot,block,project,repetition,position,arm,status) VALUES(?,?,?,?,?,?,?,'pending')`,
@@ -68,8 +79,8 @@ func (l *Ledger) Start(ctx context.Context, cfg Config) error {
 func getCampaign(ctx context.Context, conn storage.Conn, id string) (campaignRow, error) {
 	var c campaignRow
 	var deadline string
-	err := conn.QueryRowContext(ctx, `SELECT id,protocol_sha256,global_cap_usd,per_run_cap_usd,deadline_at,status FROM campaigns WHERE id=?`, id).
-		Scan(&c.id, &c.protocolSHA256, &c.globalCapUSD, &c.perRunCapUSD, &deadline, &c.status)
+	err := conn.QueryRowContext(ctx, `SELECT c.id,c.protocol_sha256,c.global_cap_usd,c.per_run_cap_usd,c.deadline_at,c.status,COALESCE(d.min_free_bytes,0) FROM campaigns c LEFT JOIN campaign_disk_limits d ON d.campaign_id=c.id WHERE c.id=?`, id).
+		Scan(&c.id, &c.protocolSHA256, &c.globalCapUSD, &c.perRunCapUSD, &deadline, &c.status, &c.minFreeBytes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return campaignRow{}, ErrCampaignNotFound
 	}
@@ -199,6 +210,11 @@ func (l *Ledger) admitRun(ctx context.Context, campaignID string, slot int, runI
 		}
 		if status != "pending" {
 			return ErrRunAlreadyStarted
+		}
+		if c.minFreeBytes > 0 {
+			if _, err := CheckFreeSpace(filepath.Dir(l.db.Path()), c.minFreeBytes); err != nil {
+				return err
+			}
 		}
 		if root != "" && arm != "C" {
 			return ErrInvalid
