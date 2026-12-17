@@ -12,7 +12,7 @@ Agentic Phase B routes X through the configured planner model and Y through the 
 
 Arm C campaign historical-effect audits trust only durable root/identity rows registered atomically for the same campaign and map each historical intent through its own run root; the immutable `m5-measured` results remain unchanged (I149, [remediation](docs/en/M5-CAMPAIGN-ROOT-REGISTRY.md) and [defect card](docs/en/M5-C-ROOT-ADMISSION-DEFECT.md)).
 
-The prospective [M5 R2 protocol](docs/en/M5-PROTOCOL-R2.md), [freeze](docs/en/M5-FREEZE-R2.md), [owner planning decision](docs/en/M5-OWNER-DECISION-R2.md) and [live recovery plan](docs/en/M5-LIVE-RECOVERY-INJECTION-PLAN.md) are prepared for owner ratification; final GO/NO-GO and any live execution remain pending.
+The prospective [M5 R2 protocol](docs/en/M5-PROTOCOL-R2.md), [freeze](docs/en/M5-FREEZE-R2.md), [final owner GO](docs/en/M5-OWNER-DECISION-R2.md) and [live recovery plan](docs/en/M5-LIVE-RECOVERY-INJECTION-PLAN.md) record GO for the R2 measured campaign; live recovery execution remains preparation-only and unauthorized.
 
 Podman verification requires one observed runtime per applicable check; a scope with no checks requires no runtime effect (I125).
 

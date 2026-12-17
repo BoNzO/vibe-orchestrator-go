@@ -12,7 +12,7 @@ Phase B agentica usa il modello planner per X e quello developer per Y, conserva
 
 Gli audit arm C degli effetti storici di campagna fidano solo righe durevoli root/identità registrate atomicamente per la stessa campagna e mappano ogni intento storico attraverso il root del proprio run; i risultati immutabili di `m5-measured` restano invariati (I149, [rimedio](docs/it/M5-CAMPAIGN-ROOT-REGISTRY.md) e [scheda difetto](docs/it/M5-C-ROOT-ADMISSION-DEFECT.md)).
 
-Il prospettico [protocollo M5 R2](docs/en/M5-PROTOCOL-R2.md), [freeze](docs/en/M5-FREEZE-R2.md), [decisione di pianificazione owner](docs/en/M5-OWNER-DECISION-R2.md) e [piano recovery live](docs/it/M5-LIVE-RECOVERY-INJECTION-PLAN.md) sono preparati per ratifica owner; GO/NO-GO finale e qualsiasi esecuzione live restano pendenti.
+Il prospettico [protocollo M5 R2](docs/en/M5-PROTOCOL-R2.md), [freeze](docs/en/M5-FREEZE-R2.md), [GO finale owner](docs/en/M5-OWNER-DECISION-R2.md) e [piano recovery live](docs/it/M5-LIVE-RECOVERY-INJECTION-PLAN.md) registrano GO per la campagna misurata R2; l'esecuzione recovery live resta solo preparazione e non autorizzata.
 
 La verifica Podman richiede un runtime osservato per ogni check applicabile; uno scope senza check non richiede effetti runtime (I125).
 
