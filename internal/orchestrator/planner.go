@@ -522,7 +522,7 @@ func BuildPlannerPrompt(prdPath, schemaRef string, reqIDs []string, extra string
 	b.WriteString("Rules: stable task IDs; every task maps to >=1 requirement; dependencies form a DAG; ")
 	b.WriteString("every task has acceptance criteria, expected files and verification steps. ")
 	b.WriteString("Keep the plan concise: prefer the minimum tasks needed, short descriptions and acceptance criteria, and no optional prose; the complete JSON must fit the model output cap.\n")
-	b.WriteString("Verification steps run without a shell, executed verbatim by the engine: each entry must be ONE command from this allowlist, and nothing else — no prose, no backticks, no pipes, no && or ;: `go build`, `go list`, `go test`, `go vet`, `go version`, `gofmt` (never with -w), `./scripts/check`. If the project gate covers the acceptance, use `./scripts/check` alone. Anything else is rejected and the plan is refused.\n")
+	b.WriteString("Verification steps run without a shell, executed verbatim by the engine: each entry must be ONE command from this allowlist, and nothing else — no prose, no shell metacharacters (including no =, quotes, backticks, pipes, redirects, &&, or ;), and no flags containing = such as -count=1. Use separate entries for separate commands. Valid examples: `go build ./...`, `go list ./...`, `go test ./...`, `go vet ./...`, `go version`, `gofmt -l .`, `./scripts/check`. If the project gate covers the acceptance, use `./scripts/check` alone. Anything else is rejected and the plan is refused.\n")
 	if extra != "" {
 		b.WriteString(extra + "\n")
 	}

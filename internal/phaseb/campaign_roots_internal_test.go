@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/campaign"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/admission"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/offline"
@@ -256,5 +258,54 @@ func TestCampaignSecondCSlotAuditsHistoricalRootsAndReachesWorker(t *testing.T) 
 	}
 	if !launchedB {
 		t.Fatal("second slot did not reach worker after auditing historical roots")
+	}
+
+	// The same hermetic two-slot flow also pins the candidate-parent chain and
+	// plan verification contract that caused the R2 slot 3/5 and slot 7 failures.
+	parentRepo := filepath.Join(parent, "parent-chain")
+	if err := os.Mkdir(parentRepo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(args ...string) string {
+		cmd := exec.Command("git", append([]string{"-C", parentRepo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=f", "GIT_AUTHOR_EMAIL=f@x", "GIT_COMMITTER_NAME=f", "GIT_COMMITTER_EMAIL=f@x")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit("init", "-q")
+	for i, name := range []string{"B0", "attempt-1", "attempt-2"} {
+		if err := os.WriteFile(filepath.Join(parentRepo, "app.txt"), []byte(name+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		runGit("add", "app.txt")
+		runGit("commit", "-qm", name)
+		if i == 0 {
+			_ = runGit("rev-parse", "HEAD")
+		}
+	}
+	attempt2 := runGit("rev-parse", "HEAD")
+	attempt1 := runGit("rev-parse", "HEAD~1")
+	baselineCommit := runGit("rev-parse", "HEAD~2")
+	candRef := "refs/vibe/checkpoints/run-two/candidate-intent-two"
+	runGit("update-ref", candRef, attempt2)
+	if err := workspace.VerifyCandidateCommit(ctx, parentRepo, "run-two", candRef, attempt2, attempt1); err != nil {
+		t.Fatalf("second-attempt candidate parent check: %v", err)
+	}
+	if err := workspace.VerifyCandidateCommit(ctx, parentRepo, "run-two", candRef, attempt2, baselineCommit); err == nil || !strings.Contains(err.Error(), "baseline parent mismatch") {
+		t.Fatalf("wrong candidate parent accepted: %v", err)
+	}
+
+	validPlan := *cfgA.Plan
+	if _, err := orchestrator.ValidatePlanForRun(validPlan); err != nil {
+		t.Fatalf("valid plan rejected in two-slot flow: %v", err)
+	}
+	invalidPlan := validPlan
+	invalidPlan.Tasks = append([]contracts.PlanTask(nil), validPlan.Tasks...)
+	invalidPlan.Tasks[0].Verification = []string{"go test -count=1 ./..."}
+	if _, err := orchestrator.ValidatePlanForRun(invalidPlan); err == nil || !strings.Contains(err.Error(), "shell metacharacter '='") {
+		t.Fatalf("equals-bearing verification plan accepted: %v", err)
 	}
 }

@@ -136,7 +136,11 @@ func SplitVerification(step string) ([]string, error) {
 		return nil, fmt.Errorf("gates: verification step contains a newline")
 	}
 	if strings.ContainsAny(step, shellMetacharacters) {
-		return nil, fmt.Errorf("gates: verification step contains shell metacharacters")
+		for _, r := range step {
+			if strings.ContainsRune(shellMetacharacters, r) {
+				return nil, fmt.Errorf("gates: verification step contains shell metacharacter %q", r)
+			}
+		}
 	}
 	return strings.Fields(step), nil
 }

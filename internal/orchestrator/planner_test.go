@@ -439,11 +439,22 @@ func TestPlanRunCycleStaysReplannable(t *testing.T) {
 	}
 }
 
+func TestPlannerPromptExplicitlyExcludesEqualsAndShellOperators(t *testing.T) {
+	t.Parallel()
+	prompt := orchestrator.BuildPlannerPrompt("prd.md", "schema.json", []string{"FR-01"}, "")
+	for _, want := range []string{"without a shell", "no shell metacharacters", "=", "-count=1", "&&", "go test ./..."} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("planner prompt missing %q: %s", want, prompt)
+		}
+	}
+}
+
 func TestPlanRunRejectsUnexecutableVerification(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
 		"prose instruction": strings.Replace(plannerPlan, `"verification":["go version"]`, `"verification":["Run go test and confirm it passes"]`, 1),
 		"shell operators":   strings.Replace(plannerPlan, `"verification":["go version"]`, `"verification":["go test ./... && echo done"]`, 1),
+		"equals flag":       strings.Replace(plannerPlan, `"verification":["go version"]`, `"verification":["go test -count=1 ./..."]`, 1),
 		"non-allowlisted":   strings.Replace(plannerPlan, `"verification":["go version"]`, `"verification":["cat greeting.txt"]`, 1),
 	}
 	for name, doc := range cases {
@@ -452,6 +463,9 @@ func TestPlanRunRejectsUnexecutableVerification(t *testing.T) {
 		_, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(doc)}, plannerReq(t.TempDir()))
 		if err == nil || !strings.Contains(err.Error(), "unverifiable") {
 			t.Errorf("%s: expected unverifiable-step rejection, got %v", name, err)
+		}
+		if name == "equals flag" && !strings.Contains(err.Error(), "shell metacharacter '='") {
+			t.Errorf("equals flag rejection did not identify '=': %v", err)
 		}
 	}
 }
