@@ -277,3 +277,51 @@ func TestRunnerRespectsQuarantine(t *testing.T) {
 		t.Fatal("runtime must not be invoked while quarantined")
 	}
 }
+
+func TestExtractCandidatePreservesSafeBaselineSymlink(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	if err := os.MkdirAll(filepath.Join(dir, "skills", ".agents"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "skills", ".agents", "note"), []byte("ok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".agents"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../skills/.agents", filepath.Join(dir, ".agents", "skills")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-qm", "baseline")
+	commit := git(t, dir, "rev-parse", "HEAD")
+	dest := t.TempDir()
+	if err := extractCandidate(context.Background(), dir, commit, dest, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	target, err := os.Readlink(filepath.Join(dest, ".agents", "skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target != "../skills/.agents" {
+		t.Fatalf("link target = %q", target)
+	}
+}
+
+func TestExtractCandidateRejectsEscapingSymlink(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	if err := os.MkdirAll(filepath.Join(dir, ".agents"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../outside", filepath.Join(dir, ".agents", "skills")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-qm", "unsafe")
+	commit := git(t, dir, "rev-parse", "HEAD")
+	if err := extractCandidate(context.Background(), dir, commit, t.TempDir(), 1<<20); err == nil {
+		t.Fatal("escaping symlink accepted")
+	}
+}

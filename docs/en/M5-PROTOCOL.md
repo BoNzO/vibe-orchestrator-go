@@ -1,6 +1,6 @@
 # M5 A/B/C benchmark protocol
 
-Status: owner limits frozen for ratification, 2026-12-15. **No measured run is authorized by this file alone.** The owner must ratify the completed protocol, the protected evaluator and the campaign controls before the first run.
+Status: owner limits frozen for ratification, 2026-12-15; owner amendment 2026-12-16. **No measured run is authorized by this file alone.** The owner must ratify the completed protocol, the protected evaluator and the campaign controls before the first run.
 
 This is the canonical owner protocol. The historical proposal remains in [M5-PROTOCOL-PROPOSAL](grill/M5-PROTOCOL-PROPOSAL.md); where they differ, this file wins.
 
@@ -19,7 +19,8 @@ This is the canonical owner protocol. The historical proposal remains in [M5-PRO
 | Provider / CLI measured | OpenCode CLI `1.18.34`; Podman `6.2.0`; host Go `1.27.4` (darwin/arm64). The provider catalogue is verified against the installed catalogue on 2026-12-15 for the exact model IDs above. |
 | Model settings | No unapproved overrides. Provider defaults apply. Before ratification, record the effective values of temperature, reasoning effort, context limit, seed (if supported) and tool permissions; a material change requires a new protocol version and new run IDs. |
 | Model pricing basis | Claude Haiku 5.5 is priced at 0.10 USD per 1,000,000 input characters and 0.50 USD per 1,000,000 output characters; the other approved models use their allowlisted per-token schedule. Local worst-case bounds use request and response byte ceilings as conservative upper bounds on characters. |
-| Model output safety cap | Claude Haiku 5.5 is capped at 4096 output tokens by the M5 real-profile policy; the other approved models keep their existing allowlisted output caps. |
+| Model output safety cap | Claude Haiku 5.5 and DeepSeek V4.1 Flash are capped at 8192 output tokens by the M5 real-profile policy (owner amendment 2026-12-16); the other approved models keep their existing allowlisted output caps. |
+| Provider stream normalization | Chat completion SSE streams strip repeated intermediate `usage` objects with `finish_reason: null` before the response byte ceiling is applied; finish-reason and final usage chunks remain. Raw provider stream bytes are separately capped at 64 MiB. The normalized response byte ceiling remains the conservative character bound. |
 | Runtime image | To be measured on the selected fixture host and frozen as an immutable digest before ratification. |
 | Evaluator image | To be built after the evaluator is named and frozen as an immutable digest before ratification. |
 | B-arm scripts | Exact versioned scripts and allowed workflow must be reviewed and frozen before ratification. |
@@ -91,4 +92,4 @@ The digest is computed over this document with the digest line itself omitted. A
 - This protocol does not by itself demonstrate the full hardened lifecycle, release acceptance or universal safety. The hermetic lifecycle test and the live/release gates remain separate prerequisites.
 - a9/a10 remain contained; multi-root discovery does not resolve foreign private refs in their shared source.
 
-Protocol digest (SHA-256, digest line omitted): 0e74cb112863988f2d02526dce775045f86fa074bc7077dd2ed70213e88518a7
+Protocol digest (SHA-256, digest line omitted): 0c1a337b8c373a6b02aa92e700854435c6c59a1792c39362f761815380169fcd

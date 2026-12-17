@@ -3,6 +3,7 @@
 package gateway
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -53,6 +54,11 @@ type Route struct {
 // accumulated monetary cost reaches it, further requests are refused. It
 // cannot undo an in-flight request, so it is a local guard, not a
 // provider-side cap. Zero disables it (mock profile).
+// maxAuthorizationCostUSD is the total cost ceiling for one explicit
+// authorization. M2 legacy callers still pass 1.00; Phase B/M5 may fund a
+// bounded higher request ceiling up to the frozen per-run cap.
+const maxAuthorizationCostUSD = 3.21
+
 type Limits struct {
 	MaxRequests       int
 	MaxRequestBytes   int64
@@ -193,7 +199,7 @@ func newGateway(rawURL string, providerKey []byte, transport http.RoundTripper, 
 
 // Authorize mints a single opaque bearer credential bound to one intent.
 func (g *Gateway) Authorize(intent string, route Route, limits Limits, expires time.Time) (string, error) {
-	if !safeID.MatchString(intent) || route.Provider != "opencode-go" || !safeID.MatchString(route.Model) || (route.Path != "/openai/v1/responses" && route.Path != "/openai/v1/chat/completions" && route.Path != "/v1/chat/completions") || limits.MaxRequests < 1 || limits.MaxRequests > 100 || limits.MaxRequestBytes < 1 || limits.MaxRequestBytes > 1<<20 || limits.MaxResponseBytes < 1 || limits.MaxResponseBytes > 8<<20 || limits.MaxOutputTokens < 0 || limits.MaxOutputTokens > 4096 || (g.ledger != nil && limits.MaxOutputTokens == 0) || math.IsNaN(limits.MaxCostUSD) || math.IsInf(limits.MaxCostUSD, 0) || limits.MaxCostUSD < 0 || limits.MaxCostUSD > 1 || math.IsNaN(limits.MaxRequestCostUSD) || math.IsInf(limits.MaxRequestCostUSD, 0) || limits.MaxRequestCostUSD < 0 || limits.MaxRequestCostUSD > 1 || limits.Timeout < time.Second || limits.Timeout > 30*time.Minute {
+	if !safeID.MatchString(intent) || route.Provider != "opencode-go" || !safeID.MatchString(route.Model) || (route.Path != "/openai/v1/responses" && route.Path != "/openai/v1/chat/completions" && route.Path != "/v1/chat/completions") || limits.MaxRequests < 1 || limits.MaxRequests > 100 || limits.MaxRequestBytes < 1 || limits.MaxRequestBytes > 1<<20 || limits.MaxResponseBytes < 1 || limits.MaxResponseBytes > 8<<20 || limits.MaxOutputTokens < 0 || limits.MaxOutputTokens > 8192 || (g.ledger != nil && limits.MaxOutputTokens == 0) || math.IsNaN(limits.MaxCostUSD) || math.IsInf(limits.MaxCostUSD, 0) || limits.MaxCostUSD < 0 || limits.MaxCostUSD > maxAuthorizationCostUSD || math.IsNaN(limits.MaxRequestCostUSD) || math.IsInf(limits.MaxRequestCostUSD, 0) || limits.MaxRequestCostUSD < 0 || limits.MaxRequestCostUSD > 1 || limits.Timeout < time.Second || limits.Timeout > 30*time.Minute {
 		return "", errors.New("gateway: invalid authorization policy")
 	}
 	var random [32]byte
@@ -464,7 +470,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	stream, err := copyBounded(w, response.Body, state.limits.MaxResponseBytes)
+	var stream []byte
+	if state.route.Path == "/openai/v1/chat/completions" || state.route.Path == "/v1/chat/completions" {
+		stream, err = copyChatBounded(w, response.Body, state.limits.MaxResponseBytes)
+	} else {
+		stream, err = copyBounded(w, response.Body, state.limits.MaxResponseBytes)
+	}
 	if shouldFailStream(err, stream) {
 		log.Printf("gateway: stream copy failed: %v", err)
 		g.fail(state)
@@ -479,6 +490,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	usage, err := parseUsage(stream, state.route.Path)
 	if err != nil {
+		dumpFailureStream(stream)
 		log.Printf("gateway: stream usage unavailable %s", streamDiag(stream, state.route.Path))
 		g.fail(state)
 		return
@@ -854,6 +866,100 @@ func parseJSONUsage(body []byte) (Usage, error) {
 	return response.Usage.summary()
 }
 
+// copyChatBounded strips repeated intermediate usage objects from chat
+// completion SSE chunks before forwarding and retaining the normalized stream.
+// The final usage chunk and finish-reason chunk remain intact for accounting.
+func copyChatBounded(dst http.ResponseWriter, src io.Reader, limit int64) ([]byte, error) {
+	const rawLimit = int64(64 << 20)
+	reader := bufio.NewReader(src)
+	var retained, block bytes.Buffer
+	var rawBytes int64
+	writeBlock := func(b []byte) error {
+		cleaned := normalizeChatBlock(b)
+		if int64(retained.Len()+len(cleaned)) > limit {
+			return fmt.Errorf("gateway: response limit: normalized=%d limit=%d raw=%d", retained.Len()+len(cleaned), limit, rawBytes)
+		}
+		_, _ = retained.Write(cleaned)
+		if _, err := dst.Write(cleaned); err != nil {
+			return fmt.Errorf("%w: %v", errClientClosed, err)
+		}
+		if flush, ok := dst.(http.Flusher); ok {
+			flush.Flush()
+		}
+		return nil
+	}
+	for {
+		line, err := reader.ReadBytes('\n')
+		rawBytes += int64(len(line))
+		if rawBytes > rawLimit {
+			return retained.Bytes(), fmt.Errorf("gateway: response limit: raw=%d limit=%d normalized=%d", rawBytes, rawLimit, retained.Len())
+		}
+		if len(line) > 0 {
+			_, _ = block.Write(line)
+			if len(bytes.TrimRight(line, "\r\n")) == 0 {
+				if writeErr := writeBlock(block.Bytes()); writeErr != nil {
+					return retained.Bytes(), writeErr
+				}
+				block.Reset()
+			}
+		}
+		if err == io.EOF {
+			if block.Len() > 0 {
+				if writeErr := writeBlock(block.Bytes()); writeErr != nil {
+					return retained.Bytes(), writeErr
+				}
+			}
+			return retained.Bytes(), nil
+		}
+		if err != nil {
+			dumpFailureStream(retained.Bytes())
+			return retained.Bytes(), err
+		}
+	}
+}
+
+func normalizeChatBlock(block []byte) []byte {
+	var payload []byte
+	for _, line := range bytes.Split(block, []byte{'\n'}) {
+		if bytes.HasPrefix(line, []byte("data: ")) {
+			payload = append(payload, bytes.TrimPrefix(line, []byte("data: "))...)
+		}
+	}
+	if len(payload) == 0 || bytes.Equal(payload, []byte("[DONE]")) {
+		return block
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(payload, &obj) != nil {
+		return block
+	}
+	if _, ok := obj["usage"]; !ok {
+		return block
+	}
+	rawChoices, ok := obj["choices"]
+	if !ok {
+		return block
+	}
+	var choices []map[string]json.RawMessage
+	if json.Unmarshal(rawChoices, &choices) != nil || len(choices) == 0 {
+		return block
+	}
+	for _, choice := range choices {
+		if raw, ok := choice["finish_reason"]; ok && len(raw) > 0 && string(raw) != "null" && string(raw) != `""` {
+			return block
+		}
+	}
+	delete(obj, "usage")
+	cleaned, err := json.Marshal(obj)
+	if err != nil {
+		return block
+	}
+	out := make([]byte, 0, len(cleaned)+8)
+	out = append(out, "data: "...)
+	out = append(out, cleaned...)
+	out = append(out, '\n', '\n')
+	return out
+}
+
 func copyBounded(dst http.ResponseWriter, src io.Reader, limit int64) ([]byte, error) {
 	var retained bytes.Buffer
 	buf := make([]byte, 32<<10)
@@ -894,9 +1000,10 @@ func dumpFailureStream(raw []byte) {
 }
 
 func parseUsage(stream []byte, path string) (Usage, error) {
-	var last Usage
+	var finalUsage *usageRecord
 	complete := false
 	done := false
+	chat := path == "/openai/v1/chat/completions" || path == "/v1/chat/completions"
 	for _, block := range bytes.Split(stream, []byte("\n\n")) {
 		var payload []byte
 		final := false
@@ -922,29 +1029,30 @@ func parseUsage(stream []byte, path string) (Usage, error) {
 		if json.Unmarshal(payload, &item) != nil {
 			continue
 		}
-		if path == "/openai/v1/chat/completions" || path == "/v1/chat/completions" {
-			// Chat Completions puts usage on the final chunk. That chunk may
-			// carry finish_reason with a non-empty choices array (observed on
-			// the real Go stream), so presence of usage is the marker.
-			final = item.Usage != nil
+		if chat {
+			// Real upstream streams attach incremental usage to every chunk;
+			// only the last usage-bearing chunk carries the billing summary.
+			if item.Usage != nil {
+				finalUsage = item.Usage
+				complete = true
+			}
+			continue
 		}
 		if !final {
 			continue
 		}
 		complete = true
-		usage := item.Usage
-		if usage == nil {
-			usage = item.Response.Usage
-		}
-		if usage != nil {
-			parsed, err := usage.summary()
-			if err != nil {
-				return Usage{}, err
-			}
-			last = parsed
+		if item.Usage != nil {
+			finalUsage = item.Usage
+		} else {
+			finalUsage = item.Response.Usage
 		}
 	}
-	if !complete || last.BillingSource == "" || ((path == "/openai/v1/chat/completions" || path == "/v1/chat/completions") && !done) {
+	if !complete || finalUsage == nil || (chat && !done) {
+		return Usage{}, ErrAccountingUnavailable
+	}
+	last, err := finalUsage.summary()
+	if err != nil || last.BillingSource == "" {
 		return Usage{}, ErrAccountingUnavailable
 	}
 	return last, nil

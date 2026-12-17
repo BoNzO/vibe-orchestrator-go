@@ -40,7 +40,7 @@ func NewProductVerifier(db *storage.DB, proofs string, roots ...string) (*Produc
 	// the pipeline's trusted discovery adapter.
 	r, err := resolver.New(proofs, func(context.Context, recovery.Intent) (resolver.Inventory, error) {
 		return resolver.Inventory{}, errors.New("offline product verifier: discovery is not available")
-	}, 1000, 8<<20)
+	}, resolver.DefaultMaxEntries, resolver.DefaultMaxBytes)
 	if err != nil {
 		return nil, err
 	}

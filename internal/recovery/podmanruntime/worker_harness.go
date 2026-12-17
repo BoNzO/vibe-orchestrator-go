@@ -66,7 +66,7 @@ func WorkerTail(h WorkerHarness, cfg opencode.RunConfig, relayName, tokenEnv str
 			"--api-base", FreeHandRelayBase(relayName), "--api-key-env", tokenEnv,
 			"--model", model}, nil
 	default:
-		return []string{"--pure", "run", "--format", "json", "--agent", cfg.Agent, "--model", cfg.Model, "--dir", "/workspace", "--", cfg.Message}, nil
+		return []string{"--pure", "run", "--format", "json", "--agent", cfg.Agent, "--model", cfg.Model, "--dir", "/workspace", "--title", "vibe", "--", cfg.Message}, nil
 	}
 }
 

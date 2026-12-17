@@ -73,6 +73,32 @@ func TestReviewPromptScopeIsTheTask(t *testing.T) {
 	}
 }
 
+func TestReviewPromptsCarryRequirementEvidenceMapping(t *testing.T) {
+	t.Parallel()
+	task := devTask()
+	task.Description = "write the mapped file"
+	task.RequirementIDs = []string{"FR-01", "FR-02"}
+	task.AcceptanceCriteria = []string{"file exists", "content matches"}
+	scope := []string{"y.txt"}
+	for name, prompt := range map[string]string{
+		"review":     orchestrator.BuildReviewPrompt(task, scope, "gate: pass\n", "/tmp/review.schema.json", task.ID),
+		"supervisor": orchestrator.BuildSupervisorPrompt(task, scope, "gate: pass\n", "", "/tmp/review.schema.json", task.ID),
+	} {
+		for _, want := range []string{
+			"Description: " + task.Description,
+			"Acceptance criteria:",
+			"- file exists",
+			"- content matches",
+			"Requirement IDs: FR-01, FR-02.",
+			"In requirement_evidence, use each mapped requirement ID listed above as a key with non-empty evidence.",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Fatalf("%s prompt missing %q: %s", name, want, prompt)
+			}
+		}
+	}
+}
+
 func TestPromptAbsolutePathsResolve(t *testing.T) {
 	t.Parallel()
 	runDir := t.TempDir()

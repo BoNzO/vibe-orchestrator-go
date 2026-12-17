@@ -1,6 +1,6 @@
 # Record di freeze M5
 
-Stato: preparato per la ratifica owner, 2026-12-15; emendamento owner 2026-12-17. Questo record congela gli
+Stato: preparato per la ratifica owner, 2026-12-15; emendamenti owner 2026-12-16 e 2026-12-17. Questo record congela gli
 input misurati o derivabili su questo host. Non autorizza alcun run misurato e
 non sostituisce la decisione firmata del proprietario.
 
@@ -8,8 +8,8 @@ non sostituisce la decisione firmata del proprietario.
 
 | Artefatto | SHA-256 |
 |---|---|
-| Corpo protocollo M5 (riga digest omessa) | `0e74cb112863988f2d02526dce775045f86fa074bc7077dd2ed70213e88518a7` |
-| File protocollo M5 | `b1abc4c276b00127ddc512af087ab61c7bb10edbcb824e54436190734d0db00e` |
+| Corpo protocollo M5 (riga digest omessa) | `0c1a337b8c373a6b02aa92e700854435c6c59a1792c39362f761815380169fcd` |
+| File protocollo M5 | `81a0e5272aeffd8e0e3874f244bc1fcd2d0520cdd97f14538745f75cceea4acc` |
 | Draft corpus PRD M5 | `6af910158de26bc1240c595b1106a05ac9d88da7569cdf536ae81c4abe7ecdfe` |
 | Baseline lock M5 | `68ef909d81174336c01f277b3aaf6076a43e7e72fc9b914da5ca84b182ab7c94` |
 | Ordine run M5 | `c5df1c8475cdb4e1bcca07a158dd6d1dea152463f9b60feda51524a3238bf800` |
@@ -30,15 +30,17 @@ non sostituisce la decisione firmata del proprietario.
 
 | Ruolo | Modello esatto | Base di prezzo | Cap output |
 |---|---|---|---|
-| Developer Y (tutti gli arm) | `opencode-go/deepseek-v4.1-flash` | tariffa per token in allowlist | cap allowlist esistente |
-| Planner X (C) | `opencode-go/claude-haiku-5-5` | `0,10 USD / 1M caratteri input`, `0,50 USD / 1M caratteri output` | `4096` token |
-| Reviewer R (C) | `opencode-go/claude-haiku-5-5` | `0,10 USD / 1M caratteri input`, `0,50 USD / 1M caratteri output` | `4096` token |
+| Developer Y (tutti gli arm) | `opencode-go/deepseek-v4.1-flash` | tariffa per token in allowlist | `8192` token |
+| Planner X (C) | `opencode-go/claude-haiku-5-5` | `0,10 USD / 1M caratteri input`, `0,50 USD / 1M caratteri output` | `8192` token |
+| Reviewer R (C) | `opencode-go/claude-haiku-5-5` | `0,10 USD / 1M caratteri input`, `0,50 USD / 1M caratteri output` | `8192` token |
 
 Nessun override di modello non approvato è ammesso. Il consumo USD del modello
 dal provider è `usage.opencode.list_cost`; `usage.cost` è l'addebito sul saldo
 (zero sotto allowance Go) e `usage.opencode.allowance` è registrato
 separatamente. Un `list_cost` mancante con `go`/`go-plus` fallisce chiuso e non
 diventa mai zero. L'evidenza live congelata è in `docs/en/evidence/M5-USD-PROBE-L.yaml`.
+
+Emendamento owner 2026-12-16: gli stream SSE delle chat completion rimuovono i ripetuti oggetti intermedi `usage` con `finish_reason: null` prima di applicare il limite in byte della risposta; i chunk con finish_reason e l'usage finale restano. I byte grezzi dello stream provider sono separatamente limitati a 64 MiB; il limite normalizzato in byte della risposta resta il bound conservativo sui caratteri. I cap output dei modelli sopra sono emendati di conseguenza.
 
 Emendamento owner 2026-12-17: la configurazione Phase B dell'arm C misurato
 congela `max_attempts: 2` (e il controllo di continuità non contato R8 usa lo

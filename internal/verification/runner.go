@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -257,6 +258,8 @@ func extractCandidate(ctx context.Context, workspace, commit, dest string, max i
 		return fmt.Errorf("verification: git archive: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	tr := tar.NewReader(bytes.NewReader(limited.buf.Bytes()))
+	type archiveLink struct{ name, target string }
+	var links []archiveLink
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -292,9 +295,42 @@ func extractCandidate(ctx context.Context, workspace, commit, dest string, max i
 			if err := f.Close(); err != nil {
 				return err
 			}
+		case tar.TypeSymlink:
+			if err := validateCandidateSymlink(name, hdr.Linkname); err != nil {
+				return err
+			}
+			links = append(links, archiveLink{name: name, target: hdr.Linkname})
 		default:
 			return fmt.Errorf("verification: candidate contains unsupported entry %q", name)
 		}
+	}
+	for _, link := range links {
+		target := filepath.Join(dest, filepath.FromSlash(link.name))
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		resolved := filepath.Join(dest, filepath.FromSlash(path.Clean(path.Join(path.Dir(link.name), link.target))))
+		info, err := os.Lstat(resolved)
+		if err != nil {
+			return fmt.Errorf("verification: candidate symlink %q has unresolved target: %w", link.name, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("verification: candidate symlink %q targets another symlink", link.name)
+		}
+		if err := os.Symlink(link.target, target); err != nil {
+			return fmt.Errorf("verification: extract symlink %s: %w", link.name, err)
+		}
+	}
+	return nil
+}
+
+func validateCandidateSymlink(name, target string) error {
+	if target == "" || len(target) > 4096 || strings.ContainsAny(target, "\\\x00\n\r") || path.IsAbs(target) {
+		return fmt.Errorf("verification: unsafe candidate symlink %q target", name)
+	}
+	resolved := path.Clean(path.Join(path.Dir(name), target))
+	if resolved == "." || resolved == ".." || strings.HasPrefix(resolved, "../") || resolved == ".git" || strings.HasPrefix(resolved, ".git/") || strings.HasPrefix(target, "/") {
+		return fmt.Errorf("verification: unsafe candidate symlink %q target", name)
 	}
 	return nil
 }

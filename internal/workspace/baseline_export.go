@@ -140,6 +140,12 @@ func ExportBaseline(ctx context.Context, source *Lease, commit, destination stri
 		for d := dir; d != target; d = filepath.Dir(d) {
 			dirs[d] = true
 		}
+		if entries[p].mode == "120000" {
+			if err := os.Symlink(entries[p].target, dest); err != nil {
+				return BaselineExport{}, fmt.Errorf("baseline export symlink %q: %w", p, err)
+			}
+			continue
+		}
 		mode := os.FileMode(0600)
 		if entries[p].mode == "100755" {
 			mode = 0700

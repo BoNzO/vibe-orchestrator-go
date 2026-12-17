@@ -263,10 +263,10 @@ func TestPlannerStageExportsBaselineAndPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, "/workspace/prompts/plan.md") {
+	if !strings.Contains(got, "/workspace/.vibe-run/prompts/plan.md") {
 		t.Fatalf("message not rewritten: %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(stage, "prompts", "plan.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(stage, ".vibe-run", "prompts", "plan.md")); err != nil {
 		t.Fatalf("prompt not staged: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(stage, "a.txt")); err != nil {

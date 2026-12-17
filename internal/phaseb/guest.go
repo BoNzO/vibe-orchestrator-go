@@ -45,6 +45,12 @@ var (
 		if c.realProvider() {
 			mode, requests, cost = podmanruntime.M2ModeReal, c.providerRequests(), c.providerCost()
 		}
+		if c.realProvider() && c.providerExplicitBudget() {
+			return podmanruntime.NewRemoteM2LauncherExplicit(real, m2journal, c.Stages, c.DeveloperImage,
+				workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20},
+				m2journal, m2gateway, c.GatewayPort, c.RelayBinary, c.RelayHash,
+				mode, requests, cost)
+		}
 		return podmanruntime.NewRemoteM2Launcher(real, m2journal, c.Stages, c.DeveloperImage,
 			workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20},
 			m2journal, m2gateway, c.GatewayPort, c.RelayBinary, c.RelayHash,
@@ -208,10 +214,10 @@ func guestLoopConfig(c Config) orchestrator.LoopConfig {
 		Env:                []string{"PATH=/usr/bin:/bin"},
 		GateCommand:        c.GateCommand,
 		SchemaReview:       c.ReviewSchema,
-		TimeoutAttempt:     time.Minute,
+		TimeoutAttempt:     c.attemptTimeout(),
 		TimeoutGate:        time.Minute,
-		TimeoutReview:      time.Minute,
-		TimeoutPlan:        time.Minute,
+		TimeoutReview:      c.attemptTimeout(),
+		TimeoutPlan:        c.attemptTimeout(),
 		MaxOutputBytes:     8 << 20,
 		MaxAttempts:        max(1, c.MaxAttempts),
 		MaxReplans:         c.MaxReplans,
@@ -225,7 +231,7 @@ func guestLoopConfig(c Config) orchestrator.LoopConfig {
 			Scope: &orchestrator.OfflineScope{Workspace: c.Source, Baseline: c.Baseline},
 			Invocation: opencode.RunConfig{
 				Agent: c.Agent, Model: c.Model, Message: c.Message,
-				Timeout: time.Minute, MaxOutputBytes: 8 << 20,
+				Timeout: c.attemptTimeout(), MaxOutputBytes: 8 << 20,
 			},
 		},
 	}

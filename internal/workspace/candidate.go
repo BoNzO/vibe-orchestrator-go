@@ -9,8 +9,10 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -30,7 +32,7 @@ type CandidateLimits struct {
 	MaxTotalBytes int64
 }
 
-type candidateEntry struct{ mode, oid string }
+type candidateEntry struct{ mode, oid, target string }
 
 // candidatePath deliberately accepts a portable ASCII subset. Ambiguous names
 // are rejected rather than normalized or interpreted as Git pathspecs.
@@ -50,7 +52,7 @@ func candidatePath(path string) error {
 		}
 		for _, c := range part {
 			switch {
-			case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '-', c == ' ':
+			case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '-', c == ' ', c == '(', c == ')', c == '[', c == ']':
 			default:
 				return fmt.Errorf("unsupported candidate path %q", path)
 			}
@@ -59,8 +61,8 @@ func candidatePath(path string) error {
 	return nil
 }
 
-// candidateTree reads only trusted Git objects. Symlinks and gitlinks are
-// outside this initial import contract, including in the authorized baseline.
+// candidateTree reads only trusted Git objects. Safe relative symlinks are
+// preserved; gitlinks and special entries remain outside this import contract.
 func candidateTree(ctx context.Context, root, base string) (map[string]candidateEntry, error) {
 	out, err := gitRun(ctx, root, "ls-tree", "-r", "-z", base)
 	if err != nil {
@@ -73,18 +75,45 @@ func candidateTree(ctx context.Context, root, base string) (map[string]candidate
 		}
 		meta, path, ok := strings.Cut(record, "\t")
 		fields := strings.Fields(meta)
-		if !ok || len(fields) != 3 || fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755") {
+		if !ok || len(fields) != 3 || fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755" && fields[0] != "120000") {
 			return nil, errors.New("unsupported baseline tree entry")
 		}
 		if err := candidatePath(path); err != nil {
 			return nil, err
 		}
-		entries[path] = candidateEntry{mode: fields[0], oid: fields[2]}
+		entry := candidateEntry{mode: fields[0], oid: fields[2]}
+		if fields[0] == "120000" {
+			target, err := candidateSymlinkBlob(ctx, root, fields[2])
+			if err != nil {
+				return nil, err
+			}
+			entry.target = target
+		}
+		entries[path] = entry
 	}
 	return entries, nil
 }
 
-// Check directory aliases as well as file aliases and file/directory conflicts.
+func candidateSymlinkBlob(ctx context.Context, root, oid string) (string, error) {
+	sizeOut, err := gitRun(ctx, root, "cat-file", "-s", oid)
+	if err != nil {
+		return "", err
+	}
+	size, err := strconv.ParseInt(strings.TrimSpace(string(sizeOut)), 10, 64)
+	if err != nil || size < 1 || size > 4096 {
+		return "", errors.New("unsafe baseline symlink target length")
+	}
+	raw, err := gitRun(ctx, root, "cat-file", "blob", oid)
+	if err != nil {
+		return "", err
+	}
+	if int64(len(raw)) != size {
+		return "", errors.New("baseline symlink target size mismatch")
+	}
+	return string(raw), nil
+}
+
+// Check directory aliases, file/directory conflicts and safe baseline symlinks.
 func candidateLayout(entries map[string]candidateEntry) error {
 	seen := make(map[string]string)
 	for path := range entries {
@@ -101,7 +130,60 @@ func candidateLayout(entries map[string]candidateEntry) error {
 			}
 		}
 	}
+	for path, entry := range entries {
+		if entry.mode == "120000" {
+			if err := candidateSafeSymlink(path, entry.target, entries); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
+}
+
+func candidateSafeSymlink(link, target string, entries map[string]candidateEntry) error {
+	if target == "" || len(target) > 4096 || strings.HasPrefix(target, "/") || strings.ContainsAny(target, "\\\x00\r\n") {
+		return fmt.Errorf("unsafe baseline symlink target for %q", link)
+	}
+	parts := make([]string, 0)
+	if dir := path.Dir(link); dir != "." {
+		parts = append(parts, strings.Split(dir, "/")...)
+	}
+	for _, part := range strings.Split(target, "/") {
+		if part == "" {
+			return fmt.Errorf("unsafe baseline symlink target for %q", link)
+		}
+		if part == "." {
+			continue
+		}
+		if part == ".." {
+			if len(parts) == 0 {
+				return fmt.Errorf("escaping baseline symlink target for %q", link)
+			}
+			parts = parts[:len(parts)-1]
+			continue
+		}
+		if err := candidatePath(part); err != nil {
+			return fmt.Errorf("unsafe baseline symlink target for %q: %w", link, err)
+		}
+		parts = append(parts, part)
+	}
+	if len(parts) == 0 {
+		return fmt.Errorf("unsafe baseline symlink target for %q", link)
+	}
+	resolved := strings.Join(parts, "/")
+	if entry, ok := entries[resolved]; ok {
+		if entry.mode == "120000" {
+			return fmt.Errorf("chained baseline symlink target for %q", link)
+		}
+		return nil
+	}
+	prefix := resolved + "/"
+	for candidate := range entries {
+		if strings.HasPrefix(candidate, prefix) {
+			return nil
+		}
+	}
+	return fmt.Errorf("dangling baseline symlink target for %q", link)
 }
 
 // candidateGit never runs Git in the agent tree. Its temporary index and

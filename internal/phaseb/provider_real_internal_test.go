@@ -86,7 +86,7 @@ func TestRealProviderConfigValidationAndSecretBoundary(t *testing.T) {
 		t.Fatal("public credential file accepted")
 	}
 	cfg.ProviderKeyFile = key
-	cfg.ProviderMaxRequests = 99
+	cfg.ProviderMaxRequests = 101
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("provider max requests outside range accepted")
 	}
@@ -154,5 +154,39 @@ func TestRealProviderCompositionWiresGatewayAndLauncher(t *testing.T) {
 	defer func() { _ = comp.Close() }()
 	if comp.DB == nil {
 		t.Fatal("real composition missing database")
+	}
+}
+
+func TestPhaseBExplicitProviderBudgetValidation(t *testing.T) {
+	cfg, _ := m5RealConfig(t)
+	cfg.ProviderMaxRequests, cfg.ProviderMaxCostUSD = 100, 3.21
+	if cfg.providerRequests() != 100 || cfg.providerCost() != 3.21 || !cfg.providerExplicitBudget() {
+		t.Fatal("explicit provider budget not read back")
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("funded explicit budget rejected: %v", err)
+	}
+	cfg.ProviderMaxCostUSD = 0.05
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("unfunded explicit budget accepted")
+	}
+	cfg.ProviderMaxCostUSD = 3.21
+	cfg.ProviderMaxRequests = 101
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("provider cap above ceiling accepted")
+	}
+	cfg.ProviderMaxRequests = 100
+	cfg.PlannerModel = "vibe-gateway/qwen3.8-max"
+	cfg.ProviderMaxCostUSD = 0.5
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expensive planner model accepted under insufficient budget")
+	}
+	cfg.PlannerModel = "vibe-gateway/claude-haiku-5-5"
+	cfg.ProviderMaxRequests, cfg.ProviderMaxCostUSD = 0, 0
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("legacy defaults rejected: %v", err)
+	}
+	if cfg.providerRequests() != podmanruntime.M2RealMaxRequests || cfg.providerCost() != podmanruntime.M2RealMaxCostUSD || cfg.providerExplicitBudget() {
+		t.Fatal("legacy provider defaults changed")
 	}
 }

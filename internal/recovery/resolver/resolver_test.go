@@ -260,3 +260,79 @@ func TestConfigurationAndEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDefaultBudgetCoversMultiMegabyteWorkspace(t *testing.T) {
+	root, out, i, l := fixture(t)
+	ctx := context.Background()
+	f, err := os.Create(filepath.Join(out, "big.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(9 << 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r := makeResolver(t, root, func(context.Context, recovery.Intent) (resolver.Inventory, error) { return inv(out), nil }, resolver.DefaultMaxEntries, resolver.DefaultMaxBytes)
+	id, err := r.Resolve(ctx, i, l)
+	if err != nil {
+		t.Fatalf("default budget rejected a realistic repository workspace: %v", err)
+	}
+	if err := r.Verify(ctx, i, id); err != nil {
+		t.Fatalf("default budget archive did not verify: %v", err)
+	}
+}
+
+func TestPreserveSafeSymlink(t *testing.T) {
+	root, out, i, l := fixture(t)
+	ctx := context.Background()
+	write(t, filepath.Join(out, "real.txt"), "payload")
+	if err := os.Mkdir(filepath.Join(out, "sub"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../real.txt", filepath.Join(out, "sub", "link")); err != nil {
+		t.Fatal(err)
+	}
+	r := makeResolver(t, root, func(context.Context, recovery.Intent) (resolver.Inventory, error) { return inv(out), nil }, resolver.DefaultMaxEntries, resolver.DefaultMaxBytes)
+	id, err := r.Resolve(ctx, i, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Verify(ctx, i, id); err != nil {
+		t.Fatal(err)
+	}
+	s, err := evidence.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := s.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(filepath.Join(root, m.PreservationSHA256+".tar"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	tr := tar.NewReader(f)
+	found := false
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Name == "roots/0/sub/link" {
+			if h.Typeflag != tar.TypeSymlink || h.Linkname != "../real.txt" {
+				t.Fatalf("symlink archive entry = %c %q", h.Typeflag, h.Linkname)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("safe symlink missing from archive")
+	}
+}

@@ -1,6 +1,7 @@
 package phaseb
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
@@ -92,7 +92,7 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		if err != nil {
 			return opencode.Outcome{}, err
 		}
-		cfg.Timeout = time.Minute
+		cfg.Timeout = c.attemptTimeout()
 		cfg.MaxOutputBytes = 8 << 20
 		// OpenCode's read-only primary agent is "plan" for both roles; the
 		// container role label distinguishes X from R.
@@ -201,8 +201,7 @@ func plannerStage(ctx context.Context, c Config, db *storage.DB, intentID, stage
 	if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
 		return "", err
 	}
-	promptPath, err := reviewPathArg(message, "instructions in ")
-	if err != nil {
+	if _, err := reviewPathArg(message, "instructions in "); err != nil {
 		return "", err
 	}
 	lease, err := workspace.Acquire(c.Source)
@@ -225,14 +224,39 @@ func plannerStage(ctx context.Context, c Config, db *storage.DB, intentID, stage
 	if _, err := db.RecordExecutionEffect(ctx, intentID, "staging", stage, 1, c.Baseline); err != nil {
 		return "", err
 	}
-	target := filepath.Join(stage, "prompts")
-	if err := os.Mkdir(target, 0o700); err != nil {
+	// The planner prompt, PRD snapshot and schema are run artifacts outside the
+	// source baseline. Stage a private copy inside the read-only workspace and
+	// rewrite every host run-directory path so the isolated agent never asks
+	// for an external host directory.
+	runDest := filepath.Join(stage, ".vibe-run")
+	if err := copyRunArtifacts(c.runDir(), runDest); err != nil {
 		return "", err
 	}
-	if err := copyTrusted(promptPath, filepath.Join(target, filepath.Base(promptPath))); err != nil {
-		return "", err
-	}
-	return strings.ReplaceAll(message, filepath.Dir(promptPath), "/workspace/prompts"), nil
+	return strings.ReplaceAll(message, c.runDir(), "/workspace/.vibe-run"), nil
+}
+
+func copyRunArtifacts(source, dest string) error {
+	return filepath.WalkDir(source, func(p string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(source, p)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dest, rel), 0o700)
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("phaseb: nonregular run artifact %s", rel)
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		raw = bytes.ReplaceAll(raw, []byte(source), []byte("/workspace/.vibe-run"))
+		return os.WriteFile(filepath.Join(dest, rel), raw, 0o600)
+	})
 }
 
 // reviewPathArg extracts the absolute path that follows marker in a prompt

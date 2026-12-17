@@ -39,6 +39,7 @@ type PodmanRuntime struct {
 	run         PodmanCommand
 	scratchRoot string
 	runtimePath func(string) (string, error)
+	modules     string
 }
 
 // NewPodmanRuntime constructs the executable adapter. The image must be a
@@ -55,6 +56,20 @@ func NewPodmanRuntime(podman, image string, ledger RuntimeEffectLedger) (*Podman
 
 // SetCommand injects the command boundary in internal tests only.
 func (r *PodmanRuntime) setCommand(fn PodmanCommand) { r.run = fn }
+
+// SetReadOnlyModules mounts a trusted dependency cache read-only into the
+// verifier container. The directory must already exist on the host or guest.
+func (r *PodmanRuntime) SetReadOnlyModules(dir string) error {
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return fmt.Errorf("verification: invalid module cache path")
+	}
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return fmt.Errorf("verification: module cache unavailable")
+	}
+	r.modules = dir
+	return nil
+}
 
 func (r *PodmanRuntime) Identity() string { return "podman:" + r.image }
 
@@ -99,7 +114,7 @@ func (r *PodmanRuntime) runCheck(ctx context.Context, req RuntimeRequest) (Runti
 		}
 	}()
 	cidPath := filepath.Join(cidDir, "cid")
-	runtimeCID, runtimeWork := cidPath, req.WorkDir
+	runtimeCID, runtimeWork, runtimeModules := cidPath, req.WorkDir, r.modules
 	if r.runtimePath != nil {
 		runtimeCID, err = r.runtimePath(cidPath)
 		if err != nil {
@@ -108,6 +123,12 @@ func (r *PodmanRuntime) runCheck(ctx context.Context, req RuntimeRequest) (Runti
 		runtimeWork, err = r.runtimePath(req.WorkDir)
 		if err != nil {
 			return RuntimeOutcome{}, err
+		}
+		if runtimeModules != "" {
+			runtimeModules, err = r.runtimePath(runtimeModules)
+			if err != nil {
+				return RuntimeOutcome{}, err
+			}
 		}
 	}
 	resource := "verify:" + name
@@ -125,11 +146,20 @@ func (r *PodmanRuntime) runCheck(ctx context.Context, req RuntimeRequest) (Runti
 	args := []string{
 		"run", "--pull=never", "--entrypoint=", "--http-proxy=false", "--name", name, "--cidfile", runtimeCID,
 		"--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-		"--pids-limit=256", "--memory=512m", "--cpus=1",
+		"--pids-limit=256", "--memory=1536m", "--cpus=1",
 		"--tmpfs=/tmp:rw,size=64m,noexec,nosuid,nodev",
+		"--tmpfs=/go-cache:rw,size=768m,exec,nosuid,nodev",
+		"--env=HOME=/go-cache", "--env=TMPDIR=/go-cache",
+		"--env=GOCACHE=/go-cache/go-build", "--env=GOPATH=/go-cache/go",
+		"--env=GOMODCACHE=/go/pkg/mod", "--env=GOTOOLCHAIN=local",
+		"--env=GOPROXY=off", "--env=GOSUMDB=off",
+		"--env=GOMAXPROCS=1", "--env=GOFLAGS=-p=1",
 		"-v", runtimeWork + ":/work:ro", "-w", "/work",
-		r.image,
 	}
+	if runtimeModules != "" {
+		args = append(args, "-v", runtimeModules+":/go/pkg/mod:ro")
+	}
+	args = append(args, r.image)
 	args = append(args, req.Command...)
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

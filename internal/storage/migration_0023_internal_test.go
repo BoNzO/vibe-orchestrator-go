@@ -29,7 +29,7 @@ func TestMigration0023CampaignLedger(t *testing.T) {
 		`DROP TABLE campaign_calls`,
 		`DROP TABLE campaign_runs`,
 		`DROP TABLE campaigns`,
-		`DELETE FROM schema_migrations WHERE version=23`,
+		`DELETE FROM schema_migrations WHERE version>=23`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)

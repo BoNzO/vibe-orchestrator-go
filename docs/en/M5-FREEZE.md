@@ -1,6 +1,6 @@
 # M5 freeze record
 
-Status: prepared for owner ratification, 2026-12-15; owner amendment 2026-12-17. This record freezes the
+Status: prepared for owner ratification, 2026-12-15; owner amendments 2026-12-16 and 2026-12-17. This record freezes the
 inputs that are measured or derivable on this host. It does not authorize any
 measured run and it does not replace the signed owner decision.
 
@@ -8,8 +8,8 @@ measured run and it does not replace the signed owner decision.
 
 | Artifact | SHA-256 |
 |---|---|
-| M5 protocol body (digest line omitted) | `0e74cb112863988f2d02526dce775045f86fa074bc7077dd2ed70213e88518a7` |
-| M5 protocol file | `b1abc4c276b00127ddc512af087ab61c7bb10edbcb824e54436190734d0db00e` |
+| M5 protocol body (digest line omitted) | `0c1a337b8c373a6b02aa92e700854435c6c59a1792c39362f761815380169fcd` |
+| M5 protocol file | `81a0e5272aeffd8e0e3874f244bc1fcd2d0520cdd97f14538745f75cceea4acc` |
 | M5 PRD corpus draft | `6af910158de26bc1240c595b1106a05ac9d88da7569cdf536ae81c4abe7ecdfe` |
 | M5 baseline lock | `68ef909d81174336c01f277b3aaf6076a43e7e72fc9b914da5ca84b182ab7c94` |
 | M5 run order | `c5df1c8475cdb4e1bcca07a158dd6d1dea152463f9b60feda51524a3238bf800` |
@@ -30,15 +30,17 @@ measured run and it does not replace the signed owner decision.
 
 | Role | Exact model | Price basis | Output cap |
 |---|---|---|---|
-| Developer Y (all arms) | `opencode-go/deepseek-v4.1-flash` | allowlisted per-token schedule | existing allowlist cap |
-| Planner X (C) | `opencode-go/claude-haiku-5-5` | `0.10 USD / 1M input characters`, `0.50 USD / 1M output characters` | `4096` tokens |
-| Reviewer R (C) | `opencode-go/claude-haiku-5-5` | `0.10 USD / 1M input characters`, `0.50 USD / 1M output characters` | `4096` tokens |
+| Developer Y (all arms) | `opencode-go/deepseek-v4.1-flash` | allowlisted per-token schedule | `8192` tokens |
+| Planner X (C) | `opencode-go/claude-haiku-5-5` | `0.10 USD / 1M input characters`, `0.50 USD / 1M output characters` | `8192` tokens |
+| Reviewer R (C) | `opencode-go/claude-haiku-5-5` | `0.10 USD / 1M input characters`, `0.50 USD / 1M output characters` | `8192` tokens |
 
 No unapproved model overrides are allowed. Provider model-consumption USD is
 `usage.opencode.list_cost`; `usage.cost` is the balance charge (zero under the
 Go allowance) and `usage.opencode.allowance` is recorded separately. Missing
 `list_cost` under `go`/`go-plus` is fail-closed and never zero. The frozen live
 probe evidence is `docs/en/evidence/M5-USD-PROBE-L.yaml`.
+
+Owner amendment 2026-12-16: chat completion SSE streams strip repeated intermediate `usage` objects with `finish_reason: null` before the response byte ceiling is applied; finish-reason and final usage chunks remain. Raw provider stream bytes are separately capped at 64 MiB; the normalized response byte ceiling remains the conservative character bound. Model output caps above are amended accordingly.
 
 Owner amendment 2026-12-17: the measured arm C Phase B configuration freezes
 `max_attempts: 2` (and the non-counted R8 continuity check uses the same value).

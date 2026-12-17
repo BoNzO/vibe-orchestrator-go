@@ -15,7 +15,7 @@ func TestWorkerTailKeepsOpenCodeAndConstrainsFreeHand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "--pure run --format json --agent build --model vibe-gateway/deepseek-v4.1-flash --dir /workspace -- do it"
+	want := "--pure run --format json --agent build --model vibe-gateway/deepseek-v4.1-flash --dir /workspace --title vibe -- do it"
 	if got := strings.Join(tail, " "); got != want {
 		t.Fatalf("opencode tail changed:\n got %q\nwant %q", got, want)
 	}

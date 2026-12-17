@@ -138,7 +138,7 @@ func New(control, records, proofs string, db *storage.DB, runtime recovery.Runti
 	if err != nil {
 		return nil, err
 	}
-	v, err := resolver.New(proofs, d.Discover, 1000, 8<<20)
+	v, err := resolver.New(proofs, d.Discover, resolver.DefaultMaxEntries, resolver.DefaultMaxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +159,7 @@ func NewWithJournal(control, records, proofs string, journal PipelineJournal, ru
 	if err != nil {
 		return nil, err
 	}
-	v, err := resolver.New(proofs, d.Discover, 1000, 8<<20)
+	v, err := resolver.New(proofs, d.Discover, resolver.DefaultMaxEntries, resolver.DefaultMaxBytes)
 	if err != nil {
 		return nil, err
 	}

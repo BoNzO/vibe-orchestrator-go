@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +69,7 @@ func TestPodmanRuntimeExecutesInsidePinnedContainer(t *testing.T) {
 		t.Fatalf("unexpected outcome: %#v", out)
 	}
 	joined := strings.Join(got, " ")
-	for _, want := range []string{"--pull=never", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", ":/work:ro", "sha256:" + strings.Repeat("a", 64), "go test ./..."} {
+	for _, want := range []string{"--pull=never", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", ":/work:ro", "--tmpfs=/go-cache:rw,size=768m,exec,nosuid,nodev", "--env=GOCACHE=/go-cache/go-build", "--env=GOMODCACHE=/go/pkg/mod", "--env=GOTOOLCHAIN=local", "sha256:" + strings.Repeat("a", 64), "go test ./..."} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing %q in %s", want, joined)
 		}
@@ -115,5 +116,18 @@ func TestRealPodmanCommandBoundary(t *testing.T) {
 	_, _, exit, err = realPodmanCommand(context.Background(), "/bin/sh", nil, "-c", "exit 7")
 	if err != nil || exit != 7 {
 		t.Fatalf("exit: %d %v", exit, err)
+	}
+}
+
+func TestSetReadOnlyModulesValidatesDirectory(t *testing.T) {
+	rt := &PodmanRuntime{}
+	if err := rt.SetReadOnlyModules("relative"); err == nil {
+		t.Fatal("relative module cache accepted")
+	}
+	if err := rt.SetReadOnlyModules(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Fatal("missing module cache accepted")
+	}
+	if err := rt.SetReadOnlyModules(t.TempDir()); err != nil {
+		t.Fatalf("valid module cache rejected: %v", err)
 	}
 }

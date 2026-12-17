@@ -140,14 +140,30 @@ func NewRemoteM2Launcher(r *Runtime, effects EffectLedger, root, image string, b
 // must match the engine: the OpenCode digest for OpenCode, the pinned FreeHand
 // digest for FreeHand. Nothing else selects an engine.
 func NewRemoteM2LauncherFor(r *Runtime, effects EffectLedger, root, image string, baselineLimits workspace.BaselineLimits, journal M2Journal, gw M2Gateway, gatewayPort int, relayBinary, relayHash string, mode M2Mode, maxRequests int, maxCostUSD float64, kind WorkerHarness) (*OfflineLauncher, error) {
+	return newRemoteM2LauncherFor(r, effects, root, image, baselineLimits, journal, gw, gatewayPort, relayBinary, relayHash, mode, maxRequests, maxCostUSD, kind, false)
+}
+
+// NewRemoteM2LauncherExplicit is the guest-side Phase B/M5 constructor with an
+// explicit, funded provider request ceiling.
+func NewRemoteM2LauncherExplicit(r *Runtime, effects EffectLedger, root, image string, baselineLimits workspace.BaselineLimits, journal M2Journal, gw M2Gateway, gatewayPort int, relayBinary, relayHash string, mode M2Mode, maxRequests int, maxCostUSD float64) (*OfflineLauncher, error) {
+	return newRemoteM2LauncherFor(r, effects, root, image, baselineLimits, journal, gw, gatewayPort, relayBinary, relayHash, mode, maxRequests, maxCostUSD, HarnessOpenCode, true)
+}
+
+func newRemoteM2LauncherFor(r *Runtime, effects EffectLedger, root, image string, baselineLimits workspace.BaselineLimits, journal M2Journal, gw M2Gateway, gatewayPort int, relayBinary, relayHash string, mode M2Mode, maxRequests int, maxCostUSD float64, kind WorkerHarness, explicit bool) (*OfflineLauncher, error) {
 	if err := validateM2HarnessImage(kind, image); err != nil {
 		return nil, err
 	}
 	if err := validateM2RemoteConstructor(image, relayHash, gatewayPort, gw, journal); err != nil {
 		return nil, err
 	}
-	if mode == M2ModeReal && (maxRequests < 1 || maxRequests > M2RealMaxRequests || maxCostUSD <= 0 || maxCostUSD > M2RealMaxCostUSD) {
-		return nil, errors.New("M2 launcher: invalid production budget")
+	if mode == M2ModeReal {
+		maxReq, maxCost := M2RealMaxRequests, M2RealMaxCostUSD
+		if explicit {
+			maxReq, maxCost = M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD
+		}
+		if maxRequests < 1 || maxRequests > maxReq || maxCostUSD <= 0 || maxCostUSD > maxCost {
+			return nil, errors.New("M2 launcher: invalid production budget")
+		}
 	}
 	if err := verifyRelayBinary(relayBinary, relayHash); err != nil {
 		return nil, err
@@ -161,7 +177,7 @@ func NewRemoteM2LauncherFor(r *Runtime, effects EffectLedger, root, image string
 		mode: mode, gateway: gw, port: gatewayPort,
 		relayBinary: relayBinary, relayHash: relayHash,
 		maxRequests: maxRequests, maxCostUSD: maxCostUSD,
-		harness: kind,
+		harness: kind, budgetExplicit: explicit,
 	}
 	if mode == M2ModeMock && l.m2.maxRequests == 0 {
 		l.m2.maxRequests = 5

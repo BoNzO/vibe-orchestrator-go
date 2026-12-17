@@ -628,12 +628,16 @@ func TestM2RealProfileConfigAndBudget(t *testing.T) {
 	if _, _, ok := M2RealModel("vibe-fixture/coder"); ok {
 		t.Fatal("mock alias admitted by real allowlist")
 	}
-	limits := m2RealLimits(spec, 30*time.Second, M2RealMaxRequests, 0.5)
-	if limits.MaxRequests != M2RealMaxRequests || limits.MaxOutputTokens != int64(spec.Output) || limits.MaxCostUSD != 0.5 || limits.MaxRequestBytes > 256<<10 || limits.Timeout > 90*time.Second {
+	limits := m2RealLimits(spec, 30*time.Second, M2RealMaxRequests, 0.8)
+	if limits.MaxRequests != M2RealMaxRequests || limits.MaxOutputTokens != int64(spec.Output) || limits.MaxCostUSD != 0.8 || limits.MaxRequestBytes > 256<<10 || limits.Timeout > 90*time.Second {
 		t.Fatalf("real limits drifted: %+v", limits)
 	}
-	if worst := m2WorstCaseCost(spec, limits); worst <= 0 || worst > 0.5 {
+	if worst := m2WorstCaseCost(spec, limits); worst <= 0 || worst > 0.8 {
 		t.Fatalf("worst-case bound out of range: %g", worst)
+	}
+	explicit, err := validateM2RealBudget(spec, 90*time.Second, 100, 3.21, true)
+	if err != nil || explicit.MaxResponseBytes != M2RealExplicitResponseBytes || explicit.MaxRequestBytes != M2RealExplicitRequestBytes {
+		t.Fatalf("explicit limits drifted: %+v %v", explicit, err)
 	}
 	line, err := m2Config("intent-real", "vibe-gateway/deepseek-v4.1-flash", "vibe-m2-relay-x", "token")
 	if err != nil {
@@ -682,7 +686,7 @@ func TestM2RealAuthorizeRejectsProfileDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	real := &OfflineLauncher{m2: &m2Profile{mode: m2ModeReal, gateway: g, maxRequests: M2RealMaxRequests, maxCostUSD: 0.5}}
+	real := &OfflineLauncher{m2: &m2Profile{mode: m2ModeReal, gateway: g, maxRequests: M2RealMaxRequests, maxCostUSD: 0.8}}
 	i := recovery.Intent{ID: "intent-real", RunID: "run"}
 	if _, err := real.authorizeM2(i, opencode.RunConfig{Agent: "build", Model: "vibe-fixture/coder"}); err == nil {
 		t.Fatal("real profile admitted the synthetic alias")
@@ -843,7 +847,7 @@ func TestGLM53AllowlistedBudget(t *testing.T) {
 
 func TestClaudeHaiku55AllowlistedCharacterPricing(t *testing.T) {
 	name, output, ok := M2RealModel("claude-haiku-5-5")
-	if !ok || name != "Claude Haiku 5.5" || output != 4096 {
+	if !ok || name != "Claude Haiku 5.5" || output != 8192 {
 		t.Fatalf("Claude Haiku 5.5 unavailable: name=%q output=%d ok=%v", name, output, ok)
 	}
 	spec := m2RealModels["claude-haiku-5-5"]
@@ -856,5 +860,46 @@ func TestClaudeHaiku55AllowlistedCharacterPricing(t *testing.T) {
 	}
 	if _, err := m2Config("intent-haiku", "vibe-gateway/claude-haiku-5-5", "vibe-m2-relay-x", "token"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestExplicitRealBudgetRequiresFundedWorstCase(t *testing.T) {
+	if err := ValidateRealProviderBudget("vibe-gateway/claude-haiku-5-5", 100, 3.21, true); err != nil {
+		t.Fatalf("funded explicit budget rejected: %v", err)
+	}
+	if err := ValidateRealProviderBudget("vibe-gateway/deepseek-v4.1-flash", 100, 3.21, true); err != nil {
+		t.Fatalf("funded explicit deepseek budget rejected: %v", err)
+	}
+	for _, tc := range []struct {
+		name     string
+		model    string
+		req      int
+		cost     float64
+		explicit bool
+	}{
+		{"unfunded", "vibe-gateway/claude-haiku-5-5", 25, 0.05, true},
+		{"over-requests", "vibe-gateway/claude-haiku-5-5", 101, 3.21, true},
+		{"over-requests-deepseek", "vibe-gateway/deepseek-v4.1-flash", 101, 3.21, true},
+		{"expensive-model", "vibe-gateway/qwen3.8-max", 25, 0.5, true},
+		{"legacy-over", "vibe-gateway/deepseek-v4.1-flash", 5, 1.0, false},
+		{"legacy-unfunded", "vibe-gateway/claude-haiku-5-5", 4, 0.2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := ValidateRealProviderBudget(tc.model, tc.req, tc.cost, tc.explicit); err == nil {
+				t.Fatalf("accepted invalid budget %+v", tc)
+			}
+		})
+	}
+	if err := ValidateRealProviderBudget("vibe-gateway/deepseek-v4.1-flash", 4, 1.0, false); err != nil {
+		t.Fatalf("legacy budget rejected: %v", err)
+	}
+}
+
+func TestExplicitLauncherConstructorsValidateInputs(t *testing.T) {
+	if _, err := NewRealProviderLauncherExplicit(nil, nil, "", "", workspace.BaselineLimits{}, nil, nil, 0, "", "", 1, 1); err == nil {
+		t.Fatal("invalid explicit real launcher accepted")
+	}
+	if _, err := NewRemoteM2LauncherExplicit(nil, nil, "", "", workspace.BaselineLimits{}, nil, nil, 0, "", "", M2ModeMock, 0, 0); err == nil {
+		t.Fatal("invalid explicit remote launcher accepted")
 	}
 }

@@ -201,15 +201,77 @@ func TestCandidateRejectsTrackedFileMissingFromStage(t *testing.T) {
 	}
 }
 
-func TestCandidateRejectsUnsupportedBaseline(t *testing.T) {
+func TestCandidateBaselineSymlinkPolicy(t *testing.T) {
+	t.Run("safe relative link retained", func(t *testing.T) {
+		source, agent, _ := candidateFixture(t)
+		if err := os.MkdirAll(filepath.Join(source.Root(), "skills", ".agents"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		wtWrite(t, filepath.Join(source.Root(), "skills", ".agents", "note.txt"), "hidden")
+		if err := os.MkdirAll(filepath.Join(source.Root(), ".agents"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("../skills/.agents", filepath.Join(source.Root(), ".agents", "skills")); err != nil {
+			t.Fatal(err)
+		}
+		wtGit(t, source.Root(), "add", ".")
+		wtGit(t, source.Root(), "commit", "-qm", "safe link")
+		base := wtGit(t, source.Root(), "rev-parse", "HEAD")
+		cp, err := workspace.ImportCandidate(context.Background(), source, agent, "run", "safe-link", base, nil, candidateLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		listing := wtGit(t, source.Root(), "ls-tree", "-r", cp.Commit)
+		if !strings.Contains(listing, "120000 blob") || !strings.Contains(listing, ".agents/skills") {
+			t.Fatalf("safe symlink not preserved: %s", listing)
+		}
+	})
+	for name, target := range map[string]string{
+		"absolute": "/etc/passwd",
+		"escape":   "../../outside",
+		"metadata": ".git/config",
+		"dangling": "missing",
+		"self":     "link",
+	} {
+		t.Run("reject "+name, func(t *testing.T) {
+			source, agent, _ := candidateFixture(t)
+			if err := os.Symlink(target, filepath.Join(source.Root(), "link")); err != nil {
+				t.Fatal(err)
+			}
+			wtGit(t, source.Root(), "add", "link")
+			wtGit(t, source.Root(), "commit", "-qm", "unsafe link")
+			base := wtGit(t, source.Root(), "rev-parse", "HEAD")
+			if _, err := workspace.ImportCandidate(context.Background(), source, agent, "run", "reject", base, nil, candidateLimits()); err == nil {
+				t.Fatalf("accepted unsafe symlink target %q", target)
+			}
+		})
+	}
+}
+
+func TestCandidateAllowsParenthesizedAndBracketedPaths(t *testing.T) {
 	source, agent, _ := candidateFixture(t)
-	if err := os.Symlink("app.txt", filepath.Join(source.Root(), "symlink")); err != nil {
+	for _, rel := range []string{"docs/app/(home)/page.tsx", "docs/app/docs/[[...slug]]/page.tsx"} {
+		srcPath := filepath.Join(source.Root(), rel)
+		if err := os.MkdirAll(filepath.Dir(srcPath), 0700); err != nil {
+			t.Fatal(err)
+		}
+		wtWrite(t, srcPath, "baseline")
+	}
+	wtGit(t, source.Root(), "add", ".")
+	wtGit(t, source.Root(), "commit", "-qm", "route paths")
+	base := wtGit(t, source.Root(), "rev-parse", "HEAD")
+	for _, rel := range []string{"docs/app/(home)/page.tsx", "docs/app/docs/[[...slug]]/page.tsx"} {
+		path := filepath.Join(agent.Root(), rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		wtWrite(t, path, "candidate")
+	}
+	cp, err := workspace.ImportCandidate(context.Background(), source, agent, "run", "route-paths", base, []workspace.CandidateChange{{Path: "docs/app/(home)/page.tsx"}, {Path: "docs/app/docs/[[...slug]]/page.tsx"}}, candidateLimits())
+	if err != nil {
 		t.Fatal(err)
 	}
-	wtGit(t, source.Root(), "add", "symlink")
-	wtGit(t, source.Root(), "commit", "-qm", "symlink")
-	base := wtGit(t, source.Root(), "rev-parse", "HEAD")
-	if _, err := workspace.ImportCandidate(context.Background(), source, agent, "run", "reject", base, nil, candidateLimits()); err == nil {
-		t.Fatal("accepted symlink baseline")
+	if got := wtGit(t, source.Root(), "show", cp.Commit+":docs/app/(home)/page.tsx"); got != "candidate" {
+		t.Fatalf("route path content: %q", got)
 	}
 }

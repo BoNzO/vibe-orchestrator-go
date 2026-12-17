@@ -252,6 +252,13 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			if effect.Kind == "runtime" && !acknowledgedRuntimeEffect(past, effect) {
 				return resolver.Inventory{}, errors.New("discovery: remote operation lacks acknowledgement; fencing required")
 			}
+			if effect.Kind == "staging" || effect.Kind == "output" {
+				mapped, err := d.localWorkspace(effect.Resource)
+				if err != nil {
+					return resolver.Inventory{}, err
+				}
+				effect.Resource = mapped
+			}
 			key := effect.Kind + "\x00" + effect.Resource
 			if ledger[past.ID][key].Kind != "" || effect.Resource == "" || (effect.State != "expected" && effect.State != "observed" && effect.State != "absent") {
 				return resolver.Inventory{}, errors.New("discovery: invalid effect ledger")

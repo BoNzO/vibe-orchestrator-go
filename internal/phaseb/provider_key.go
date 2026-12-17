@@ -2,10 +2,13 @@ package phaseb
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"os"
 	"path/filepath"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
 )
 
 func validateProviderKeyPath(path string, c Config) error {
@@ -90,11 +93,23 @@ func privateProviderKeyMode(info os.FileInfo) error {
 }
 
 func validateProviderLimits(c Config) error {
-	if c.ProviderMaxRequests < 0 || c.ProviderMaxRequests > 4 {
+	explicit := c.ProviderMaxRequests != 0 || c.ProviderMaxCostUSD != 0
+	if c.ProviderMaxRequests < 0 || c.ProviderMaxRequests > podmanruntime.M2RealExplicitMaxRequests {
 		return errors.New("phaseb: provider max requests outside the permitted range")
 	}
-	if math.IsNaN(c.ProviderMaxCostUSD) || math.IsInf(c.ProviderMaxCostUSD, 0) || c.ProviderMaxCostUSD < 0 || c.ProviderMaxCostUSD > 1 {
+	if math.IsNaN(c.ProviderMaxCostUSD) || math.IsInf(c.ProviderMaxCostUSD, 0) || c.ProviderMaxCostUSD < 0 || c.ProviderMaxCostUSD > podmanruntime.M2RealExplicitMaxCostUSD {
 		return errors.New("phaseb: provider max cost outside the permitted range")
+	}
+	models := []string{c.Model, c.PlannerModel, c.ReviewerModel}
+	seen := map[string]bool{}
+	for _, model := range models {
+		if model == "" || seen[model] {
+			continue
+		}
+		seen[model] = true
+		if err := podmanruntime.ValidateRealProviderBudget(model, c.providerRequests(), c.providerCost(), explicit); err != nil {
+			return fmt.Errorf("phaseb: provider budget invalid for %q: %w", model, err)
+		}
 	}
 	return nil
 }

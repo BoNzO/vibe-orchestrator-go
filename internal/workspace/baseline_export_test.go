@@ -133,14 +133,51 @@ func TestExportBaselineRejects(t *testing.T) {
 	if _, err := workspace.ExportBaseline(ctx, source, base, filepath.Join(registered, "agent"), limits); err == nil {
 		t.Fatal("registered worktree destination accepted")
 	}
-	// A symlink is legal in Git but outside the intentionally restrictive export contract.
-	if err := os.Symlink("app.txt", filepath.Join(source.Root(), "symlink")); err != nil {
+	// Unsafe symlink targets remain outside the baseline export contract.
+	if err := os.Symlink("../outside", filepath.Join(source.Root(), "symlink")); err != nil {
 		t.Fatal(err)
 	}
 	wtGit(t, source.Root(), "add", "symlink")
-	wtGit(t, source.Root(), "commit", "-qm", "unsupported link")
+	wtGit(t, source.Root(), "commit", "-qm", "unsafe link")
 	if _, err := workspace.ExportBaseline(ctx, source, wtGit(t, source.Root(), "rev-parse", "HEAD"), dest, limits); err == nil {
-		t.Fatal("symlink baseline accepted")
+		t.Fatal("unsafe symlink baseline accepted")
+	}
+}
+
+func TestExportBaselineSafeSymlink(t *testing.T) {
+	parent, source, _ := wtRepo(t)
+	if err := os.Chmod(parent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	root := source.Root()
+	if err := os.MkdirAll(filepath.Join(root, "skills", ".agents"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	wtWrite(t, filepath.Join(root, "skills", ".agents", "note.txt"), "hidden")
+	if err := os.MkdirAll(filepath.Join(root, ".agents"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../skills/.agents", filepath.Join(root, ".agents", "skills")); err != nil {
+		t.Fatal(err)
+	}
+	wtGit(t, root, "add", ".")
+	wtGit(t, root, "commit", "-qm", "safe link")
+	base := wtGit(t, root, "rev-parse", "HEAD")
+	dest := filepath.Join(parent, "agent")
+	result, err := workspace.ExportBaseline(context.Background(), source, base, dest, exportLimits())
+	if err != nil || result.Files != 4 {
+		t.Fatalf("export: %+v %v", result, err)
+	}
+	info, err := os.Lstat(filepath.Join(dest, ".agents", "skills"))
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("safe symlink not materialized: %v %v", info, err)
+	}
+	target, err := os.Readlink(filepath.Join(dest, ".agents", "skills"))
+	if err != nil || target != "../skills/.agents" {
+		t.Fatalf("symlink target %q %v", target, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dest, "skills", ".agents", "note.txt")); err != nil || string(data) != "hidden" {
+		t.Fatalf("symlink target content %q %v", data, err)
 	}
 }
 

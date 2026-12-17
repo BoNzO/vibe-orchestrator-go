@@ -26,7 +26,7 @@ func hostVerification(c Config, rt *podmanruntime.Runtime, ledger verification.R
 	if err := os.MkdirAll(scratch, 0700); err != nil {
 		return nil, err
 	}
-	return verification.NewTransportPodmanRuntime(c.Podman, c.VerifierImage, ledger, rt.Command, scratch, func(path string) (string, error) {
+	verify, err := verification.NewTransportPodmanRuntime(c.Podman, c.VerifierImage, ledger, rt.Command, scratch, func(path string) (string, error) {
 		if !underRoot(c.Root, path) {
 			return "", fmt.Errorf("phaseb: verification path outside fixture")
 		}
@@ -36,4 +36,14 @@ func hostVerification(c Config, rt *podmanruntime.Runtime, ledger verification.R
 		}
 		return filepath.Join(GuestFenceRoot, rel), nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	modules := filepath.Join(c.Root, "verifier-modcache")
+	if info, statErr := os.Stat(modules); statErr == nil && info.IsDir() {
+		if err := verify.SetReadOnlyModules(modules); err != nil {
+			return nil, err
+		}
+	}
+	return verify, nil
 }

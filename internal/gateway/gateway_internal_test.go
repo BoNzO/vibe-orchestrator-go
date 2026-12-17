@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -500,5 +501,50 @@ func TestUsageMissingListCostUnderGoFailsClosed(t *testing.T) {
 	usage.OpenCode.BillingSource = "balance"
 	if got, err := usage.summary(); err != nil || got.MonetaryCostUSD != 0 {
 		t.Fatalf("explicit balance cost not used as fallback: %+v %v", got, err)
+	}
+}
+
+func TestAuthorizeExplicitCostCeiling(t *testing.T) {
+	g, err := New("http://127.0.0.1:1", []byte("cap-key"), http.DefaultTransport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := Limits{MaxRequests: 16, MaxRequestBytes: 1024, MaxResponseBytes: 1024, MaxOutputTokens: 32, MaxCostUSD: 3.21, MaxRequestCostUSD: 0.1, Timeout: time.Minute}
+	if _, err := g.Authorize("intent-explicit", Route{Provider: "opencode-go", Model: "m", Path: "/v1/chat/completions"}, limits, time.Now().Add(time.Minute)); err != nil {
+		t.Fatalf("explicit funded cost ceiling rejected: %v", err)
+	}
+	limits.MaxCostUSD = 3.22
+	if _, err := g.Authorize("intent-too-high", Route{Provider: "opencode-go", Model: "m", Path: "/v1/chat/completions"}, limits, time.Now().Add(time.Minute)); err == nil {
+		t.Fatal("authorization above explicit cost ceiling accepted")
+	}
+}
+
+func TestParseChatUsageIgnoresIntermediateUsageChunks(t *testing.T) {
+	stream := []byte("data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":1}}\n\n" +
+		"data: {\"id\":\"x\",\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":3,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0.0001,\"allowance\":0.0002}}}\n\n" +
+		"data: [DONE]\n\n")
+	usage, err := parseUsage(stream, "/openai/v1/chat/completions")
+	if err != nil || usage.InputTokens != 10 || usage.OutputTokens != 3 || usage.MonetaryCostUSD != 0.0001 {
+		t.Fatalf("incremental usage stream rejected: %+v %v", usage, err)
+	}
+}
+
+func TestChatStreamNormalizesRepeatedUsage(t *testing.T) {
+	intermediate := []byte("data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":null}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":1}}\n\n")
+	got := normalizeChatBlock(intermediate)
+	if bytes.Contains(got, []byte(`"usage"`)) || !bytes.Contains(got, []byte(`"content":"x"`)) {
+		t.Fatalf("intermediate usage not stripped: %s", got)
+	}
+	final := []byte("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":3,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0.0001,\"allowance\":0.0002}}}\n\n")
+	emptyFinish := []byte("data: {\"choices\":[{\"delta\":{\"content\":\"y\"},\"finish_reason\":\"\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":1}}\n\n")
+	if got := normalizeChatBlock(emptyFinish); bytes.Contains(got, []byte(`"usage"`)) || !bytes.Contains(got, []byte(`"content":"y"`)) {
+		t.Fatalf("empty finish_reason usage not stripped: %s", got)
+	}
+	if got := normalizeChatBlock(final); !bytes.Contains(got, []byte(`"usage"`)) {
+		t.Fatalf("final usage stripped: %s", got)
+	}
+	finish := []byte("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":3,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0.0001,\"allowance\":0.0002}}}\n\n")
+	if got := normalizeChatBlock(finish); !bytes.Contains(got, []byte(`"usage"`)) {
+		t.Fatalf("finish-reason usage stripped: %s", got)
 	}
 }

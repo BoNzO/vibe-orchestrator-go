@@ -343,7 +343,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	if err != nil {
 		return out, err
 	}
-	head := []string{"create", "--name=vibe-" + filepath.Base(stage), "--pull=never", "--restart=" + workerPolicy.Restart, "--network=" + workerPolicy.NetNone, "--cap-drop=" + strings.Join(workerPolicy.CapDrop, ","), "--security-opt=" + workerPolicy.NoNewPriv, "--read-only", "--image-volume=ignore", "--http-proxy=false", "--no-healthcheck", "--systemd=false", "--pid=" + workerPolicy.PidMode, "--ipc=" + workerPolicy.IpcMode, "--uts=" + workerPolicy.UtsMode, "--log-driver=k8s-file", "--log-opt=max-size=10mb", "--memory=512m", "--memory-swap=512m", "--cpus=1", "--pids-limit=128", "--timeout=" + strconv.FormatInt(int64((cfg.Timeout+time.Second-1)/time.Second), 10), "--tmpfs=/tmp:rw,nosuid,nodev,size=128m", "--workdir=/workspace", "--env=HOME=/tmp", "--env=XDG_CONFIG_HOME=/tmp/config", "--env=XDG_DATA_HOME=/tmp/data", "--env=XDG_CACHE_HOME=/tmp/cache", "--env=OPENCODE_DISABLE_MODELS_FETCH=true", "--label=io.vibe.managed=1", "--label=io.vibe.intent=" + i.ID, "--label=io.vibe.run=" + i.RunID, "--label=io.vibe.workspace=" + i.Workspace, "--label=io.vibe.stage=" + stage, "--volume=" + stage + ":/workspace:rw", l.image}
+	head := []string{"create", "--name=vibe-" + filepath.Base(stage), "--pull=never", "--restart=" + workerPolicy.Restart, "--network=" + workerPolicy.NetNone, "--cap-drop=" + strings.Join(workerPolicy.CapDrop, ","), "--security-opt=" + workerPolicy.NoNewPriv, "--read-only", "--image-volume=ignore", "--http-proxy=false", "--no-healthcheck", "--systemd=false", "--pid=" + workerPolicy.PidMode, "--ipc=" + workerPolicy.IpcMode, "--uts=" + workerPolicy.UtsMode, "--log-driver=k8s-file", "--log-opt=max-size=10mb", "--memory=1g", "--memory-swap=1g", "--cpus=1", "--pids-limit=128", "--timeout=" + strconv.FormatInt(int64((cfg.Timeout+time.Second-1)/time.Second), 10), "--tmpfs=/tmp:rw,nosuid,nodev,size=128m", "--workdir=/workspace", "--env=HOME=/tmp", "--env=XDG_CONFIG_HOME=/tmp/config", "--env=XDG_DATA_HOME=/tmp/data", "--env=XDG_CACHE_HOME=/tmp/cache", "--env=OPENCODE_DISABLE_MODELS_FETCH=true", "--label=io.vibe.managed=1", "--label=io.vibe.intent=" + i.ID, "--label=io.vibe.run=" + i.RunID, "--label=io.vibe.workspace=" + i.Workspace, "--label=io.vibe.stage=" + stage, "--volume=" + stage + ":/workspace:rw", l.image}
 	args, err := l.translateVolumes(append(head, tail...))
 	if err != nil {
 		return out, err
@@ -744,11 +744,21 @@ func attestWorkerEnv(env []string, kind WorkerHarness) error {
 // launcher require all nonempty records to belong to the same invocation.
 func oneSession(data []byte, session string) bool {
 	for _, line := range bytes.Split(data, []byte{'\n'}) {
-		if len(bytes.TrimSpace(line)) == 0 {
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) == 0 {
 			continue
 		}
+		if trimmed[0] != '{' {
+			// OpenCode writes colored diagnostics (for example an auto-rejected
+			// permission notice) before or between JSON events. Only ANSI
+			// diagnostic lines are noise; arbitrary plain output is malformed.
+			if bytes.ContainsRune(trimmed, '\x1b') {
+				continue
+			}
+			return false
+		}
 		var ev opencode.RunEvent
-		if err := json.Unmarshal(line, &ev); err != nil || ev.SessionID != session || ev.Type == "" {
+		if err := json.Unmarshal(trimmed, &ev); err != nil || ev.SessionID != session || ev.Type == "" {
 			return false
 		}
 	}

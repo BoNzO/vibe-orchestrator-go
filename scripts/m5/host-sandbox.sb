@@ -8,4 +8,5 @@
 (deny file-read* (literal "__KEYFILE__"))
 (allow file-write* (subpath "__WORKSPACE__"))
 (allow file-write* (subpath "__TMP__"))
+(allow file-write* (literal "/dev/null"))
 (allow network-outbound (remote ip "localhost:*"))

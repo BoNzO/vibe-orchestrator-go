@@ -8,7 +8,7 @@ phaseb_config=$(canon "${M5_PHASEB_CONFIG:?set M5_PHASEB_CONFIG to the prepared 
 protected_dir=$(canon "${M5_PROTECTED_DIR:?set M5_PROTECTED_DIR to the private evaluator directory}")
 work_root=$(canon "${M5_DRY_RUN_ROOT:?set M5_DRY_RUN_ROOT to a new private dry-run directory}")
 campaign_id=${M5_DRY_RUN_CAMPAIGN:-m5-dryrun}
-protocol=${M5_PROTOCOL_SHA256:-0e74cb112863988f2d02526dce775045f86fa074bc7077dd2ed70213e88518a7}
+protocol=${M5_PROTOCOL_SHA256:-0c1a337b8c373a6b02aa92e700854435c6c59a1792c39362f761815380169fcd}
 
 [ -f "$provider_key" ] || { echo "missing provider key file" >&2; exit 1; }
 [ -d "$p1_source/.git" ] || { echo "missing P1 source checkout" >&2; exit 1; }
@@ -18,10 +18,7 @@ protocol=${M5_PROTOCOL_SHA256:-0e74cb112863988f2d02526dce775045f86fa074bc7077dd2
 mkdir -p "$work_root"
 chmod 700 "$work_root"
 work_root=$(CDPATH= cd -- "$work_root" && pwd)
-if [ -e "$work_root/state.db" ]; then
-  echo "dry-run database already exists: $work_root/state.db" >&2
-  exit 1
-fi
+for d in control records proofs stages stages/.outputs protected; do mkdir -p "$work_root/$d"; chmod 700 "$work_root/$d"; done
 opencode_bin=$(command -v opencode)
 sandbox_bin=$(command -v sandbox-exec)
 [ -x "$opencode_bin" ] || { echo "missing opencode binary" >&2; exit 1; }
@@ -65,6 +62,9 @@ sandbox_profile() {
 "$vibe" m5 init --db "$work_root/state.db" --campaign "$campaign_id" \
   --protocol "$protocol" --run-order "$order" \
   --global-cap 10.70 --run-cap 3.21 --timeout 1h
+if [ -x "$work_root/bin/m5-init-authority" ]; then
+  "$work_root/bin/m5-init-authority" "$phaseb_config" "$work_root/state.db"
+fi
 
 run_ab() {
   arm=$1
@@ -73,7 +73,7 @@ run_ab() {
   ws=$4
   profile=$work_root/sandbox-$arm.sb
   sandbox_profile "$ws" >"$profile"
-  prompt="Implement the visible P1 requirement from the project PRD and keep the source workspace within the task."
+  prompt="Implement this P1 requirement in the current Reconify repository: add the CLI option reconcile --fail-on-duplicates. A duplicate is defined by the source's configured duplicate grouping key. In strict mode scan both inputs under the chosen source configuration, detect duplicate grouping keys, return the diagnostic code DUPLICATE_INPUT with source, grouping key and affected row count without dumping row contents, and do not publish a reconciliation result. On duplicate-free input strict mode must give the same reconciliation as the ordinary command. Preserve the existing default duplicate annotation and matching behavior, all output formats, and never overwrite an existing output on error. Make the minimal required code and test changes; do not modify docs or skills; run targeted tests; once the tests pass, stop immediately and report completion."
   env HOME="$work_root/arm-home" XDG_CONFIG_HOME="$work_root/arm-home/config" \
       XDG_CACHE_HOME="$work_root/arm-home/cache" XDG_DATA_HOME="$work_root/arm-home/data" \
       XDG_STATE_HOME="$work_root/arm-home/state" TMPDIR="$work_root/arm-home" \
@@ -82,10 +82,12 @@ run_ab() {
       --provider-key-file "$provider_key" --workspace "$ws" \
       -- "$sandbox_bin" -f "$profile" \
       "$opencode_bin" run --pure --format json \
+      --dir "$ws" --title "M5 dry-run $arm $run_id" \
       --model vibe-gateway/deepseek-v4.1-flash --agent build "$prompt"
 }
 run_ab A 1 dry-a "$work_root/arm-a"
 run_ab B 2 dry-b "$work_root/arm-b"
+cp "$work_root/state.db" "$work_root/state.ab.bak"
 
 "$vibe" m5 run --db "$work_root/state.db" --campaign "$campaign_id" \
   --slot 3 --run-id dry-c --arm C --phaseb-config "$phaseb_config"

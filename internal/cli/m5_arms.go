@@ -113,7 +113,7 @@ func runM5ArmAB(ctx context.Context, ledger *campaign.Ledger, campaignID, runID,
 	port := listener.Addr().(*net.TCPAddr).Port
 	intent := runID
 	limits := gateway.Limits{
-		MaxRequests: 100, MaxRequestBytes: 256 << 10, MaxResponseBytes: 256 << 10,
+		MaxRequests: 100, MaxRequestBytes: 1 << 20, MaxResponseBytes: 1 << 20,
 		MaxOutputTokens: int64(output), MaxRequestCostUSD: 0.25, MaxCostUSD: 0,
 		Timeout: 2 * time.Minute, StrictRequest: true, RequireIncludedAllowance: true, RequireSession: true,
 	}
@@ -127,7 +127,7 @@ func runM5ArmAB(ctx context.Context, ledger *campaign.Ledger, campaignID, runID,
 	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = workspace
-	cmd.Env = append(baseEnv, "OPENCODE_CONFIG_CONTENT="+string(config))
+	cmd.Env = append(baseEnv, "PWD="+workspace, "OPENCODE_CONFIG_CONTENT="+string(config))
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

@@ -145,6 +145,21 @@ func (c Config) providerCost() float64 {
 	return c.ProviderMaxCostUSD
 }
 
+func (c Config) providerExplicitBudget() bool {
+	return c.ProviderMaxRequests != 0 || c.ProviderMaxCostUSD != 0
+}
+
+func (c Config) attemptTimeout() time.Duration {
+	if c.MaxWallSeconds <= 0 {
+		return time.Minute
+	}
+	d := time.Duration(c.MaxWallSeconds) * time.Second
+	if d > 30*time.Minute {
+		return 30 * time.Minute
+	}
+	return d
+}
+
 // Composition is the constructed real runtime. No guest process is started
 // until Run, after Seed has created the host-side run.
 type Composition struct {
@@ -192,7 +207,7 @@ var newPlannerRunner = func(c Config, launcher *podmanruntime.OfflineLauncher, d
 var newWorkerLauncher = podmanruntime.NewMockOpenCodeLauncher
 
 var newRealWorkerLauncher = func(rt *podmanruntime.Runtime, journal podmanruntime.EffectLedger, root, image string, limits workspace.BaselineLimits, db *storage.DB, g *gateway.Gateway, port int, relayBinary, relayHash string, maxRequests int, maxCostUSD float64) (*podmanruntime.OfflineLauncher, error) {
-	return podmanruntime.NewRealProviderLauncher(rt, journal, root, image, limits, db, g, port, relayBinary, relayHash, maxRequests, maxCostUSD)
+	return podmanruntime.NewRealProviderLauncherExplicit(rt, journal, root, image, limits, db, g, port, relayBinary, relayHash, maxRequests, maxCostUSD)
 }
 
 var providerPreflight = func(ctx context.Context, g *gateway.Gateway) error {
@@ -632,12 +647,12 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
-	offlineExec, err := orchestrator.NewHardenedDeveloperExecution(pipe, opencode.RunConfig{Agent: c.Agent, Model: c.Model, Message: c.Message, Timeout: time.Minute, MaxOutputBytes: 8 << 20}, verify, c.Protected, c.DependencyPaths, store, guest)
+	offlineExec, err := orchestrator.NewHardenedDeveloperExecution(pipe, opencode.RunConfig{Agent: c.Agent, Model: c.Model, Message: c.Message, Timeout: c.attemptTimeout(), MaxOutputBytes: 8 << 20}, verify, c.Protected, c.DependencyPaths, store, guest)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	loop := orchestrator.LoopConfig{RunID: c.RunID, RunDir: c.runDir(), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.architectModel(), DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: c.ReviewerAgent != "", ReviewerAgent: c.ReviewerAgent, ReviewerModel: c.ReviewerModel, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: time.Minute, TimeoutGate: time.Minute, TimeoutReview: time.Minute, TimeoutPlan: time.Minute, MaxOutputBytes: 8 << 20, MaxAttempts: max(1, c.MaxAttempts), MaxReplans: c.MaxReplans, MaxWallSeconds: c.MaxWallSeconds, MaxInputTokens: c.MaxInputTokens, MaxOutputTokens: c.MaxOutputTokens, MaxCostUSD: c.MaxCostUSD, RecoveryReserveUSD: c.RecoveryReserveUSD, PromptVariant: c.PromptVariant, CorrelationID: "phaseb", Offline: offlineExec}
+	loop := orchestrator.LoopConfig{RunID: c.RunID, RunDir: c.runDir(), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.architectModel(), DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: c.ReviewerAgent != "", ReviewerAgent: c.ReviewerAgent, ReviewerModel: c.ReviewerModel, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: c.attemptTimeout(), TimeoutGate: time.Minute, TimeoutReview: c.attemptTimeout(), TimeoutPlan: c.attemptTimeout(), MaxOutputBytes: 8 << 20, MaxAttempts: max(1, c.MaxAttempts), MaxReplans: c.MaxReplans, MaxWallSeconds: c.MaxWallSeconds, MaxInputTokens: c.MaxInputTokens, MaxOutputTokens: c.MaxOutputTokens, MaxCostUSD: c.MaxCostUSD, RecoveryReserveUSD: c.RecoveryReserveUSD, PromptVariant: c.PromptVariant, CorrelationID: "phaseb", Offline: offlineExec}
 
 	verifier, err := offline.NewProductVerifier(db, c.Proofs, c.Stages, c.Root)
 	if err != nil {
@@ -806,7 +821,7 @@ func (c *Composition) Seed(ctx context.Context) error {
 			return err
 		}
 		req.Agent, req.Model, req.SchemaRef, req.Executable = c.Config.PlannerAgent, c.Config.PlannerModel, c.Config.PlanSchema, c.Config.Podman
-		req.Timeout, req.MaxOutputBytes, req.Env = time.Minute, 8<<20, []string{"PATH=/usr/bin:/bin"}
+		req.Timeout, req.MaxOutputBytes, req.Env = c.Config.attemptTimeout(), 8<<20, []string{"PATH=/usr/bin:/bin"}
 	}
 	planned, err := orchestrator.PlanRun(ctx, c.DB, planner, req)
 	if err != nil {
