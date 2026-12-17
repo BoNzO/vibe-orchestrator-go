@@ -724,6 +724,10 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		guestConfigPath = filepath.Join(c.Root, "guest-config.json")
 		generatedConfig = true
 	}
+	var callDeadline time.Time
+	if ctx != nil {
+		callDeadline, _ = ctx.Deadline()
+	}
 	newGuest := func() (*exec.Cmd, error) {
 		if guestCmd != nil {
 			return guestCmd, nil
@@ -747,7 +751,11 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		if guestConfigArg == "" {
 			guestConfigArg = filepath.Join(GuestFenceRoot, "guest-config.json")
 		}
-		return runtimeauthority.SSHGuestCommand(c.Podman, c.Machine, c.RemoteController, "--guest", "--config", guestConfigArg)
+		args := []string{"--guest", "--config", guestConfigArg}
+		if !callDeadline.IsZero() {
+			args = append(args, "--deadline", callDeadline.UTC().Format(time.RFC3339Nano))
+		}
+		return runtimeauthority.SSHGuestCommand(c.Podman, c.Machine, c.RemoteController, args...)
 	}
 
 	return &Composition{Config: c, DB: db, Runtime: rt, Pipeline: pipe, Verify: verify, Store: store, Journal: storageJournal, Loop: loop, RequireM2: true, launcher: launcher, server: server, guestInfo: guest, guestCmd: guestCmd, newGuest: newGuest}, nil

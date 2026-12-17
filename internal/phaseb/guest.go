@@ -236,6 +236,10 @@ func guestLoopConfig(c Config) orchestrator.LoopConfig {
 // and pipeline, and runs the scheduler. The result is written to stderr so the
 // NDJSON authority channel on stdout stays clean.
 func GuestMain(configPath string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return guestMain(configPath, "", stdin, stdout, stderr)
+}
+
+func guestMain(configPath, deadlineArg string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg, err := LoadGuest(configPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -243,9 +247,13 @@ func GuestMain(configPath string, stdin io.Reader, stdout, stderr io.Writer) int
 	}
 	// An interrupt must end the controller even while it waits on a silent
 	// host: the guest client bounds its reads on the context.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	stopCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	ctx, cancel, err := guestDeadlineContext(stopCtx, deadlineArg)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
 	defer cancel()
 
 	client, err := runtimeauthority.NewGuestClient(newStdioTransport(stdin, stdout))

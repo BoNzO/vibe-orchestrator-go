@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
@@ -28,6 +27,7 @@ type hostArgs struct {
 	reconcileAbsentRelay                     bool
 	preserved                                string
 	guest                                    bool
+	deadline                                 string
 }
 
 func parseHostArgs(name string, args []string, product bool) (hostArgs, error) {
@@ -44,6 +44,7 @@ func parseHostArgs(name string, args []string, product bool) (hostArgs, error) {
 		fs.BoolVar(&o.reconcileAbsentRelay, "reconcile-absent-relay", false, "attest an absent relay container in the dedicated runtime and reconcile its host journal effects")
 		fs.StringVar(&o.preserved, "preserved-network-config", "", "guest path of the preserved zero-byte network config")
 		fs.BoolVar(&o.guest, "guest", false, "run as the guest controller over stdin/stdout")
+		fs.StringVar(&o.deadline, "deadline", "", "absolute coordinator deadline for the guest controller (RFC3339Nano)")
 	}
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -70,12 +71,16 @@ func MainWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "vibe-phaseb:", err)
 		return 2
 	}
+	if o.deadline != "" && !o.guest {
+		fmt.Fprintln(stderr, "vibe-phaseb: --deadline requires --guest")
+		return 2
+	}
 	if o.guest {
 		if hostActionCount(o) != 0 {
 			fmt.Fprintln(stderr, "vibe-phaseb: --guest is exclusive with host actions")
 			return 2
 		}
-		return GuestMain(o.config, stdin, stdout, stderr)
+		return guestMain(o.config, o.deadline, stdin, stdout, stderr)
 	}
 	if hostActionCount(o) != 1 {
 		fmt.Fprintln(stderr, "vibe-phaseb: exactly one host action is required")
@@ -86,7 +91,7 @@ func MainWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	return hostMain(cfg, o, stdout, stderr)
+	return hostMain(context.Background(), cfg, o, stdout, stderr)
 }
 
 // hostMain executes one typed host action over the already loaded and validated
@@ -96,13 +101,13 @@ func MainWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 var planCompose = Compose
 var runCompose = Compose
 
-func hostMain(cfg Config, o hostArgs, stdout, stderr io.Writer) int {
+func hostMain(parent context.Context, cfg Config, o hostArgs, stdout, stderr io.Writer) int {
 	if o.check {
 		out, _ := json.Marshal(map[string]any{"status": "validated", "run_id": cfg.RunID, "vm": cfg.VMName, "images_pinned": true})
 		fmt.Fprintln(stdout, string(out))
 		return 0
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	ctx, cancel := commandContext(parent)
 	defer cancel()
 	if o.plan {
 		comp, err := planCompose(ctx, cfg)
@@ -209,6 +214,16 @@ func boolInt(v bool) int {
 // validates the configuration exactly once, refuses fixture pre-authorization,
 // and hands the same validated Config to the Phase B composition.
 func ProductMainWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return ProductMainContext(context.Background(), args, stdin, stdout, stderr)
+}
+
+// ProductMainContext is ProductMainWithIO with the campaign coordinator's
+// context. When the context carries the coordinator deadline, the host and its
+// guest inherit it instead of the standalone default process limit.
+func ProductMainContext(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	o, err := parseHostArgs("vibe lifecycle", args, true)
 	if err != nil {
 		fmt.Fprintln(stderr, "vibe lifecycle:", err)
@@ -248,5 +263,5 @@ func ProductMainWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer)
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	return hostMain(cfg, o, stdout, stderr)
+	return hostMain(ctx, cfg, o, stdout, stderr)
 }

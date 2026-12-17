@@ -423,7 +423,11 @@ func TestPhaseBGuestMainHelper(t *testing.T) {
 	newGuestLauncher = func(c Config, _ recovery.Runtime, journal offline.PipelineJournal, _ podmanruntime.M2Journal, _ podmanruntime.M2Gateway) (offline.Launcher, error) {
 		return &hermeticGuestLauncher{root: c.Stages, outputRoot: filepath.Join(c.Root, "stages"), j: journal}, nil
 	}
-	os.Exit(GuestMain(configPath, os.Stdin, os.Stdout, os.Stderr))
+	args := []string{"--guest", "--config", configPath}
+	if deadline := os.Getenv("PHASEB_GUEST_DEADLINE"); deadline != "" {
+		args = append(args, "--deadline", deadline)
+	}
+	os.Exit(MainWithIO(args, os.Stdin, os.Stdout, os.Stderr))
 }
 
 type idleGuestRuntime struct{}

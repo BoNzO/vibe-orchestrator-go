@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/campaign"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/gateway"
@@ -167,6 +169,76 @@ func TestM5CLIRefusals(t *testing.T) {
 	}
 	if code, _, _ := runM5CLI("init", "--db", filepath.Join(blocker, "state.db"), "--campaign", "m5", "--protocol", protocol, "--run-order", order); code == ExitOK {
 		t.Fatal("unwritable database accepted")
+	}
+}
+
+func TestM5ArmCPropagatesCoordinatorDeadline(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := map[string]any{
+		"root": root, "run_id": "run-c", "campaign_id": "m5",
+		"source": filepath.Join(root, "source"), "control": filepath.Join(root, "control"),
+		"stages": filepath.Join(root, "stages"), "records": filepath.Join(root, "records"),
+		"proofs": filepath.Join(root, "proofs"), "protected": filepath.Join(root, "protected"),
+		"dependency_paths": []string{"go.mod"}, "podman": "/usr/bin/podman",
+		"remote_controller": "/var/tmp/vibe-phaseb", "developer_image": "sha256:" + strings.Repeat("a", 64),
+		"verifier_image": "sha256:" + strings.Repeat("b", 64),
+		"relay_binary":   filepath.Join(root, "relay"), "relay_hash": strings.Repeat("c", 64),
+		"synthetic_upstream": "http://127.0.0.1:9",
+		"machine":            "vm", "vm_name": "vm", "machine_id": "m", "instance_id": "i",
+		"epoch": 1, "guest_token": "token", "review_schema": filepath.Join(root, "review.json"),
+		"gate_command": []string{"./scripts/check"}, "baseline": strings.Repeat("d", 40),
+		"prd": "# PRD\nFR-01: app\n",
+		"plan": map[string]any{
+			"schema_version": 1,
+			"requirements":   []map[string]any{{"id": "FR-01", "text": "app", "acceptance_criteria": "app"}},
+			"tasks": []map[string]any{{
+				"id": "t1", "title": "A", "description": "do A", "depends_on": []string{},
+				"requirement_ids": []string{"FR-01"}, "acceptance_criteria": []string{"A"},
+				"expected_files": []string{"a.txt"}, "verification": []string{"go version"},
+			}},
+			"risks": []string{}, "open_questions": []string{},
+		},
+		"criteria": map[string]any{"requirements": []map[string]any{{"id": "C1", "text": "trusted", "mandatory": true}}},
+		"policy": map[string]any{
+			"checks":          []map[string]any{{"id": "trusted", "command": []string{"trusted"}, "mandatory": true, "covers": []string{"C1"}, "scope": "run"}},
+			"protected_paths": []string{"scripts/check"},
+		},
+		"agent": "build", "model": "vibe-fixture/synthetic", "message": "implement",
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(root, "phaseb.json")
+	if err := os.WriteFile(configPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := m5ProductMainContext
+	defer func() { m5ProductMainContext = old }()
+	var got context.Context
+	m5ProductMainContext = func(ctx context.Context, args []string, _ io.Reader, _, _ io.Writer) int {
+		got = ctx
+		if len(args) == 0 || args[len(args)-1] != "--check" {
+			t.Errorf("unexpected lifecycle args: %v", args)
+		}
+		return 1
+	}
+	deadline := time.Now().Add(30 * time.Minute).UTC()
+	runCtx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	err = runM5ArmC(runCtx, nil, filepath.Join(root, "state.db"), "m5", "run-c", configPath, io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "lifecycle --check failed") {
+		t.Fatalf("arm C setup: %v", err)
+	}
+	if got == nil {
+		t.Fatal("arm C did not call the product lifecycle")
+	}
+	dl, ok := got.Deadline()
+	if !ok || dl.UnixNano() != deadline.UnixNano() {
+		t.Fatalf("arm C lost coordinator deadline: %v ok=%v want %v", dl, ok, deadline)
 	}
 }
 

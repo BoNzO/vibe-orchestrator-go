@@ -134,6 +134,8 @@ func runM5ArmAB(ctx context.Context, ledger *campaign.Ledger, campaignID, runID,
 	return cmd.Run()
 }
 
+var m5ProductMainContext = phaseb.ProductMainContext
+
 func runM5ArmC(ctx context.Context, db *storage.DB, dbPath, campaignID, runID, configPath string, stdout, stderr io.Writer) error {
 	cfg, err := phaseb.Load(configPath)
 	if err != nil {
@@ -154,7 +156,7 @@ func runM5ArmC(ctx context.Context, db *storage.DB, dbPath, campaignID, runID, c
 		return fmt.Errorf("m5 arm C: campaign database must be the Phase B state database %s", stateDB)
 	}
 	runAction := func(action string) error {
-		code := phaseb.ProductMainWithIO([]string{"--config", configPath, action}, os.Stdin, stdout, stderr)
+		code := m5ProductMainContext(ctx, []string{"--config", configPath, action}, os.Stdin, stdout, stderr)
 		if code != 0 {
 			return fmt.Errorf("m5 arm C: lifecycle %s failed with exit %d", action, code)
 		}
