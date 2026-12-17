@@ -1,6 +1,6 @@
 # M5 corpus candidate register
 
-Status: public gap tests reproduced red on candidate baselines, 2026-12-15. The repositories below are third-party source candidates. Their commits were read from actual clones; they are not yet approved benchmark baselines. This document does not approve any release criterion or authorize measured runs. See [the draft PRDs](M5-PRD-CORPUS-DRAFT.md), [public gap evidence](../../../tests/benchmark/m5/README.md) and [release acceptance](RELEASE-ACCEPTANCE.md).
+Status: public gap tests reproduced red on candidate baselines, 2026-12-15; clean baseline suites and the sealed protected evaluator package re-verified on the pinned commits on 2026-12-17. The repositories below are third-party source candidates pending owner approval as benchmark baselines. This document does not approve any release criterion or authorize measured runs. See [the PRD corpus](M5-PRD-CORPUS.md), [the baseline lock](M5-BASELINE-LOCK.md), [the evaluator freeze](../M5-EVALUATOR-FREEZE.md), [public gap evidence](../../../tests/benchmark/m5/README.md) and [release acceptance](RELEASE-ACCEPTANCE.md).
 
 | ID | Public source | Observed commit | License observation | Baseline test observation | Public gap result |
 |---|---|---|---|---|---|

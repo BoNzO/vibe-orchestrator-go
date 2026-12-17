@@ -1,6 +1,6 @@
 # Protocollo benchmark M5 A/B/C
 
-Stato: limiti owner congelati per la ratifica, 2026-12-15; emendamento owner 2026-12-16. **Nessun run misurato è autorizzato da questo solo file.** Il proprietario deve ratificare il protocollo completo, il valutatore protetto e i controlli di campagna prima del primo run.
+Stato: limiti owner congelati per la ratifica, 2026-12-15; emendamenti owner 2026-12-16 e 2026-12-17. **Nessun run misurato è autorizzato da questo solo file.** Il proprietario deve ratificare il protocollo completo, il valutatore protetto e i controlli di campagna prima del primo run. L'emendamento 2026-12-17 crea una nuova versione prospettica del protocollo con deadline di campagna di dodici ore in seguito alla [nota di fattibilità M5](../en/M5-FEASIBILITY.md); l'evidenza dry-run R2–R9 resta invariata.
 
 Questo è il protocollo canonico del proprietario. La proposta storica resta in [M5-PROTOCOL-PROPOSAL](../en/grill/M5-PROTOCOL-PROPOSAL.md); in caso di differenza prevale questo file.
 
@@ -11,7 +11,7 @@ Questo è il protocollo canonico del proprietario. La proposta storica resta in 
 | Metrica di consumo | Il consumo dei modelli è monitorato in **USD**, indipendentemente da saldo o allowance OpenCode. L'allowance è registrata separatamente e non sostituisce mai la misura in USD. |
 | Tetto campagna | **10,70 USD**, condiviso tra tutti gli arm e tutti i run. |
 | Tetto per run | **3,21 USD** per ogni run. |
-| Timeout campagna | **Un'ora** per l'intera campagna, misurata dal coordinatore di campagna. |
+| Timeout campagna | **Dodici ore** per l'intera campagna, misurate dal coordinatore di campagna (emendamento owner 2026-12-17; supera un'ora prospetticamente). |
 | Modello sviluppo (Y) | `opencode-go/deepseek-v4.1-flash` |
 | Modello planner (X) | `opencode-go/claude-haiku-5-5` |
 | Modello reviewer (R) | `opencode-go/claude-haiku-5-5` |
@@ -44,7 +44,7 @@ Il coordinatore di campagna è condiviso da tutti gli arm:
 - Impone il tetto di **3,21 USD** per run prima di ogni chiamata.
 - Prenota un bound trusted per chiamata prima del dispatch e controlla in modo atomico costo osservato più prenotazioni in sospeso, così run paralleli e retry non possono superare il tetto.
 - Ferma nuove chiamate quando viene raggiunto il tetto per run, il tetto di campagna o la deadline di campagna.
-- Il timeout di campagna è **un'ora per l'intera campagna**. Alla deadline, il lavoro in corso viene interrotto o fermato per quanto il runtime consente, e ogni slot non ancora completato è registrato con uno stato di timeout esplicito secondo il protocollo. Nessun risultato viene inventato per uno slot non completato.
+- Il timeout di campagna è **dodici ore per l'intera campagna**. Alla deadline, il lavoro in corso viene interrotto o fermato per quanto il runtime consente, e ogni slot non ancora completato è registrato con uno stato di timeout esplicito secondo il protocollo. Nessun risultato viene inventato per uno slot non completato.
 - L'ordine fisso in [run-order.csv](../../tests/benchmark/m5/run-order.csv) è immutabile. Gli slot non possono essere riordinati o duplicati; un fallimento, timeout o stop di budget resta nel report e la programmazione continua solo come consentito dal protocollo.
 - A e B usano lo shim di contabilità esterno; C usa il lifecycle Vibe durevole e la contabilità gateway. Tutti e tre scrivono gli stessi campi costo misurato/unknown e sono soggetti allo stesso coordinatore globale. Nell'arm C, il campo di configurazione Phase B `campaign_id` lega il gateway product al ledger di campagna; un run C M5 è ammesso solo quando la campagna esiste e il run ha uno slot ammesso.
 
@@ -53,7 +53,7 @@ Il coordinatore di campagna è condiviso da tutti gli arm:
 Il binario product espone il piano di controllo della campagna come `vibe m5`:
 
 - `vibe m5 init --db F --campaign ID --protocol SHA256 --run-order CSV`
-  crea la campagna con i cap owner e la deadline di un'ora.
+  crea la campagna con i cap owner e la deadline di dodici ore.
 - `vibe m5 run --db F --campaign ID --slot N --run-id ID -- <comando arm>`
   ammette uno slot nell'ordine immutabile, esegue il comando arm con
   l'ambiente della campagna e registra completamento o fallimento.
@@ -92,4 +92,4 @@ Il digest è calcolato su questo documento con la riga del digest stessa omessa.
 - Questo protocollo non dimostra da solo il lifecycle hardened completo, l'accettazione release o sicurezza universale. Il test lifecycle ermetico e i gate live/release restano prerequisiti separati.
 - a9/a10 restano in contenimento; la discovery multi-root non risolve i ref privati estranei nella loro source condivisa.
 
-Digest del protocollo canonico inglese (SHA-256, riga digest omessa): 0c1a337b8c373a6b02aa92e700854435c6c59a1792c39362f761815380169fcd
+Digest del protocollo canonico inglese (SHA-256, riga digest omessa): 9de713cc68cb5952223f1b73aee9c39edbf51d18e81e08d2dc7e0f6eab0c2993

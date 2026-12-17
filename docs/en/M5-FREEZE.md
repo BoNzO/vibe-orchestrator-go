@@ -8,10 +8,12 @@ measured run and it does not replace the signed owner decision.
 
 | Artifact | SHA-256 |
 |---|---|
-| M5 protocol body (digest line omitted) | `0c1a337b8c373a6b02aa92e700854435c6c59a1792c39362f761815380169fcd` |
-| M5 protocol file | `81a0e5272aeffd8e0e3874f244bc1fcd2d0520cdd97f14538745f75cceea4acc` |
-| M5 PRD corpus draft | `6af910158de26bc1240c595b1106a05ac9d88da7569cdf536ae81c4abe7ecdfe` |
-| M5 baseline lock | `68ef909d81174336c01f277b3aaf6076a43e7e72fc9b914da5ca84b182ab7c94` |
+| M5 protocol body (digest line omitted) | `9de713cc68cb5952223f1b73aee9c39edbf51d18e81e08d2dc7e0f6eab0c2993` |
+| M5 protocol file | `63f5172a1d8a96048ade760a2ecd33a46b4c1e89332130ce87804190288be7d0` |
+| M5 PRD corpus | `134b47fe9c470e35f5462b1a9d9788747925741b681607145b363d091513213a` |
+| M5 baseline lock | `3fcd283fa7e7d9ba4b1980b8076b994476cd59762007e428bb3fca818747f61e` |
+| M5 evaluator rubric JSON | `e9a12e76505d1e19a74711bc08dbdded88d6cbb5b52aadbbfc535dbb1d703fe5` |
+| M5 protected evaluator manifest | `7baffd04a998e4a28e85f1ccde8aa5a4ff64536e34dbc92a1dd72cbc68b4a592` |
 | M5 run order | `c5df1c8475cdb4e1bcca07a158dd6d1dea152463f9b60feda51524a3238bf800` |
 | Arm B visible-check script | `31c74499aa3586f87db937784d43bd01ff05f2bfcc0d7dcc0efed1327ad9bca3` |
 
@@ -47,8 +49,16 @@ Owner amendment 2026-12-17: the measured arm C Phase B configuration freezes
 This value is fixed for every measured run; a measured run using another value
 is not the frozen protocol.
 
+Owner amendment 2026-12-17 (new protocol version): following the
+[M5 feasibility note](M5-FEASIBILITY.md), the campaign timeout is raised
+prospectively from one hour to **twelve hours**. R2–R9 dry-run evidence and the
+historical one-hour deadline remain unchanged. The evaluator identity, rubric
+and protected package are recorded in [M5-EVALUATOR-FREEZE](M5-EVALUATOR-FREEZE.md);
+all 50 protected test functions were re-verified against the pinned baselines
+before re-sealing.
+
 Caps and timeout remain those of `docs/en/M5-PROTOCOL.md`: campaign `10.70 USD`,
-per-run `3.21 USD`, campaign timeout one hour, 45 immutable slots.
+per-run `3.21 USD`, campaign timeout twelve hours, 45 immutable slots.
 
 ## Arm B allowed workflow
 
@@ -69,7 +79,7 @@ inspection/checkpoint commands inside its own workspace:
 | `M5-R1` | Campaign/plan crash after plan material and config binding are durable, before owner approval | `awaiting_plan_approval` is preserved; plan version and material are unchanged; zero Y/R attempts; a retry still requires owner approval |
 | `M5-R2` | Worker/provider crash after request reservation and before response observation | No blind replay; durable reservation and unknown/expected accounting remain; containment blocks a duplicate call; no fabricated USD cost |
 | `M5-R3` | Crash after candidate settlement and before gate/delivery completion | The candidate is not re-executed; verification/delivery resumes from durable evidence; no false completion |
-| `M5-R4` | Per-run cap, campaign cap or one-hour deadline reached during active work | No new calls after the stop; active run is `timed_out` or `budget_exhausted`; unstarted slots are `campaign_timeout`; the report keeps unknown/non-completed values |
+| `M5-R4` | Per-run cap, campaign cap or twelve-hour deadline reached during active work | No new calls after the stop; active run is `timed_out` or `budget_exhausted`; unstarted slots are `campaign_timeout`; the report keeps unknown/non-completed values |
 
 Arm A/B failures and timeouts are recorded as failed or timed-out; recovery
 claims apply only to the product arm C roster above.

@@ -8,10 +8,12 @@ non sostituisce la decisione firmata del proprietario.
 
 | Artefatto | SHA-256 |
 |---|---|
-| Corpo protocollo M5 (riga digest omessa) | `0c1a337b8c373a6b02aa92e700854435c6c59a1792c39362f761815380169fcd` |
-| File protocollo M5 | `81a0e5272aeffd8e0e3874f244bc1fcd2d0520cdd97f14538745f75cceea4acc` |
-| Draft corpus PRD M5 | `6af910158de26bc1240c595b1106a05ac9d88da7569cdf536ae81c4abe7ecdfe` |
-| Baseline lock M5 | `68ef909d81174336c01f277b3aaf6076a43e7e72fc9b914da5ca84b182ab7c94` |
+| Corpo protocollo M5 (riga digest omessa) | `9de713cc68cb5952223f1b73aee9c39edbf51d18e81e08d2dc7e0f6eab0c2993` |
+| File protocollo M5 | `63f5172a1d8a96048ade760a2ecd33a46b4c1e89332130ce87804190288be7d0` |
+| Corpus PRD M5 | `134b47fe9c470e35f5462b1a9d9788747925741b681607145b363d091513213a` |
+| Baseline lock M5 | `3fcd283fa7e7d9ba4b1980b8076b994476cd59762007e428bb3fca818747f61e` |
+| Rubrica evaluator M5 JSON | `e9a12e76505d1e19a74711bc08dbdded88d6cbb5b52aadbbfc535dbb1d703fe5` |
+| Manifest evaluator protetto M5 | `7baffd04a998e4a28e85f1ccde8aa5a4ff64536e34dbc92a1dd72cbc68b4a592` |
 | Ordine run M5 | `c5df1c8475cdb4e1bcca07a158dd6d1dea152463f9b60feda51524a3238bf800` |
 | Script visible-check arm B | `31c74499aa3586f87db937784d43bd01ff05f2bfcc0d7dcc0efed1327ad9bca3` |
 
@@ -47,8 +49,16 @@ congela `max_attempts: 2` (e il controllo di continuità non contato R8 usa lo
 stesso valore). Questo valore è fisso per ogni run misurato; un run misurato con
 un valore diverso non è il protocollo congelato.
 
+Emendamento owner 2026-12-17 (nuova versione del protocollo): in seguito alla
+[nota di fattibilità M5](../en/M5-FEASIBILITY.md), il timeout di campagna è
+portato prospetticamente da un'ora a **dodici ore**. L'evidenza dry-run R2–R9 e
+la deadline storica di un'ora restano invariate. Identità evaluator, rubrica e
+pacchetto protetto sono registrati in
+[M5-EVALUATOR-FREEZE](../en/M5-EVALUATOR-FREEZE.md); tutte le 50 funzioni di test
+protette sono state ri-verificate sui baseline fissati prima del nuovo seal.
+
 Cap e timeout restano quelli di `docs/en/M5-PROTOCOL.md`: campagna `10,70 USD`,
-per-run `3,21 USD`, timeout campagna un'ora, 45 slot immutabili.
+per-run `3,21 USD`, timeout campagna dodici ore, 45 slot immutabili.
 
 ## Workflow consentito arm B
 
@@ -71,7 +81,7 @@ non distruttivi di ispezione/checkpoint dentro il proprio workspace:
 | `M5-R1` | Crash campagna/piano dopo materiale piano e config binding durevoli, prima dell'approvazione owner | `awaiting_plan_approval` preservato; versione piano e materiale invariati; zero tentativi Y/R; un retry richiede ancora approvazione owner |
 | `M5-R2` | Crash worker/provider dopo reservation della richiesta e prima dell'osservazione della risposta | Nessun replay cieco; reservation e contabilità unknown/expected durevoli; il containment blocca una chiamata duplicata; nessun costo USD inventato |
 | `M5-R3` | Crash dopo settlement del candidate e prima di gate/delivery | Il candidate non viene rieseguito; verifica/delivery riprendono dall'evidenza durevole; nessun completamento falso |
-| `M5-R4` | Cap per-run, cap campagna o deadline di un'ora raggiunti durante il lavoro | Nessuna nuova chiamata dopo lo stop; run attiva `timed_out` o `budget_exhausted`; slot non avviati `campaign_timeout`; il report conserva valori unknown/non completati |
+| `M5-R4` | Cap per-run, cap campagna o deadline di dodici ore raggiunti durante il lavoro | Nessuna nuova chiamata dopo lo stop; run attiva `timed_out` o `budget_exhausted`; slot non avviati `campaign_timeout`; il report conserva valori unknown/non completati |
 
 I fallimenti e timeout di arm A/B sono registrati come failed o timed-out; le
 claim di recovery valgono solo per il roster dell'arm C sopra.

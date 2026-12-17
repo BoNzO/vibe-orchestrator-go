@@ -1,6 +1,6 @@
 # M5 A/B/C benchmark protocol
 
-Status: owner limits frozen for ratification, 2026-12-15; owner amendment 2026-12-16. **No measured run is authorized by this file alone.** The owner must ratify the completed protocol, the protected evaluator and the campaign controls before the first run.
+Status: owner limits frozen for ratification, 2026-12-15; owner amendments 2026-12-16 and 2026-12-17. **No measured run is authorized by this file alone.** The owner must ratify the completed protocol, the protected evaluator and the campaign controls before the first run. The 2026-12-17 amendment creates a new prospective protocol version with a twelve-hour campaign deadline following the [M5 feasibility note](M5-FEASIBILITY.md); R2–R9 dry-run evidence is unchanged.
 
 This is the canonical owner protocol. The historical proposal remains in [M5-PROTOCOL-PROPOSAL](grill/M5-PROTOCOL-PROPOSAL.md); where they differ, this file wins.
 
@@ -11,7 +11,7 @@ This is the canonical owner protocol. The historical proposal remains in [M5-PRO
 | Consumption metric | Model consumption is monitored in **USD**, independent of account balance or OpenCode allowance. The allowance is recorded separately and is never a substitute for the USD measure. |
 | Campaign ceiling | **10.70 USD**, shared by every arm and every run. |
 | Per-run ceiling | **3.21 USD** for each run. |
-| Campaign timeout | **One hour** for the entire campaign, measured by the campaign coordinator. |
+| Campaign timeout | **Twelve hours** for the entire campaign, measured by the campaign coordinator (owner amendment 2026-12-17; supersedes one hour prospectively). |
 | Developer model (Y) | `opencode-go/deepseek-v4.1-flash` |
 | Planner model (X) | `opencode-go/claude-haiku-5-5` |
 | Reviewer model (R) | `opencode-go/claude-haiku-5-5` |
@@ -44,7 +44,7 @@ The campaign coordinator is shared by all arms:
 - It enforces the **3.21 USD** per-run ceiling before every call.
 - It reserves a trusted per-call bound before dispatch and checks observed cost plus outstanding reservations atomically, so parallel runs and retries cannot overshoot the ceiling.
 - It stops new calls when the per-run ceiling, the campaign ceiling, or the campaign deadline is reached.
-- The campaign timeout is **one hour for the entire campaign**. At the deadline, in-flight work is interrupted or stopped as far as the runtime permits, and every not-yet-completed slot is recorded with an explicit timeout status according to the protocol. No result is invented for an uncompleted slot.
+- The campaign timeout is **twelve hours for the entire campaign**. At the deadline, in-flight work is interrupted or stopped as far as the runtime permits, and every not-yet-completed slot is recorded with an explicit timeout status according to the protocol. No result is invented for an uncompleted slot.
 - The fixed order in [run-order.csv](../../tests/benchmark/m5/run-order.csv) is immutable. Slots cannot be reordered or duplicated; a failure, timeout or budget stop remains in the report and the schedule continues only as allowed by the protocol.
 - A and B use the external accounting shim; C uses the durable Vibe lifecycle and gateway accounting. All three write the same measured/unknown cost fields and are subject to the same global coordinator. In arm C, the Phase B configuration field `campaign_id` binds the product gateway to the campaign ledger; an M5 C run is admitted only when the campaign exists and the run has an admitted slot.
 
@@ -53,7 +53,7 @@ The campaign coordinator is shared by all arms:
 The product binary exposes the campaign control plane as `vibe m5`:
 
 - `vibe m5 init --db F --campaign ID --protocol SHA256 --run-order CSV`
-  creates the campaign with the owner caps and the one-hour deadline.
+  creates the campaign with the owner caps and the twelve-hour deadline.
 - `vibe m5 run --db F --campaign ID --slot N --run-id ID -- <arm command>`
   admits one slot in immutable order, runs the arm command with the campaign
   environment, and records completion or failure. `--dry-run` executes the
@@ -92,4 +92,4 @@ The digest is computed over this document with the digest line itself omitted. A
 - This protocol does not by itself demonstrate the full hardened lifecycle, release acceptance or universal safety. The hermetic lifecycle test and the live/release gates remain separate prerequisites.
 - a9/a10 remain contained; multi-root discovery does not resolve foreign private refs in their shared source.
 
-Protocol digest (SHA-256, digest line omitted): 0c1a337b8c373a6b02aa92e700854435c6c59a1792c39362f761815380169fcd
+Protocol digest (SHA-256, digest line omitted): 9de713cc68cb5952223f1b73aee9c39edbf51d18e81e08d2dc7e0f6eab0c2993

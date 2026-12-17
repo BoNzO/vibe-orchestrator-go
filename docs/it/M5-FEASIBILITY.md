@@ -106,6 +106,10 @@ campagna misurata o cambiare un input materiale del protocollo:
    dry-run e non vengono mai rivisti retroattivamente. I restanti prerequisiti
    vanno poi chiusi sotto la nuova versione.
 
-**Decisione owner: PENDING (2026-12-17).** Nessuno slot misurato è ammesso
-finché l'owner non registra la scelta sopra e i restanti prerequisiti del
-protocollo non sono chiusi.
+**Decisione owner (2026-12-17):** opzione 2, una nuova versione prospettica del
+protocollo, con **deadline di campagna di 12 ore**. Il vecchio valore di un'ora
+è superato prospetticamente; R2–R9 restano evidenza storica invariata dei
+dry-run. I digest di protocollo, freeze e ratifica devono essere aggiornati
+insieme prima di qualsiasi campagna misurata e i restanti prerequisiti devono
+chiudersi. Nessuno slot misurato è ammesso finché non viene registrato un GO
+finale dell'owner sulla nuova versione.

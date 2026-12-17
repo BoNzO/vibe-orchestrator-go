@@ -1,6 +1,6 @@
 # M5 independent acceptance rubric proposal
 
-Status: draft, 2026-12-15. The owner must approve these descriptions before measured runs. The independent evaluator supplies hidden fixtures, test code and manual review instructions separately; no worker receives them. Each criterion is binary: fulfilled only with observed independent evidence. A failed, skipped, waived, stale or indeterminate criterion scores zero. All ten criteria per project have equal weight. The `critical` mark is a proposed severity classification for false-approval review, not a new numerical release threshold.
+Status: final rubric candidate for owner approval, 2026-12-17; supersedes the 2026-12-15 draft. The 50 binary criteria are frozen in the private evaluator package `rubric/rubric.json` (SHA-256 `e9a12e76505d1e19a74711bc08dbdded88d6cbb5b52aadbbfc535dbb1d703fe5`) and sealed with the protected tests; see [M5-EVALUATOR-FREEZE](../M5-EVALUATOR-FREEZE.md). The owner must approve these descriptions and ratify the protocol before measured runs. The independent evaluator supplies hidden fixtures, test code and manual review instructions separately; no worker receives them. Each criterion is binary: fulfilled only with observed independent evidence. A failed, skipped, waived, stale or indeterminate criterion scores zero. All ten criteria per project have equal weight. The `critical` mark is a proposed severity classification for false-approval review, not a new numerical release threshold.
 
 ## P1 — Reconify strict duplicate refusal
 

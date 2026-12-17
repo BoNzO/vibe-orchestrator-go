@@ -102,5 +102,9 @@ campaign or changing a material protocol input:
    R2–R9 remain historical dry-run evidence and are never revised retroactively.
    The remaining prerequisites must then be closed under the new version.
 
-**Owner decision: PENDING (2026-12-17).** No measured slot is admitted until the
-owner records the choice above and the remaining protocol prerequisites close.
+**Owner decision (2026-12-17):** option 2, a prospective new protocol version,
+with a **12-hour campaign deadline**. The old one-hour value is superseded
+prospectively; R2–R9 remain unchanged historical dry-run evidence. Protocol,
+freeze and ratification digests must be updated together before any measured
+campaign, and the remaining prerequisites must close. No measured slot is
+admitted until a final owner GO is recorded against the new version.
