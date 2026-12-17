@@ -14,7 +14,7 @@ Arm C campaign historical-effect audits trust only durable root/identity rows re
 
 The prospective [M5 R2 protocol](docs/en/M5-PROTOCOL-R2.md), [freeze](docs/en/M5-FREEZE-R2.md), [final owner GO](docs/en/M5-OWNER-DECISION-R2.md) and [live recovery plan](docs/en/M5-LIVE-RECOVERY-INJECTION-PLAN.md) record GO for the R2 measured campaign; live recovery execution remains preparation-only and unauthorized.
 
-The prospective [M5 R3 protocol](docs/en/M5-PROTOCOL-R3.md), [freeze](docs/en/M5-FREEZE-R3.md) and [preparation record](docs/en/M5-OWNER-DECISION-R3.md) contain the R2 follow-up fixes (candidate-parent reviewer baseline, shell-free planner verification, 2 MiB measured A/B normalized chat ceiling); final R3 GO/NO-GO and live recovery execution remain pending.
+The prospective [M5 R3 protocol](docs/en/M5-PROTOCOL-R3.md), [freeze](docs/en/M5-FREEZE-R3.md) and [final owner GO](docs/en/M5-OWNER-DECISION-R3.md) contain the R2 follow-up fixes (candidate-parent reviewer baseline, shell-free planner verification, 2 MiB measured A/B normalized chat ceiling); R3 measured GO and separate recovery budget approval (3.21 USD total, 1.00 USD per case) are recorded, while recovery protocol/freeze and execution remain separate.
 
 Podman verification requires one observed runtime per applicable check; a scope with no checks requires no runtime effect (I125).
 
