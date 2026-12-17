@@ -204,9 +204,21 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 	if err := privateRoot(d.root); err != nil {
 		return resolver.Inventory{}, err
 	}
+	if mapped, err := d.localWorkspace(i.Workspace); err != nil {
+		return resolver.Inventory{}, err
+	} else {
+		i.Workspace = mapped
+	}
 	pending, err := d.journal.Pending(ctx)
 	if err != nil {
 		return resolver.Inventory{}, err
+	}
+	for n := range pending {
+		mapped, err := d.localWorkspace(pending[n].Workspace)
+		if err != nil {
+			return resolver.Inventory{}, err
+		}
+		pending[n].Workspace = mapped
 	}
 	if (requirePending && (len(pending) != 1 || pending[0] != i)) || (!requirePending && len(pending) != 0) {
 		return resolver.Inventory{}, errors.New("discovery: journal mismatch or multiple intents")
@@ -225,6 +237,11 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		if past.ID == "" || known[past.ID].ID != "" || past.Workspace == "" {
 			return resolver.Inventory{}, errors.New("discovery: ambiguous intent history")
 		}
+		mapped, err := d.localWorkspace(past.Workspace)
+		if err != nil {
+			return resolver.Inventory{}, err
+		}
+		past.Workspace = mapped
 		known[past.ID] = past
 		effects, err := d.journal.Effects(ctx, past.ID)
 		if err != nil {

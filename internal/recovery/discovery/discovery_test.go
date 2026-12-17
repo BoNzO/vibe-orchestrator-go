@@ -50,9 +50,17 @@ func (j *journal) ObserveEffect(_ context.Context, id, kind, resource, identity 
 }
 
 type observer struct {
-	parent  string
-	effects []podmanruntime.RetainedEffect
-	err     error
+	parent        string
+	effects       []podmanruntime.RetainedEffect
+	err           error
+	workspacePath func(string) (string, error)
+}
+
+func (o *observer) WorkspacePath(p string) (string, error) {
+	if o.workspacePath != nil {
+		return o.workspacePath(p)
+	}
+	return p, nil
 }
 
 func (o *observer) StagePath(id string) string {
@@ -365,7 +373,11 @@ func TestDiscoverySequentialHistory(t *testing.T) {
 // candidate ref and commit as the worker attempt, so discovery sees the same
 // candidate checkpoint more than once. Admission before the second worker must
 // still verify it once and preserve every effect/result binding.
-func TestDiscoveryDeduplicatesSharedCandidateCheckpointAfterRework(t *testing.T) {
+// R7 fixture: a grounded REWORK leaves the first task attempt settled and
+// both isolated reviewers bind results to the same task candidate ref and
+// commit as the worker attempt, so discovery sees the same candidate
+// checkpoint more than once.
+func reworkDiscoveryFixture(t *testing.T) (context.Context, string, *journal, *observer, *discovery.Discovery) {
 	ctx := context.Background()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -449,7 +461,31 @@ func TestDiscoveryDeduplicatesSharedCandidateCheckpointAfterRework(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return ctx, src, j, o, d
+}
+func TestDiscoveryDeduplicatesSharedCandidateCheckpointAfterRework(t *testing.T) {
+	ctx, src, _, _, d := reworkDiscoveryFixture(t)
 	if err := d.AuditIdle(ctx, src); err != nil {
 		t.Fatalf("admission after rework rejected shared candidate checkpoint: %v", err)
+	}
+}
+
+// R8: the guest sees the same execution workspace through two views: worker
+// intents were prepared with /fence paths while host-side reviewer intents were
+// journaled with the host fixture root. Discovery must localize historical
+// workspaces before Git verification, or the second worker's recovery fails on
+// the host path that does not exist inside the guest.
+func TestDiscoveryLocalizesHistoricalWorkspaceForVerification(t *testing.T) {
+	ctx, src, j, o, d := reworkDiscoveryFixture(t)
+	const hostRoot = "/host/fixture"
+	o.workspacePath = func(p string) (string, error) {
+		if p == hostRoot {
+			return src, nil
+		}
+		return p, nil
+	}
+	j.history[1].Workspace = hostRoot
+	if err := d.AuditIdle(ctx, src); err != nil {
+		t.Fatalf("historical workspace view was not localized: %v", err)
 	}
 }
