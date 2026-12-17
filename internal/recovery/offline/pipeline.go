@@ -226,6 +226,9 @@ func (p *Pipeline) Preflight(ctx context.Context) error {
 // binding for RecoverResult. A crash after this return never replays the
 // launcher; the pending settlement blocks fresh admission until completion.
 func (p *Pipeline) ExecuteSettled(ctx context.Context, req admission.Request, cfg opencode.RunConfig, changes []workspace.CandidateChange) (opencode.Outcome, error) {
+	if err := workspace.ValidateCandidateChanges(changes); err != nil {
+		return opencode.Outcome{}, fmt.Errorf("offline: invalid candidate scope: %w", err)
+	}
 	var candidate workspace.Checkpoint
 	launch := func(ctx context.Context, i recovery.Intent, source *workspace.Lease, cfg opencode.RunConfig) (opencode.Outcome, error) {
 		out, err := p.launcher.Launch(ctx, i, source, cfg)

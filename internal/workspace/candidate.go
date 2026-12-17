@@ -67,6 +67,24 @@ func candidatePath(path string) error {
 
 // candidateTree reads only trusted Git objects. Safe relative symlinks are
 // preserved; gitlinks and special entries remain outside this import contract.
+// ValidateCandidateChanges applies the same portable path and case-folded
+// duplicate rules used by ImportCandidate before any external effect is
+// authorized or any runtime is launched.
+func ValidateCandidateChanges(changes []CandidateChange) error {
+	seen := make(map[string]bool, len(changes))
+	for _, change := range changes {
+		if err := candidatePath(change.Path); err != nil {
+			return err
+		}
+		folded := strings.ToLower(change.Path)
+		if seen[folded] {
+			return errors.New("duplicate candidate change")
+		}
+		seen[folded] = true
+	}
+	return nil
+}
+
 func candidateTree(ctx context.Context, root, base string) (map[string]candidateEntry, error) {
 	out, err := gitRun(ctx, root, "ls-tree", "-r", "-z", base)
 	if err != nil {
@@ -320,16 +338,10 @@ func ImportCandidate(ctx context.Context, source, agent *Lease, runID, checkpoin
 	if err := candidateLayout(entries); err != nil {
 		return Checkpoint{}, err
 	}
-	seen := make(map[string]bool)
+	if err := ValidateCandidateChanges(changes); err != nil {
+		return Checkpoint{}, err
+	}
 	for _, change := range changes {
-		if err := candidatePath(change.Path); err != nil {
-			return Checkpoint{}, err
-		}
-		folded := strings.ToLower(change.Path)
-		if seen[folded] {
-			return Checkpoint{}, errors.New("duplicate candidate change")
-		}
-		seen[folded] = true
 		if change.Delete {
 			if _, ok := entries[change.Path]; !ok {
 				return Checkpoint{}, errors.New("deletion is not a tracked baseline path")

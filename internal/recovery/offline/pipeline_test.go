@@ -237,6 +237,62 @@ func TestInvalidOutcomeDoesNotImport(t *testing.T) {
 	}
 }
 
+func TestInvalidCandidatePathDoesNotCreateIntentOrEffect(t *testing.T) {
+	ctx := context.Background()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, control, stages, records, proofs := filepath.Join(root, "source"), filepath.Join(root, "control"), filepath.Join(root, "stages"), filepath.Join(root, "records"), filepath.Join(root, "proofs")
+	for _, path := range []string{source, control, stages, filepath.Join(stages, ".outputs"), records, proofs} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) string {
+		b, err := exec.Command("git", append([]string{"-C", source}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, b)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	git("init", "-q")
+	if err := os.WriteFile(filepath.Join(source, "app.txt"), []byte("baseline\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "app.txt")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "base")
+	base := git("rev-parse", "HEAD")
+	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run", "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	p, err := offline.New(control, records, proofs, db, idleRuntime{}, fixtureLauncher{root: stages, j: sqlitejournal.Journal{DB: db}}, workspace.CandidateLimits{MaxChanges: 1, MaxFileBytes: 1024, MaxTotalBytes: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Execute(ctx, admission.Request{IntentID: "invalid-path", RunID: "run", Workspace: source, Baseline: base}, opencode.RunConfig{}, []workspace.CandidateChange{{Path: "engine/parser/ (duplicate counting helper, if needed)"}}, ""); err == nil || !strings.Contains(err.Error(), "unsafe candidate path") {
+		t.Fatalf("invalid candidate path error: %v", err)
+	}
+	var intents, effects int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM execution_intents WHERE run_id='run'`).Scan(&intents); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM execution_effects`).Scan(&effects); err != nil {
+		t.Fatal(err)
+	}
+	if intents != 0 || effects != 0 {
+		t.Fatalf("invalid path left durable effects: intents=%d effects=%d", intents, effects)
+	}
+}
+
 type busyRuntime struct{}
 
 func (busyRuntime) Inventory(context.Context) ([]recovery.Worker, error) {

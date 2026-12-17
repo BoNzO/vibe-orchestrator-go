@@ -107,10 +107,10 @@ func executeOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 	}
 	changes := make([]workspace.CandidateChange, 0, len(stored.ExpectedFiles))
 	for _, p := range stored.ExpectedFiles {
-		if filepath.IsAbs(p) || filepath.Clean(p) != p || p == "." || p == ".." || strings.HasPrefix(p, "../") || strings.ContainsAny(p, "*?[]\\") {
-			return zero, fmt.Errorf("orchestrator: offline candidate requires explicit relative file paths")
-		}
 		changes = append(changes, workspace.CandidateChange{Path: p})
+	}
+	if err := workspace.ValidateCandidateChanges(changes); err != nil {
+		return zero, fmt.Errorf("orchestrator: offline candidate requires explicit relative file paths: %w", err)
 	}
 	pre, ok := cfg.Offline.Pipeline.(interface{ Preflight(context.Context) error })
 	if !ok {
