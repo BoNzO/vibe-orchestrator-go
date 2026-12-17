@@ -12,6 +12,8 @@ Agentic Phase B routes X through the configured planner model and Y through the 
 
 Arm C campaign historical-effect audits trust only durable root/identity rows registered atomically for the same campaign and map each historical intent through its own run root; the immutable `m5-measured` results remain unchanged (I149, [remediation](docs/en/M5-CAMPAIGN-ROOT-REGISTRY.md) and [defect card](docs/en/M5-C-ROOT-ADMISSION-DEFECT.md)).
 
+The prospective [M5 R2 protocol](docs/en/M5-PROTOCOL-R2.md), [freeze](docs/en/M5-FREEZE-R2.md), [owner planning decision](docs/en/M5-OWNER-DECISION-R2.md) and [live recovery plan](docs/en/M5-LIVE-RECOVERY-INJECTION-PLAN.md) are prepared for owner ratification; final GO/NO-GO and any live execution remain pending.
+
 Podman verification requires one observed runtime per applicable check; a scope with no checks requires no runtime effect (I125).
 
 The [hardening design revision 1.2](docs/en/grill/README-HARDENING.md) adds target decisions D53–D65 and requirements H08–H20. Its [compatibility review](docs/en/grill/V1.2-INTEGRATION.md) records ADR renumbering and prospective breaking changes; these design updates do not extend the accepted M1 scope or claim runtime implementation.

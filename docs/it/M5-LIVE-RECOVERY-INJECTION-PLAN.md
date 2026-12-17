@@ -1,7 +1,7 @@
 # Piano iniezione recovery live M5 (prospettico)
 
-Stato: bozza preparata per approvazione owner, 2026-12-17. Questo piano non
-autorizza nulla da solo: nessuna iniezione live, nessuna chiamata provider e
+Stato: bozza preparata; il 2026-12-17 l'owner ha scelto solo preparazione, quindi
+nessuna iniezione live è approvata. Questo piano non autorizza nulla da solo: nessuna iniezione live, nessuna chiamata provider e
 nessuna sostituzione di `m5-measured` o dei suoi 45 slot. Servono una nuova
 versione del protocollo, commit/digest binari congelati, budget dedicato e un
 GO esplicito dell'owner prima dell'esecuzione.

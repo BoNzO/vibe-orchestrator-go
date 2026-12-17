@@ -1,7 +1,7 @@
 # M5 live recovery injection plan (prospective)
 
-Status: draft prepared for owner approval, 2026-12-17. This plan authorizes
-nothing by itself: no live injection, no provider call and no replacement of
+Status: draft prepared; on 2026-12-17 the owner selected preparation only, so no
+live injection is approved yet. This plan authorizes nothing by itself: no live injection, no provider call and no replacement of
 `m5-measured` or its 45 slots. A new protocol version, frozen commit/binary
 digests, dedicated budget and explicit owner GO are required before execution.
 
