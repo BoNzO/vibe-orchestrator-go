@@ -1,6 +1,6 @@
 # Record di freeze M5
 
-Stato: preparato per la ratifica owner, 2026-12-15. Questo record congela gli
+Stato: preparato per la ratifica owner, 2026-12-15; emendamento owner 2026-12-17. Questo record congela gli
 input misurati o derivabili su questo host. Non autorizza alcun run misurato e
 non sostituisce la decisione firmata del proprietario.
 
@@ -39,6 +39,11 @@ dal provider è `usage.opencode.list_cost`; `usage.cost` è l'addebito sul saldo
 (zero sotto allowance Go) e `usage.opencode.allowance` è registrato
 separatamente. Un `list_cost` mancante con `go`/`go-plus` fallisce chiuso e non
 diventa mai zero. L'evidenza live congelata è in `docs/en/evidence/M5-USD-PROBE-L.yaml`.
+
+Emendamento owner 2026-12-17: la configurazione Phase B dell'arm C misurato
+congela `max_attempts: 2` (e il controllo di continuità non contato R8 usa lo
+stesso valore). Questo valore è fisso per ogni run misurato; un run misurato con
+un valore diverso non è il protocollo congelato.
 
 Cap e timeout restano quelli di `docs/en/M5-PROTOCOL.md`: campagna `10,70 USD`,
 per-run `3,21 USD`, timeout campagna un'ora, 45 slot immutabili.

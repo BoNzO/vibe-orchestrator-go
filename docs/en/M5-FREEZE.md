@@ -1,6 +1,6 @@
 # M5 freeze record
 
-Status: prepared for owner ratification, 2026-12-15. This record freezes the
+Status: prepared for owner ratification, 2026-12-15; owner amendment 2026-12-17. This record freezes the
 inputs that are measured or derivable on this host. It does not authorize any
 measured run and it does not replace the signed owner decision.
 
@@ -39,6 +39,11 @@ No unapproved model overrides are allowed. Provider model-consumption USD is
 Go allowance) and `usage.opencode.allowance` is recorded separately. Missing
 `list_cost` under `go`/`go-plus` is fail-closed and never zero. The frozen live
 probe evidence is `docs/en/evidence/M5-USD-PROBE-L.yaml`.
+
+Owner amendment 2026-12-17: the measured arm C Phase B configuration freezes
+`max_attempts: 2` (and the non-counted R8 continuity check uses the same value).
+This value is fixed for every measured run; a measured run using another value
+is not the frozen protocol.
 
 Caps and timeout remain those of `docs/en/M5-PROTOCOL.md`: campaign `10.70 USD`,
 per-run `3.21 USD`, campaign timeout one hour, 45 immutable slots.
