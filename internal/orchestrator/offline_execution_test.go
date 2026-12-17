@@ -177,23 +177,21 @@ func TestOfflineSchedulerRejectsUnboundedCandidatePaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.OfflineScope = &orchestrator.OfflineScope{Workspace: source, Baseline: strings.Repeat("b", 40)}
-	res, err := orchestrator.PlanRun(ctx, db, nil, req)
+	if _, err := orchestrator.PlanRun(ctx, db, nil, req); err == nil {
+		t.Fatal("unbounded candidate scope accepted as a plan")
+	}
+	run, err := db.GetRun(ctx, db, req.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := orchestrator.ApprovePlan(ctx, db, testClock(), req.RunID, res.ApprovalID, "owner", true, "fixture", ""); err != nil {
-		t.Fatal(err)
-	}
-	pipe := &schedulerPipeline{db: db, t: t}
-	cfg := orchestrator.LoopConfig{RunID: req.RunID, RunDir: req.RunDir, MaxAttempts: 1, Offline: &orchestrator.OfflineExecution{Pipeline: pipe}}
-	if _, err := orchestrator.Loop(ctx, db, nil, cfg); err == nil {
-		t.Fatal("unbounded candidate scope accepted")
+	if run.Status != "created" {
+		t.Fatalf("unsafe plan left run %s, want created reset", run.Status)
 	}
 	n, err := db.CountRunAttempts(ctx, db, req.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 || pipe.calls != 0 {
-		t.Fatal("unsafe scope created an attempt or invoked the pipeline")
+	if n != 0 {
+		t.Fatal("unsafe scope created an attempt")
 	}
 }

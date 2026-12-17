@@ -34,8 +34,12 @@ type CandidateLimits struct {
 
 type candidateEntry struct{ mode, oid, target string }
 
-// candidatePath deliberately accepts a portable ASCII subset. Ambiguous names
-// are rejected rather than normalized or interpreted as Git pathspecs.
+// ValidateCandidatePath deliberately accepts a portable ASCII subset. Ambiguous
+// names are rejected rather than normalized or interpreted as Git pathspecs.
+// Plans, task scopes and candidate changes all use this same predicate so an
+// authorized path can never be rejected only after a worker has run.
+func ValidateCandidatePath(path string) error { return candidatePath(path) }
+
 func candidatePath(path string) error {
 	if len(path) == 0 || len(path) > 4096 {
 		return errors.New("invalid candidate path length")

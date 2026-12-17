@@ -6,6 +6,7 @@ import (
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/gates"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 )
 
 // CheckAcyclic verifies that plan dependencies form a DAG: every edge
@@ -135,6 +136,11 @@ func ValidatePlanForRun(p contracts.Plan) ([]string, error) {
 		return nil, err
 	}
 	for _, t := range p.Tasks {
+		for i, f := range t.ExpectedFiles {
+			if err := workspace.ValidateCandidatePath(f); err != nil {
+				return nil, fmt.Errorf("orchestrator: task %s has unsafe expected_files[%d] %q: %w", t.ID, i, f, err)
+			}
+		}
 		for _, step := range t.Verification {
 			argv, err := gates.SplitVerification(step)
 			if err != nil {
