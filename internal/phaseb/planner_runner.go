@@ -58,14 +58,14 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		if err != nil {
 			return out, err
 		}
-		workspace, err := isolatedWorkspace(ctx, db, c, role)
+		workspace, baseline, candidate, err := isolatedPlan(ctx, db, c, role)
 		if err != nil {
 			return out, err
 		}
 		if _, err := db.PrepareExecutionIntent(ctx, intentID, c.RunID, workspace); err != nil {
 			return out, err
 		}
-		_, checkpointCommit, err := recordIsolatedCheckpoint(ctx, db, workspace, c.RunID, intentID, c.Baseline)
+		_, checkpointCommit, err := recordIsolatedCheckpoint(ctx, db, workspace, c.RunID, intentID, baseline)
 		if err != nil {
 			return out, err
 		}
@@ -85,7 +85,7 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		}
 		var candRef, candCommit string
 		if role == podmanruntime.ReadOnlyReviewer {
-			cfg.Message, candRef, candCommit, err = reviewStage(ctx, c, db, intentID, stage, cfg.Message)
+			cfg.Message, candRef, candCommit, err = reviewStageForCandidate(ctx, c, db, intentID, stage, cfg.Message, candidate, checkpointCommit)
 		} else {
 			cfg.Message, err = plannerStage(ctx, c, db, intentID, stage, cfg.Message)
 		}
@@ -146,12 +146,19 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 // stage is mounted read-only by the launcher; the message is rewritten so the
 // container reads /workspace/.vibe-review instead of host paths.
 func reviewStage(ctx context.Context, c Config, db *storage.DB, intentID, stage, message string) (string, string, string, error) {
-	if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
-		return "", "", "", err
-	}
 	cand, err := verification.LatestCandidate(ctx, db, c.RunID)
 	if err != nil {
 		return "", "", "", fmt.Errorf("phaseb: reviewer candidate unavailable: %w", err)
+	}
+	return reviewStageForCandidate(ctx, c, db, intentID, stage, message, cand, cand.Baseline)
+}
+
+func reviewStageForCandidate(ctx context.Context, c Config, db *storage.DB, intentID, stage, message string, cand verification.Candidate, baseline string) (string, string, string, error) {
+	if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
+		return "", "", "", err
+	}
+	if baseline != cand.Baseline || baseline == "" {
+		return "", "", "", errors.New("phaseb: reviewer baseline is not the candidate parent baseline")
 	}
 	promptPath, err := reviewPathArg(message, "instructions in ")
 	if err != nil {
@@ -171,13 +178,13 @@ func reviewStage(ctx context.Context, c Config, db *storage.DB, intentID, stage,
 	}
 	defer func() { _ = lease.Release() }()
 	limits := workspace.BaselineLimits{MaxFiles: 10000, MaxFileBytes: 16 << 20, MaxTotalBytes: 256 << 20}
-	if _, err := db.ExpectExecutionEffect(ctx, intentID, "staging", stage, c.Baseline); err != nil {
+	if _, err := db.ExpectExecutionEffect(ctx, intentID, "staging", stage, baseline); err != nil {
 		return "", "", "", err
 	}
 	if _, err := workspace.ExportBaseline(ctx, lease, cand.Commit, stage, limits); err != nil {
 		return "", "", "", err
 	}
-	if _, err := db.RecordExecutionEffect(ctx, intentID, "staging", stage, 1, c.Baseline); err != nil {
+	if _, err := db.RecordExecutionEffect(ctx, intentID, "staging", stage, 1, baseline); err != nil {
 		return "", "", "", err
 	}
 	trusted := filepath.Join(stage, ".vibe-review")
@@ -339,17 +346,28 @@ func verifyRoleOutput(role podmanruntime.ReadOnlyRole, output string) error {
 	return nil
 }
 
-// isolatedWorkspace is where the agent's intent lives. A reviewer judges the
-// candidate in the workspace that holds it (the isolated execution repo); the
-// planner works on the fixture source. Mixing them makes candidate discovery
-// verify a commit that only exists in the other repository.
-func isolatedWorkspace(ctx context.Context, db *storage.DB, c Config, role podmanruntime.ReadOnlyRole) (string, error) {
+// isolatedPlan is where the agent's intent lives and which durable baseline
+// its checkpoint must pin. A reviewer judges the latest candidate in the
+// workspace that holds it; its intent baseline is that candidate's recorded
+// parent baseline, not the run's initial baseline, so a second attempt's
+// candidate commit is bound to the correct parent in the journal. The planner
+// works on the fixture source at the run baseline.
+func isolatedPlan(ctx context.Context, db *storage.DB, c Config, role podmanruntime.ReadOnlyRole) (string, string, verification.Candidate, error) {
 	if role != podmanruntime.ReadOnlyReviewer {
-		return c.Source, nil
+		return c.Source, c.Baseline, verification.Candidate{}, nil
 	}
 	cand, err := verification.LatestCandidate(ctx, db, c.RunID)
 	if err != nil {
-		return "", err
+		return "", "", verification.Candidate{}, err
 	}
-	return guestToHost(c.Root, cand.Workspace)
+	workspace, err := guestToHost(c.Root, cand.Workspace)
+	return workspace, cand.Baseline, cand, err
+}
+
+// isolatedWorkspace is where the agent's intent lives. A reviewer judges the
+// candidate in the workspace that holds it (the isolated execution repo); the
+// planner works on the fixture source.
+func isolatedWorkspace(ctx context.Context, db *storage.DB, c Config, role podmanruntime.ReadOnlyRole) (string, error) {
+	workspace, _, _, err := isolatedPlan(ctx, db, c, role)
+	return workspace, err
 }

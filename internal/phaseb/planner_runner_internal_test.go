@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 func TestValidateAcceptsAgenticPlannerConfig(t *testing.T) {
@@ -486,6 +488,134 @@ func TestReviewStageExportsCandidateAndPrompt(t *testing.T) {
 	}
 	if candRef != ref || candCommit != candidate {
 		t.Fatalf("candidate identity: %q %q", candRef, candCommit)
+	}
+}
+
+func TestSecondAttemptReviewUsesReviewedCandidateParentBaseline(t *testing.T) {
+	ctx := context.Background()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, "source")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(args ...string) string {
+		cmd := exec.Command("git", append([]string{"-C", source}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=f", "GIT_AUTHOR_EMAIL=f@x", "GIT_COMMITTER_NAME=f", "GIT_COMMITTER_EMAIL=f@x")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit("init", "-q")
+	if err := os.WriteFile(filepath.Join(source, "a.txt"), []byte("a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "a.txt")
+	runGit("commit", "-qm", "B0")
+	baseline := runGit("rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(source, "a.txt"), []byte("a1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "a.txt")
+	runGit("commit", "-qm", "E1")
+	cand1 := runGit("rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(source, "a.txt"), []byte("a2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "a.txt")
+	runGit("commit", "-qm", "E2")
+	cand2 := runGit("rev-parse", "HEAD")
+	db, err := storage.Open(filepath.Join(dir, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run-r2", "created", "h", "prd"); err != nil {
+		t.Fatal(err)
+	}
+	bind := func(intentID, candidate, base string) {
+		if _, err := db.PrepareExecutionIntent(ctx, intentID, "run-r2", source); err != nil {
+			t.Fatal(err)
+		}
+		ref, _, err := recordIsolatedCheckpoint(ctx, db, source, "run-r2", intentID, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.AuthorizeExecutionIntent(ctx, intentID, 2); err != nil {
+			t.Fatal(err)
+		}
+		evidence := strings.Repeat("b", 64)
+		if _, err := db.SettleExecutionIntent(ctx, intentID, 3, "authorized", "reconciled", evidence); err != nil {
+			t.Fatal(err)
+		}
+		result := storage.ExecutionResult{IntentID: intentID, CandidateRef: ref, CandidateCommit: candidate, OutputHash: evidence, Evidence: evidence}
+		if err := db.BindExecutionResult(ctx, result); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.CompleteVerifiedExecutionResult(ctx, result, 4); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bind("intent-w1", cand1, baseline)
+	time.Sleep(2 * time.Millisecond)
+	bind("intent-w2", cand2, cand1)
+	latest, err := verification.LatestCandidate(ctx, db, "run-r2")
+	if err != nil || latest.Commit != cand2 || latest.Baseline != cand1 {
+		t.Fatalf("latest candidate: %+v err=%v", latest, err)
+	}
+	isolatedWorkspacePath, isolatedBaseline, isolatedCandidate, err := isolatedPlan(ctx, db, Config{Root: dir, RunID: "run-r2", Source: source, Baseline: baseline}, podmanruntime.ReadOnlyReviewer)
+	if err != nil || isolatedWorkspacePath != source || isolatedBaseline != cand1 || isolatedCandidate.Commit != cand2 {
+		t.Fatalf("isolated reviewer plan: workspace=%q baseline=%q candidate=%+v err=%v", isolatedWorkspacePath, isolatedBaseline, isolatedCandidate, err)
+	}
+	plannerWorkspace, plannerBaseline, _, err := isolatedPlan(ctx, db, Config{Root: dir, RunID: "run-r2", Source: source, Baseline: baseline}, podmanruntime.ReadOnlyPlanner)
+	if err != nil || plannerWorkspace != source || plannerBaseline != baseline {
+		t.Fatalf("isolated planner plan: workspace=%q baseline=%q err=%v", plannerWorkspace, plannerBaseline, err)
+	}
+	runDir := filepath.Join(dir, "run")
+	if err := os.MkdirAll(filepath.Join(runDir, "prompts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prompt := filepath.Join(runDir, "prompts", "review.md")
+	schema := filepath.Join(runDir, "review.schema.json")
+	if err := os.WriteFile(prompt, []byte("review"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(schema, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Root: dir, RunID: "run-r2", Source: source, Stages: filepath.Join(dir, "stages"), Baseline: baseline}
+	if _, err := db.PrepareExecutionIntent(ctx, "intent-review", "run-r2", source); err != nil {
+		t.Fatal(err)
+	}
+	stage := filepath.Join(dir, "stages", "review-second")
+	msg := "Read and follow the instructions in " + prompt + ". The JSON must validate against " + schema + "."
+	if _, _, _, err := reviewStage(ctx, cfg, db, "intent-review", stage, msg); err != nil {
+		t.Fatal(err)
+	}
+	effects, err := db.ListExecutionEffects(ctx, "intent-review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range effects {
+		if e.Kind == "staging" && e.ExpectedIdentity != cand1 {
+			t.Fatalf("second-attempt reviewer staging baseline = %s, want candidate parent %s (config baseline %s)", e.ExpectedIdentity, cand1, baseline)
+		}
+	}
+	found := false
+	for _, e := range effects {
+		if e.Kind == "staging" && e.ExpectedIdentity == cand1 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("reviewer staging effect missing expected candidate parent baseline: %+v", effects)
 	}
 }
 
