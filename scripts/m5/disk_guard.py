@@ -31,13 +31,19 @@ def free_bytes(path):
 
 
 def retained_bytes(path):
+    """Sum file sizes once per inode; hardlinked module-cache copies count once."""
     total = 0
+    seen = set()
     for root, dirs, files in os.walk(path):
         for name in files:
             try:
                 st = os.lstat(os.path.join(root, name))
             except FileNotFoundError:
                 continue
+            key = (st.st_dev, st.st_ino)
+            if key in seen:
+                continue
+            seen.add(key)
             total += st.st_size
     return total
 
