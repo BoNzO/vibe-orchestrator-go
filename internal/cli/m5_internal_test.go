@@ -315,6 +315,15 @@ func writeM5ArmCTestConfig(t *testing.T) (string, string) {
 	return root, configPath
 }
 
+func TestM5ArmABLimitsPreserveRawAndCostBounds(t *testing.T) {
+	limits := m5ArmLimits(8192)
+	if limits.MaxRequests != 100 || limits.MaxRequestBytes != 1<<20 || limits.MaxResponseBytes != 2<<20 ||
+		limits.MaxOutputTokens != 8192 || limits.MaxRequestCostUSD != 0.25 || limits.MaxCostUSD != 0 ||
+		limits.Timeout != 2*time.Minute || !limits.StrictRequest || !limits.RequireIncludedAllowance || !limits.RequireSession {
+		t.Fatalf("arm A/B limits drift: %+v", limits)
+	}
+}
+
 func TestM5ArmCPropagatesCoordinatorDeadline(t *testing.T) {
 	root, configPath := writeM5ArmCTestConfig(t)
 	old := m5ProductMainContext

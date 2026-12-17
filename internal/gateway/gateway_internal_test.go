@@ -476,6 +476,23 @@ func TestCopyBoundedClassifiesClientClose(t *testing.T) {
 	}
 }
 
+func TestCopyChatBoundedAcceptsNormalizedStreamAtNewMeasuredCeiling(t *testing.T) {
+	// The R2 slot 11 failure was 67 bytes over the old 1 MiB normalized cap;
+	// a stream of that size must fit the prospective 2 MiB measured ceiling,
+	// while a stream over the ceiling still fails closed.
+	content := strings.Repeat("x", (1<<20)+128)
+	stream := []byte("data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"" + content + "\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n")
+	rec := httptest.NewRecorder()
+	retained, err := copyChatBounded(rec, bytes.NewReader(stream), 2<<20)
+	if err != nil || len(retained) <= 1<<20 || len(retained) > 2<<20 {
+		t.Fatalf("normalized stream at prospective ceiling: len=%d err=%v", len(retained), err)
+	}
+	rec2 := httptest.NewRecorder()
+	if _, err := copyChatBounded(rec2, bytes.NewReader(stream), 1<<20); err == nil || !strings.Contains(err.Error(), "response limit") {
+		t.Fatalf("stream over old cap did not fail closed: %v", err)
+	}
+}
+
 func TestUsageListCostIsModelConsumptionUnderGoAllowance(t *testing.T) {
 	raw := []byte(`{"id":"probe","object":"chat.completion","choices":[{"index":0,"finish_reason":"length","message":{"role":"assistant","content":"OK"}}],"usage":{"prompt_tokens":35,"completion_tokens":8,"total_tokens":43,"cost":0,"opencode":{"billing_source":"go","list_cost":0.00001005,"allowance":0.00000603,"tokens":{"input":35,"output":8,"reasoning":7,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0}}}}`)
 	usage, err := parseJSONUsage(raw)

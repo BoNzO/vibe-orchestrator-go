@@ -69,6 +69,24 @@ var m5NewProviderGateway = func(providerKey []byte, guard gateway.CampaignGuard)
 	return gateway.NewCampaign("https://opencode.ai/inference/go", providerKey, guard)
 }
 
+const (
+	m5ArmMaxRequestBytes = 1 << 20
+	// R2 slot 11 arm B produced a legitimate normalized chat stream of
+	// 1,048,643 bytes, 67 bytes over the prior 1 MiB cap. The normalized
+	// ceiling is raised prospectively to 2 MiB while the gateway raw 64 MiB
+	// ceiling and preventive per-call cost reservation remain unchanged.
+	m5ArmMaxResponseBytes  = 2 << 20
+	m5ArmMaxRequestCostUSD = 0.25
+)
+
+func m5ArmLimits(output int) gateway.Limits {
+	return gateway.Limits{
+		MaxRequests: 100, MaxRequestBytes: m5ArmMaxRequestBytes, MaxResponseBytes: m5ArmMaxResponseBytes,
+		MaxOutputTokens: int64(output), MaxRequestCostUSD: m5ArmMaxRequestCostUSD, MaxCostUSD: 0,
+		Timeout: 2 * time.Minute, StrictRequest: true, RequireIncludedAllowance: true, RequireSession: true,
+	}
+}
+
 func runM5ArmAB(ctx context.Context, ledger *campaign.Ledger, campaignID, runID, arm, model, keyFile, workspace string, args, baseEnv []string, stdout, stderr io.Writer) error {
 	modelID := normalizeM5Model(model)
 	display, output, ok := podmanruntime.M2RealModel(modelID)
@@ -113,11 +131,7 @@ func runM5ArmAB(ctx context.Context, ledger *campaign.Ledger, campaignID, runID,
 	defer func() { _ = server.Close() }()
 	port := listener.Addr().(*net.TCPAddr).Port
 	intent := runID
-	limits := gateway.Limits{
-		MaxRequests: 100, MaxRequestBytes: 1 << 20, MaxResponseBytes: 1 << 20,
-		MaxOutputTokens: int64(output), MaxRequestCostUSD: 0.25, MaxCostUSD: 0,
-		Timeout: 2 * time.Minute, StrictRequest: true, RequireIncludedAllowance: true, RequireSession: true,
-	}
+	limits := m5ArmLimits(output)
 	token, err := g.Authorize(intent, gateway.Route{Provider: "opencode-go", Model: modelID, Path: "/openai/v1/chat/completions"}, limits, time.Now().Add(2*time.Hour))
 	if err != nil {
 		return err
