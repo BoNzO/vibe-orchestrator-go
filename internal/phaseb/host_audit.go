@@ -14,7 +14,18 @@ import (
 // are translated. Recovery observations must go through the guest protocol.
 type hostAuditJournal struct {
 	sqlitejournal.Journal
-	mapPath func(string) (string, error)
+	mapPath    func(string) (string, error)
+	mapRunPath func(string, string) (string, error)
+}
+
+func (j hostAuditJournal) mapResource(runID, resource string) (string, error) {
+	if j.mapRunPath != nil {
+		return j.mapRunPath(runID, resource)
+	}
+	if j.mapPath == nil {
+		return "", errors.New("phaseb: host audit path mapper missing")
+	}
+	return j.mapPath(resource)
 }
 
 func (j hostAuditJournal) mapIntents(rows []recovery.Intent, err error) ([]recovery.Intent, error) {
@@ -22,7 +33,7 @@ func (j hostAuditJournal) mapIntents(rows []recovery.Intent, err error) ([]recov
 		return nil, err
 	}
 	for n := range rows {
-		rows[n].Workspace, err = j.mapPath(rows[n].Workspace)
+		rows[n].Workspace, err = j.mapResource(rows[n].RunID, rows[n].Workspace)
 		if err != nil {
 			return nil, err
 		}
@@ -40,9 +51,17 @@ func (j hostAuditJournal) Effects(ctx context.Context, id string) ([]discovery.E
 	if err != nil {
 		return nil, err
 	}
+	var runID string
+	if j.mapRunPath != nil {
+		intent, err := j.DB.GetExecutionIntent(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		runID = intent.RunID
+	}
 	for n := range rows {
 		if rows[n].Kind == "output" || rows[n].Kind == "staging" {
-			rows[n].Resource, err = j.mapPath(rows[n].Resource)
+			rows[n].Resource, err = j.mapResource(runID, rows[n].Resource)
 			if err != nil {
 				return nil, err
 			}

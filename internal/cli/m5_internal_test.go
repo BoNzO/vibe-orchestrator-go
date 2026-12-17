@@ -172,13 +172,27 @@ func TestM5CLIRefusals(t *testing.T) {
 	}
 }
 
-func TestM5ArmCPropagatesCoordinatorDeadline(t *testing.T) {
+func writeM5ArmCTestConfig(t *testing.T) (string, string) {
+	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"source", "control", "stages", "records", "proofs", "protected", "run"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{"relay", "review.json"} {
+		if err := os.WriteFile(filepath.Join(root, file), []byte("fixture\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cfg := map[string]any{
-		"root": root, "run_id": "run-c", "campaign_id": "m5",
+		"root": root, "run_id": "run-c", "campaign_id": "m5", "domain_ref": "fixture-cli",
 		"source": filepath.Join(root, "source"), "control": filepath.Join(root, "control"),
 		"stages": filepath.Join(root, "stages"), "records": filepath.Join(root, "records"),
 		"proofs": filepath.Join(root, "proofs"), "protected": filepath.Join(root, "protected"),
@@ -216,6 +230,11 @@ func TestM5ArmCPropagatesCoordinatorDeadline(t *testing.T) {
 	if err := os.WriteFile(configPath, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return root, configPath
+}
+
+func TestM5ArmCPropagatesCoordinatorDeadline(t *testing.T) {
+	root, configPath := writeM5ArmCTestConfig(t)
 	old := m5ProductMainContext
 	defer func() { m5ProductMainContext = old }()
 	var got context.Context
@@ -229,7 +248,7 @@ func TestM5ArmCPropagatesCoordinatorDeadline(t *testing.T) {
 	deadline := time.Now().Add(30 * time.Minute).UTC()
 	runCtx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	err = runM5ArmC(runCtx, nil, filepath.Join(root, "state.db"), "m5", "run-c", configPath, io.Discard, io.Discard)
+	err := runM5ArmC(runCtx, nil, filepath.Join(root, "state.db"), "m5", "run-c", configPath, io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "lifecycle --check failed") {
 		t.Fatalf("arm C setup: %v", err)
 	}
@@ -239,6 +258,37 @@ func TestM5ArmCPropagatesCoordinatorDeadline(t *testing.T) {
 	dl, ok := got.Deadline()
 	if !ok || dl.UnixNano() != deadline.UnixNano() {
 		t.Fatalf("arm C lost coordinator deadline: %v ok=%v want %v", dl, ok, deadline)
+	}
+}
+
+func TestM5CLIArmCRegistersRootBeforeRun(t *testing.T) {
+	root, configPath := writeM5ArmCTestConfig(t)
+	dbPath := filepath.Join(root, "state.db")
+	order := filepath.Join(root, "order.csv")
+	csv := "slot,block,project,repetition,position,arm,block_order\n1,P1-R1,P1,1,1,C,ABC\n"
+	if err := os.WriteFile(order, []byte(csv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := runM5CLI("init", "--db", dbPath, "--campaign", "m5", "--protocol", strings.Repeat("a", 64), "--run-order", order); code != ExitOK {
+		t.Fatalf("init failed: %s", errOut)
+	}
+	old := m5ProductMainContext
+	defer func() { m5ProductMainContext = old }()
+	m5ProductMainContext = func(context.Context, []string, io.Reader, io.Writer, io.Writer) int { return 0 }
+	if code, _, _ := runM5CLI("run", "--db", dbPath, "--campaign", "m5", "--slot", "1", "--run-id", "run-c", "--arm", "C", "--phaseb-config", configPath); code == ExitOK {
+		t.Fatal("arm C without plan approval unexpectedly succeeded")
+	}
+	db, err := storage.Open(dbPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.CampaignAuthorizedRoots(context.Background(), "m5")
+	if err != nil || len(rows) != 1 || rows[0].RunID != "run-c" || rows[0].Slot != 1 || rows[0].Root != root || rows[0].FixtureIdentity != "fixture-cli" {
+		t.Fatalf("registered campaign roots: %+v %v", rows, err)
 	}
 }
 

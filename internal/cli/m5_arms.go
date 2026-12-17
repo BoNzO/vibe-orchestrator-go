@@ -18,6 +18,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/phaseb"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
@@ -132,6 +133,28 @@ func runM5ArmAB(ctx context.Context, ledger *campaign.Ledger, campaignID, runID,
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	return cmd.Run()
+}
+
+func m5ArmCRegistration(configPath string) (root, fixtureIdentity string, err error) {
+	cfg, err := phaseb.Load(configPath)
+	if err != nil {
+		return "", "", err
+	}
+	root = cfg.Root
+	fixtureIdentity = cfg.DomainRef
+	if fixtureIdentity == "" {
+		store := runtimeauthority.NewStore(cfg.Authority)
+		store.ContinuityPath = cfg.Continuity
+		record, err := store.Load()
+		if err != nil {
+			return "", "", err
+		}
+		if record.DomainRoot != root || record.DomainRef == "" {
+			return "", "", fmt.Errorf("m5 arm C: fixture root identity mismatch")
+		}
+		fixtureIdentity = record.DomainRef
+	}
+	return root, fixtureIdentity, nil
 }
 
 var m5ProductMainContext = phaseb.ProductMainContext

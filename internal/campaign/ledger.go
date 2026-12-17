@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -131,7 +134,35 @@ func committedUsage(ctx context.Context, conn storage.Conn, where string, args .
 	return committed, unknown, nil
 }
 
+var fixtureIdentityPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,256}$`)
+
+func validAuthorizedRoot(root string) bool {
+	if root == "" || !filepath.IsAbs(root) || filepath.Clean(root) != root || root == string(filepath.Separator) {
+		return false
+	}
+	info, err := os.Lstat(root)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	return err == nil && resolved == root
+}
+
+// AdmitRunWithRoot atomically admits one C slot and records its canonical
+// fixture root and fixture identity before the arm can produce any effect.
+// The registry row is immutable and scoped to the running slot.
+func (l *Ledger) AdmitRunWithRoot(ctx context.Context, campaignID string, slot int, runID, root, fixtureIdentity string) error {
+	if !validAuthorizedRoot(root) || !fixtureIdentityPattern.MatchString(fixtureIdentity) {
+		return ErrInvalid
+	}
+	return l.admitRun(ctx, campaignID, slot, runID, root, fixtureIdentity)
+}
+
 func (l *Ledger) AdmitRun(ctx context.Context, campaignID string, slot int, runID string) error {
+	return l.admitRun(ctx, campaignID, slot, runID, "", "")
+}
+
+func (l *Ledger) admitRun(ctx context.Context, campaignID string, slot int, runID, root, fixtureIdentity string) error {
 	if l == nil || l.db == nil || !validID(campaignID) || !validID(runID) || slot < 1 {
 		return ErrInvalid
 	}
@@ -158,8 +189,8 @@ func (l *Ledger) AdmitRun(ctx context.Context, campaignID string, slot int, runI
 		if earlierPending != 0 {
 			return ErrRunOutOfOrder
 		}
-		var status string
-		err = conn.QueryRowContext(ctx, `SELECT status FROM campaign_runs WHERE campaign_id=? AND slot=?`, campaignID, slot).Scan(&status)
+		var status, arm string
+		err = conn.QueryRowContext(ctx, `SELECT status,arm FROM campaign_runs WHERE campaign_id=? AND slot=?`, campaignID, slot).Scan(&status, &arm)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrRunNotFound
 		}
@@ -168,6 +199,9 @@ func (l *Ledger) AdmitRun(ctx context.Context, campaignID string, slot int, runI
 		}
 		if status != "pending" {
 			return ErrRunAlreadyStarted
+		}
+		if root != "" && arm != "C" {
+			return ErrInvalid
 		}
 		var duplicate int
 		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM campaign_runs WHERE campaign_id=? AND run_id=?`, campaignID, runID).Scan(&duplicate); err != nil {
@@ -188,6 +222,12 @@ func (l *Ledger) AdmitRun(ctx context.Context, campaignID string, slot int, runI
 		}
 		if _, err := conn.ExecContext(ctx, `UPDATE campaign_runs SET run_id=?,status='running',started_at=? WHERE campaign_id=? AND slot=? AND status='pending'`, runID, formatTime(now), campaignID, slot); err != nil {
 			return err
+		}
+		if root != "" {
+			if _, err := conn.ExecContext(ctx, `INSERT INTO campaign_authorized_roots(campaign_id,run_id,slot,root,fixture_identity,created_at) VALUES(?,?,?,?,?,?)`,
+				campaignID, runID, slot, root, fixtureIdentity, formatTime(now)); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

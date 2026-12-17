@@ -4,11 +4,13 @@ Go project boilerplate for AI-assisted development with OpenCode.
 Opinionated defaults: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 hermetic tests, bilingual docs (EN/IT).
 
-[Italiano](README.it.md) · Last updated: 2026-12-15
+[Italiano](README.it.md) · Last updated: 2026-12-17
 
 The [M5 candidate corpus](docs/en/grill/M5-CORPUS-REGISTER.md) has five public baseline gap tests and an [owner protocol](docs/en/M5-PROTOCOL.md) (historical [proposal](docs/en/grill/M5-PROTOCOL-PROPOSAL.md)) and the `vibe m5 init|run|report` campaign control plane with a Markdown report; protected evaluation and owner approval remain pending.
 
 Agentic Phase B routes X through the configured planner model and Y through the developer model while preserving the reviewer/supervisor agent separation (I131).
+
+Arm C campaign historical-effect audits trust only durable root/identity rows registered atomically for the same campaign and map each historical intent through its own run root; the immutable `m5-measured` results remain unchanged (I149, [remediation](docs/en/M5-CAMPAIGN-ROOT-REGISTRY.md) and [defect card](docs/en/M5-C-ROOT-ADMISSION-DEFECT.md)).
 
 Podman verification requires one observed runtime per applicable check; a scope with no checks requires no runtime effect (I125).
 

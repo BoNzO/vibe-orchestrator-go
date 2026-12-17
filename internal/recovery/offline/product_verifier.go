@@ -20,11 +20,13 @@ import (
 // and settlement evidence. It reads the same authoritative journal and the
 // trusted evidence store; it never accepts a guest-provided hash as proof.
 type ProductVerifier struct {
-	db            *storage.DB
-	resolver      *resolver.Resolver
-	roots         []string
-	guestRoot     string
-	guestHostRoot string
+	db                *storage.DB
+	resolver          *resolver.Resolver
+	roots             []string
+	guestRoot         string
+	guestHostRoot     string
+	campaignID        string
+	authorizedRunRoot map[string]string
 }
 
 func NewProductVerifier(db *storage.DB, proofs string, roots ...string) (*ProductVerifier, error) {
@@ -75,14 +77,93 @@ func (v *ProductVerifier) WithGuestMapping(guestRoot, hostRoot string) (*Product
 	return v, nil
 }
 
-// MapResource resolves an authorized guest resource to its host path. A path
-// outside the configured guest root is treated as an already-host path and is
-// still bounded by the trusted roots. Filesystem identity is checked separately
-// by safeArtifact before reading artifact bytes.
-func (v *ProductVerifier) MapResource(resource string) (string, error) {
-	if v == nil || resource == "" || strings.ContainsRune(resource, 0) {
-		return "", errors.New("offline product verifier: invalid artifact path")
+// WithCampaignRoots binds the verifier to the durable authorized-root registry
+// of one campaign. The current run must already have its exact canonical root
+// and fixture identity registered; historical intents may map only through a
+// root registered for their own run in the same campaign.
+func (v *ProductVerifier) WithCampaignRoots(ctx context.Context, campaignID, runID, currentRoot, fixtureIdentity string) (*ProductVerifier, error) {
+	if v == nil || v.db == nil || campaignID == "" || runID == "" || fixtureIdentity == "" {
+		return nil, errors.New("offline product verifier: invalid campaign root binding")
 	}
+	if err := validateRunRoot(currentRoot); err != nil {
+		return nil, errors.New("offline product verifier: noncanonical current campaign root")
+	}
+	if !v.hasTrustedRoot(currentRoot) {
+		return nil, errors.New("offline product verifier: current campaign root outside trusted roots")
+	}
+	if v.guestHostRoot != "" && v.guestHostRoot != currentRoot {
+		return nil, errors.New("offline product verifier: campaign root differs from guest mapping")
+	}
+	rows, err := v.db.CampaignAuthorizedRoots(ctx, campaignID)
+	if err != nil {
+		return nil, fmt.Errorf("offline product verifier: campaign roots: %w", err)
+	}
+	authorized := make(map[string]string, len(rows))
+	currentFound := false
+	for _, row := range rows {
+		if row.CampaignID != campaignID || row.RunID == "" || row.FixtureIdentity == "" {
+			return nil, errors.New("offline product verifier: malformed campaign root row")
+		}
+		if err := validateRunRoot(row.Root); err != nil {
+			return nil, errors.New("offline product verifier: noncanonical campaign root")
+		}
+		if _, exists := authorized[row.RunID]; exists {
+			return nil, errors.New("offline product verifier: duplicate campaign run root")
+		}
+		authorized[row.RunID] = row.Root
+		if row.RunID == runID {
+			if row.Root != currentRoot || row.FixtureIdentity != fixtureIdentity {
+				return nil, errors.New("offline product verifier: campaign root identity mismatch")
+			}
+			currentFound = true
+		}
+	}
+	if !currentFound {
+		return nil, errors.New("offline product verifier: current run root is not registered")
+	}
+	v.campaignID = campaignID
+	v.authorizedRunRoot = authorized
+	return v, nil
+}
+
+func (v *ProductVerifier) hasTrustedRoot(root string) bool {
+	for _, candidate := range v.roots {
+		if candidate == root {
+			return true
+		}
+	}
+	return false
+}
+
+func validateRunRoot(root string) error {
+	if root == "" || !filepath.IsAbs(root) || filepath.Clean(root) != root || root == string(filepath.Separator) {
+		return errors.New("offline product verifier: invalid campaign root")
+	}
+	return nil
+}
+
+// MapRunResource resolves one journaled resource using the root registered for
+// its own run. Guest paths are translated through that run's fixture root, so
+// historical /fence resources never map into the current slot's fixture.
+func (v *ProductVerifier) MapRunResource(runID, resource string) (string, error) {
+	if v == nil || runID == "" || resource == "" || strings.ContainsRune(resource, 0) {
+		return "", errors.New("offline product verifier: invalid run artifact path")
+	}
+	root, ok := v.authorizedRunRoot[runID]
+	if !ok {
+		return "", errors.New("offline product verifier: run root is not authorized")
+	}
+	path, err := v.mapGuestResource(resource, root)
+	if err != nil {
+		return "", err
+	}
+	if !pathInside(root, path) {
+		return "", errors.New("offline product verifier: artifact outside trusted roots")
+	}
+	return path, nil
+}
+
+func (v *ProductVerifier) mapGuestResource(resource, hostRoot string) (string, error) {
 	path := resource
 	if v.guestRoot != "" && (resource == v.guestRoot || strings.HasPrefix(resource, v.guestRoot+string(filepath.Separator))) {
 		relative := strings.TrimPrefix(resource, v.guestRoot)
@@ -94,17 +175,36 @@ func (v *ProductVerifier) MapResource(resource string) (string, error) {
 			}
 			relative = clean
 		}
-		path = v.guestHostRoot
+		path = hostRoot
 		if relative != "" {
-			path = filepath.Join(v.guestHostRoot, relative)
+			path = filepath.Join(hostRoot, relative)
 		}
 	}
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return "", fmt.Errorf("offline product verifier: noncanonical artifact path %q", path)
 	}
+	return path, nil
+}
+
+func pathInside(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// MapResource resolves an authorized guest resource to its host path. A path
+// outside the configured guest root is treated as an already-host path and is
+// still bounded by the trusted roots. Filesystem identity is checked separately
+// by safeArtifact before reading artifact bytes.
+func (v *ProductVerifier) MapResource(resource string) (string, error) {
+	if v == nil || resource == "" || strings.ContainsRune(resource, 0) {
+		return "", errors.New("offline product verifier: invalid artifact path")
+	}
+	path, err := v.mapGuestResource(resource, v.guestHostRoot)
+	if err != nil {
+		return "", err
+	}
 	for _, root := range v.roots {
-		rel, err := filepath.Rel(root, path)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if pathInside(root, path) {
 			return path, nil
 		}
 	}

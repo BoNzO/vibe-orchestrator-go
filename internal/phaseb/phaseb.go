@@ -664,6 +664,17 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
+	if c.CampaignID != "" {
+		if guest.DomainRef == "" {
+			_ = db.Close()
+			return nil, errors.New("phaseb: campaign fixture identity unavailable")
+		}
+		verifier, err = verifier.WithCampaignRoots(ctx, c.CampaignID, c.RunID, c.Root, guest.DomainRef)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
 	storageJournal, err := runtimeauthority.NewStorageJournalWithVerifier(db, journalPath, verifier)
 	if err != nil {
 		_ = db.Close()
@@ -671,7 +682,11 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 	}
 	storageJournal.WithResourcePath(verifier.MapResource)
 	offlineExec.WorkspacePath = verifier.MapWorkspace
-	auditIdle, err := newHostAudit(hostAuditJournal{Journal: journal, mapPath: verifier.MapResource}, launcher, c.Records)
+	auditJournal := hostAuditJournal{Journal: journal, mapPath: verifier.MapResource}
+	if c.CampaignID != "" {
+		auditJournal.mapRunPath = verifier.MapRunResource
+	}
+	auditIdle, err := newHostAudit(auditJournal, launcher, c.Records)
 	if err != nil {
 		_ = db.Close()
 		return nil, err

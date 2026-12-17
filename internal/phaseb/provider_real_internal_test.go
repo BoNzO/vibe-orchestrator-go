@@ -136,6 +136,7 @@ func TestReadProviderKeyFileValidatesPrivateCanonicalContent(t *testing.T) {
 
 func TestRealProviderCompositionWiresGatewayAndLauncher(t *testing.T) {
 	cfg, _ := m5RealConfig(t)
+	cfg.DomainRef = registerFixtureCampaignSlot(t, cfg, cfg.CampaignID, cfg.RunID, 1)
 	oldPreflight, oldLauncher := providerPreflight, newRealWorkerLauncher
 	defer func() {
 		providerPreflight, newRealWorkerLauncher = oldPreflight, oldLauncher

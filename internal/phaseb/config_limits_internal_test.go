@@ -76,6 +76,7 @@ func TestCampaignIDValidationAndGuardComposition(t *testing.T) {
 	}
 	c, helper := fixture(t)
 	c.CampaignID = "m5"
+	c.DomainRef = registerFixtureCampaignSlot(t, c, "m5", c.RunID, 1)
 	comp, err := ComposeWithCommand(context.Background(), c, helper)
 	if err != nil {
 		t.Fatal(err)

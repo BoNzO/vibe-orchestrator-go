@@ -484,6 +484,7 @@ func hermeticReworkedProductFixture(t *testing.T) (Config, []string, string, str
 	}
 	t.Cleanup(func() { newHostAudit = oldAudit })
 
+	registerFixtureCampaignSlot(t, cfg, cfg.CampaignID, cfg.RunID, 1)
 	comp, err := ComposeWithCommand(ctx, cfg, exec.Command(os.Args[0], "-test.run=TestPhaseBGuestMainHelper"))
 	if err != nil {
 		t.Fatal(err)
@@ -499,22 +500,7 @@ func hermeticReworkedProductFixture(t *testing.T) (Config, []string, string, str
 	if err := orchestrator.ApprovePlan(ctx, comp.DB, nil, cfg.RunID, approvalID, "owner", true, "hermetic approved plan", ""); err != nil {
 		t.Fatal(err)
 	}
-	ledger, err := campaign.New(comp.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
 	campaignID := cfg.CampaignID
-	if err := ledger.Start(ctx, campaign.Config{
-		ID: campaignID, ProtocolSHA256: strings.Repeat("a", 64),
-		GlobalCapUSD: 10.70, PerRunCapUSD: 3.21,
-		Deadline: time.Now().UTC().Add(time.Hour),
-		Slots:    []campaign.Slot{{Slot: 1, Block: "P1-R1", Project: "P1", Repetition: 1, Position: 1, Arm: "C"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := ledger.AdmitRun(ctx, campaignID, 1, cfg.RunID); err != nil {
-		t.Fatal(err)
-	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatal(err)

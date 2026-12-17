@@ -169,9 +169,20 @@ func (c *command) cmdM5Run(args []string) int {
 	if arm != "" && target.Arm != arm {
 		return c.fail("slot %d belongs to arm %s, not %s", slot, target.Arm, arm)
 	}
+	var cRoot, cFixtureIdentity string
+	var cRegistrationErr error
+	if !dryRun && arm == "C" {
+		cRoot, cFixtureIdentity, cRegistrationErr = m5ArmCRegistration(phasebConfig)
+	}
 	if !dryRun {
-		if err := ledger.AdmitRun(ctx, campaignID, slot, runID); err != nil {
-			return c.fail("%v", err)
+		var admitErr error
+		if arm == "C" && cRegistrationErr == nil {
+			admitErr = ledger.AdmitRunWithRoot(ctx, campaignID, slot, runID, cRoot, cFixtureIdentity)
+		} else {
+			admitErr = ledger.AdmitRun(ctx, campaignID, slot, runID)
+		}
+		if admitErr != nil {
+			return c.fail("%v", admitErr)
 		}
 	}
 	absDB, err := filepath.Abs(dbPath)
