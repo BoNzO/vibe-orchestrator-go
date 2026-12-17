@@ -254,7 +254,9 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			if cp.Kind != "checkpoint" || cp.ExpectedIdentity != past.CheckpointCommit || cp.State != "observed" || cp.Identity != past.CheckpointCommit {
 				return resolver.Inventory{}, errors.New("discovery: checkpoint not bound to effect ledger")
 			}
-			checkpointsByWorkspace[past.Workspace] = append(checkpointsByWorkspace[past.Workspace], workspace.Checkpoint{Ref: past.CheckpointRef, Commit: past.CheckpointCommit})
+			if err := addCheckpoint(checkpointsByWorkspace, past.Workspace, workspace.Checkpoint{Ref: past.CheckpointRef, Commit: past.CheckpointCommit}); err != nil {
+				return resolver.Inventory{}, err
+			}
 		} else if past.Phase == "prepared" || past.Phase == "settled" {
 			ref, err := workspace.ExpectedCheckpointRef(past.RunID, past.ID)
 			if err != nil {
@@ -273,7 +275,9 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 					return resolver.Inventory{}, errors.New("discovery: unrecorded checkpoint changed")
 				}
 				if present {
-					checkpointsByWorkspace[past.Workspace] = append(checkpointsByWorkspace[past.Workspace], workspace.Checkpoint{Ref: ref, Commit: cp.ExpectedIdentity})
+					if err := addCheckpoint(checkpointsByWorkspace, past.Workspace, workspace.Checkpoint{Ref: ref, Commit: cp.ExpectedIdentity}); err != nil {
+						return resolver.Inventory{}, err
+					}
 				}
 				if present && cp.State == "expected" {
 					unrecordedCheckpoints = append(unrecordedCheckpoints, workspace.Checkpoint{Ref: ref, Commit: cp.ExpectedIdentity})
@@ -296,7 +300,9 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			if err := workspace.VerifyCandidateCommit(ctx, past.Workspace, past.RunID, claim.CandidateRef, claim.CandidateCommit, past.CheckpointCommit); err != nil {
 				return resolver.Inventory{}, err
 			}
-			checkpointsByWorkspace[past.Workspace] = append(checkpointsByWorkspace[past.Workspace], workspace.Checkpoint{Ref: claim.CandidateRef, Commit: claim.CandidateCommit})
+			if err := addCheckpoint(checkpointsByWorkspace, past.Workspace, workspace.Checkpoint{Ref: claim.CandidateRef, Commit: claim.CandidateCommit}); err != nil {
+				return resolver.Inventory{}, err
+			}
 			results = append(results, claim)
 		}
 		currentCandidates := 0
@@ -356,7 +362,9 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 				if err := workspace.VerifyCandidateScope(ctx, past.Workspace, past.CheckpointCommit, commit, allowed); err != nil {
 					return resolver.Inventory{}, err
 				}
-				checkpointsByWorkspace[past.Workspace] = append(checkpointsByWorkspace[past.Workspace], workspace.Checkpoint{Ref: effect.Resource, Commit: commit})
+				if err := addCheckpoint(checkpointsByWorkspace, past.Workspace, workspace.Checkpoint{Ref: effect.Resource, Commit: commit}); err != nil {
+					return resolver.Inventory{}, err
+				}
 				if err := d.journal.ObserveEffect(ctx, past.ID, "candidate", effect.Resource, commit); err != nil {
 					return resolver.Inventory{}, err
 				}
@@ -374,7 +382,9 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			if err := workspace.VerifyCandidateCommit(ctx, past.Workspace, past.RunID, effect.Resource, effect.Identity, past.CheckpointCommit); err != nil {
 				return resolver.Inventory{}, err
 			}
-			checkpointsByWorkspace[past.Workspace] = append(checkpointsByWorkspace[past.Workspace], workspace.Checkpoint{Ref: effect.Resource, Commit: effect.Identity})
+			if err := addCheckpoint(checkpointsByWorkspace, past.Workspace, workspace.Checkpoint{Ref: effect.Resource, Commit: effect.Identity}); err != nil {
+				return resolver.Inventory{}, err
+			}
 		}
 	}
 	if !foundCurrent {
@@ -801,6 +811,24 @@ func canonicalPathKey(resource string) string {
 		return resource[i+len(marker):]
 	}
 	return resource
+}
+
+// addCheckpoint records one private ref per workspace for the Git audit.
+// Several settled intents (a worker and its isolated reviewers) legitimately
+// share one candidate ref and commit; identical repeats collapse to one audit
+// entry, while any conflicting commit for the same ref stays fail-closed.
+func addCheckpoint(checkpoints map[string][]workspace.Checkpoint, root string, cp workspace.Checkpoint) error {
+	for _, existing := range checkpoints[root] {
+		if existing.Ref != cp.Ref {
+			continue
+		}
+		if existing.Commit != cp.Commit {
+			return fmt.Errorf("discovery: conflicting checkpoint %s", cp.Ref)
+		}
+		return nil
+	}
+	checkpoints[root] = append(checkpoints[root], cp)
+	return nil
 }
 
 // effectAt looks a ledger row up by exact resource first, then by the
