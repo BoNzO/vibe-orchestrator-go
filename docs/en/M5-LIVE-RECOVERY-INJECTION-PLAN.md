@@ -1,8 +1,10 @@
 # M5 live recovery injection plan (prospective)
 
-Status: draft prepared; on 2026-12-17 the owner selected preparation only, so no
-live injection is approved yet. R2 executed zero live recovery injections (it
-stopped on unknown cost at slot 11); the corrected R3 candidate commit
+Status: plan executed under the separate recovery protocol/freeze R1
+(`M5-RECOVERY-PROTOCOL-R1.md`, `M5-RECOVERY-FREEZE-R1.md`,
+`M5-RECOVERY-R1-RESULTS.md`); R2 executed zero live recovery injections and R3
+remains closed blocked. The original draft text below records the prospective
+plan; the corrected R3 candidate commit
 `fc43c3cc529c8ccd1363cdad02c75ae5065cad19` is prepared prospectively. This plan
 authorizes nothing by itself: no live injection, no provider call and no
 replacement of `m5-measured`, `m5-measured-r2` or their records. A new protocol

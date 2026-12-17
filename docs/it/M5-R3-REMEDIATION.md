@@ -87,7 +87,9 @@ observed.
 
 ## Recovery live status
 
-`m5-recovery-r1` remains the separate namespace with owner-approved cap
-`3.21 USD` total / `1.00 USD` per case. M5-R4 was executed live PASS
-(coordinator deadline); M5-R1-R3 require separate preregistered protocol/freeze
-and fixtures; overall 100% recovery is not claimed.
+`m5-recovery-r1` is the separate namespace with owner-approved cap
+`3.21 USD` total / `1.00 USD` per case. Recovery R1 protocol/freeze and results
+are recorded in `M5-RECOVERY-PROTOCOL-R1.md`, `M5-RECOVERY-FREEZE-R1.md` and
+`M5-RECOVERY-R1-RESULTS.md`: M5-R1, M5-R2, M5-R3 and separately M5-R4 are PASS
+live, actual recovery spend `0.00 USD` (synthetic/mock), with signed verdicts
+and manifests outside the repo; release designation remains separate.
