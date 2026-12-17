@@ -528,11 +528,19 @@ func TestHermeticPositiveReviewApprovalDeliveryCompletion(t *testing.T) {
 	runHermeticGuestProcessWithTaskCheck(t, true, false, false)
 }
 
+func TestHermeticReworkSecondAttemptCompletes(t *testing.T) {
+	runHermeticGuestProcessScenario(t, true, false, true, true)
+}
+
 func runHermeticGuestProcess(t *testing.T, agentic, product bool) {
 	runHermeticGuestProcessWithTaskCheck(t, agentic, product, true)
 }
 
 func runHermeticGuestProcessWithTaskCheck(t *testing.T, agentic, product, taskCheck bool) {
+	runHermeticGuestProcessScenario(t, agentic, product, taskCheck, false)
+}
+
+func runHermeticGuestProcessScenario(t *testing.T, agentic, product, taskCheck, reworkOnce bool) {
 	cfg, _ := fixture(t)
 	if product {
 		if err := os.Chmod(cfg.Root, 0o700); err != nil {
@@ -544,6 +552,9 @@ func runHermeticGuestProcessWithTaskCheck(t *testing.T, agentic, product, taskCh
 		cfg.PlannerAgent, cfg.PlannerModel = "plan", "vibe-fixture/plan"
 		cfg.ReviewerAgent, cfg.ReviewerModel = "plan", "vibe-fixture/review"
 		cfg.PlanSchema = filepath.Join(cfg.Root, "plan.schema.json")
+		if reworkOnce {
+			cfg.MaxAttempts = 2
+		}
 		if product {
 			cfg.MaxAttempts, cfg.MaxReplans = 1, 1
 			cfg.MaxInputTokens, cfg.MaxOutputTokens, cfg.MaxWallSeconds = 250000, 16384, 900
@@ -558,6 +569,7 @@ func runHermeticGuestProcessWithTaskCheck(t *testing.T, agentic, product, taskCh
 		newPlannerRunner = func(Config, *podmanruntime.OfflineLauncher, *storage.DB, string) (orchestrator.AgentRunner, error) {
 			return hermeticAgentAdapter{role: "plan", text: syntheticPlanJSON}, nil
 		}
+		reviewCalls := 0
 		newReviewerRunner = func(c Config, _ *podmanruntime.OfflineLauncher, db *storage.DB, _ string) (orchestrator.AgentRunner, error) {
 			tasks, err := db.ListTasks(context.Background(), db, c.RunID)
 			if err != nil {
@@ -566,7 +578,18 @@ func runHermeticGuestProcessWithTaskCheck(t *testing.T, agentic, product, taskCh
 			if len(tasks) != 1 {
 				return nil, fmt.Errorf("review fixture expected one task, got %d", len(tasks))
 			}
-			return hermeticAgentAdapter{role: "review", text: syntheticReview(tasks[0].ID)}, nil
+			approve := hermeticAgentAdapter{role: "review", text: syntheticReview(tasks[0].ID)}
+			if !reworkOnce {
+				return approve, nil
+			}
+			rework := fmt.Sprintf(`{"schema_version":1,"task_id":%q,"verdict":"REWORK","findings":[{"severity":"major","file":"app.txt","line":1,"scenario":"incomplete","remediation":"finish the implementation"}],"requirement_evidence":{},"rationale":"rework once"}`, tasks[0].ID)
+			return opencode.FuncRunner(func(ctx context.Context, runCfg opencode.RunConfig) (opencode.Outcome, error) {
+				reviewCalls++
+				if reviewCalls <= 2 {
+					return hermeticAgentAdapter{role: "review", text: rework}.Run(ctx, runCfg)
+				}
+				return approve.Run(ctx, runCfg)
+			}), nil
 		}
 		t.Cleanup(func() { newPlannerRunner, newReviewerRunner = oldPlanner, oldReviewer })
 	} else {
@@ -744,12 +767,25 @@ func runHermeticGuestProcessWithTaskCheck(t *testing.T, agentic, product, taskCh
 			t.Fatalf("completed run has no delivery manifest: %v", err)
 		}
 		var delivery orchestrator.DeliveryManifest
-		if err := json.Unmarshal(raw, &delivery); err != nil || delivery.RunID != cfg.RunID || delivery.Completion != string(orchestrator.RunCompleted) || delivery.ConfigFingerprint == "" || len(delivery.Intents) != 1 {
+		wantIntents := 1
+		if reworkOnce {
+			wantIntents = 2
+		}
+		if err := json.Unmarshal(raw, &delivery); err != nil || delivery.RunID != cfg.RunID || delivery.Completion != string(orchestrator.RunCompleted) || delivery.ConfigFingerprint == "" || len(delivery.Intents) != wantIntents {
 			t.Fatalf("delivery does not bind completed run: %+v err=%v", delivery, err)
 		}
 		var delivered int
 		if err := comp.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE run_id=? AND type='delivery.manifest'`, cfg.RunID).Scan(&delivered); err != nil || delivered != 1 {
 			t.Fatalf("delivery events=%d err=%v", delivered, err)
+		}
+		if reworkOnce {
+			var attempts, reworks int
+			if err := comp.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM attempts WHERE run_id=?`, cfg.RunID).Scan(&attempts); err != nil || attempts != 2 {
+				t.Fatalf("rework attempts=%d err=%v, want 2", attempts, err)
+			}
+			if err := comp.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE run_id=? AND type='task.rework'`, cfg.RunID).Scan(&reworks); err != nil || reworks != 1 {
+				t.Fatalf("rework events=%d err=%v, want 1", reworks, err)
+			}
 		}
 	}
 }
