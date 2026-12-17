@@ -1,20 +1,45 @@
 #!/usr/bin/env python3
-"""Free-space guard for M5 campaign runners.
+"""Free-space and retained-evidence guard for M5 campaign runners.
 
-The measured campaign must call require_free_space before VM/fixture
-preparation and between slots. The product also persists the same threshold
-with `vibe m5 init --min-free-bytes` and enforces it before every admission.
+The campaign floor is 48 GiB free before VM preparation and before every slot
+admission. The preflight capacity requirement is 80 GiB free for the planned
+45-slot campaign while retaining every slot fixture, cache, log and database
+for the whole run. The guard never deletes evidence; if the floor or retained
+budget is exceeded the runner stops before starting another slot.
 """
+import os
 import shutil
 import sys
 
-# 45-slot estimate from R3: evidence/cache/logs ~20 GiB plus transient VM
-# disk headroom ~5 GiB per C slot and a safety margin -> 48 GiB frozen floor.
-DEFAULT_MIN_FREE_BYTES = 48 * 1024 ** 3
+GIB = 1024 ** 3
+# Hard floor checked before VM preparation and before slot admission. With a
+# 20 GiB VM transient this leaves >= 28 GiB for SQLite/log writes.
+SLOT_FLOOR_FREE_BYTES = 48 * GIB
+DEFAULT_MIN_FREE_BYTES = SLOT_FLOOR_FREE_BYTES
+# Retained campaign data budget: 45 slots (worst observed C ~0.75 GiB, A/B
+# ~0.4 GiB) + P1-P5 module caches + logs/evaluation/DB, all preserved.
+MAX_RETAINED_BYTES = 31 * GIB
+TRANSIENT_VM_BYTES = 20 * GIB
+SQLITE_RESERVE_BYTES = 10 * GIB
+# Need the 48 GiB floor to survive at the last slot with retained fixtures
+# preserved: 48 + 31 = 79 GiB, rounded up to 80 GiB.
+PREFLIGHT_MIN_FREE_BYTES = 80 * GIB
 
 
 def free_bytes(path):
     return shutil.disk_usage(path).free
+
+
+def retained_bytes(path):
+    total = 0
+    for root, dirs, files in os.walk(path):
+        for name in files:
+            try:
+                st = os.lstat(os.path.join(root, name))
+            except FileNotFoundError:
+                continue
+            total += st.st_size
+    return total
 
 
 def require_free_space(path, min_bytes=DEFAULT_MIN_FREE_BYTES):
@@ -26,7 +51,29 @@ def require_free_space(path, min_bytes=DEFAULT_MIN_FREE_BYTES):
     return free
 
 
+def require_preflight(path):
+    return require_free_space(path, PREFLIGHT_MIN_FREE_BYTES)
+
+
+def require_slot_start(path, retained_path=None):
+    free = require_free_space(path, SLOT_FLOOR_FREE_BYTES)
+    if retained_path is not None:
+        retained = retained_bytes(retained_path)
+        if retained > MAX_RETAINED_BYTES:
+            raise RuntimeError(
+                f"retained campaign evidence exceeded budget at {retained_path}: "
+                f"retained={retained} max={MAX_RETAINED_BYTES}"
+            )
+    return free
+
+
 if __name__ == "__main__":
-    target = sys.argv[1]
-    minimum = int(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_MIN_FREE_BYTES
-    print(require_free_space(target, minimum))
+    if len(sys.argv) < 2:
+        raise SystemExit("usage: disk_guard.py [--preflight] PATH [MIN_BYTES]")
+    args = sys.argv[1:]
+    if args[0] == "--preflight":
+        print(require_preflight(args[1]))
+    else:
+        target = args[0]
+        minimum = int(args[1]) if len(args) > 1 else DEFAULT_MIN_FREE_BYTES
+        print(require_free_space(target, minimum))
