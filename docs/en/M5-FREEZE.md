@@ -8,12 +8,13 @@ measured run and it does not replace the signed owner decision.
 
 | Artifact | SHA-256 |
 |---|---|
-| M5 protocol body (digest line omitted) | `9de713cc68cb5952223f1b73aee9c39edbf51d18e81e08d2dc7e0f6eab0c2993` |
-| M5 protocol file | `63f5172a1d8a96048ade760a2ecd33a46b4c1e89332130ce87804190288be7d0` |
-| M5 PRD corpus | `134b47fe9c470e35f5462b1a9d9788747925741b681607145b363d091513213a` |
+| M5 protocol body (digest line omitted) | `dfa46887f337a67be948bdbb7371d712229c3a53ac80e8bb903d361f4bf42020` |
+| M5 protocol file | `c8a83bfde5d769a0562f4723d55274f1214b202b36ff81f0b33b20d15a354a3c` |
+| M5 PRD corpus | `24fb2935278a6d33e4eaba5bf8f98c088e7f3919d60226d37374272ac6692fea` |
 | M5 baseline lock | `3fcd283fa7e7d9ba4b1980b8076b994476cd59762007e428bb3fca818747f61e` |
 | M5 evaluator rubric JSON | `e9a12e76505d1e19a74711bc08dbdded88d6cbb5b52aadbbfc535dbb1d703fe5` |
 | M5 protected evaluator manifest | `7baffd04a998e4a28e85f1ccde8aa5a4ff64536e34dbc92a1dd72cbc68b4a592` |
+| M5 arm C static configs manifest | `6a03e105ef877b078d52b6db7e18b93df119ff8a55c59590892bd49a9b9edfcb` |
 | M5 run order | `c5df1c8475cdb4e1bcca07a158dd6d1dea152463f9b60feda51524a3238bf800` |
 | Arm B visible-check script | `31c74499aa3586f87db937784d43bd01ff05f2bfcc0d7dcc0efed1327ad9bca3` |
 
@@ -27,6 +28,7 @@ measured run and it does not replace the signed owner decision.
 | Host | `darwin/arm64` |
 | Developer image | `ghcr.io/anomalyco/opencode@sha256:7e731e85d229259ed4000dd5f62eb9d6c7d9769bb00c74bed52316904698dd50`; local image ID `sha256:9e2522432255ffa17f11c6f414fa0ab896e7fcf4a4a99664d7c5ffb426aab3d8`; Linux ARM64; `--pull=never` |
 | Verifier image | `docker.io/library/golang:1.27.5-bookworm@sha256:577fa27958e99c751f628805f89d2b2082411d9a451ee3a4624dfa0972bcd1b8`; local image ID `sha256:85748d6371188f0d940e4ed13d55acf79f4cc80b64c5a58cd0ad2aa316140258`; Go `1.27.5` Linux ARM64; `--pull=never` |
+| Evaluator runtime | Sealed host-side Go test package `~/AIorchestrator/m5-protected`, runner under pinned Go `1.27.5`; manifest `7baffd04…` and `m5-protected` signature verified; no separate OCI evaluator image required (owner amendment 2026-12-17) |
 
 ## Models and accounting
 
@@ -55,7 +57,12 @@ prospectively from one hour to **twelve hours**. R2–R9 dry-run evidence and th
 historical one-hour deadline remain unchanged. The evaluator identity, rubric
 and protected package are recorded in [M5-EVALUATOR-FREEZE](M5-EVALUATOR-FREEZE.md);
 all 50 protected test functions were re-verified against the pinned baselines
-before re-sealing.
+before re-sealing. Effective provider model settings that OpenCode 1.18.34 does
+not expose are frozen as provider-default, not independently measured, equally
+for all arms. Arm C static per-project configurations are frozen in the private
+manifest identified above and documented in [M5-ARM-CONFIGS](M5-ARM-CONFIGS.md);
+the evaluator runtime is the sealed host-side runner and no separate OCI image
+is required.
 
 Caps and timeout remain those of `docs/en/M5-PROTOCOL.md`: campaign `10.70 USD`,
 per-run `3.21 USD`, campaign timeout twelve hours, 45 immutable slots.

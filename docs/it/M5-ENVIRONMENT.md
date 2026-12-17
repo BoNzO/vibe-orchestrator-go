@@ -1,24 +1,26 @@
 # Manifest ambiente misurato M5
 
-Stato: input e strumenti raccolti e baseline puliti ri-verificati, 2026-12-17.
-**Approvazione owner e ratifica finale pendenti; nessun run misurato è
-autorizzato.** Questo manifest copre l'ambiente necessario dopo un GO; nessun
-R10, nessun dry run live e nessuna chiamata provider sono stati fatti durante
-questa verifica.
+Stato: input e strumenti raccolti, configurazioni arm C congelate e baseline
+puliti ri-verificati, 2026-12-17. **Approvazione finale owner e ratifica
+pendenti; l'owner ha registrato NO-GO contro il commit precedente; nessun run
+misurato è autorizzato.** Questo manifest copre l'ambiente necessario dopo un
+nuovo GO; nessun R10, nessun dry run live e nessuna chiamata provider sono stati
+fatti durante questa verifica.
 
 ## Sorgente e identità congelate
 
 | Input | Valore congelato |
 |---|---|
 | Candidato codice (delta runtime + fix FR-01) | commit `2d41585a25d2990597c281efc0c00d1548dec243`; il commit finale documenti/protocollo candidato è gated separatamente da checkout pulito |
-| Protocollo (nuova versione) | SHA-256 file `63f5172a1d8a96048ade760a2ecd33a46b4c1e89332130ce87804190288be7d0`; corpo `9de713cc68cb5952223f1b73aee9c39edbf51d18e81e08d2dc7e0f6eab0c2993` |
-| Record freeze | SHA-256 `5b4ed2013d100adcf5bfa529a14ea824c27def285b19c83b96e7d65e266f25ed` |
-| Corpus PRD | `docs/en/grill/M5-PRD-CORPUS.md`, SHA-256 `134b47fe9c470e35f5462b1a9d9788747925741b681607145b363d091513213a` |
+| Protocollo (nuova versione) | SHA-256 file `c8a83bfde5d769a0562f4723d55274f1214b202b36ff81f0b33b20d15a354a3c`; corpo `dfa46887f337a67be948bdbb7371d712229c3a53ac80e8bb903d361f4bf42020` |
+| Record freeze | SHA-256 `3ecc61f17f0c83d5ea9890e4e651142e0b802c93acd22c83471dff2de550cb93` |
+| Corpus PRD | `docs/en/grill/M5-PRD-CORPUS.md`, SHA-256 `24fb2935278a6d33e4eaba5bf8f98c088e7f3919d60226d37374272ac6692fea` |
 | Baseline lock | `docs/en/grill/M5-BASELINE-LOCK.md`, SHA-256 `3fcd283fa7e7d9ba4b1980b8076b994476cd59762007e428bb3fca818747f61e` |
 | Rubrica evaluator JSON | `e9a12e76505d1e19a74711bc08dbdded88d6cbb5b52aadbbfc535dbb1d703fe5` |
 | Manifest evaluator protetto | `7baffd04a998e4a28e85f1ccde8aa5a4ff64536e34dbc92a1dd72cbc68b4a592` (firma verificata, vedi [M5-EVALUATOR-FREEZE](../en/M5-EVALUATOR-FREEZE.md)) |
 | Ordine run | `c5df1c8475cdb4e1bcca07a158dd6d1dea152463f9b60feda51524a3238bf800` (45 slot immutabili) |
 | Script visible-check arm B | `31c74499aa3586f87db937784d43bd01ff05f2bfcc0d7dcc0efed1327ad9bca3` |
+| Manifest config statiche arm C | `~/AIorchestrator/m5-runtime/measured-configs/manifest.json` SHA-256 `6a03e105ef877b078d52b6db7e18b93df119ff8a55c59590892bd49a9b9edfcb`; `manifest.sha256` SHA-256 `693ea32409b02416a37817ba7d5a9a7f1e229ba30f639a506c9b957a57fb8c55`; digest per-progetto e regole di accesso in [M5-ARM-CONFIGS](../en/M5-ARM-CONFIGS.md) |
 
 ## Strumenti e runtime
 
@@ -39,15 +41,15 @@ questa verifica.
 | Developer Y | `opencode-go/deepseek-v4.1-flash`, cap output `8192` |
 | Planner X (C) | `opencode-go/claude-haiku-5-5`, cap output `8192` |
 | Reviewer R (C) | `opencode-go/claude-haiku-5-5`, cap output `8192` |
-| Impostazioni modelli | Nessun override non approvato; valgono i default provider. Le config dry-run impostano solo agent/model/timeout/budget. I default concreti di temperature, reasoning effort, context limit, seed e tool permissions non sono stati esposti da provider/CLI nei dry-run; resta voce esplicita owner/ratifica finale se serve registrarli rigorosamente. |
+| Impostazioni modelli | Nessun override non approvato; valgono i default provider. Una config risolta pulita di OpenCode `1.18.34` non espone campi override modello, e le config dry-run impostano solo agent/model/timeout/budget; i valori concreti di temperature, reasoning-effort, context-limit, seed e tool-permission non sono esposti da CLI/provider. Trattamento esplicito registrato nel protocollo: **provider-default, non misurato indipendentemente**, identico per tutti gli arm; cambi provider-side sono confounder esterni. |
 | Cap campagna / per-run | `10,70 USD` / `3,21 USD` |
 | Budget provider esplicito (arm C) | `100` richieste / `3,21 USD` per run |
 | Deadline campagna | **12 ore** (nuova versione protocollo, emendamento owner 2026-12-17) |
 | `max_attempts` | `2` (congelato per arm C misurato) |
-| Wall semantics | `active-v2`; `max_wall_seconds` Phase B C è input per-config da congelare per ogni progetto misurato prima del GO (R9 dry-run usò `1800` secondi) |
+| Wall semantics | `active-v2`; le config statiche C per-progetto congelano `max_wall_seconds: 43200` (12h; R9 dry-run usò `1800`) nel manifest privato sopra |
 | Configurazione gateway arm A/B | gateway campaign-only con run guard durevole; ceiling request/response A/B `1 MiB`; `RequireIncludedAllowance`/`RequireSession`; OpenCode `--pure --format json --dir <workspace> --title <run>` con `deepseek-v4.1-flash` |
-| Configurazione arm C | Phase B `provider_mode=real`, `campaign_id` legato alla campagna misurata, model/planner/reviewer sopra, budget provider esplicito, `max_attempts: 2`, `wall_semantics=active-v2`; ogni progetto misurato richiede repo/PRD/plan-schema path e input criteria/policy congelati prima del GO |
-| Runtime evaluator | pacchetto Go privato sigillato host-side (`~/AIorchestrator/m5-protected`) eseguito con `go1.27.5` pinned; non è stata costruita un'immagine OCI evaluator separata, quindi l'owner deve confermare il runner sigillato o richiedere un'immagine prima del GO |
+| Configurazione arm C | Phase B `provider_mode=real`, `campaign_id=m5-measured`, model/planner/reviewer sopra, budget provider esplicito `100`/`3.21`, `max_attempts: 2`, `max_wall_seconds: 43200`, `wall_semantics=active-v2`; le config statiche per-progetto sono congelate in `~/AIorchestrator/m5-runtime/measured-configs` con tabella digest in [M5-ARM-CONFIGS](../en/M5-ARM-CONFIGS.md); i path/identità fixture-time sono elencati lì come campi dinamici |
+| Runtime evaluator | pacchetto Go privato sigillato host-side (`~/AIorchestrator/m5-protected`) eseguito con `go1.27.5` pinned; l'emendamento del protocollo del 2026-12-17 adotta questo runner host sigillato come runtime evaluator e non richiede una immagine OCI evaluator separata (soggetto a ratifica finale owner) |
 
 ## Verifica baseline puliti (2026-12-17)
 
@@ -89,9 +91,14 @@ non sono cambiati.
 
 ## Stato approvazione
 
-**Approvazione owner per questo manifest e ratifica finale: PENDING
-(2026-12-17).** L'owner deve confermare il record effettivo modelli/impostazioni,
-le config arm per-progetto e la scelta runtime evaluator, approvare
-corpus/evaluator e registrare GO o NO-GO contro l'esatto commit finale e i
-digest protocollo/freeze prima di pianificare o eseguire qualsiasi slot
-misurato.
+Il 2026-12-17 l'owner ha approvato corpus/rubrica/evaluator subordinatamente
+alla verifica di manifest/firma (passata), ha condizionato l'approvazione
+ambiente al congelamento delle config C P1–P5, alla registrazione o trattamento
+esplicito dei default provider non esposti e alla risoluzione nel protocollo del
+requisito runtime evaluator, e ha registrato **NO-GO** per i 45 run misurati
+contro il commit `cd322ab` e il digest protocollo `9de713cc…`. Questo record e
+[M5-ARM-CONFIGS](../en/M5-ARM-CONFIGS.md) chiudono quelle condizioni tecniche
+nel candidato successivo; **approvazione finale ambiente, ratifica protocollo e
+nuovo GO/NO-GO restano pendenti**. Nessuno slot misurato è autorizzato finché
+l'owner non registra quella nuova decisione contro l'esatto commit finale e i
+digest.

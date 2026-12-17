@@ -1,6 +1,6 @@
 # Protocollo benchmark M5 A/B/C
 
-Stato: limiti owner congelati per la ratifica, 2026-12-15; emendamenti owner 2026-12-16 e 2026-12-17. **Nessun run misurato è autorizzato da questo solo file.** Il proprietario deve ratificare il protocollo completo, il valutatore protetto e i controlli di campagna prima del primo run. L'emendamento 2026-12-17 crea una nuova versione prospettica del protocollo con deadline di campagna di dodici ore in seguito alla [nota di fattibilità M5](../en/M5-FEASIBILITY.md); l'evidenza dry-run R2–R9 resta invariata.
+Stato: limiti owner congelati per la ratifica, 2026-12-15; emendamenti owner 2026-12-16 e 2026-12-17. **Nessun run misurato è autorizzato da questo solo file.** Il proprietario deve ratificare il protocollo completo, il valutatore protetto e i controlli di campagna prima del primo run. Gli emendamenti 2026-12-17 creano una nuova versione prospettica del protocollo con deadline di campagna di dodici ore in seguito alla [nota di fattibilità M5](../en/M5-FEASIBILITY.md), trattamento esplicito provider-default per le impostazioni modello non esposte e runtime evaluator sigillato host-side; l'evidenza dry-run R2–R9 resta invariata.
 
 Questo è il protocollo canonico del proprietario. La proposta storica resta in [M5-PROTOCOL-PROPOSAL](../en/grill/M5-PROTOCOL-PROPOSAL.md); in caso di differenza prevale questo file.
 
@@ -17,12 +17,12 @@ Questo è il protocollo canonico del proprietario. La proposta storica resta in 
 | Modello reviewer (R) | `opencode-go/claude-haiku-5-5` |
 | Valutatore | Francesco custodisce e protegge i test nascosti, ne verifica la validità rispetto ai criteri, conserva i risultati firmati fuori da ogni contesto worker e giudica gli esiti in modo indipendente. |
 | Provider / CLI misurati | OpenCode CLI `1.18.34`; Podman `6.2.0`; host Go `1.27.4` (darwin/arm64). Il catalogo provider è verificato rispetto al catalogo installato il 2026-12-15 per gli ID modello esatti sopra. |
-| Impostazioni modelli | Nessun override non concordato. Valgono i default del provider. Prima della ratifica registrare i valori effettivi di temperature, reasoning effort, context limit, seed (se supportato) e tool permissions; un cambiamento materiale richiede nuova versione del protocollo e nuovi run ID. |
+| Impostazioni modelli | Nessun override non concordato; valgono i default del provider. OpenCode 1.18.34 con config pulita non espone override di modello per temperature, reasoning effort, context limit, seed o tool permissions, e la telemetria dry-run non ha esposto valori effettivi separati del provider; quei campi sono congelati come **provider-default, non misurati indipendentemente**, in modo identico per tutti gli arm. Un cambiamento materiale lato provider è un confounder esterno; modificare queste impostazioni richiede nuova versione del protocollo e nuovi run ID (emendamento owner 2026-12-17). |
 | Base di prezzo modelli | Claude Haiku 5.5 è tariffato 0,10 USD per 1.000.000 di caratteri input e 0,50 USD per 1.000.000 di caratteri output; gli altri modelli approvati usano la tariffa per token in allowlist. I bound locali worst-case usano i limiti in byte di request e response come limite superiore conservativo sui caratteri. |
 | Cap di sicurezza output | Claude Haiku 5.5 e DeepSeek V4.1 Flash sono limitati a 8192 token output dalla policy del profilo reale M5 (emendamento owner 2026-12-16); gli altri modelli approvati mantengono i cap output già in allowlist. |
 | Normalizzazione stream provider | Gli stream SSE delle chat completion rimuovono i ripetuti oggetti intermedi `usage` con `finish_reason: null` prima di applicare il limite in byte della risposta; i chunk con finish_reason e l'usage finale restano. I byte grezzi dello stream provider sono separatamente limitati a 64 MiB. Il limite normalizzato in byte della risposta resta il bound conservativo sui caratteri. |
 | Immagine runtime | Da misurare sull'host della fixture selezionato e da congelare come digest immutabile prima della ratifica. |
-| Immagine valutatore | Da costruire dopo la nomina del valutatore e da congelare come digest immutabile prima della ratifica. |
+| Runtime evaluator | Pacchetto Go sigillato host-side in `~/AIorchestrator/m5-protected`, eseguito da `runner/run.sh` con Go `1.27.5` pinned; manifest SHA-256 `7baffd04a998e4a28e85f1ccde8aa5a4ff64536e34dbc92a1dd72cbc68b4a592` e firma Ed25519 `m5-protected` verificati per evaluator Francesco Marconi. Non è richiesta una immagine OCI evaluator separata; vedi [M5-EVALUATOR-FREEZE](../en/M5-EVALUATOR-FREEZE.md) (emendamento owner 2026-12-17). |
 | Script arm B | Gli script esatti e il workflow consentito devono essere revisionati e congelati prima della ratifica. |
 | Roster iniezioni recovery | Case ID, timing ed esiti sicuri attesi devono essere approvati in modo prospettico. |
 
@@ -80,7 +80,7 @@ Popolazione, assegnazioni, accettazione indipendente, timing, contabilità inter
 
 Prima di ogni run misurato, il proprietario deve:
 
-1. registrare impostazioni effettive dei modelli, digest immagine runtime, digest immagine valutatore, script arm B, hash baseline/PRD e roster recovery;
+1. registrare impostazioni effettive dei modelli o il loro trattamento provider-default approvato, digest immagine runtime, digest manifest/firma runtime evaluator, script arm B, hash baseline/PRD e roster recovery;
 2. verificare la probe USD non conteggiata sul provider;
 3. eseguire i gate di test di contabilità e cap/timeout della campagna e `make check`;
 4. congelare il testo finale del protocollo e registrare il suo digest SHA-256 nella decisione owner firmata.
@@ -92,4 +92,4 @@ Il digest è calcolato su questo documento con la riga del digest stessa omessa.
 - Questo protocollo non dimostra da solo il lifecycle hardened completo, l'accettazione release o sicurezza universale. Il test lifecycle ermetico e i gate live/release restano prerequisiti separati.
 - a9/a10 restano in contenimento; la discovery multi-root non risolve i ref privati estranei nella loro source condivisa.
 
-Digest del protocollo canonico inglese (SHA-256, riga digest omessa): 9de713cc68cb5952223f1b73aee9c39edbf51d18e81e08d2dc7e0f6eab0c2993
+Digest del protocollo canonico inglese (SHA-256, riga digest omessa): dfa46887f337a67be948bdbb7371d712229c3a53ac80e8bb903d361f4bf42020

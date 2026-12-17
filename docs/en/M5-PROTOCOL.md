@@ -1,6 +1,6 @@
 # M5 A/B/C benchmark protocol
 
-Status: owner limits frozen for ratification, 2026-12-15; owner amendments 2026-12-16 and 2026-12-17. **No measured run is authorized by this file alone.** The owner must ratify the completed protocol, the protected evaluator and the campaign controls before the first run. The 2026-12-17 amendment creates a new prospective protocol version with a twelve-hour campaign deadline following the [M5 feasibility note](M5-FEASIBILITY.md); R2–R9 dry-run evidence is unchanged.
+Status: owner limits frozen for ratification, 2026-12-15; owner amendments 2026-12-16 and 2026-12-17. **No measured run is authorized by this file alone.** The owner must ratify the completed protocol, the protected evaluator and the campaign controls before the first run. The 2026-12-17 amendments create a new prospective protocol version with a twelve-hour campaign deadline following the [M5 feasibility note](M5-FEASIBILITY.md), explicit provider-default treatment for non-exposed model settings, and a sealed host-side evaluator runtime; R2–R9 dry-run evidence is unchanged.
 
 This is the canonical owner protocol. The historical proposal remains in [M5-PROTOCOL-PROPOSAL](grill/M5-PROTOCOL-PROPOSAL.md); where they differ, this file wins.
 
@@ -17,12 +17,12 @@ This is the canonical owner protocol. The historical proposal remains in [M5-PRO
 | Reviewer model (R) | `opencode-go/claude-haiku-5-5` |
 | Evaluator | Francesco owns and protects the hidden tests, verifies their validity against the criteria, keeps the signed results outside every worker context and independently judges outcomes. |
 | Provider / CLI measured | OpenCode CLI `1.18.34`; Podman `6.2.0`; host Go `1.27.4` (darwin/arm64). The provider catalogue is verified against the installed catalogue on 2026-12-15 for the exact model IDs above. |
-| Model settings | No unapproved overrides. Provider defaults apply. Before ratification, record the effective values of temperature, reasoning effort, context limit, seed (if supported) and tool permissions; a material change requires a new protocol version and new run IDs. |
+| Model settings | No unapproved overrides; provider defaults apply. OpenCode 1.18.34 with a clean config exposes no model override for temperature, reasoning effort, context limit, seed or tool permissions, and dry-run telemetry did not expose separate effective provider values; those fields are frozen as **provider-default, not independently measured**, identically for all arms. A material provider-side change is an external confounder; changing these settings requires a new protocol version and new run IDs (owner amendment 2026-12-17). |
 | Model pricing basis | Claude Haiku 5.5 is priced at 0.10 USD per 1,000,000 input characters and 0.50 USD per 1,000,000 output characters; the other approved models use their allowlisted per-token schedule. Local worst-case bounds use request and response byte ceilings as conservative upper bounds on characters. |
 | Model output safety cap | Claude Haiku 5.5 and DeepSeek V4.1 Flash are capped at 8192 output tokens by the M5 real-profile policy (owner amendment 2026-12-16); the other approved models keep their existing allowlisted output caps. |
 | Provider stream normalization | Chat completion SSE streams strip repeated intermediate `usage` objects with `finish_reason: null` before the response byte ceiling is applied; finish-reason and final usage chunks remain. Raw provider stream bytes are separately capped at 64 MiB. The normalized response byte ceiling remains the conservative character bound. |
 | Runtime image | To be measured on the selected fixture host and frozen as an immutable digest before ratification. |
-| Evaluator image | To be built after the evaluator is named and frozen as an immutable digest before ratification. |
+| Evaluator runtime | Sealed host-side Go test package in `~/AIorchestrator/m5-protected`, executed by `runner/run.sh` with pinned Go `1.27.5`; manifest SHA-256 `7baffd04a998e4a28e85f1ccde8aa5a4ff64536e34dbc92a1dd72cbc68b4a592` and `m5-protected` Ed25519 signature verified for evaluator Francesco Marconi. No separate OCI evaluator image is required; see [M5-EVALUATOR-FREEZE](M5-EVALUATOR-FREEZE.md) (owner amendment 2026-12-17). |
 | B-arm scripts | Exact versioned scripts and allowed workflow must be reviewed and frozen before ratification. |
 | Recovery injection roster | Case IDs, timing and expected safe outcomes must be approved prospectively. |
 
@@ -80,7 +80,7 @@ The population, assignments, independent acceptance, timing, intervention accoun
 
 Before any measured run, the owner must:
 
-1. record the effective model settings, runtime image digest, evaluator image digest, B-arm scripts, baseline/PRD hashes and recovery roster;
+1. record the effective model settings or their approved provider-default treatment, runtime image digest, evaluator runtime manifest/signature digest, B-arm scripts, baseline/PRD hashes and recovery roster;
 2. verify the non-counted provider USD probe;
 3. run the campaign-accounting and cap/timeout test gates and `make check`;
 4. freeze the final protocol text and record its SHA-256 digest in the signed owner decision.
@@ -92,4 +92,4 @@ The digest is computed over this document with the digest line itself omitted. A
 - This protocol does not by itself demonstrate the full hardened lifecycle, release acceptance or universal safety. The hermetic lifecycle test and the live/release gates remain separate prerequisites.
 - a9/a10 remain contained; multi-root discovery does not resolve foreign private refs in their shared source.
 
-Protocol digest (SHA-256, digest line omitted): 9de713cc68cb5952223f1b73aee9c39edbf51d18e81e08d2dc7e0f6eab0c2993
+Protocol digest (SHA-256, digest line omitted): dfa46887f337a67be948bdbb7371d712229c3a53ac80e8bb903d361f4bf42020

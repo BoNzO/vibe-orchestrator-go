@@ -1,9 +1,11 @@
 # Freeze evaluator protetto M5
 
-Stato: pacchetto evaluator verificato, corretto e sigillato per l'approvazione
-owner, 2026-12-17. Questo record non autorizza run misurati. L'owner deve
-approvare identità evaluator, rubrica e roster protetto e ratificare il
-protocollo finale prima di qualsiasi slot misurato.
+Stato: pacchetto evaluator verificato, corretto e sigillato, 2026-12-17.
+L'owner ha approvato identità evaluator (Francesco Marconi), rubrica e roster
+protetto il 2026-12-17 **subordinatamente alla verifica di manifest/firma**; la
+verifica è passata (firma valida per francesco, tutte le voci manifest OK).
+Questo record non autorizza run misurati; ratifica finale del protocollo e
+decisione GO restano pendenti prima di qualsiasi slot misurato.
 
 ## Identità e posizione
 
@@ -72,6 +74,8 @@ digest evidenza, motivo, identità evaluator e timestamp, e sono firmati con
 
 ## Approvazione owner
 
-**Approvazione owner: PENDING (2026-12-17).** L'owner deve approvare identità
-evaluator, rubrica a 50 criteri e questo roster protetto sigillato, e il
-protocollo finale deve riferire i digest sopra prima di qualsiasi run misurato.
+**Approvazione owner: CONCESSA condizionatamente il 2026-12-17, verifica
+PASSATA.** L'owner ha approvato identità evaluator (Francesco Marconi), rubrica
+a 50 criteri e questo roster protetto sigillato subordinatamente alla verifica
+di manifest e firma; la verifica sopra è passata. Ratifica finale del protocollo
+e GO/NO-GO restano decisioni owner separate.

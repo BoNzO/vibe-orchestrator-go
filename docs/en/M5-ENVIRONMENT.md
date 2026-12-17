@@ -1,23 +1,25 @@
 # M5 measured-environment manifest
 
-Status: inputs and tools gathered and clean baselines re-verified, 2026-12-17.
-**Owner approval and final ratification pending; no measured run is
-authorized.** This manifest covers the environment needed after a GO; no R10,
-no live dry run and no provider call was made during this verification.
+Status: inputs and tools gathered, arm C configurations frozen and clean
+baselines re-verified, 2026-12-17. **Owner final approval and ratification
+pending; the owner recorded NO-GO against the prior commit; no measured run is
+authorized.** This manifest covers the environment needed after a new GO; no
+R10, no live dry run and no provider call was made during this verification.
 
 ## Source and frozen identity
 
 | Input | Frozen value |
 |---|---|
 | Code candidate (runtime deltas + FR-01 fix) | commit `2d41585a25d2990597c281efc0c00d1548dec243`; final docs/protocol candidate commit is gated separately from a clean checkout |
-| Protocol (new version) | file SHA-256 `63f5172a1d8a96048ade760a2ecd33a46b4c1e89332130ce87804190288be7d0`; body `9de713cc68cb5952223f1b73aee9c39edbf51d18e81e08d2dc7e0f6eab0c2993` |
-| Freeze record | SHA-256 `5b4ed2013d100adcf5bfa529a14ea824c27def285b19c83b96e7d65e266f25ed` |
-| PRD corpus | `docs/en/grill/M5-PRD-CORPUS.md`, SHA-256 `134b47fe9c470e35f5462b1a9d9788747925741b681607145b363d091513213a` |
+| Protocol (new version) | file SHA-256 `c8a83bfde5d769a0562f4723d55274f1214b202b36ff81f0b33b20d15a354a3c`; body `dfa46887f337a67be948bdbb7371d712229c3a53ac80e8bb903d361f4bf42020` |
+| Freeze record | SHA-256 `3ecc61f17f0c83d5ea9890e4e651142e0b802c93acd22c83471dff2de550cb93` |
+| PRD corpus | `docs/en/grill/M5-PRD-CORPUS.md`, SHA-256 `24fb2935278a6d33e4eaba5bf8f98c088e7f3919d60226d37374272ac6692fea` |
 | Baseline lock | `docs/en/grill/M5-BASELINE-LOCK.md`, SHA-256 `3fcd283fa7e7d9ba4b1980b8076b994476cd59762007e428bb3fca818747f61e` |
 | Evaluator rubric JSON | `e9a12e76505d1e19a74711bc08dbdded88d6cbb5b52aadbbfc535dbb1d703fe5` |
 | Protected evaluator manifest | `7baffd04a998e4a28e85f1ccde8aa5a4ff64536e34dbc92a1dd72cbc68b4a592` (signature verified, see [M5-EVALUATOR-FREEZE](M5-EVALUATOR-FREEZE.md)) |
 | Run order | `c5df1c8475cdb4e1bcca07a158dd6d1dea152463f9b60feda51524a3238bf800` (45 immutable slots) |
 | Arm B visible-check script | `31c74499aa3586f87db937784d43bd01ff05f2bfcc0d7dcc0efed1327ad9bca3` |
+| Arm C static configs manifest | `~/AIorchestrator/m5-runtime/measured-configs/manifest.json` SHA-256 `6a03e105ef877b078d52b6db7e18b93df119ff8a55c59590892bd49a9b9edfcb`; `manifest.sha256` SHA-256 `693ea32409b02416a37817ba7d5a9a7f1e229ba30f639a506c9b957a57fb8c55`; per-project digests and access rules in [M5-ARM-CONFIGS](M5-ARM-CONFIGS.md) |
 
 ## Tools and runtime
 
@@ -38,15 +40,15 @@ no live dry run and no provider call was made during this verification.
 | Developer Y | `opencode-go/deepseek-v4.1-flash`, output cap `8192` |
 | Planner X (C) | `opencode-go/claude-haiku-5-5`, output cap `8192` |
 | Reviewer R (C) | `opencode-go/claude-haiku-5-5`, output cap `8192` |
-| Model settings | No unapproved overrides; provider defaults apply. The dry-run configs set only agent/model/timeout/budget fields. The concrete temperature, reasoning-effort, context-limit, seed and tool-permission defaults were not exposed by the provider/CLI during dry runs; this remains an explicit owner/final-ratification item if strict value recording is required. |
+| Model settings | No unapproved overrides; provider defaults apply. A clean OpenCode `1.18.34` resolved config exposes no model override fields, and dry-run configs set only agent/model/timeout/budget fields; concrete temperature, reasoning-effort, context-limit, seed and tool-permission values are not exposed by the CLI/provider. Explicit owner-approved treatment recorded in the protocol: **provider-default, not independently measured**, identical across all arms; provider-side changes are external confounders. |
 | Campaign cap / per-run cap | `10.70 USD` / `3.21 USD` |
 | Explicit provider budget (arm C) | `100` requests / `3.21 USD` per run |
 | Campaign deadline | **12 hours** (new protocol version, owner amendment 2026-12-17) |
 | `max_attempts` | `2` (frozen for measured arm C) |
-| Wall semantics | `active-v2`; C Phase B `max_wall_seconds` is a per-config input that must be frozen for each measured project before GO (R9 dry-run used `1800` seconds) |
+| Wall semantics | `active-v2`; C static per-project configs freeze `max_wall_seconds: 43200` (12h; R9 dry-run used `1800`) in the private manifest above |
 | Arm A/B gateway configuration | campaign-only gateway with durable run guard; A/B request/response ceilings `1 MiB`; `RequireIncludedAllowance`/`RequireSession`; OpenCode `--pure --format json --dir <workspace> --title <run>` with `deepseek-v4.1-flash` |
-| Arm C configuration | Phase B `provider_mode=real`, `campaign_id` bound to the measured campaign, model/planner/reviewer as above, explicit provider budget, `max_attempts: 2`, `wall_semantics=active-v2`; each measured project needs its repo/PRD/plan-schema paths and criteria/policy inputs frozen before GO |
-| Evaluator runtime | private host-side sealed Go test package (`~/AIorchestrator/m5-protected`) run under pinned `go1.27.5`; no separate OCI evaluator image has been built, so the owner must confirm the sealed runner or require an image before GO |
+| Arm C configuration | Phase B `provider_mode=real`, `campaign_id=m5-measured`, model/planner/reviewer as above, explicit provider budget `100`/`3.21`, `max_attempts: 2`, `max_wall_seconds: 43200`, `wall_semantics=active-v2`; per-project static configs are frozen in `~/AIorchestrator/m5-runtime/measured-configs` with digest table in [M5-ARM-CONFIGS](M5-ARM-CONFIGS.md); fixture-time paths/identities are listed there as dynamic fields |
+| Evaluator runtime | private host-side sealed Go test package (`~/AIorchestrator/m5-protected`) run under pinned `go1.27.5`; the protocol amendment of 2026-12-17 adopts this sealed host runner as the evaluator runtime and requires no separate OCI evaluator image (subject to final owner ratification) |
 
 ## Clean baseline verification (2026-12-17)
 
@@ -89,8 +91,13 @@ original suites were unchanged.
 
 ## Approval status
 
-**Owner approval for this manifest and final ratification: PENDING
-(2026-12-17).** The owner must confirm the effective model/settings record,
-per-project arm configs and evaluator runtime choice, approve corpus/evaluator,
-and record GO or NO-GO against the exact final commit and protocol/freeze
-digests before any measured slot is planned or run.
+On 2026-12-17 the owner approved the corpus/rubric/evaluator subject to
+manifest/signature verification (passed), conditioned environment approval on
+freezing P1–P5 C configs, recording or explicitly treating non-exposed provider
+defaults, and resolving the evaluator runtime requirement in the protocol, and
+recorded **NO-GO** for the 45 measured runs against commit `cd322ab` and
+protocol digest `9de713cc…`. This record and [M5-ARM-CONFIGS](M5-ARM-CONFIGS.md)
+close those technical conditions in the next candidate; **final environment
+approval, protocol ratification and a new GO/NO-GO remain pending**. No
+measured slot is authorized until the owner records that new decision against
+the exact final commit and digests.

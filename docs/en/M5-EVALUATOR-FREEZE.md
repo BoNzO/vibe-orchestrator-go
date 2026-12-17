@@ -1,9 +1,11 @@
 # M5 protected evaluator freeze
 
-Status: evaluator package verified, corrected and sealed for owner approval,
-2026-12-17. This record does not authorize measured runs. The owner must approve
-the evaluator identity, rubric and protected roster and ratify the final
-protocol before any measured slot.
+Status: evaluator package verified, corrected and sealed, 2026-12-17. The
+owner approved the evaluator identity (Francesco Marconi), rubric and protected
+roster on 2026-12-17 **subject to manifest/signature verification**; the
+verification passed (signature good for francesco, all manifest entries OK).
+This record does not authorize measured runs; final protocol ratification and
+GO decision remain pending before any measured slot.
 
 ## Identity and location
 
@@ -72,6 +74,8 @@ ID, evidence digest, reason, evaluator identity and timestamp, and signed via
 
 ## Owner approval
 
-**Owner approval: PENDING (2026-12-17).** The owner must approve the evaluator
-identity, the 50-criterion rubric and this sealed protected roster, and the
-final protocol must reference the above digests before any measured run.
+**Owner approval: GRANTED conditionally on 2026-12-17, verification PASSED.**
+The owner approved the evaluator identity (Francesco Marconi), the 50-criterion
+rubric and this sealed protected roster subject to manifest and signature
+verification; the verification above passed. Final protocol ratification and
+GO/NO-GO remain separate owner decisions.
