@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -112,6 +113,87 @@ func TestM5CLIInitDryRunRunAndReport(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(reportPath); err != nil || !strings.Contains(string(raw), "# M5 campaign m5") {
 		t.Fatalf("report file: %q %v", string(raw), err)
+	}
+}
+
+func TestM5CLIReportAllTerminalSlots(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "state.db")
+	db, err := storage.Open(dbPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open("../../tests/benchmark/m5/run-order.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots, err := campaign.LoadRunOrder(f)
+	_ = f.Close()
+	if err != nil || len(slots) != 45 {
+		t.Fatalf("load run order: len=%d err=%v", len(slots), err)
+	}
+	ledger, err := campaign.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const campaignID = "m5-report"
+	if err := ledger.Start(ctx, campaign.Config{
+		ID: campaignID, ProtocolSHA256: strings.Repeat("a", 64),
+		GlobalCapUSD: 10.70, PerRunCapUSD: 3.21,
+		Deadline: time.Now().UTC().Add(time.Hour), Slots: slots,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i, slot := range slots {
+		runID := fmt.Sprintf("run-%02d", slot.Slot)
+		if err := ledger.AdmitRun(ctx, campaignID, slot.Slot, runID); err != nil {
+			t.Fatal(err)
+		}
+		cost := 0.001 * float64(i+1)
+		if err := ledger.ReserveCall(ctx, campaignID, runID, "call-1", "deepseek-v4.1-flash", 0.05); err != nil {
+			t.Fatal(err)
+		}
+		if err := ledger.ObserveCall(ctx, campaignID, runID, "call-1", campaign.Usage{CostUSD: &cost, Provenance: campaign.ProvenanceMeasured, InputTokens: 1, OutputTokens: 1}); err != nil {
+			t.Fatal(err)
+		}
+		status := campaign.RunCompleted
+		if slot.Arm == "C" {
+			status = campaign.RunFailed
+		}
+		if err := ledger.CompleteRun(ctx, campaignID, runID, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reportPath := filepath.Join(dir, "report.md")
+	code, stdout, errOut := runM5CLI("report", "--db", dbPath, "--campaign", campaignID, "--out", reportPath)
+	if code != ExitOK || stdout != "" {
+		t.Fatalf("report: code=%d stdout=%q err=%q", code, stdout, errOut)
+	}
+	raw, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := string(raw)
+	for _, want := range []string{
+		"# M5 campaign m5-report",
+		"- Calls: 45",
+		"- Observed: 45",
+		"- Unknown: 0",
+		"| 45 |", "`failed`", "`completed`", "| run-45 | call-1 |",
+	} {
+		if !strings.Contains(report, want) {
+			t.Fatalf("report missing %q", want)
+		}
+	}
+	if got := strings.Count(report, "\n| "); got < 45+45 {
+		t.Fatalf("report truncated: table rows=%d", got)
 	}
 }
 
