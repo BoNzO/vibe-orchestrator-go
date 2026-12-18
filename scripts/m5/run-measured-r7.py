@@ -9,11 +9,11 @@ BASE = Path.home() / "AIorchestrator"
 STAMP = "20261218T130000Z"
 ROOT = BASE / "m5-measured-r7" / STAMP
 CAMPAIGN = "m5-measured-r7"
-PROTOCOL_BODY = "0000000000000000000000000000000000000000000000000000000000000000"
+PROTOCOL_BODY = "5af1f949e9c02b7cc6ff64d555cd9889a0ed7cbc28df8a5764431549901043a5"
 RUN_ORDER_SHA = "3349f88b977d0e8562d35306b7c2922a6efd9fa1bca9c1159e5753f656ff1027"
-CODE_COMMIT = "0000000000000000000000000000000000000000"
-CLONE = BASE / "m5-runtime" / "clean-pending"
-BUILD = BASE / "m5-runtime" / "build-pending"
+CODE_COMMIT = "9f840d7ce136d632e096f489b1c21e86ce8f42ed"
+CLONE = BASE / "m5-runtime" / "clean-9f840d7"
+BUILD = BASE / "m5-runtime" / "build-9f840d7"
 CONFIGS = BASE / "m5-runtime" / "measured-configs-r7"
 KEYS = BASE / "m5-runtime" / "provider.key"
 PROTECTED = BASE / "m5-protected"
@@ -97,13 +97,13 @@ def verify_preflight():
     if st:
         raise RuntimeError(f"clone dirty: {st}")
     expected = {
-        BUILD / "vibe": "VIBE_SHA256",
-        BUILD / "vibe-phaseb-linux-arm64": "GUEST_SHA256",
-        BUILD / "vibe-m2-relay": "RELAY_SHA256",
+        BUILD / "vibe": "24af5a8c368358c3ec56d558f82bbee688d99080f8c052d899cf1f7dcfc7ba5d",
+        BUILD / "vibe-phaseb-linux-arm64": "10eff49e1f38223c4e7715743091380038feca89c223b836c02b6ecaab49b7e6",
+        BUILD / "vibe-m2-relay": "c668d38b13fe0a4503c25fd21fe148ee64ebe94914400c67ee8bf223124ded3d",
         OPENCODE: "7b63b34fafabded7d9231f6a9032755d0cdeaf8b9d2b70df8e25535471469eea",
-        CONFIGS / "manifest.json": "MANIFEST_JSON_SHA256",
-        CONFIGS / "manifest.sha256": "MANIFEST_SHA256",
-        HELPER: "HELPER_SHA256",
+        CONFIGS / "manifest.json": "4a1356501c7e4f68f45da6235aaba5788ea95ee554d2150bded2f841ae0e8087",
+        CONFIGS / "manifest.sha256": "851e395d2c282ab6baa31bacf662b4575734072dbc8c9e35d44d74be0793b840",
+        HELPER: "b1e72cf14fedbd454e6d56b751d5af9b77b9978a733faa2208e10e09346347cd",
         IMAGES / "golang.tar": "f045696c93430bbcebc8728a958be316b66f3bc03bb56d64aa5c55b402327d56",
         IMAGES / "opencode.tar": "67afa984eff1a6efc8485a6bcc65b468d511db87d363ea1eccfca6183f1313a1",
     }

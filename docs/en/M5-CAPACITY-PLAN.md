@@ -1,63 +1,65 @@
-# M5 45-slot capacity, monitoring and fixture-preservation plan
+# M5 C-only persistent-domain capacity, monitoring and fixture-preservation plan
 
-Date: 2026-12-17. Status: verified plan for a prospective complete 45-slot
-campaign; no new campaign is started or authorized by this document.
+Date: 2026-12-18. Status: verified plan for the prospective C-only
+`m5-measured-r7` campaign; no campaign is started or authorized by this
+document alone. It supersedes the 45-slot transient-VM capacity plan only
+prospectively for this C-only persistent runtime domain. Historical campaigns
+and their retained evidence stay untouched.
 
 ## Capacity check (current host)
 
-Observed host free space at review: **~84 GiB** on `/System/Volumes/Data`
-(after owner-approved cleanup of 15 historical stopped VMs; the default
-rootless machine was stopped again after recovery evidence). R3 retained
-`3.0 GiB` total for 6 terminal + 1 partial slot: `2.1 GiB` module cache
-(P1–P3), `883 MiB` all slot fixtures, `13 MiB` binaries, `3.2 MiB` logs,
-`568 KiB` SQLite, `144 KiB` evaluation.
+Observed host free space at review: **~55 GiB** on `/System/Volumes/Data`.
+`m5-measured-r6` is closed and its 30 signed A/B evaluation results are
+retained; its C slots remain failed/not scored. No historical campaign
+evidence is deleted or reused.
 
-Budget for 45 slots while preserving **every** slot fixture, cache, log, DB and
-evaluation output for the whole campaign:
+The C-only campaign schedules 15 slots (P1–P5 × 3 repetitions, arm C only),
+using one **persistent** `--disk-size 20` Podman VM for the whole campaign,
+with the host campaign fixture root mounted once at `/fence` for all slots.
+Each slot keeps isolated fixture subdirectories; the `stages` tree is shared
+and retained so historical containers and stages remain auditable across
+slots.
 
-| Component | 45-slot budget | Basis |
+| Component | C-only budget | Basis |
 |---|---:|---|
-| Retained slot fixtures | <= `25 GiB` | Worst observed: C ~0.75 GiB x15, A/B ~0.4 GiB x30; hardlinked caches counted once |
-| P1–P5 module caches + logs/DB/evaluation | <= `6 GiB` | R3 P1–P3 cache 2.1 GiB; add P4/P5 and logs/DB margin |
-| **Total retained evidence budget** | **<= `31 GiB`** | No deletion during campaign |
-| Transient active C-slot VM | <= `20 GiB` | One dedicated `--disk-size 20` VM, removed only as that slot's normal teardown |
-| SQLite/system reserve | >= `10 GiB` | Atomic rollback test I155 preserves expected/reservation if a write ever fails |
-| **Peak campaign footprint** | **<= `51 GiB`** (+10 GiB reserve) | Retained + transient |
+| Retained slot fixtures + shared verifier module cache | <= `18 GiB` | Worst observed C fixture ~0.9 GiB × 15 + shared P1–P5 hardlinked module cache + logs/DB/evaluation |
+| Persistent C-domain Podman VM | <= `20 GiB` | One dedicated `--disk-size 20` VM kept for the entire campaign; not deleted between slots |
+| SQLite/system reserve | >= `10 GiB` | Atomic rollback test I155 preserves expected/reservation if a write fails |
+| **Hard slot floor (free)** | **>= `15 GiB`** | 10 GiB reserve + 5 GiB margin, checked before every slot |
+| **Preflight minimum (free)** | **>= `53 GiB`** | 20 GiB VM + 18 GiB retained + 15 GiB floor = 53 GiB |
 
 ## Thresholds and controls
 
-- **Preflight minimum free: `80 GiB`** (`48 GiB` slot floor + `31 GiB`
-  retained budget, rounded up). Current ~84 GiB passes with ~4 GiB margin; if
-  free space is below 80 GiB the campaign must not start. Any preflight
-  cleanup of stopped historical machines happens once before the campaign, is
-  owner-approved and never touches DB/logs/evidence.
-- **Hard slot floor: `48 GiB` free before VM preparation and before every slot
-  admission.** With a 20 GiB transient VM this leaves >=28 GiB during the slot,
-  above the 10 GiB SQLite reserve, so a new slot cannot be admitted into a
-  state where SQLite writes are at risk. `vibe m5 init --min-free-bytes
-  51539607552` persists the floor; `AdmitRun` checks it before updating the
-  slot and leaves it `pending` on failure.
-- **Monitoring between slots**: `scripts/m5/disk_guard.py` checks
-  `--preflight` (`80 GiB`) before the campaign and `require_slot_start`
-  (`48 GiB` + retained <= `31 GiB`) before VM preparation and before each slot.
-  Record free bytes, retained bytes and slot status after every slot.
-- **Controlled stop**: if free bytes fall below 48 GiB, retained bytes exceed
-  31 GiB, VM teardown fails, or SQLite reports a write failure, the loop stops
-  before admitting the next slot, leaves that slot `pending`, writes the
-  report and preserves all evidence. No improvised cleanup or deletion happens
-  during a running campaign; only the just-finished slot's own VM is removed
-  during its normal teardown before the next guard check.
-- **Preservation**: all slot roots, stages, proofs, logs, state DB, closure and
-  evaluation outputs remain intact for the entire campaign; cleanup of
-  historical machines is a preflight step only.
+- **Preflight minimum free: `53 GiB`**; current ~55 GiB passes with ~2 GiB
+  margin. If free space is below 53 GiB the campaign must not start.
+- **Hard slot floor: `15 GiB` free before every slot preparation and before
+  admission**, persisted via `vibe m5 init --min-free-bytes 16106127360`.
+  With the persistent 20 GiB VM and <=18 GiB retained evidence this leaves
+  the 10 GiB SQLite reserve protected; if the floor or retained budget is
+  exceeded the guard stops before admitting the next slot and leaves it
+  `pending`.
+- **Persistent domain:** the VM is initialized once before slot 1 and reused
+  for all 15 C slots; containers from earlier slots are intentionally retained
+  and the VM is never stopped/removed as per-slot teardown. At campaign end
+  the VM is preserved for audit/evaluation and is not deleted automatically.
+- **Monitoring between slots:** `scripts/m5/disk_guard.py` enforces preflight
+  `53 GiB`, slot floor `15 GiB` and retained evidence `<=18 GiB`, and records
+  free/retained bytes before and after every slot. No improvised cleanup or
+  deletion occurs during the campaign.
+- **Controlled stop:** if free bytes fall below 15 GiB, retained bytes exceed
+  18 GiB, runner preparation fails, or SQLite reports a write failure, the
+  loop stops before admitting the next slot, leaves it `pending`, writes the
+  report and preserves all evidence.
+- **Preservation:** all slot fixtures, shared stages, logs, state DB, closure
+  and evaluation outputs remain intact for the entire campaign.
 
 ## Preflight checklist before any GO
 
-1. Free space >= `80 GiB`; no unrelated/stale Podman machines or containers
-   active; only the owner-approved default machine exists and is stopped.
-2. No campaign root/DB from `m5-measured`, `m5-measured-r2`, `m5-measured-r3`,
-   `m5-recovery-r1` reused.
-3. Exact new commit, binaries, protocol/freeze, configs and runner digests
-   frozen; clean-checkout `GOTOOLCHAIN=go1.27.5 make check` green.
+1. Free space >= `53 GiB`; only the owner-approved default Podman machine
+   exists and is stopped; no stale unrelated machines/containers.
+2. New campaign DB/root `m5-measured-r7` does not reuse any historical
+   campaign DB/root.
+3. Exact new commit, clean-built binaries, protocol/freeze, configs and runner
+   digests frozen; clean-checkout `GOTOOLCHAIN=go1.27.5 make check` green.
 4. New explicit owner GO referencing the new commit (previous GO does not
-   cover `7e63bbf`–`e76805e`).
+   cover `e128a1a`/`9f840d7` or this campaign).
