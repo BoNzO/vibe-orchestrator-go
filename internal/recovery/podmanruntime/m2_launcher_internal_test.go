@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -713,6 +714,103 @@ func TestM2RealExplicitResponseCeilingFitsWorstCaseBudgets(t *testing.T) {
 	}
 	if bound := m2RequestCostBound(claude, m2RealLimitsWithBytes(claude, 90*time.Second, M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD, M2RealExplicitRequestBytes, M2RealExplicitResponseBytes)); bound != 0.557056 {
 		t.Fatalf("1 MiB Claude worst-case reservation = %g, want 0.557056", bound)
+	}
+}
+
+func TestM2ExplicitCeilingThroughDurableGatewayAccounting(t *testing.T) {
+	ctx := context.Background()
+	spec := m2RealModels["claude-haiku-5-5"]
+	limits, err := validateM2RealBudget(spec, 90*time.Second, M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, run, intent string
+		over              bool
+	}{
+		{name: "under ceiling observed", run: "run-m2-under", intent: "intent-m2-under"},
+		{name: "over ceiling expected", run: "run-m2-over", intent: "intent-m2-over", over: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			if err := db.Migrate(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.CreateRun(ctx, db, tc.run, "created", "h", "prd.md"); err != nil {
+				t.Fatal(err)
+			}
+			prepared, err := db.PrepareExecutionIntent(ctx, tc.intent, tc.run, filepath.Join(t.TempDir(), "ws"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			checked, err := db.RecordIntentCheckpoint(ctx, tc.intent, prepared.Revision, "refs/vibe/checkpoints/"+tc.run+"/"+tc.intent, strings.Repeat("a", 40))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.AuthorizeExecutionIntent(ctx, tc.intent, checked.Revision); err != nil {
+				t.Fatal(err)
+			}
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				if tc.over {
+					_, _ = fmt.Fprintf(w, "data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":null}]}\n\n", strings.Repeat("x", (1<<20)+128))
+					return
+				}
+				_, _ = fmt.Fprintf(w, "data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":null}]}\n\n", strings.Repeat("x", 600<<10))
+				_, _ = fmt.Fprint(w, "data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":3,\"cost\":0.0001,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0.0001,\"allowance\":0.001}}}\n\ndata: [DONE]\n\n")
+			}))
+			t.Cleanup(upstream.Close)
+			g, err := gateway.NewDurable(upstream.URL, []byte("provider-key"), upstream.Client().Transport, db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			token, err := g.Authorize(tc.intent, gateway.Route{Provider: "opencode-go", Model: "claude-haiku-5-5", Path: M2RealChatPath}, limits, time.Now().Add(time.Minute))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, M2RealChatPath, strings.NewReader(`{"model":"claude-haiku-5-5","stream":true,"max_tokens":8}`))
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-Vibe-Intent", tc.intent)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			g.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("gateway status = %d", rec.Code)
+			}
+			var observed, expected int
+			if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_requests WHERE intent_id=? AND state='observed'`, tc.intent).Scan(&observed); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_requests WHERE intent_id=? AND state='expected'`, tc.intent).Scan(&expected); err != nil {
+				t.Fatal(err)
+			}
+			if tc.over {
+				if observed != 0 || expected != 1 {
+					t.Fatalf("over-ceiling ledger observed=%d expected=%d", observed, expected)
+				}
+				if _, err := g.Summary(tc.intent); !errors.Is(err, gateway.ErrAccountingUnavailable) {
+					t.Fatalf("over-ceiling summary = %v, want accounting unavailable", err)
+				}
+				if err := g.Revoke(tc.intent); !errors.Is(err, gateway.ErrUpstreamUncertain) {
+					t.Fatalf("over-ceiling revoke = %v, want upstream uncertain", err)
+				}
+				return
+			}
+			if observed != 1 || expected != 0 {
+				t.Fatalf("under-ceiling ledger observed=%d expected=%d", observed, expected)
+			}
+			usage, err := g.Summary(tc.intent)
+			if err != nil || usage.Requests != 1 || usage.InputTokens != 2 || usage.OutputTokens != 3 || usage.MonetaryCostUSD != 0.0001 || usage.BillingSource != "go" {
+				t.Fatalf("under-ceiling summary = %+v err=%v", usage, err)
+			}
+			if err := g.Revoke(tc.intent); err != nil {
+				t.Fatalf("under-ceiling revoke = %v", err)
+			}
+		})
 	}
 }
 
