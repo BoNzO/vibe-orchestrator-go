@@ -468,6 +468,12 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 		// Contain it only after independently proving the same worker
 		// container is exited and inactive; otherwise preserve uncertainty.
 		if l.confirmedTerminatedWorker(ctx, cid, w, wantStage) && !stdout.overflow && !stderr.overflow {
+			// The worker container did start and is now confirmed terminated;
+			// record the start effect observation so recovery has no leftover
+			// expected runtime effect blocking contained abort settlement.
+			if obsErr := l.effects.ObserveEffect(ctx, i.ID, "runtime", "start:"+cid, cid); obsErr != nil {
+				return out, errors.Join(attachErr, obsErr)
+			}
 			if outErr := l.preserveContainedOutput(ctx, i, stdout.buf.Bytes()); outErr != nil {
 				return out, errors.Join(attachErr, outErr)
 			}

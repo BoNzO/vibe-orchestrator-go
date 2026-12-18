@@ -380,14 +380,17 @@ func TestOfflineLauncherNonZeroExitContainedWithDiagnostic(t *testing.T) {
 	if effectsErr != nil {
 		t.Fatal(effectsErr)
 	}
-	found := false
+	foundOutput, foundStart := false, false
 	for _, e := range effects {
 		if e.Kind == "output" && e.State == "observed" && e.Resource == l.OutputPath(i.ID) && e.Identity == hash {
-			found = true
+			foundOutput = true
+		}
+		if e.Kind == "runtime" && e.Resource == "start:"+id && e.State == "observed" && e.Identity == id {
+			foundStart = true
 		}
 	}
-	if !found {
-		t.Fatalf("contained stdout effect missing: %+v", effects)
+	if !foundOutput || !foundStart {
+		t.Fatalf("contained output/start effect missing: output=%v start=%v %+v", foundOutput, foundStart, effects)
 	}
 	incidents, incErr := db.UnresolvedExecutionIncidents(context.Background())
 	if incErr != nil || len(incidents) != 0 {
