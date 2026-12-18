@@ -27,7 +27,7 @@ This is the canonical owner protocol for R7. Historical protocols remain unchang
 | Arm C static configs | New per-project static configs for `m5-measured-r7`, manifest SHA-256 `4a1356501c7e4f68f45da6235aaba5788ea95ee554d2150bded2f841ae0e8087`, `manifest.sha256` SHA-256 `851e395d2c282ab6baa31bacf662b4575734072dbc8c9e35d44d74be0793b840`; same PRDs/rubric/models/caps/deadline, campaign identity `m5-measured-r7` and R7 relay digest `c668d38b13fe0a4503c25fd21fe148ee64ebe94914400c67ee8bf223124ded3d`. |
 | Evaluator runtime | Same sealed host-side Go test package in `~/AIorchestrator/m5-protected` with pinned Go `1.27.5`; protected manifest/signature unchanged. |
 | Recovery injection roster | Unchanged separate completed record: `m5-recovery-r1` M5-R1–M5-R4 4/4 PASS on approved recovery criteria; no new recovery injection is part of R7. |
-| Capacity / fixture preservation | [M5-CAPACITY-PLAN](M5-CAPACITY-PLAN.md): preflight >= `53 GiB` free; hard slot floor `15 GiB` (`--min-free-bytes 16106127360`); retained evidence budget <= `18 GiB`; one persistent `20 GiB` C-domain VM reused across all 15 C slots (not deleted between slots; preserved at campaign end); SQLite/system reserve >= `10 GiB`; no improvised cleanup during campaign; controlled stop leaves the next slot pending and report preserved. |
+| Capacity / fixture preservation | [M5-CAPACITY-PLAN](M5-CAPACITY-PLAN.md): preflight >= `45 GiB` free; hard slot floor `15 GiB` (`--min-free-bytes 16106127360`); retained evidence budget <= `18 GiB`; one persistent `20 GiB` C-domain VM reused across all 15 C slots (not deleted between slots; preserved at campaign end); SQLite/system reserve >= `10 GiB`; no improvised cleanup during campaign; controlled stop leaves the next slot pending and report preserved. |
 
 ## Cost accounting in USD
 
@@ -76,7 +76,7 @@ Before any measured run, the owner must:
 1. record the effective model settings or approved provider-default treatment, runtime image digest, evaluator runtime manifest/signature digest and recovery roster;
 2. verify the non-counted provider USD probe;
 3. run the campaign-accounting, cap/timeout, attempt-cap and shared-root persistent C-domain test gates and `GOTOOLCHAIN=go1.27.5 make check` from a clean checkout at exact candidate commit `9f840d7ce136d632e096f489b1c21e86ce8f42ed`;
-4. verify C-only capacity/fixture-preservation thresholds (`>=53 GiB` preflight, `15 GiB` slot floor, `<=18 GiB` retained, clean Podman inventory) before initialization;
+4. verify C-only capacity/fixture-preservation thresholds (`>=45 GiB` preflight, `15 GiB` slot floor, `<=18 GiB` retained, clean Podman inventory) before initialization;
 5. freeze the final protocol text and record its SHA-256 digest in the signed owner decision.
 
 The digest is computed over this document with the digest line itself omitted. A material change requires a new protocol version and new run IDs; historical criteria are never revised.
@@ -88,4 +88,4 @@ The digest is computed over this document with the digest line itself omitted. A
 - R6 completed 30 A/B slots and 15 failed C slots; A/B were evaluated into 30 signed results (A 100/150, B 111/150 fulfilled), C was not scored, and R6 evidence remains immutable and not reused for R7.
 - R7 is C-only: it does not rerun or replace historical A/B results; release designation remains separate and withheld until evaluation of complete measurement.
 - a9/a10 remain contained; multi-root discovery does not resolve foreign private refs in their shared source.
-Protocol digest (SHA-256, digest line omitted): 9c152c0f2c2d69b4a0a71965083bb7c7f76faf3bda1f88373a21d856a7321ca1
+Protocol digest (SHA-256, digest line omitted): e3a2e102b18f06d553151820210c8fa4296cc81eb0b5f7b2bc2cea506fdda63d

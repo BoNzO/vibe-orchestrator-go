@@ -12,8 +12,8 @@ separate. R7 runs only arm C for the 15 scheduled C slots.
 
 | Artifact | SHA-256 |
 |---|---|
-| M5 R7 protocol body (digest line omitted) | `9c152c0f2c2d69b4a0a71965083bb7c7f76faf3bda1f88373a21d856a7321ca1` |
-| M5 R7 protocol file (EN) | `3c2e49006429abc0bb05277964c57b0544a061fcd687e60e3c7ce4702abfc74b` |
+| M5 R7 protocol body (digest line omitted) | `e3a2e102b18f06d553151820210c8fa4296cc81eb0b5f7b2bc2cea506fdda63d` |
+| M5 R7 protocol file (EN) | `66dd30acf7215af46c28b9cffeb3794c32a7eb15ee4272041d1f715444b38908` |
 | Code candidate commit | `9f840d7ce136d632e096f489b1c21e86ce8f42ed` (I153–I158 including plan-scale attempt cap and shared-root persistent C domain; clean-checkout gate GREEN, coverage `79.7%`, floor `79%`) |
 | M5 PRD corpus | `24fb2935278a6d33e4eaba5bf8f98c088e7f3919d60226d37374272ac6692fea` |
 | M5 baseline lock | `3fcd283fa7e7d9ba4b1980b8076b994476cd59762007e428bb3fca818747f61e` |
@@ -22,13 +22,13 @@ separate. R7 runs only arm C for the 15 scheduled C slots.
 | M5 R7 arm C static configs manifest | `4a1356501c7e4f68f45da6235aaba5788ea95ee554d2150bded2f841ae0e8087` |
 | M5 R7 arm C configs `manifest.sha256` | `851e395d2c282ab6baa31bacf662b4575734072dbc8c9e35d44d74be0793b840` |
 | M5 C-only run order `run-order-c-r7.csv` | `3349f88b977d0e8562d35306b7c2922a6efd9fa1bca9c1159e5753f656ff1027` |
-| Runner script `scripts/m5/run-measured-r7.py` | `38a4bee25460ba391e4ce451d00d4f9fdc0a3d68ff2e22537f1fa12d9fda888a` |
+| Runner script `scripts/m5/run-measured-r7.py` | `d2c42e8cb56b759fe6685d99802d4a92f1ef1d3458c9c82300daf6b3186578b8` |
 | Host `vibe` binary (build `build-9f840d7`) | `24af5a8c368358c3ec56d558f82bbee688d99080f8c052d899cf1f7dcfc7ba5d`; `go version -m`: `go1.27.5`, `vcs.revision=9f840d7ce136d632e096f489b1c21e86ce8f42ed`, `vcs.modified=false` |
 | Guest controller `vibe-phaseb-linux-arm64` | `10eff49e1f38223c4e7715743091380038feca89c223b836c02b6ecaab49b7e6` |
 | Relay `vibe-m2-relay` | `c668d38b13fe0a4503c25fd21fe148ee64ebe94914400c67ee8bf223124ded3d` |
 | Fixture authority helper `m5-init-authority` | `b1e72cf14fedbd454e6d56b751d5af9b77b9978a733faa2208e10e09346347cd` |
-| Capacity plan `docs/en/M5-CAPACITY-PLAN.md` | `90dc6f9712426d9a5b6a9189a79a120019bf2b3839ce67454ee5a4351c08c6ca` |
-| Capacity guard `scripts/m5/disk_guard.py` | `4f98e2fa955fdb3554bcfc80f15df820dfdf0858237c00016df0d3d73fda64d5` |
+| Capacity plan `docs/en/M5-CAPACITY-PLAN.md` | `995c3a03b77d2342af88a14d61548eb78f34c3613e8ee217cb6a2947381b8d13` |
+| Capacity guard `scripts/m5/disk_guard.py` | `e3e6bf7230797b5728421a720596c34959330979caaefc8ed9f6e4da0bc76260` |
 | Clean-checkout gate log `clean-9f840d7-make-check.txt` | `bdbd8f5c99c98e2d96f278174c8eceba16c8b7c055f8a150a516f116c8cf46e8` |
 
 Arm C static configs for R7 live outside the repository at
@@ -64,7 +64,7 @@ files with `manifest.sha256`. Historical config directories are unchanged.
 | Root authority | arm C slot admission records the canonical shared campaign fixture root and fixture identity in `campaign_authorized_roots` before effects (I149); every run's historical paths map below that root; missing historical container fails closed (I158) |
 | Reviewer baseline / planner contract | retry reviewer intents use latest candidate recorded parent baseline (I150); planner verification steps remain single shell-free allowlisted commands with `=`, flags containing `=`, and shell operators rejected before execution (I151) |
 | Stream and path/accounting contracts | measured 2 MiB normalized ceiling with raw 64 MiB cap and 0.25 USD reservation (I152); plan expected files validated as candidate paths (I153); candidate changes validated before effects and global wall pause regression (I154); free-disk guard and write-failure accounting rollback (I155); contained post-termination stream failure preserves stdout and settles aborted without launch_uncertain (I156) |
-| Capacity / preservation | C-only persistent plan: preflight `>=53 GiB` free, hard slot floor `15 GiB` (`--min-free-bytes 16106127360`), retained evidence budget `<=18 GiB`, one persistent `20 GiB` VM, SQLite/system reserve `>=10 GiB`; no deletion of fixtures/cache/logs/DB during campaign; guard and pre/post-slot monitoring in runner; controlled stop leaves next slot pending and report preserved |
+| Capacity / preservation | C-only persistent plan: preflight `>=45 GiB` free, hard slot floor `15 GiB` (`--min-free-bytes 16106127360`), retained evidence budget `<=18 GiB`, one persistent `20 GiB` VM, SQLite/system reserve `>=10 GiB`; no deletion of fixtures/cache/logs/DB during campaign; guard and pre/post-slot monitoring in runner; controlled stop leaves next slot pending and report preserved |
 
 ## Verification performed for freeze candidate
 

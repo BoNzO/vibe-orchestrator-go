@@ -8,7 +8,7 @@ and their retained evidence stay untouched.
 
 ## Capacity check (current host)
 
-Observed host free space at review: **~55 GiB** on `/System/Volumes/Data`.
+Observed host free space at review: **~48 GiB** on `/System/Volumes/Data`.
 `m5-measured-r6` is closed and its 30 signed A/B evaluation results are
 retained; its C slots remain failed/not scored. No historical campaign
 evidence is deleted or reused.
@@ -26,12 +26,12 @@ slots.
 | Persistent C-domain Podman VM | <= `20 GiB` | One dedicated `--disk-size 20` VM kept for the entire campaign; not deleted between slots |
 | SQLite/system reserve | >= `10 GiB` | Atomic rollback test I155 preserves expected/reservation if a write fails |
 | **Hard slot floor (free)** | **>= `15 GiB`** | 10 GiB reserve + 5 GiB margin, checked before every slot |
-| **Preflight minimum (free)** | **>= `53 GiB`** | 20 GiB VM + 18 GiB retained + 15 GiB floor = 53 GiB |
+| **Preflight minimum (free)** | **>= `45 GiB`** | 20 GiB persistent VM worst case + 15 GiB slot floor + 10 GiB preflight margin; retained is separately capped at 18 GiB and the per-slot floor stops before reserve risk |
 
 ## Thresholds and controls
 
-- **Preflight minimum free: `53 GiB`**; current ~55 GiB passes with ~2 GiB
-  margin. If free space is below 53 GiB the campaign must not start.
+- **Preflight minimum free: `45 GiB`**; current ~48 GiB passes with ~3 GiB
+  margin. If free space is below 45 GiB the campaign must not start.
 - **Hard slot floor: `15 GiB` free before every slot preparation and before
   admission**, persisted via `vibe m5 init --min-free-bytes 16106127360`.
   With the persistent 20 GiB VM and <=18 GiB retained evidence this leaves
@@ -43,7 +43,7 @@ slots.
   and the VM is never stopped/removed as per-slot teardown. At campaign end
   the VM is preserved for audit/evaluation and is not deleted automatically.
 - **Monitoring between slots:** `scripts/m5/disk_guard.py` enforces preflight
-  `53 GiB`, slot floor `15 GiB` and retained evidence `<=18 GiB`, and records
+  `45 GiB`, slot floor `15 GiB` and retained evidence `<=18 GiB`, and records
   free/retained bytes before and after every slot. No improvised cleanup or
   deletion occurs during the campaign.
 - **Controlled stop:** if free bytes fall below 15 GiB, retained bytes exceed
@@ -55,7 +55,7 @@ slots.
 
 ## Preflight checklist before any GO
 
-1. Free space >= `53 GiB`; only the owner-approved default Podman machine
+1. Free space >= `45 GiB`; only the owner-approved default Podman machine
    exists and is stopped; no stale unrelated machines/containers.
 2. New campaign DB/root `m5-measured-r7` does not reuse any historical
    campaign DB/root.

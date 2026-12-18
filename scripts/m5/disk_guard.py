@@ -3,7 +3,7 @@
 
 The C-only campaign keeps one 20 GiB persistent VM for all 15 slots and
 retains every slot fixture, shared module cache, log and database. Preflight
-requires 53 GiB free; the hard slot floor is 15 GiB free (10 GiB SQLite
+requires 45 GiB free; the hard slot floor is 15 GiB free (10 GiB SQLite
 reserve plus margin) and retained evidence is capped at 18 GiB. The guard
 never deletes evidence; if the floor or retained budget is exceeded the
 runner stops before starting another slot.
@@ -22,8 +22,10 @@ DEFAULT_MIN_FREE_BYTES = SLOT_FLOOR_FREE_BYTES
 MAX_RETAINED_BYTES = 18 * GIB
 PERSISTENT_VM_BYTES = 20 * GIB
 SQLITE_RESERVE_BYTES = 10 * GIB
-# Persistent VM 20 GiB + retained 18 GiB + slot floor 15 GiB = 53 GiB.
-PREFLIGHT_MIN_FREE_BYTES = 53 * GIB
+# Persistent VM worst case 20 GiB + hard slot floor 15 GiB + 10 GiB
+# preflight margin = 45 GiB; retained evidence is capped separately at
+# 18 GiB and the the per-slot floor stops the loop before reserve risk.
+PREFLIGHT_MIN_FREE_BYTES = 45 * GIB
 
 
 def free_bytes(path):

@@ -39,20 +39,20 @@ preparation-aborted `m5-measured-r4`, C-blocked `m5-measured-r5` and closed
 | Artifact | Value |
 |---|---|
 | Code candidate commit | `9f840d7ce136d632e096f489b1c21e86ce8f42ed` |
-| Protocol body SHA-256 (digest line omitted) | `9c152c0f2c2d69b4a0a71965083bb7c7f76faf3bda1f88373a21d856a7321ca1` |
-| Protocol file EN SHA-256 | `3c2e49006429abc0bb05277964c57b0544a061fcd687e60e3c7ce4702abfc74b` |
-| Freeze draft EN file SHA-256 | `b2b45b2dc7176e1f664055ab388e72425b0f10ea1e5bd959492a3b28d10f85d2` |
+| Protocol body SHA-256 (digest line omitted) | `e3a2e102b18f06d553151820210c8fa4296cc81eb0b5f7b2bc2cea506fdda63d` |
+| Protocol file EN SHA-256 | `66dd30acf7215af46c28b9cffeb3794c32a7eb15ee4272041d1f715444b38908` |
+| Freeze draft EN file SHA-256 | `a3e82b7304cf3171ef7c1d340630df18403477922068273e0a5c57fc563cc934` |
 | R7 arm C configs manifest SHA-256 | `4a1356501c7e4f68f45da6235aaba5788ea95ee554d2150bded2f841ae0e8087` |
 | R7 arm C configs `manifest.sha256` | `851e395d2c282ab6baa31bacf662b4575734072dbc8c9e35d44d74be0793b840` |
 | C-only run order SHA-256 | `3349f88b977d0e8562d35306b7c2922a6efd9fa1bca9c1159e5753f656ff1027` |
-| Runner script `scripts/m5/run-measured-r7.py` SHA-256 | `38a4bee25460ba391e4ce451d00d4f9fdc0a3d68ff2e22537f1fa12d9fda888a` |
+| Runner script `scripts/m5/run-measured-r7.py` SHA-256 | `d2c42e8cb56b759fe6685d99802d4a92f1ef1d3458c9c82300daf6b3186578b8` |
 | Host `vibe` SHA-256 | `24af5a8c368358c3ec56d558f82bbee688d99080f8c052d899cf1f7dcfc7ba5d` |
 | Guest controller SHA-256 | `10eff49e1f38223c4e7715743091380038feca89c223b836c02b6ecaab49b7e6` |
 | Relay SHA-256 | `c668d38b13fe0a4503c25fd21fe148ee64ebe94914400c67ee8bf223124ded3d` |
 | Clean-checkout gate | `GOTOOLCHAIN=go1.27.5 make check` -> GATE GREEN, coverage `79.7%` (floor `79%`), log SHA-256 `bdbd8f5c99c98e2d96f278174c8eceba16c8b7c055f8a150a516f116c8cf46e8` |
-| Capacity plan / guard | `M5-CAPACITY-PLAN.md` `90dc6f9712426d9a5b6a9189a79a120019bf2b3839ce67454ee5a4351c08c6ca`; `disk_guard.py` `4f98e2fa955fdb3554bcfc80f15df820dfdf0858237c00016df0d3d73fda64d5` |
+| Capacity plan / guard | `M5-CAPACITY-PLAN.md` `995c3a03b77d2342af88a14d61548eb78f34c3613e8ee217cb6a2947381b8d13`; `disk_guard.py` `e3e6bf7230797b5728421a720596c34959330979caaefc8ed9f6e4da0bc76260` |
 | Campaign / run IDs | `m5-measured-r7` / `r7-s<slot>-<project>-r<repetition>-c` |
-| Capacity controls | preflight `>=53 GiB`; hard slot floor `15 GiB` (`--min-free-bytes 16106127360`); retained evidence `<=18 GiB` preserved for the entire campaign; one persistent `20 GiB` C-domain VM reused across all 15 C slots and preserved at end; no cleanup of fixtures during campaign |
+| Capacity controls | preflight `>=45 GiB`; hard slot floor `15 GiB` (`--min-free-bytes 16106127360`); retained evidence `<=18 GiB` preserved for the entire campaign; one persistent `20 GiB` C-domain VM reused across all 15 C slots and preserved at end; no cleanup of fixtures during campaign |
 
 ## Preparation records
 
