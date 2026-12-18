@@ -311,7 +311,12 @@ def main():
     verify_preflight()
     disk_guard.require_preflight(str(BASE))
     machines = json.loads(must(["podman", "machine", "list", "--format", "json"]).stdout)
-    if any(m.get("Name") != "podman-machine-default" or m.get("Running") for m in machines):
+    allowed = {"podman-machine-default"}
+    if (ROOT / "state.db").exists():
+        # Resume of the prepared campaign: only its own persistent domain VM
+        # may remain alongside the stopped owner-default machine.
+        allowed.add(VM)
+    if any(m.get("Name") not in allowed or (m.get("Name") == "podman-machine-default" and m.get("Running")) for m in machines):
         raise RuntimeError(f"stale/running Podman machines present: {machines}")
     prepare_shared_modcache()
     init_campaign()

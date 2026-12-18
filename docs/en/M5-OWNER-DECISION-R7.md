@@ -41,11 +41,11 @@ preparation-aborted `m5-measured-r4`, C-blocked `m5-measured-r5` and closed
 | Code candidate commit | `9f840d7ce136d632e096f489b1c21e86ce8f42ed` |
 | Protocol body SHA-256 (digest line omitted) | `e3a2e102b18f06d553151820210c8fa4296cc81eb0b5f7b2bc2cea506fdda63d` |
 | Protocol file EN SHA-256 | `66dd30acf7215af46c28b9cffeb3794c32a7eb15ee4272041d1f715444b38908` |
-| Freeze draft EN file SHA-256 | `c2c4b792d70b6f7bdf5ca24ad3b7972435467ebc70a90a19c7f1bb74ac2cdacf` |
+| Freeze draft EN file SHA-256 | `692948cfbac1d207baf3cbfaa879cacbf8cd8f59866da17bf6a8dadcb246a7f3` |
 | R7 arm C configs manifest SHA-256 | `4a1356501c7e4f68f45da6235aaba5788ea95ee554d2150bded2f841ae0e8087` |
 | R7 arm C configs `manifest.sha256` | `851e395d2c282ab6baa31bacf662b4575734072dbc8c9e35d44d74be0793b840` |
 | C-only run order SHA-256 | `3349f88b977d0e8562d35306b7c2922a6efd9fa1bca9c1159e5753f656ff1027` |
-| Runner script `scripts/m5/run-measured-r7.py` SHA-256 | `4439de412021f06e3fc3563190fc38fc0157c6b1239bfc11da16faec9ae293e1` |
+| Runner script `scripts/m5/run-measured-r7.py` SHA-256 | `6ba1268ee81d923fbfa092a680b1556e1416f0a65c39ac52acd8b58631d46c02` |
 | Host `vibe` SHA-256 | `24af5a8c368358c3ec56d558f82bbee688d99080f8c052d899cf1f7dcfc7ba5d` |
 | Guest controller SHA-256 | `10eff49e1f38223c4e7715743091380038feca89c223b836c02b6ecaab49b7e6` |
 | Relay SHA-256 | `c668d38b13fe0a4503c25fd21fe148ee64ebe94914400c67ee8bf223124ded3d` |
