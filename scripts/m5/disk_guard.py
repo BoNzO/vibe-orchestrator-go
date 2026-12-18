@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Free-space and retained-evidence guard for M5 campaign runners.
+"""Free-space and retained-evidence guard for M5 persistent C-only runners.
 
-The campaign floor is 48 GiB free before VM preparation and before every slot
-admission. The preflight capacity requirement is 80 GiB free for the planned
-45-slot campaign while retaining every slot fixture, cache, log and database
-for the whole run. The guard never deletes evidence; if the floor or retained
-budget is exceeded the runner stops before starting another slot.
+The C-only campaign keeps one 20 GiB persistent VM for all 15 slots and
+retains every slot fixture, shared module cache, log and database. Preflight
+requires 53 GiB free; the hard slot floor is 15 GiB free (10 GiB SQLite
+reserve plus margin) and retained evidence is capped at 18 GiB. The guard
+never deletes evidence; if the floor or retained budget is exceeded the
+runner stops before starting another slot.
 """
 import os
 import shutil
@@ -14,16 +15,15 @@ import sys
 GIB = 1024 ** 3
 # Hard floor checked before VM preparation and before slot admission. With a
 # 20 GiB VM transient this leaves >= 28 GiB for SQLite/log writes.
-SLOT_FLOOR_FREE_BYTES = 48 * GIB
+SLOT_FLOOR_FREE_BYTES = 15 * GIB
 DEFAULT_MIN_FREE_BYTES = SLOT_FLOOR_FREE_BYTES
-# Retained campaign data budget: 45 slots (worst observed C ~0.75 GiB, A/B
-# ~0.4 GiB) + P1-P5 module caches + logs/evaluation/DB, all preserved.
-MAX_RETAINED_BYTES = 31 * GIB
-TRANSIENT_VM_BYTES = 20 * GIB
+# Retained C-only data budget: 15 C fixtures (~0.9 GiB each worst observed)
+# + shared P1-P5 module cache + logs/evaluation/DB, all preserved.
+MAX_RETAINED_BYTES = 18 * GIB
+PERSISTENT_VM_BYTES = 20 * GIB
 SQLITE_RESERVE_BYTES = 10 * GIB
-# Need the 48 GiB floor to survive at the last slot with retained fixtures
-# preserved: 48 + 31 = 79 GiB, rounded up to 80 GiB.
-PREFLIGHT_MIN_FREE_BYTES = 80 * GIB
+# Persistent VM 20 GiB + retained 18 GiB + slot floor 15 GiB = 53 GiB.
+PREFLIGHT_MIN_FREE_BYTES = 53 * GIB
 
 
 def free_bytes(path):

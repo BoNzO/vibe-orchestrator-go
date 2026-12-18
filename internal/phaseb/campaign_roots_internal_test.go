@@ -309,3 +309,215 @@ func TestCampaignSecondCSlotAuditsHistoricalRootsAndReachesWorker(t *testing.T) 
 		t.Fatalf("equals-bearing verification plan accepted: %v", err)
 	}
 }
+
+type retainedCampaignAuditLauncher struct {
+	idleCampaignAuditLauncher
+	effects []podmanruntime.RetainedEffect
+}
+
+func (l *retainedCampaignAuditLauncher) ObserveRetainedAll(context.Context, []recovery.Intent) ([]podmanruntime.RetainedEffect, error) {
+	return l.effects, nil
+}
+
+// R6 exposed that a shared campaign fixture root with a persistent runtime
+// domain requires both per-slot fixture subpaths and a shared stages tree:
+// historical containers stay visible in the single VM, while historical
+// paths still resolve through each run's own subpath below the shared root.
+func TestCampaignSharedRootSharedStagesSecondSlotAuditsHistory(t *testing.T) {
+	ctx := context.Background()
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	shared := filepath.Join(parent, "fixture")
+	stages := filepath.Join(shared, "stages")
+	control := filepath.Join(parent, "control")
+	for _, dir := range []string{shared, filepath.Join(stages, ".outputs"), control} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	makeSlot := func(runID string) (string, string, string) {
+		t.Helper()
+		base := filepath.Join(shared, runID)
+		for _, name := range []string{"source", "control", "records", "proofs", "protected", "run"} {
+			if err := os.MkdirAll(filepath.Join(base, name), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		source := filepath.Join(base, "source")
+		git := func(args ...string) string {
+			cmd := exec.Command("git", append([]string{"-C", source}, args...)...)
+			cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=f", "GIT_AUTHOR_EMAIL=f@x", "GIT_COMMITTER_NAME=f", "GIT_COMMITTER_EMAIL=f@x")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("git %v: %v %s", args, err, out)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		git("init", "-q")
+		if err := os.WriteFile(filepath.Join(source, "app.txt"), []byte("base\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		git("add", "app.txt")
+		git("commit", "-qm", "base")
+		return source, strings.TrimSpace(git("rev-parse", "HEAD")), filepath.Join(base, "records")
+	}
+	srcA, headA, recordsA := makeSlot("run-a")
+	srcB, headB, recordsB := makeSlot("run-b")
+	_ = headB
+	proofsA := filepath.Join(shared, "run-a", "proofs")
+	proofsB := filepath.Join(shared, "run-b", "proofs")
+
+	dbPath := filepath.Join(parent, "state.db")
+	db, err := storage.Open(dbPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, runID := range []string{"run-a", "run-b"} {
+		if err := db.CreateRun(ctx, db, runID, "created", "h", "prd"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ledger, err := campaign.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const campaignID = "m5-shared-root"
+	if err := ledger.Start(ctx, campaign.Config{
+		ID: campaignID, ProtocolSHA256: strings.Repeat("a", 64),
+		GlobalCapUSD: 10.70, PerRunCapUSD: 3.21,
+		Deadline: time.Now().UTC().Add(time.Hour),
+		Slots: []campaign.Slot{
+			{Slot: 1, Block: "P1-R1", Project: "P1", Repetition: 1, Position: 1, Arm: "C"},
+			{Slot: 2, Block: "P1-R1", Project: "P1", Repetition: 1, Position: 2, Arm: "C"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ledger.AdmitRunWithRoot(ctx, campaignID, 1, "run-a", shared, "shared-fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ledger.AdmitRunWithRoot(ctx, campaignID, 2, "run-b", shared, "shared-fixture"); err != nil {
+		t.Fatal(err)
+	}
+	// Configuration and guest view stay under the shared /fence root while the
+	// stage tree is common to every slot in the persistent domain.
+	cfgB := Config{Root: shared, Source: srcB, Stages: stages, Records: recordsB}
+	guest := cfgB.GuestSettings()
+	if guest.Root != GuestFenceRoot || guest.Source != "/fence/run-b/source" || guest.Stages != "/fence/stages" {
+		t.Fatalf("shared-root guest mapping: root=%q source=%q stages=%q", guest.Root, guest.Source, guest.Stages)
+	}
+
+	vA, err := offline.NewProductVerifier(db, proofsA, stages, shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vA, err = vA.WithGuestMapping(GuestFenceRoot, shared); err != nil {
+		t.Fatal(err)
+	}
+	if vA, err = vA.WithCampaignRoots(ctx, campaignID, "run-a", shared, "shared-fixture"); err != nil {
+		t.Fatal(err)
+	}
+	observerA := &retainedCampaignAuditLauncher{idleCampaignAuditLauncher: idleCampaignAuditLauncher{root: stages}}
+	auditA, err := newHostAudit(hostAuditJournal{Journal: sqlitejournal.Journal{DB: db}, mapRunPath: vA.MapRunResource}, observerA, recordsA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal := campaignAuditJournal{Journal: sqlitejournal.Journal{DB: db}, audit: auditA}
+	stageHash := sha256.Sum256([]byte("intent-a"))
+	stageA := filepath.Join(stages, hex.EncodeToString(stageHash[:]))
+	containerID := strings.Repeat("c", 64)
+	if err := admission.Execute(ctx, control, journal, idleCampaignAuditRuntime{}, admission.Request{
+		IntentID: "intent-a", RunID: "run-a", Workspace: srcA, Baseline: headA,
+	}, func(ctx context.Context, i recovery.Intent, _ *workspace.Lease) error {
+		if err := os.Mkdir(stageA, 0o700); err != nil {
+			return err
+		}
+		if err := journal.ExpectEffect(ctx, i.ID, "staging", stageA, i.CheckpointCommit); err != nil {
+			return err
+		}
+		if err := journal.ObserveEffect(ctx, i.ID, "staging", stageA, i.CheckpointCommit); err != nil {
+			return err
+		}
+		resource := "vibe-" + filepath.Base(stageA)
+		if err := journal.ExpectEffect(ctx, i.ID, "container", resource, "fixture-image"); err != nil {
+			return err
+		}
+		return journal.ObserveEffect(ctx, i.ID, "container", resource, containerID)
+	}); err != nil {
+		t.Fatalf("first shared-root slot admission: %v", err)
+	}
+	intentA, err := db.GetExecutionIntent(ctx, "intent-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SettleExecutionIntent(ctx, intentA.ID, intentA.Revision, intentA.Phase, "aborted", "fixture-slot-a-stopped"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ledger.CompleteRun(ctx, campaignID, "run-a", campaign.RunCompleted); err != nil {
+		t.Fatal(err)
+	}
+
+	vB, err := offline.NewProductVerifier(db, proofsB, stages, shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vB, err = vB.WithGuestMapping(GuestFenceRoot, shared); err != nil {
+		t.Fatal(err)
+	}
+	if vB, err = vB.WithCampaignRoots(ctx, campaignID, "run-b", shared, "shared-fixture"); err != nil {
+		t.Fatal(err)
+	}
+	histJournal := hostAuditJournal{Journal: sqlitejournal.Journal{DB: db}, mapRunPath: vB.MapRunResource}
+	history, err := histJournal.History(ctx)
+	if err != nil || len(history) != 1 || history[0].Workspace != srcA {
+		t.Fatalf("shared-root historical mapping: %+v %v", history, err)
+	}
+	// The persistent runtime still retains the historical container.
+	retained := &retainedCampaignAuditLauncher{idleCampaignAuditLauncher: idleCampaignAuditLauncher{root: stages}, effects: []podmanruntime.RetainedEffect{
+		{IntentID: "intent-a", ID: containerID, Status: "exited", Stage: stageA},
+	}}
+	// If the historical container disappeared (the R6 per-slot VM teardown),
+	// admission must fail closed before any worker.
+	emptyObserver := &retainedCampaignAuditLauncher{idleCampaignAuditLauncher: idleCampaignAuditLauncher{root: stages}}
+	auditMissing, err := newHostAudit(histJournal, emptyObserver, recordsB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := auditMissing(ctx, srcB); err == nil || !strings.Contains(err.Error(), "expected or observed container missing") {
+		t.Fatalf("missing historical container was accepted: %v", err)
+	}
+	auditB, err := newHostAudit(histJournal, retained, recordsB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launchedB := false
+	if err := admission.Execute(ctx, control, campaignAuditJournal{Journal: sqlitejournal.Journal{DB: db}, audit: auditB}, idleCampaignAuditRuntime{}, admission.Request{
+		IntentID: "intent-b", RunID: "run-b", Workspace: srcB, Baseline: strings.TrimSpace(string(mustGit(t, srcB, "rev-parse", "HEAD"))),
+	}, func(context.Context, recovery.Intent, *workspace.Lease) error {
+		launchedB = true
+		return nil
+	}); err != nil {
+		t.Fatalf("second shared-root slot after historical audit: %v", err)
+	}
+	if !launchedB {
+		t.Fatal("second shared-root slot did not reach worker")
+	}
+}
+
+func mustGit(t *testing.T, repo string, args ...string) []byte {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return out
+}
