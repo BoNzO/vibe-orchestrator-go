@@ -1,0 +1,49 @@
+# M5 release status — release remains withheld
+
+Status: current candidate assessment recorded 2026-12-18. **Release is NO-GO /
+withheld.** No complete 15-slot A/B/C measured campaign is authorized or
+executed; historical results are not modified, rescored or replaced.
+
+## Blocking conditions
+
+1. **Measurement threshold not demonstrated.** R12 evaluated only six executed
+   terminal slots (1–6), fulfilling 20/60 criteria (33.3%), below the 90%
+   threshold. Slots 7–15 remain pending and unvalued. R12 is closed
+   partial/blocked and cannot establish complete C acceptance.
+2. **Complete A/B/C campaign not run.** A valid release decision requires the
+   owner-approved frozen protocol/evaluator/environment, a new explicit GO and
+   complete independently evaluated A/B/C results for all scheduled slots. No
+   such GO exists for the current candidate; no campaign is started by this
+   status.
+3. **D46 and D53–D65 not all closed with release evidence.** The D46 release
+   matrix and the D53–D65 acceptance checks in
+   `docs/en/grill/RELEASE-ACCEPTANCE.md` require evidence per item/version/limit.
+   Items not yet demonstrated remain blockers; this document does not
+   retroactively mark them verified.
+4. **Operational live rehearsal not claimed.** The runbook in
+   [M5-OPERATIONS-RUNBOOK](M5-OPERATIONS-RUNBOOK.md) records executable
+   procedures and hermetic evidence, but live backup/restore and
+   install/upgrade/rollback rehearsal on a clean host require a separate
+   owner-authorized window and are not claimed as executed.
+
+## What is verified on the current commit
+
+- Functional/rework integration: `TestHermeticReworkSecondAttemptCompletes`
+  proves persisted R/X feedback reaches attempt 2 in the full hermetic cycle and
+  the run reaches verification, delivery and completion; invalid plans with
+  unsafe expected files or verification commands are refused before any worker
+  (`TestHermeticInvalidPlannerOutputStopsBeforeWorker`).
+- Stream/accounting: the prospective 1 MiB arm C explicit ceiling is wired
+  through worst-case budget validation and durable gateway accounting; complete
+  under-ceiling usage is observed, over-ceiling streams remain
+  expected/unknown with reservation and uncertain revoke, and the raw 64 MiB
+  ceiling is separate.
+- Reliability/operational controls: targeted hermetic tests for unknown cost,
+  SQLite write failure, crash consistency, contained worker exit, invalid
+  stream, two consecutive slots same domain, deadline during second review,
+  disk preflight and backup collision pass.
+- `GOTOOLCHAIN=go1.27.5 make check` is green on the clean-current commit.
+
+These close specific technical checks only; they do not satisfy the release
+threshold or authorize a campaign. Release requires a new owner decision and
+full independent evidence; any failed threshold keeps release NO-GO.
