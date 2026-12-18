@@ -208,6 +208,17 @@ func (r *PodmanRuntime) runCheck(ctx context.Context, req RuntimeRequest) (Runti
 	if err := r.ledger.ObserveEffect(ctx, req.Binding, "runtime", resource, id); err != nil {
 		return RuntimeOutcome{}, err
 	}
+	// The verification container is disposable: once its immutable identity is
+	// observed, remove it so a persistent campaign runtime domain retains only
+	// journaled worker containers and stays auditable across slots. A failed
+	// removal leaves the domain uncertain and fails closed.
+	rmCtx, rmCancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer rmCancel()
+	_, _, exit, rmErr := r.run(rmCtx, nil, "rm", "--force", id)
+	if rmErr != nil || exit != 0 {
+		_ = r.ledger.QuarantineEffect(context.WithoutCancel(ctx), req.Binding, "verification_runtime_uncertain")
+		return RuntimeOutcome{}, fmt.Errorf("verification: disposable container removal failed")
+	}
 	completed = true
 	return RuntimeOutcome{ExitCode: c.State.ExitCode, Stdout: string(stdout), Stderr: string(stderr), TimedOut: false, OutputCapped: int64(len(stdout)) >= maxOut || int64(len(stderr)) >= maxOut}, nil
 }

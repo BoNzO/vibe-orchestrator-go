@@ -40,13 +40,17 @@ func TestPodmanRuntimeExecutesInsidePinnedContainer(t *testing.T) {
 	if rt.Identity() != "podman:sha256:"+strings.Repeat("a", 64) {
 		t.Fatalf("identity: %s", rt.Identity())
 	}
-	var got []string
+	var got, removed []string
 	work := t.TempDir()
 	rt.setCommand(func(_ context.Context, _ []string, args ...string) ([]byte, []byte, int, error) {
 		if args[0] == "container" {
 			// Real Podman inspect reports the image ID without the sha256: prefix.
 			raw := fmt.Sprintf(`[{"Id":%q,"Image":%q,"State":{"Status":"exited","ExitCode":0},"HostConfig":{"NetworkMode":"none","ReadonlyRootfs":true,"Privileged":false,"SecurityOpt":["no-new-privileges"],"RestartPolicy":{"Name":"no"}},"Mounts":[{"Type":"bind","Source":%q,"Destination":"/work","RW":false}]}]`, strings.Repeat("b", 64), strings.Repeat("a", 64), work)
 			return []byte(raw), nil, 0, nil
+		}
+		if args[0] == "rm" {
+			removed = append([]string(nil), args...)
+			return nil, nil, 0, nil
 		}
 		got = append([]string(nil), args...)
 		for i, a := range args {
@@ -76,6 +80,64 @@ func TestPodmanRuntimeExecutesInsidePinnedContainer(t *testing.T) {
 	}
 	if ledger.expects != 1 || ledger.observes != 1 || ledger.quarantines != 0 || ledger.lastIdentity != strings.Repeat("b", 64) {
 		t.Fatalf("ledger not bound: %#v", ledger)
+	}
+	if len(removed) != 3 || removed[0] != "rm" || removed[1] != "--force" || removed[2] != strings.Repeat("b", 64) {
+		t.Fatalf("disposable verification container not removed: %v", removed)
+	}
+}
+
+func TestPodmanRuntimeRemovesDisposableContainerAndQuarantinesRemovalFailure(t *testing.T) {
+	image := "sha256:" + strings.Repeat("a", 64)
+	work := t.TempDir()
+	for _, tc := range []struct {
+		name       string
+		rmExit     int
+		rmErr      error
+		wantRemove bool
+	}{
+		{name: "removed", wantRemove: true},
+		{name: "removal-exit-fails-closed", rmExit: 1},
+		{name: "removal-error-fails-closed", rmErr: errors.New("podman rm lost")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ledger := &testLedger{}
+			rt, err := NewPodmanRuntime("/usr/bin/podman", image, ledger)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var removed bool
+			rt.setCommand(func(_ context.Context, _ []string, args ...string) ([]byte, []byte, int, error) {
+				switch args[0] {
+				case "container":
+					raw := fmt.Sprintf(`[{"Id":%q,"Image":%q,"State":{"Status":"exited","ExitCode":0},"HostConfig":{"NetworkMode":"none","ReadonlyRootfs":true,"Privileged":false,"SecurityOpt":["no-new-privileges"],"RestartPolicy":{"Name":"no"}},"Mounts":[{"Type":"bind","Source":%q,"Destination":"/work","RW":false}]}]`, strings.Repeat("b", 64), strings.Repeat("a", 64), work)
+					return []byte(raw), nil, 0, nil
+				case "rm":
+					removed = true
+					return nil, nil, tc.rmExit, tc.rmErr
+				default:
+					for i, a := range args {
+						if a == "--cidfile" && i+1 < len(args) {
+							if err := os.WriteFile(args[i+1], []byte(strings.Repeat("b", 64)+"\n"), 0600); err != nil {
+								t.Fatal(err)
+							}
+						}
+					}
+					return []byte("ok\n"), nil, 0, nil
+				}
+			})
+			out, err := rt.Run(context.Background(), RuntimeRequest{
+				Command: []string{"true"}, WorkDir: work, Timeout: time.Second, MaxOutputBytes: 64, Binding: "vadm_remove",
+			})
+			if tc.wantRemove {
+				if err != nil || !removed || out.ExitCode != 0 || ledger.observes != 1 || ledger.quarantines != 0 {
+					t.Fatalf("successful removal: out=%+v err=%v removed=%v ledger=%+v", out, err, removed, ledger)
+				}
+				return
+			}
+			if err == nil || !removed || ledger.observes != 1 || ledger.quarantines != 1 {
+				t.Fatalf("removal failure did not quarantine: err=%v removed=%v ledger=%+v", err, removed, ledger)
+			}
+		})
 	}
 }
 

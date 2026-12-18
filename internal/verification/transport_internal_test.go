@@ -35,6 +35,9 @@ func TestTransportVerifierUsesMappedSnapshot(t *testing.T) {
 	var mounted string
 	tamper := false
 	command := func(_ context.Context, _ []string, args ...string) ([]byte, []byte, int, error) {
+		if args[0] == "rm" {
+			return nil, nil, 0, nil
+		}
 		if args[0] == "container" {
 			raw := fmt.Sprintf(`[{"Id":%q,"Image":%q,"State":{"Status":"exited","ExitCode":0},"HostConfig":{"NetworkMode":"none","ReadonlyRootfs":true,"Privileged":false,"SecurityOpt":["no-new-privileges"],"RestartPolicy":{"Name":"no"}},"Mounts":[{"Type":"bind","Source":%q,"Destination":"/work","RW":false}]}]`, id, image, mounted)
 			return []byte(raw), nil, 0, nil
