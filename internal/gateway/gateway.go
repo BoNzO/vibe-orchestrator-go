@@ -870,7 +870,13 @@ func parseJSONUsage(body []byte) (Usage, error) {
 // completion SSE chunks before forwarding and retaining the normalized stream.
 // The final usage chunk and finish-reason chunk remain intact for accounting.
 func copyChatBounded(dst http.ResponseWriter, src io.Reader, limit int64) ([]byte, error) {
-	const rawLimit = int64(64 << 20)
+	return copyChatBoundedWithRawLimit(dst, src, limit, 64<<20)
+}
+
+// copyChatBoundedWithRawLimit separates the normalized chat ceiling from the
+// independent raw provider byte ceiling. Production always passes 64 MiB; the
+// helper exists so the two bounds remain independently testable.
+func copyChatBoundedWithRawLimit(dst http.ResponseWriter, src io.Reader, limit, rawLimit int64) ([]byte, error) {
 	reader := bufio.NewReader(src)
 	var retained, block bytes.Buffer
 	var rawBytes int64

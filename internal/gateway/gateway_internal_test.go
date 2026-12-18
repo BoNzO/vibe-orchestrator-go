@@ -328,6 +328,156 @@ func TestGatewayOverLimitResponseLeavesUnknownRequestUncertain(t *testing.T) {
 	}
 }
 
+func durableArmCGatewayFixture(t *testing.T, run, intent string, upstreamHandler http.HandlerFunc) (*Gateway, *storage.DB, string, *fakeCampaignGuard) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, run, "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := db.PrepareExecutionIntent(ctx, intent, run, filepath.Join(t.TempDir(), "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err := db.RecordIntentCheckpoint(ctx, intent, prepared.Revision, "refs/vibe/checkpoints/"+run+"/"+intent, strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AuthorizeExecutionIntent(ctx, intent, checked.Revision); err != nil {
+		t.Fatal(err)
+	}
+	upstream := httptest.NewServer(upstreamHandler)
+	t.Cleanup(upstream.Close)
+	g, err := NewDurable(upstream.URL, []byte("provider-key"), upstream.Client().Transport, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := &fakeCampaignGuard{nextCallID: "call-" + intent}
+	g.SetCampaignGuard(guard)
+	limits := Limits{
+		MaxRequests: 2, MaxRequestBytes: 1 << 20, MaxResponseBytes: 1 << 20,
+		MaxOutputTokens: 8192, MaxCostUSD: 3.21, MaxRequestCostUSD: 0.557056,
+		Timeout: time.Minute, StrictRequest: true, RequireIncludedAllowance: true,
+	}
+	token, err := g.Authorize(intent, Route{Provider: "opencode-go", Model: "m", Path: "/v1/chat/completions"}, limits, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g, db, token, guard
+}
+
+func chatArmCRequest(t *testing.T, g *Gateway, token, intent string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m","stream":true,"max_tokens":8}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Vibe-Intent", intent)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	g.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestGatewayArmCResponseUnderCeilingAccountsFinalUsage(t *testing.T) {
+	ctx := context.Background()
+	const run, intent = "run-under", "intent-under"
+	g, db, token, guard := durableArmCGatewayFixture(t, run, intent, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		// Larger than the old 512 KiB ceiling, below the new 1 MiB normalized cap.
+		_, _ = fmt.Fprintf(w, "data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":null}]}\n\n", strings.Repeat("x", 600<<10))
+		_, _ = io.WriteString(w, "data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":3,\"cost\":0.0001,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0.0001,\"allowance\":0.001}}}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	})
+	rec := chatArmCRequest(t, g, token, intent)
+	if rec.Code != http.StatusOK || len(rec.Body.Bytes()) <= 512<<10 || !strings.Contains(rec.Body.String(), "[DONE]") {
+		t.Fatalf("under-ceiling stream failed: code=%d bytes=%d", rec.Code, len(rec.Body.Bytes()))
+	}
+	if len(guard.observe) != 1 || len(guard.unknown) != 0 || guard.observe[0].InputTokens != 2 || guard.observe[0].OutputTokens != 3 {
+		t.Fatalf("under-ceiling accounting wrong: observe=%+v unknown=%v", guard.observe, guard.unknown)
+	}
+	if len(guard.reserveCalls) != 1 || guard.reserveCalls[0] != intent+":m:0.557056" {
+		t.Fatalf("under-ceiling reservation did not use the new worst-case bound: %v", guard.reserveCalls)
+	}
+	usage, err := g.Summary(intent)
+	if err != nil || usage.Requests != 1 || usage.InputTokens != 2 || usage.OutputTokens != 3 || usage.MonetaryCostUSD != 0.0001 || usage.BillingSource != "go" {
+		t.Fatalf("under-ceiling summary = %+v err=%v", usage, err)
+	}
+	var observed, expected int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_requests WHERE intent_id=? AND state='observed'`, intent).Scan(&observed); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_requests WHERE intent_id=? AND state='expected'`, intent).Scan(&expected); err != nil {
+		t.Fatal(err)
+	}
+	if observed != 1 || expected != 0 {
+		t.Fatalf("under-ceiling ledger observed=%d expected=%d", observed, expected)
+	}
+	if err := g.Revoke(intent); err != nil {
+		t.Fatalf("under-ceiling revoke = %v", err)
+	}
+}
+
+func TestGatewayArmCOverCeilingLeavesUnknownWithReservation(t *testing.T) {
+	ctx := context.Background()
+	const run, intent = "run-over-armc", "intent-over-armc"
+	g, db, token, guard := durableArmCGatewayFixture(t, run, intent, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":null}]}\n\n", strings.Repeat("x", (1<<20)+128))
+	})
+	rec := chatArmCRequest(t, g, token, intent)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stream headers were not committed before the cap: %d", rec.Code)
+	}
+	if len(guard.unknown) != 1 || guard.unknown[0] != intent+":call-"+intent || len(guard.observe) != 0 {
+		t.Fatalf("over-ceiling accounting wrong: unknown=%v observe=%v", guard.unknown, guard.observe)
+	}
+	if len(guard.reserveCalls) != 1 || guard.reserveCalls[0] != intent+":m:0.557056" {
+		t.Fatalf("over-ceiling reservation did not use the new worst-case bound: %v", guard.reserveCalls)
+	}
+	if _, err := g.Summary(intent); !errors.Is(err, ErrAccountingUnavailable) {
+		t.Fatalf("over-ceiling response reported available accounting: %v", err)
+	}
+	var observed, expected, monetary int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(monetary_cost_usd),0) FROM gateway_requests WHERE intent_id=? AND state='observed'`, intent).Scan(&observed, &monetary); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_requests WHERE intent_id=? AND state='expected'`, intent).Scan(&expected); err != nil {
+		t.Fatal(err)
+	}
+	if observed != 0 || expected != 1 || monetary != 0 {
+		t.Fatalf("over-ceiling response left observed=%d expected=%d cost=%d", observed, expected, monetary)
+	}
+	if err := g.Revoke(intent); !errors.Is(err, ErrUpstreamUncertain) {
+		t.Fatalf("revoking over-ceiling request did not stay uncertain: %v", err)
+	}
+	var state string
+	if err := db.QueryRowContext(ctx, `SELECT state FROM gateway_authorizations WHERE intent_id=?`, intent).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "uncertain" {
+		t.Fatalf("authorization state = %q, want uncertain", state)
+	}
+}
+
+func TestCopyChatBoundedKeepsRawAndNormalizedCeilingsSeparate(t *testing.T) {
+	block := []byte("data: {\"choices\":[{\"delta\":{},\"finish_reason\":null}],\"usage\":{\"prompt_tokens\":1}}\n\n")
+	stream := bytes.Repeat(block, 4)
+	rawRec := httptest.NewRecorder()
+	if _, err := copyChatBoundedWithRawLimit(rawRec, bytes.NewReader(stream), 1<<20, int64(len(block)+1)); err == nil || !strings.Contains(err.Error(), "response limit: raw=") {
+		t.Fatalf("raw ceiling was not enforced independently: %v", err)
+	}
+	normRec := httptest.NewRecorder()
+	if _, err := copyChatBoundedWithRawLimit(normRec, bytes.NewReader(stream), 8, 1<<20); err == nil || !strings.Contains(err.Error(), "response limit: normalized=") {
+		t.Fatalf("normalized ceiling was not enforced independently: %v", err)
+	}
+}
+
 func TestCloseWipesCredentialAndGrants(t *testing.T) {
 	g, err := New("http://127.0.0.1:1", []byte("provider-secret"), http.DefaultTransport)
 	if err != nil {

@@ -38,7 +38,7 @@ Per-slot detail of the 40 failed criteria:
 | Execution | Rework attempt prompt contains no persisted R/X findings for the task's latest reviewed attempt. | New hermetic regression `TestOfflineReworkPromptReceivesPersistedReviewFeedback` (red before the fix): seeded R/X findings must appear with provenance; obsolete/other-plan, missing, discordant and hostile/newline cases are covered separately. |
 | Verification | CLI duplicate refusal exposes `DUPLICATE_INPUT` only in the structured diagnostic envelope and reuses usage exit code `2` in the observable failure. | `TestM5ProtectedP1_03DiagnosticIdentifiesKeyAndCountWithoutRawRows` and `TestM5ProtectedP1_10HelpAndDistinctFailureStatus` fail on R12 candidate `15c0f94...`. |
 | Missing functionality | Feature absent because its task never ran; selected example: `config:upgrade` command missing. | `TestM5ProtectedP4_01ValidYAMLEquivalentJSON` fails with `unknown command "config:upgrade"`; root cause accounted under execution. |
-| Infrastructure | Arm C normalized response cap is 512 KiB while a legitimate stream reached 524,358 bytes; separate from the 40 criteria. | Slot-6 log `gateway: response limit: normalized=524358 limit=524288 raw=524358`; fail-closed unknown/reservation evidence. Handled by the separate 2 MiB proposal/tests, not R12 rescoring. |
+| Infrastructure | Arm C normalized response cap is 512 KiB while a legitimate stream reached 524,358 bytes; separate from the 40 criteria. | Slot-6 log `gateway: response limit: normalized=524358 limit=524288 raw=524358`; fail-closed unknown/reservation evidence. Handled by the separate prospective 1 MiB intervention/tests (2 MiB rejected by worst-case budget verification), not R12 rescoring. |
 
 ## Priority and prospective prompt change
 
@@ -63,7 +63,10 @@ The feedback fix changes the prompt received by Developer Y **prospectively**:
 - no model, role instruction, attempt allowance, wall/cost cap or gate is
   modified by this fix.
 
-The stream-cap intervention is separate: a prospective 2 MiB normalized arm C
-ceiling, after proving its worst-case reservation fits authorized budgets and
-keeping the 64 MiB raw ceiling and fail-closed unknown accounting unchanged. No
-new campaign is started to close either intervention.
+The stream-cap intervention is separate: a prospective 1 MiB normalized arm C
+ceiling was selected after budget verification rejected 2 MiB (Claude Haiku
+5.5 worst-case per-request reservation 1.081344 USD above the 1 USD
+gateway/storage bound), keeping the 64 MiB raw ceiling and fail-closed unknown
+accounting unchanged. Detailed rationale and tests are in
+[M5-STREAM-CAP-INTERVENTION](M5-STREAM-CAP-INTERVENTION.md). No new campaign is
+started to close either intervention.

@@ -56,10 +56,17 @@ const (
 	M2RealMaxCostUSD  = 1.00
 	// Explicit Phase B/M5 budgets may request more bounded turns only when the
 	// worst-case model cost is funded by the configured provider cost ceiling.
-	M2RealExplicitMaxRequests   = 100
-	M2RealExplicitMaxCostUSD    = 3.21
-	M2RealExplicitRequestBytes  = 320 << 10
-	M2RealExplicitResponseBytes = 512 << 10
+	M2RealExplicitMaxRequests  = 100
+	M2RealExplicitMaxCostUSD   = 3.21
+	M2RealExplicitRequestBytes = 320 << 10
+	// R12 slot 6 produced a normal 524,358-byte chat stream, 70 bytes over the
+	// prior 512 KiB arm C ceiling. The explicit normalized response ceiling is
+	// raised prospectively to 1 MiB, the next power-of-two bound that fits
+	// every allowlisted model's worst-case per-request reservation under the
+	// gateway/storage 1 USD per-request ceiling (2 MiB would bound Claude Haiku
+	// 5.5 at 1.081344 USD). The raw 64 MiB stream ceiling is separate and
+	// unchanged; over-ceiling streams still fail closed as unknown.
+	M2RealExplicitResponseBytes = 1 << 20
 )
 
 // m2Profile is the M2 transport for the selected provider mode. The real

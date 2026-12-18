@@ -679,6 +679,43 @@ func TestM2RealProfileConfigAndBudget(t *testing.T) {
 	}
 }
 
+func TestM2RealExplicitResponseCeilingFitsWorstCaseBudgets(t *testing.T) {
+	if M2RealExplicitResponseBytes != 1<<20 {
+		t.Fatalf("explicit arm C response ceiling = %d, want 1 MiB", M2RealExplicitResponseBytes)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	g, err := gateway.New(srv.URL, []byte("synthetic-key"), srv.Client().Transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, spec := range m2RealModels {
+		limits, err := validateM2RealBudget(spec, 90*time.Second, M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD, true)
+		if err != nil {
+			t.Fatalf("%s explicit budget rejected: %v", name, err)
+		}
+		if limits.MaxResponseBytes != M2RealExplicitResponseBytes || limits.MaxRequestBytes != M2RealExplicitRequestBytes ||
+			limits.MaxRequestCostUSD <= 0 || limits.MaxRequestCostUSD > 1 || limits.MaxRequestCostUSD > M2RealExplicitMaxCostUSD ||
+			limits.MaxRequestCostUSD != m2RequestCostBound(spec, limits) || limits.MaxCostUSD != M2RealExplicitMaxCostUSD {
+			t.Fatalf("%s explicit limits out of budget: %+v bound=%g", name, limits, m2RequestCostBound(spec, limits))
+		}
+		if _, err := g.Authorize("intent-"+strings.NewReplacer(".", "_", "/", "_").Replace(name),
+			gateway.Route{Provider: "opencode-go", Model: name, Path: "/openai/v1/chat/completions"}, limits, time.Now().Add(time.Minute)); err != nil {
+			t.Fatalf("%s explicit limits rejected by gateway: %v", name, err)
+		}
+	}
+	// A 2 MiB candidate is not authorized: Claude Haiku 5.5 is character-priced
+	// and its worst-case per-request reservation would exceed the 1 USD bound.
+	claude := m2RealModels["claude-haiku-5-5"]
+	twoMiB := m2RealLimitsWithBytes(claude, 90*time.Second, M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD, M2RealExplicitRequestBytes, 2<<20)
+	if bound := m2RequestCostBound(claude, twoMiB); bound <= 1 || bound > M2RealExplicitMaxCostUSD {
+		t.Fatalf("2 MiB Claude worst-case bound = %g, want above per-request 1 USD and within 3.21", bound)
+	}
+	if bound := m2RequestCostBound(claude, m2RealLimitsWithBytes(claude, 90*time.Second, M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD, M2RealExplicitRequestBytes, M2RealExplicitResponseBytes)); bound != 0.557056 {
+		t.Fatalf("1 MiB Claude worst-case reservation = %g, want 0.557056", bound)
+	}
+}
+
 func TestM2RealAuthorizeRejectsProfileDrift(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
