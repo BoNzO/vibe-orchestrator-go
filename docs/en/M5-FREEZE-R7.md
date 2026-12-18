@@ -12,8 +12,8 @@ separate. R7 runs only arm C for the 15 scheduled C slots.
 
 | Artifact | SHA-256 |
 |---|---|
-| M5 R7 protocol body (digest line omitted) | `5af1f949e9c02b7cc6ff64d555cd9889a0ed7cbc28df8a5764431549901043a5` |
-| M5 R7 protocol file (EN) | `eb6138f9ceb1a92e5ccda7918a889c603b7bffa356405050c9e7843df5c77638` |
+| M5 R7 protocol body (digest line omitted) | `9c152c0f2c2d69b4a0a71965083bb7c7f76faf3bda1f88373a21d856a7321ca1` |
+| M5 R7 protocol file (EN) | `3c2e49006429abc0bb05277964c57b0544a061fcd687e60e3c7ce4702abfc74b` |
 | Code candidate commit | `9f840d7ce136d632e096f489b1c21e86ce8f42ed` (I153–I158 including plan-scale attempt cap and shared-root persistent C domain; clean-checkout gate GREEN, coverage `79.7%`, floor `79%`) |
 | M5 PRD corpus | `24fb2935278a6d33e4eaba5bf8f98c088e7f3919d60226d37374272ac6692fea` |
 | M5 baseline lock | `3fcd283fa7e7d9ba4b1980b8076b994476cd59762007e428bb3fca818747f61e` |
@@ -22,7 +22,7 @@ separate. R7 runs only arm C for the 15 scheduled C slots.
 | M5 R7 arm C static configs manifest | `4a1356501c7e4f68f45da6235aaba5788ea95ee554d2150bded2f841ae0e8087` |
 | M5 R7 arm C configs `manifest.sha256` | `851e395d2c282ab6baa31bacf662b4575734072dbc8c9e35d44d74be0793b840` |
 | M5 C-only run order `run-order-c-r7.csv` | `3349f88b977d0e8562d35306b7c2922a6efd9fa1bca9c1159e5753f656ff1027` |
-| Runner script `scripts/m5/run-measured-r7.py` | `866d41fa99240c4148cab6fcd40e4c93abc3fa1db82bdbf5b1138c86ec4a8384` |
+| Runner script `scripts/m5/run-measured-r7.py` | `38a4bee25460ba391e4ce451d00d4f9fdc0a3d68ff2e22537f1fa12d9fda888a` |
 | Host `vibe` binary (build `build-9f840d7`) | `24af5a8c368358c3ec56d558f82bbee688d99080f8c052d899cf1f7dcfc7ba5d`; `go version -m`: `go1.27.5`, `vcs.revision=9f840d7ce136d632e096f489b1c21e86ce8f42ed`, `vcs.modified=false` |
 | Guest controller `vibe-phaseb-linux-arm64` | `10eff49e1f38223c4e7715743091380038feca89c223b836c02b6ecaab49b7e6` |
 | Relay `vibe-m2-relay` | `c668d38b13fe0a4503c25fd21fe148ee64ebe94914400c67ee8bf223124ded3d` |
@@ -58,9 +58,9 @@ files with `manifest.sha256`. Historical config directories are unchanged.
 | Run IDs | `r7-s<slot>-<project>-r<repetition>-c` (all 15 new C-only IDs) |
 | Slots | 15 immutable C-only slots from `tests/benchmark/m5/run-order-c-r7.csv` (P1–P5 × three repetitions; same C sub-order as the historical 45-slot order) |
 | Caps | campaign `10.70 USD`; per-run `3.21 USD` |
-| Deadline | twelve hours from campaign initialization (`20261218T130000Z` stamp, deadline from `m5 init --timeout 12h`) |
+| Deadline | twelve hours from campaign initialization (`20261218T131348Z` stamp, deadline from `m5 init --timeout 12h`) |
 | Arm C limits | explicit provider budget `100` requests / `3.21 USD`; `max_attempts: 2`; `wall_semantics: active-v2`; `max_wall_seconds: 43200`; plan acceptance scales attempt cap by owner per-task allowance (I157) |
-| Persistent runtime domain | one dedicated `vibe-m5r7-<stamp>-domain` Podman VM (`--disk-size 20`) initialized once before slot 1 and reused for all 15 C slots; host campaign fixture root `slots/` mounted at `/fence`; shared `stages` tree; per-slot isolated `source/control/records/proofs/protected/run/bin` under `slots/<run-id>/fixture`; historical containers retained in the single VM; VM preserved at campaign end |
+| Persistent runtime domain | one dedicated `vibe-m5r7-<stamp>` Podman VM (`--disk-size 20`) initialized once before slot 1 and reused for all 15 C slots; host campaign fixture root `slots/` mounted at `/fence`; shared `stages` tree; per-slot isolated `source/control/records/proofs/protected/run/bin` under `slots/<run-id>/fixture`; historical containers retained in the single VM; VM preserved at campaign end |
 | Root authority | arm C slot admission records the canonical shared campaign fixture root and fixture identity in `campaign_authorized_roots` before effects (I149); every run's historical paths map below that root; missing historical container fails closed (I158) |
 | Reviewer baseline / planner contract | retry reviewer intents use latest candidate recorded parent baseline (I150); planner verification steps remain single shell-free allowlisted commands with `=`, flags containing `=`, and shell operators rejected before execution (I151) |
 | Stream and path/accounting contracts | measured 2 MiB normalized ceiling with raw 64 MiB cap and 0.25 USD reservation (I152); plan expected files validated as candidate paths (I153); candidate changes validated before effects and global wall pause regression (I154); free-disk guard and write-failure accounting rollback (I155); contained post-termination stream failure preserves stdout and settles aborted without launch_uncertain (I156) |

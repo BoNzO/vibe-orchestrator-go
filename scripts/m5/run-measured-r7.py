@@ -6,10 +6,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import disk_guard
 
 BASE = Path.home() / "AIorchestrator"
-STAMP = "20261218T130000Z"
+STAMP = "20261218T131348Z"
 ROOT = BASE / "m5-measured-r7" / STAMP
 CAMPAIGN = "m5-measured-r7"
-PROTOCOL_BODY = "5af1f949e9c02b7cc6ff64d555cd9889a0ed7cbc28df8a5764431549901043a5"
+PROTOCOL_BODY = "9c152c0f2c2d69b4a0a71965083bb7c7f76faf3bda1f88373a21d856a7321ca1"
 RUN_ORDER_SHA = "3349f88b977d0e8562d35306b7c2922a6efd9fa1bca9c1159e5753f656ff1027"
 CODE_COMMIT = "9f840d7ce136d632e096f489b1c21e86ce8f42ed"
 CLONE = BASE / "m5-runtime" / "clean-9f840d7"
@@ -21,7 +21,7 @@ OPENCODE = BASE / "m5-runtime" / "opencode-1.18.34" / "node_modules" / ".bin" / 
 IMAGES = BASE / "m5-runtime" / "images"
 HELPER = ROOT / "bin" / "m5-init-authority"
 VIBE = BUILD / "vibe"
-VM = f"vibe-m5r7-{STAMP}-domain"
+VM = f"vibe-m5r7-{STAMP}"
 STORAGE = f"/var/tmp/m5r7-{STAMP}-storage"
 RUNROOT = f"/var/tmp/m5r7-{STAMP}-runroot"
 REMOTE = f"/var/tmp/m5r7-{STAMP}-controller"
