@@ -939,6 +939,32 @@ func TestRequestReplan(t *testing.T) {
 	})
 }
 
+func TestPlanRunAcceptedPlanScalesOwnerAttemptAllowance(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := plannerDB(t)
+	runDir := t.TempDir()
+	req := plannerReq(runDir)
+	req.MaxAttempts = 1
+	req.BudgetLimits = &orchestrator.Limits{
+		MaxAttempts: 2, MaxReplans: 1, MaxWallSeconds: 3600,
+		MaxInputTokens: 1234, MaxOutputTokens: 567, MaxCostUSD: 3.21, RecoveryReserveUSD: 0.20,
+	}
+	if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(`{"schema_version":1,"requirements":[{"id":"FR-01","text":"A","acceptance_criteria":"a"},{"id":"FR-02","text":"B","acceptance_criteria":"b"}],"tasks":[{"id":"t1","title":"One","description":"d","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["a"],"expected_files":["f1"],"verification":["go version"]},{"id":"t2","title":"Two","description":"d","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["a"],"expected_files":["f2"],"verification":["go version"]},{"id":"t3","title":"Three","description":"d","depends_on":["t2"],"requirement_ids":["FR-01","FR-02"],"acceptance_criteria":["a"],"expected_files":["f3"],"verification":["go version"]}],"risks":[],"open_questions":[]}`)}, req); err != nil {
+		t.Fatal(err)
+	}
+	budget, err := db.GetBudget(ctx, db, "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if budget.MaxAttempts != 6 {
+		t.Fatalf("accepted plan must use owner per-task allowance x tasks (2 x 3 = 6): %+v", budget)
+	}
+	if budget.MaxInputTokens != 1234 || budget.MaxOutputTokens != 567 || budget.MaxCostUSD != 3.21 || budget.RecoveryReserveUSD != 0.20 || budget.MaxWallSeconds != 3600 {
+		t.Fatalf("owner caps not persisted before planning: %+v", budget)
+	}
+}
+
 func TestRequestReplanRaisesAttemptCap(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

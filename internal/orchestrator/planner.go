@@ -239,12 +239,20 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 		return PlanResult{}, err
 	}
 
+	perTaskAttempts := req.MaxAttempts
+	if req.BudgetLimits != nil && req.BudgetLimits.MaxAttempts > 0 {
+		// The validated owner budget carries the per-task attempt allowance;
+		// the generic request value may be a planner placeholder (Phase B
+		// keeps it at 1). Plan acceptance must size the run-level attempt cap
+		// from the owner allowance so StartRun's cap is already satisfied.
+		perTaskAttempts = req.BudgetLimits.MaxAttempts
+	}
 	params := planningParams{
 		runID: req.RunID, runDir: runDir, schemaRef: schemaRef,
 		reqIDs: reqIDs, canonical: canonical,
 		agent: req.Agent, model: req.Model, executable: req.Executable,
 		cliVersion: req.CLIVersion, timeout: timeout,
-		maxOutput: req.MaxOutputBytes, maxAttempts: req.MaxAttempts, env: req.Env,
+		maxOutput: req.MaxOutputBytes, maxAttempts: perTaskAttempts, env: req.Env,
 		requireApproval: req.RequireApproval, corrID: req.CorrelationID,
 		log:        log,
 		promptName: "prompts/plan.md",
