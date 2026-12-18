@@ -157,7 +157,7 @@ info) echo true ;;
 ps) if [ -e created ]; then echo ` + id + `; fi ;;
 create) touch create-entered; if [ -e delay-create ]; then sleep 5; fi; touch created; echo ` + id + ` ;;
 container) if [ -e exited ]; then cat stopped; else cat created-state; fi ;;
-start) touch exited; if [ -e fail ]; then exit 42; fi; if [ -e malformed ]; then echo bad; fi; if [ -e mixed ]; then printf '%s\n' '{"type":"text","sessionID":"other","part":{"text":"x"}}'; fi; if [ -e overflow ]; then head -c 8192 /dev/zero; fi; printf '%s\n' '{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}' ;;
+start) touch exited; if [ -e fail ]; then echo '{"type":"error","message":"gateway denied"}'; exit 42; fi; if [ -e malformed ]; then echo bad; fi; if [ -e mixed ]; then printf '%s\n' '{"type":"text","sessionID":"other","part":{"text":"x"}}'; fi; if [ -e overflow ]; then head -c 8192 /dev/zero; fi; printf '%s\n' '{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}' ;;
 inspect) if [ -e badexit ]; then echo 1; else echo 0; fi ;;
 *) exit 9 ;;
 esac
@@ -352,6 +352,46 @@ func TestOfflineLauncherFailures(t *testing.T) {
 				t.Fatalf("out=%+v err=%v", out, err)
 			}
 		})
+	}
+}
+
+func TestOfflineLauncherNonZeroExitContainedWithDiagnostic(t *testing.T) {
+	l, i, lease, d := fakeLauncher(t)
+	write(t, filepath.Join(d, "fail"), "")
+	out, err := l.Launch(context.Background(), i, lease, launchConfig())
+	if err == nil || out.SessionID != "" {
+		t.Fatalf("non-zero worker exit accepted: out=%+v err=%v", out, err)
+	}
+	if !podmanruntime.IsContainedFailure(err) || !strings.Contains(err.Error(), "attach failed") {
+		t.Fatalf("non-zero terminated worker not contained: %v", err)
+	}
+	raw, readErr := os.ReadFile(l.OutputPath(i.ID))
+	if readErr != nil || !strings.Contains(string(raw), "gateway denied") {
+		t.Fatalf("diagnostic stdout not preserved: %q %v", raw, readErr)
+	}
+	digest := sha256.Sum256(raw)
+	hash := hex.EncodeToString(digest[:])
+	db, dbErr := storage.Open(filepath.Join(filepath.Dir(i.Workspace), "state.db"), nil)
+	if dbErr != nil {
+		t.Fatal(dbErr)
+	}
+	defer func() { _ = db.Close() }()
+	effects, effectsErr := db.ListExecutionEffects(context.Background(), i.ID)
+	if effectsErr != nil {
+		t.Fatal(effectsErr)
+	}
+	found := false
+	for _, e := range effects {
+		if e.Kind == "output" && e.State == "observed" && e.Resource == l.OutputPath(i.ID) && e.Identity == hash {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("contained stdout effect missing: %+v", effects)
+	}
+	incidents, incErr := db.UnresolvedExecutionIncidents(context.Background())
+	if incErr != nil || len(incidents) != 0 {
+		t.Fatalf("contained exit opened quarantine: %+v %v", incidents, incErr)
 	}
 }
 

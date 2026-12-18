@@ -462,7 +462,19 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	}
 	recovery.Transition(ctx, "before.start")
 	if err := cmd.Run(); err != nil {
-		return out, fmt.Errorf("offline launcher: attach failed%s%s%s%s: %w", diagnostic(stderr.buf.String()), stdoutTail(stdout.buf.String()), l.relayDiagnostic(ctx, m2Relay), l.configEnvState(ctx, cid), err)
+		attachErr := fmt.Errorf("offline launcher: attach failed%s%s%s%s: %w", diagnostic(stderr.buf.String()), stdoutTail(stdout.buf.String()), l.relayDiagnostic(ctx, m2Relay), l.configEnvState(ctx, cid), err)
+		// A non-zero attach exit can be a deterministic worker failure (for
+		// example a policy/budget denial) rather than an uncertain runtime.
+		// Contain it only after independently proving the same worker
+		// container is exited and inactive; otherwise preserve uncertainty.
+		if l.confirmedTerminatedWorker(ctx, cid, w, wantStage) && !stdout.overflow && !stderr.overflow {
+			if outErr := l.preserveContainedOutput(ctx, i, stdout.buf.Bytes()); outErr != nil {
+				return out, errors.Join(attachErr, outErr)
+			}
+			contained = true
+			return out, ContainedFailure(attachErr)
+		}
+		return out, attachErr
 	}
 	recovery.Transition(ctx, "after.start")
 	if l.m2 != nil {
@@ -501,22 +513,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	result, parseErr := ParseWorkerStream(harnessKind, stdout.buf.Bytes(), max)
 	validStream := parseErr == nil && result.MalformedLines == 0 && result.SessionID != "" && oneWorkerSession(harnessKind, stdout.buf.Bytes(), result.SessionID)
 	if !validStream {
-		// Preserve the raw stdout even when it is not a valid event stream so
-		// the failure is diagnosable and independently verifiable.
-		digest := sha256.Sum256(stdout.buf.Bytes())
-		hash := hex.EncodeToString(digest[:])
-		path := l.OutputPath(i.ID)
-		if err := l.effects.ExpectEffect(ctx, i.ID, "output", path, hash); err != nil {
-			contained = false
-			return out, err
-		}
-		recovery.Transition(ctx, "before.output")
-		if err := persistOutput(path, stdout.buf.Bytes()); err != nil {
-			contained = false
-			return out, err
-		}
-		recovery.Transition(ctx, "after.output")
-		if err := l.effects.ObserveEffect(ctx, i.ID, "output", path, hash); err != nil {
+		if err := l.preserveContainedOutput(ctx, i, stdout.buf.Bytes()); err != nil {
 			contained = false
 			return out, err
 		}
@@ -540,6 +537,40 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 		return out, err
 	}
 	return opencode.Outcome{SessionID: result.SessionID, Result: result, OutputHash: hash}, nil
+}
+
+// confirmedTerminatedWorker proves the exact container exited and is inactive.
+// It is used only to contain failures whose external runtime effects are settled.
+func (l *OfflineLauncher) confirmedTerminatedWorker(ctx context.Context, cid string, w recovery.Worker, wantStage string) bool {
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	c, err := l.runtime.inspect(checkCtx, cid)
+	if err != nil {
+		return false
+	}
+	actual, err := c.worker()
+	if err != nil || actual != w || c.State.Status != "exited" || !l.labelMatches(wantStage, c.Config.Labels["io.vibe.stage"]) {
+		return false
+	}
+	active, err := c.active()
+	return err == nil && !active
+}
+
+// preserveContainedOutput persists raw worker stdout as an observed output
+// effect for diagnostics before a deterministic failure is settled aborted.
+func (l *OfflineLauncher) preserveContainedOutput(ctx context.Context, i recovery.Intent, raw []byte) error {
+	digest := sha256.Sum256(raw)
+	hash := hex.EncodeToString(digest[:])
+	path := l.OutputPath(i.ID)
+	if err := l.effects.ExpectEffect(ctx, i.ID, "output", path, hash); err != nil {
+		return err
+	}
+	recovery.Transition(ctx, "before.output")
+	if err := persistOutput(path, raw); err != nil {
+		return err
+	}
+	recovery.Transition(ctx, "after.output")
+	return l.effects.ObserveEffect(ctx, i.ID, "output", path, hash)
 }
 
 // The deterministic path is expected in SQLite before creation. A crash can
