@@ -246,6 +246,88 @@ func TestBillingIncludedAllowanceCompletes(t *testing.T) {
 	}
 }
 
+func TestGatewayOverLimitResponseLeavesUnknownRequestUncertain(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const run, intent = "run-over", "intent-over"
+	if err := db.CreateRun(ctx, db, run, "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := db.PrepareExecutionIntent(ctx, intent, run, filepath.Join(t.TempDir(), "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err := db.RecordIntentCheckpoint(ctx, intent, prepared.Revision, "refs/vibe/checkpoints/"+run+"/"+intent, strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AuthorizeExecutionIntent(ctx, intent, checked.Revision); err != nil {
+		t.Fatal(err)
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		// A normalized block larger than the frozen explicit response cap.
+		_, _ = fmt.Fprintf(w, "data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":null}]}\n\n", strings.Repeat("x", 600))
+	}))
+	t.Cleanup(upstream.Close)
+	g, err := NewDurable(upstream.URL, []byte("provider-key"), upstream.Client().Transport, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := &fakeCampaignGuard{nextCallID: "call-over"}
+	g.SetCampaignGuard(guard)
+	limits := Limits{MaxRequests: 2, MaxRequestBytes: 4096, MaxResponseBytes: 256, MaxOutputTokens: 32, MaxCostUSD: 1, MaxRequestCostUSD: 0.1, Timeout: time.Minute, StrictRequest: true}
+	token, err := g.Authorize(intent, Route{Provider: "opencode-go", Model: "m", Path: "/v1/chat/completions"}, limits, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m","stream":true,"max_tokens":8}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Vibe-Intent", intent)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	g.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stream headers were not committed before the cap: %d", rec.Code)
+	}
+	// The provider request was submitted and its final usage is unknown: the
+	// deferred request stays expected, the campaign call becomes unknown with
+	// its reservation, and no monetary cost is fabricated.
+	if len(guard.unknown) != 1 || guard.unknown[0] != intent+":call-over" || len(guard.observe) != 0 {
+		t.Fatalf("over-limit response accounting wrong: unknown=%v observe=%v", guard.unknown, guard.observe)
+	}
+	if _, err := g.Summary(intent); !errors.Is(err, ErrAccountingUnavailable) {
+		t.Fatalf("over-limit response reported available accounting: %v", err)
+	}
+	var observed, expected, monetary int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(monetary_cost_usd),0) FROM gateway_requests WHERE intent_id=? AND state='observed'`, intent).Scan(&observed, &monetary); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_requests WHERE intent_id=? AND state='expected'`, intent).Scan(&expected); err != nil {
+		t.Fatal(err)
+	}
+	if observed != 0 || expected != 1 || monetary != 0 {
+		t.Fatalf("over-limit response left observed=%d expected=%d cost=%d", observed, expected, monetary)
+	}
+	if err := g.Revoke(intent); !errors.Is(err, ErrUpstreamUncertain) {
+		t.Fatalf("revoking the unknown over-limit request did not stay uncertain: %v", err)
+	}
+	var state string
+	if err := db.QueryRowContext(ctx, `SELECT state FROM gateway_authorizations WHERE intent_id=?`, intent).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "uncertain" {
+		t.Fatalf("authorization state = %q, want uncertain", state)
+	}
+}
+
 func TestCloseWipesCredentialAndGrants(t *testing.T) {
 	g, err := New("http://127.0.0.1:1", []byte("provider-secret"), http.DefaultTransport)
 	if err != nil {
