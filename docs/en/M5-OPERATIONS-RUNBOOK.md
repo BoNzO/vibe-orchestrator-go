@@ -112,6 +112,9 @@ deleted.
 Current hermetic evidence for install artifacts: `make check`, `make dist`
 packaging verification (`SHA256SUMS.txt` and installed binary `version`), and
 `safe build/controller/relay` digest checks in `scripts/m5/run-measured-*.py`
-and `tests/phaseb_scripts_test.go`. Live install/upgrade/rollback rehearsal on a
-clean host remains a separate owner-authorized operational step; it is not
-claimed as executed here.
+and `tests/phaseb_scripts_test.go`. An isolated clean-host-root rehearsal of
+backup/restore, versioned install, digest-checked upgrade and rollback was
+executed on 2026-12-19; see
+[M5-EXTERNAL-FIX-REHEARSAL](M5-EXTERNAL-FIX-REHEARSAL.md) and external evidence
+`~/AIorchestrator/m5-ops-rehearsal/20261218T225548Z`. It was not a separate
+physical clean host and did not touch production/Podman/provider state.

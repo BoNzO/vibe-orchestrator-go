@@ -20,11 +20,13 @@ executed; historical results are not modified, rescored or replaced.
    `docs/en/grill/RELEASE-ACCEPTANCE.md` require evidence per item/version/limit.
    Items not yet demonstrated remain blockers; this document does not
    retroactively mark them verified.
-4. **Operational live rehearsal not claimed.** The runbook in
-   [M5-OPERATIONS-RUNBOOK](M5-OPERATIONS-RUNBOOK.md) records executable
-   procedures and hermetic evidence, but live backup/restore and
-   install/upgrade/rollback rehearsal on a clean host require a separate
-   owner-authorized window and are not claimed as executed.
+4. **Operational rehearsal completed within declared limit.** The runbook in
+   [M5-OPERATIONS-RUNBOOK](M5-OPERATIONS-RUNBOOK.md) and
+   [M5-EXTERNAL-FIX-REHEARSAL](M5-EXTERNAL-FIX-REHEARSAL.md) record a clean
+   fixture-root rehearsal of backup/restore, versioned install, digest-checked
+   upgrade and rollback. It ran on the current host in an isolated root, not a
+   separate physical clean host; it does not authorize a campaign or change the
+   NO-GO status.
 
 ## What is verified on the current commit
 
