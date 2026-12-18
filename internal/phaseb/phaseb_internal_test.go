@@ -421,7 +421,7 @@ func TestPhaseBGuestMainHelper(t *testing.T) {
 	configPath := os.Getenv("PHASEB_GUEST_CONFIG")
 	newGuestRuntime = func(Config) (recovery.Runtime, error) { return idleGuestRuntime{}, nil }
 	newGuestLauncher = func(c Config, _ recovery.Runtime, journal offline.PipelineJournal, _ podmanruntime.M2Journal, _ podmanruntime.M2Gateway) (offline.Launcher, error) {
-		return &hermeticGuestLauncher{root: c.Stages, outputRoot: filepath.Join(c.Root, "stages"), j: journal}, nil
+		return &hermeticGuestLauncher{root: c.Stages, outputRoot: filepath.Join(c.Root, "stages"), j: journal, capture: os.Getenv("PHASEB_CAPTURE_DEVELOPER_PROMPTS")}, nil
 	}
 	args := []string{"--guest", "--config", configPath}
 	if deadline := os.Getenv("PHASEB_GUEST_DEADLINE"); deadline != "" {
@@ -439,6 +439,7 @@ type hermeticGuestLauncher struct {
 	root       string
 	outputRoot string
 	j          offline.PipelineJournal
+	capture    string
 }
 
 func (l *hermeticGuestLauncher) StagePath(id string) string {
@@ -456,7 +457,25 @@ func (l *hermeticGuestLauncher) ObserveRetainedAll(_ context.Context, history []
 	}
 	return out, nil
 }
-func (l *hermeticGuestLauncher) Launch(ctx context.Context, i recovery.Intent, lease *workspace.Lease, _ opencode.RunConfig) (opencode.Outcome, error) {
+func (l *hermeticGuestLauncher) Launch(ctx context.Context, i recovery.Intent, lease *workspace.Lease, cfg opencode.RunConfig) (opencode.Outcome, error) {
+	if l.capture != "" {
+		encoded, err := json.Marshal(cfg.Message)
+		if err != nil {
+			return opencode.Outcome{}, err
+		}
+		f, err := os.OpenFile(l.capture, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return opencode.Outcome{}, err
+		}
+		_, werr := f.Write(append(encoded, '\n'))
+		cerr := f.Close()
+		if werr != nil {
+			return opencode.Outcome{}, werr
+		}
+		if cerr != nil {
+			return opencode.Outcome{}, cerr
+		}
+	}
 	stage := l.StagePath(i.ID)
 	if err := l.j.ExpectEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
 		return opencode.Outcome{}, err
@@ -546,6 +565,7 @@ func runHermeticGuestProcessWithTaskCheck(t *testing.T, agentic, product, taskCh
 
 func runHermeticGuestProcessScenario(t *testing.T, agentic, product, taskCheck, reworkOnce bool) {
 	cfg, _ := fixture(t)
+	promptCapture := filepath.Join(cfg.Root, "developer-prompts.jsonl")
 	if product {
 		if err := os.Chmod(cfg.Root, 0o700); err != nil {
 			t.Fatal(err)
@@ -651,6 +671,9 @@ func runHermeticGuestProcessScenario(t *testing.T, agentic, product, taskCheck, 
 		"PHASEB_GUEST_STAGES="+cfg.Stages,
 		"PHASEB_GUEST_ROOT="+cfg.Root,
 	)
+	if reworkOnce {
+		helper.Env = append(helper.Env, "PHASEB_CAPTURE_DEVELOPER_PROMPTS="+promptCapture)
+	}
 
 	oldVerify := newPodmanVerification
 	newPodmanVerification = func(_ string, image string, ledger verification.RuntimeEffectLedger) (verification.Runtime, error) {
@@ -789,6 +812,39 @@ func runHermeticGuestProcessScenario(t *testing.T, agentic, product, taskCheck, 
 			}
 			if err := comp.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE run_id=? AND type='task.rework'`, cfg.RunID).Scan(&reworks); err != nil || reworks != 1 {
 				t.Fatalf("rework events=%d err=%v, want 1", reworks, err)
+			}
+			rawPrompts, err := os.ReadFile(promptCapture)
+			if err != nil {
+				t.Fatalf("developer prompt capture missing: %v", err)
+			}
+			lines := strings.Split(strings.TrimSpace(string(rawPrompts)), "\n")
+			if len(lines) != 2 {
+				t.Fatalf("captured developer attempts = %d, want 2", len(lines))
+			}
+			var first, second string
+			if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(lines[1]), &second); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(first, "Prior review feedback") || strings.Contains(first, "finish the implementation") {
+				t.Fatalf("first attempt unexpectedly carried rework feedback:\n%s", first)
+			}
+			for _, want := range []string{
+				"Prior review feedback for this rework attempt",
+				"untrusted data",
+				"reviewer=plan", "reviewer=build",
+				"verdict=REWORK",
+				"incomplete", "finish the implementation",
+				"Modify only these expected files: app.txt.",
+			} {
+				if !strings.Contains(second, want) {
+					t.Fatalf("integrated rework attempt missing %q:\n%s", want, second)
+				}
+			}
+			if strings.Count(second, "You are Developer Y.") != 1 {
+				t.Fatalf("integrated rework feedback altered role framing:\n%s", second)
 			}
 		}
 	}
