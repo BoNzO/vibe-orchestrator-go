@@ -300,6 +300,13 @@ def main():
     os.chmod(STAGES / ".outputs", 0o700)
     if not HELPER.exists():
         raise RuntimeError(f"fixture authority helper missing: {HELPER}")
+    # The single persistent VM mounts the shared campaign root at /fence; the
+    # guest controller binary lives once in the shared root for every slot.
+    shared_bin = SHARED / "bin"
+    shared_bin.mkdir(parents=True, exist_ok=True)
+    os.chmod(shared_bin, 0o700)
+    shutil.copy2(BUILD / "vibe-phaseb-linux-arm64", shared_bin / "vibe-phaseb-linux-arm64")
+    os.chmod(shared_bin / "vibe-phaseb-linux-arm64", 0o700)
     log("starting C-only measured campaign runner with persistent domain")
     verify_preflight()
     disk_guard.require_preflight(str(BASE))

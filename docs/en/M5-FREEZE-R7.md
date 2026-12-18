@@ -22,7 +22,7 @@ separate. R7 runs only arm C for the 15 scheduled C slots.
 | M5 R7 arm C static configs manifest | `4a1356501c7e4f68f45da6235aaba5788ea95ee554d2150bded2f841ae0e8087` |
 | M5 R7 arm C configs `manifest.sha256` | `851e395d2c282ab6baa31bacf662b4575734072dbc8c9e35d44d74be0793b840` |
 | M5 C-only run order `run-order-c-r7.csv` | `3349f88b977d0e8562d35306b7c2922a6efd9fa1bca9c1159e5753f656ff1027` |
-| Runner script `scripts/m5/run-measured-r7.py` | `d2c42e8cb56b759fe6685d99802d4a92f1ef1d3458c9c82300daf6b3186578b8` |
+| Runner script `scripts/m5/run-measured-r7.py` | `4439de412021f06e3fc3563190fc38fc0157c6b1239bfc11da16faec9ae293e1` |
 | Host `vibe` binary (build `build-9f840d7`) | `24af5a8c368358c3ec56d558f82bbee688d99080f8c052d899cf1f7dcfc7ba5d`; `go version -m`: `go1.27.5`, `vcs.revision=9f840d7ce136d632e096f489b1c21e86ce8f42ed`, `vcs.modified=false` |
 | Guest controller `vibe-phaseb-linux-arm64` | `10eff49e1f38223c4e7715743091380038feca89c223b836c02b6ecaab49b7e6` |
 | Relay `vibe-m2-relay` | `c668d38b13fe0a4503c25fd21fe148ee64ebe94914400c67ee8bf223124ded3d` |
