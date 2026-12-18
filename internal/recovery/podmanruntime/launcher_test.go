@@ -423,3 +423,50 @@ func TestLauncherObservesRuntimeIdentityFromCreatedContainer(t *testing.T) {
 		t.Fatal("no started-container observation recorded")
 	}
 }
+
+func TestOfflineLauncherInvalidStreamPreservesDiagnosticWithoutQuarantine(t *testing.T) {
+	for _, scenario := range []string{"malformed", "mixed"} {
+		t.Run(scenario, func(t *testing.T) {
+			l, i, lease, d := fakeLauncher(t)
+			write(t, filepath.Join(d, scenario), "")
+			out, err := l.Launch(context.Background(), i, lease, launchConfig())
+			if err == nil || out.SessionID != "" {
+				t.Fatalf("invalid stream accepted: out=%+v err=%v", out, err)
+			}
+			if !podmanruntime.IsContainedFailure(err) || !strings.Contains(err.Error(), "invalid event stream") {
+				t.Fatalf("invalid stream not contained: %v", err)
+			}
+			if errors.Unwrap(err) == nil {
+				t.Fatal("contained failure lost its underlying cause")
+			}
+			raw, readErr := os.ReadFile(l.OutputPath(i.ID))
+			if readErr != nil || len(raw) == 0 {
+				t.Fatalf("diagnostic stdout not preserved: %q %v", raw, readErr)
+			}
+			digest := sha256.Sum256(raw)
+			hash := hex.EncodeToString(digest[:])
+			db, dbErr := storage.Open(filepath.Join(filepath.Dir(i.Workspace), "state.db"), nil)
+			if dbErr != nil {
+				t.Fatal(dbErr)
+			}
+			defer func() { _ = db.Close() }()
+			effects, effectsErr := db.ListExecutionEffects(context.Background(), i.ID)
+			if effectsErr != nil {
+				t.Fatal(effectsErr)
+			}
+			foundOutput := false
+			for _, effect := range effects {
+				if effect.Kind == "output" && effect.State == "observed" && effect.Resource == l.OutputPath(i.ID) && effect.Identity == hash {
+					foundOutput = true
+				}
+			}
+			if !foundOutput {
+				t.Fatalf("diagnostic output effect missing: %+v", effects)
+			}
+			incidents, incErr := db.UnresolvedExecutionIncidents(context.Background())
+			if incErr != nil || len(incidents) != 0 {
+				t.Fatalf("contained stream failure opened quarantine: %+v %v", incidents, incErr)
+			}
+		})
+	}
+}

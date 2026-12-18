@@ -792,6 +792,21 @@ func (l *OfflineLauncher) finishM2(ctx context.Context, i recovery.Intent, netwo
 	return err
 }
 
+// completeContainedM2 tears down M2 resources after a deterministic
+// post-termination failure: the worker is confirmed exited/inactive, so the
+// relay can be stopped/removed and the grant revoked before abort settlement.
+func (l *OfflineLauncher) completeContainedM2(ctx context.Context, i recovery.Intent, network, relayID string) error {
+	if l.m2 == nil || l.m2.gateway == nil {
+		return errors.New("M2 launcher: contained cleanup unavailable")
+	}
+	recovery.Transition(ctx, "before.m2.gateway.revoke")
+	if err := l.m2.gateway.Revoke(i.ID); err != nil {
+		return err
+	}
+	recovery.Transition(ctx, "after.m2.gateway.revoke")
+	return l.finishM2(ctx, i, network, relayID)
+}
+
 func (l *OfflineLauncher) completeM2(ctx context.Context, i recovery.Intent, network, relayID string, launchErr error) error {
 	var result error
 	if launchErr == nil {

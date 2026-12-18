@@ -49,6 +49,26 @@ type EffectLedger interface {
 }
 
 var safeLabel = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+// ContainedExecutionError reports a deterministic failure after the worker
+// container was confirmed terminated and inactive, so no external runtime
+// uncertainty remains. Its captured stdout is still preserved as an observed
+// output effect for diagnostics; callers may settle the intent aborted instead
+// of opening a domain-wide launch_uncertain quarantine.
+type ContainedExecutionError struct{ Err error }
+
+func (e *ContainedExecutionError) Error() string { return e.Err.Error() }
+func (e *ContainedExecutionError) Unwrap() error { return e.Err }
+
+// ContainedFailure wraps a deterministic post-termination failure.
+func ContainedFailure(cause error) error { return &ContainedExecutionError{Err: cause} }
+
+// IsContainedFailure reports whether err is a contained post-termination error.
+func IsContainedFailure(err error) bool {
+	var target *ContainedExecutionError
+	return errors.As(err, &target)
+}
+
 var imageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // WithGuestPaths translates bind sources from host paths to the paths the
@@ -254,6 +274,7 @@ func (l *OfflineLauncher) OutputPath(intentID string) string {
 // host environment and callbacks; the message is literal, not a host prompt
 // file reference. Output is bounded and never returned as success on ambiguity.
 func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *workspace.Lease, cfg opencode.RunConfig) (out opencode.Outcome, err error) {
+	contained := false
 	if i.Phase != "authorized" || i.Revision < 1 || !safeLabel.MatchString(i.ID) || !safeLabel.MatchString(i.RunID) || lease == nil || lease.Root() != i.Workspace || strings.ContainsAny(i.Workspace, "\r\n") || cfg.SessionID != "" || len(cfg.Env) != 0 || cfg.OnStart != nil || cfg.OnActivity != nil || cfg.Executable != "" || cfg.WorkDir != "" || cfg.Timeout < time.Second || cfg.Timeout > 30*time.Minute || cfg.Message == "" || len(cfg.Message) > 32768 || strings.ContainsRune(cfg.Message, 0) || !safeLabel.MatchString(cfg.Agent) || cfg.Model == "" || strings.HasPrefix(cfg.Model, "-") || strings.ContainsAny(cfg.Model, "\x00\r\n") || len(cfg.Model) > 256 {
 		return out, errors.New("offline launcher: unsupported invocation")
 	}
@@ -282,8 +303,11 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 	}
 	// A failed or timed-out external operation may have completed remotely.
 	// Keep the incident durable even when the invocation context is canceled.
+	// Deterministic failures after a confirmed exited/inactive worker are
+	// contained: their diagnostic output is preserved and the pipeline settles
+	// the intent aborted instead of blocking later slots in the shared DB.
 	defer func() {
-		if err == nil {
+		if err == nil || contained {
 			return
 		}
 		qctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -310,7 +334,14 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 			return out, authorizeErr
 		}
 		defer func() {
-			err = errors.Join(err, l.completeM2(ctx, i, m2Network, m2Relay, err))
+			if contained && err != nil {
+				if cleanupErr := l.completeContainedM2(ctx, i, m2Network, m2Relay); cleanupErr != nil {
+					contained = false
+					err = errors.Join(err, cleanupErr)
+				}
+			} else {
+				err = errors.Join(err, l.completeM2(ctx, i, m2Network, m2Relay, err))
+			}
 			if err != nil {
 				out = opencode.Outcome{}
 			}
@@ -464,22 +495,48 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 		return out, errors.New("offline launcher: exit not confirmed successful")
 	}
 	recovery.Transition(ctx, "after.termination")
-	result, err := ParseWorkerStream(harnessKind, stdout.buf.Bytes(), max)
-	if err != nil || result.MalformedLines != 0 || result.SessionID == "" || !oneWorkerSession(harnessKind, stdout.buf.Bytes(), result.SessionID) {
-		return out, errors.New("offline launcher: invalid event stream")
+	// From here the worker is confirmed exited, inactive and exit 0. Any
+	// validation failure is contained rather than remote uncertainty.
+	contained = true
+	result, parseErr := ParseWorkerStream(harnessKind, stdout.buf.Bytes(), max)
+	validStream := parseErr == nil && result.MalformedLines == 0 && result.SessionID != "" && oneWorkerSession(harnessKind, stdout.buf.Bytes(), result.SessionID)
+	if !validStream {
+		// Preserve the raw stdout even when it is not a valid event stream so
+		// the failure is diagnosable and independently verifiable.
+		digest := sha256.Sum256(stdout.buf.Bytes())
+		hash := hex.EncodeToString(digest[:])
+		path := l.OutputPath(i.ID)
+		if err := l.effects.ExpectEffect(ctx, i.ID, "output", path, hash); err != nil {
+			contained = false
+			return out, err
+		}
+		recovery.Transition(ctx, "before.output")
+		if err := persistOutput(path, stdout.buf.Bytes()); err != nil {
+			contained = false
+			return out, err
+		}
+		recovery.Transition(ctx, "after.output")
+		if err := l.effects.ObserveEffect(ctx, i.ID, "output", path, hash); err != nil {
+			contained = false
+			return out, err
+		}
+		return out, ContainedFailure(errors.New("offline launcher: invalid event stream"))
 	}
 	digest := sha256.Sum256(stdout.buf.Bytes())
 	hash := hex.EncodeToString(digest[:])
 	path := l.OutputPath(i.ID)
 	if err := l.effects.ExpectEffect(ctx, i.ID, "output", path, hash); err != nil {
+		contained = false
 		return out, err
 	}
 	recovery.Transition(ctx, "before.output")
 	if err := persistOutput(path, stdout.buf.Bytes()); err != nil {
+		contained = false
 		return out, err
 	}
 	recovery.Transition(ctx, "after.output")
 	if err := l.effects.ObserveEffect(ctx, i.ID, "output", path, hash); err != nil {
+		contained = false
 		return out, err
 	}
 	return opencode.Outcome{SessionID: result.SessionID, Result: result, OutputHash: hash}, nil

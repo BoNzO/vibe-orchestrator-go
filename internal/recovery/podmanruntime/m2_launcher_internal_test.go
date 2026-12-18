@@ -903,3 +903,22 @@ func TestExplicitLauncherConstructorsValidateInputs(t *testing.T) {
 		t.Fatal("invalid explicit remote launcher accepted")
 	}
 }
+
+func TestCompleteContainedM2RequiresGatewayAndIdentity(t *testing.T) {
+	root := t.TempDir()
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	g, err := gateway.New(srv.URL, []byte("synthetic-key"), srv.Client().Transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &OfflineLauncher{m2: &m2Profile{gateway: g, port: 1234, relayBinary: filepath.Join(root, "relay")}}
+	i := recovery.Intent{ID: "intent", RunID: "run", Workspace: root}
+	if err := l.completeContainedM2(context.Background(), i, "", ""); err == nil {
+		t.Fatal("incomplete M2 containment accepted")
+	}
+	empty := &OfflineLauncher{}
+	if err := empty.completeContainedM2(context.Background(), i, "net", "relay"); err == nil {
+		t.Fatal("missing M2 profile accepted")
+	}
+}

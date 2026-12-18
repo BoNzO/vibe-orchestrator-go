@@ -270,9 +270,32 @@ func (p *Pipeline) ExecuteSettled(ctx context.Context, req admission.Request, cf
 	}
 	out, _, err := b.Execute(ctx, req, cfg)
 	if err != nil {
+		if podmanruntime.IsContainedFailure(err) {
+			if recErr := p.recoverContained(ctx, req.IntentID); recErr != nil {
+				return opencode.Outcome{}, errors.Join(err, recErr)
+			}
+		}
 		return opencode.Outcome{}, err
 	}
 	return out, nil
+}
+
+// recoverContained preserves and settles aborted a deterministic failure whose
+// external runtime effects are already contained (worker exited/inactive,
+// output preserved, M2 relay stopped/removed and grant revoked). Historical
+// intents are still audited by the trusted discovery/resolver before settlement.
+func (p *Pipeline) recoverContained(ctx context.Context, intentID string) error {
+	i, err := p.journal.GetIntent(ctx, intentID)
+	if err != nil {
+		return fmt.Errorf("offline: contained intent read: %w", err)
+	}
+	if i.Phase == "settled" {
+		return nil
+	}
+	if err := recovery.Recover(ctx, p.control, abortJournal{journal: p.journal}, p.runtime, verifiedAbortResolver{p.resolver}); err != nil {
+		return fmt.Errorf("offline: contained failure preservation: %w", err)
+	}
+	return nil
 }
 
 // RecoverResult completes the durable result protocol after a controller crash
