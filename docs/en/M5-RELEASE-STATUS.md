@@ -1,6 +1,6 @@
 # M5 release status — release remains withheld
 
-Status: current candidate assessment recorded 2026-12-18. **Release is NO-GO /
+Status: current candidate assessment recorded 2026-12-19. **Release is NO-GO /
 withheld.** No complete 15-slot A/B/C measured campaign is authorized or
 executed; historical results are not modified, rescored or replaced.
 
@@ -15,11 +15,12 @@ executed; historical results are not modified, rescored or replaced.
    complete independently evaluated A/B/C results for all scheduled slots. No
    such GO exists for the current candidate; no campaign is started by this
    status.
-3. **D46 and D53–D65 not all closed with release evidence.** The D46 release
-   matrix and the D53–D65 acceptance checks in
-   `docs/en/grill/RELEASE-ACCEPTANCE.md` require evidence per item/version/limit.
-   Items not yet demonstrated remain blockers; this document does not
-   retroactively mark them verified.
+3. **D46 and D53–D65 not all closed with release evidence.** The evidence
+   inventory in
+   [M5-D46-D53-D65-EVIDENCE](M5-D46-D53-D65-EVIDENCE.md) maps each item in
+   `docs/en/grill/RELEASE-ACCEPTANCE.md` to existing invariant/hermetic
+   evidence and records the missing release evidence. All checkboxes remain
+   open; this document does not retroactively mark them verified.
 4. **Operational rehearsal completed within declared limit.** The runbook in
    [M5-OPERATIONS-RUNBOOK](M5-OPERATIONS-RUNBOOK.md) and
    [M5-EXTERNAL-FIX-REHEARSAL](M5-EXTERNAL-FIX-REHEARSAL.md) record a clean

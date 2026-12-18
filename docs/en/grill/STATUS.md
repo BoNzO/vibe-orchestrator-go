@@ -18,25 +18,25 @@ D1–D65 are recorded as agreed design decisions; this does not extend the M1 te
 
 ## Revision 1.2 target status (D53–D65)
 
-The imported overlay was written against the original baseline and assessed no implementation. The statuses below do not erase the accepted M1 evidence above. No H08–H20 requirement is claimed complete or independently verified by this documentation integration.
+The imported overlay was written against the original baseline and assessed no implementation. The statuses below do not erase the accepted M1 evidence above. No H08–H20 requirement is claimed complete or independently verified by this documentation integration. The 2026-12-19 evidence inventory in [M5-D46-D53-D65-EVIDENCE](../M5-D46-D53-D65-EVIDENCE.md) maps each target to existing hermetic/offline evidence and still-open release evidence; it does not tick any acceptance checkbox.
 
 **Current priority:** native Linux/Windows host portability is secondary. Pre-commit validates the current host and the required security invariants; platform-specific builds and live fixtures are separate checks. This does not relax the Linux guest isolation required by H03.
 
 | Requirement | Design agreed | Implementation | Independent verification |
 |---|---|---|---|
-| H08 | Yes, D53 | Not assessed against current implementation | Pending |
-| H09 | Yes, D54 | Not assessed against current implementation | Pending |
-| H10 | Yes, D55 | Not assessed against current implementation | Pending |
-| H11 | Yes, D56 | Not assessed against current implementation | Pending |
-| H12 | Yes, D57 | Not assessed against current implementation | Pending |
-| H13 | Yes, D58 | Not assessed against current implementation | Pending |
-| H14 | Yes, D59 | Not assessed against current implementation | Pending |
-| H15 | Yes, D60 | Not assessed against current implementation | Pending |
-| H16 | Yes, D61 | Not assessed against current implementation | Pending |
-| H17 | Yes, D62 | Not assessed against current implementation | Pending |
-| H18 | Yes, D63 | Not assessed against current implementation | Pending |
-| H19 | Yes, D64 | Not assessed against current implementation | Pending |
-| H20 | Yes, D65 | Not assessed against current implementation | Pending |
+| H08 | Yes, D53 | Partial evidence only; not independently verified | Pending |
+| H09 | Yes, D54 | Partial evidence only; not independently verified | Pending |
+| H10 | Yes, D55 | Partial evidence only; not independently verified | Pending |
+| H11 | Yes, D56 | Partial evidence only; not independently verified | Pending |
+| H12 | Yes, D57 | Partial evidence only; not independently verified | Pending |
+| H13 | Yes, D58 | Partial evidence only; not independently verified | Pending |
+| H14 | Yes, D59 | Partial evidence only; not independently verified | Pending |
+| H15 | Yes, D60 | Partial evidence only; not independently verified | Pending |
+| H16 | Yes, D61 | Partial evidence only; not independently verified | Pending |
+| H17 | Yes, D62 | Partial evidence only; not independently verified | Pending |
+| H18 | Yes, D63 | Partial evidence only; not independently verified | Pending |
+| H19 | Yes, D64 | Partial evidence only; not independently verified | Pending |
+| H20 | Yes, D65 | Partial evidence only; not independently verified | Pending |
 
 ## Evidence snapshot 2026-12-09 (recorded)
 
