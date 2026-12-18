@@ -79,6 +79,7 @@ type LoopSnapshot struct {
 	Tasks         []storage.Task
 	Dependencies  map[string][]string
 	Approvals     []storage.Approval
+	TaskFeedback  map[string][]TaskReviewFeedback
 	Clock         time.Time
 }
 
@@ -168,6 +169,9 @@ func (j *LocalLoopJournal) LoadSnapshot(ctx context.Context, runID string) (Loop
 		return snap, err
 	}
 	if snap.Approvals, err = j.db.ListApprovals(ctx, j.db, runID); err != nil {
+		return snap, err
+	}
+	if snap.TaskFeedback, err = loadTaskReviewFeedback(ctx, j.db, runID, run.PlanVersionID); err != nil {
 		return snap, err
 	}
 	return snap, nil

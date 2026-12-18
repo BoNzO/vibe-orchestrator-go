@@ -91,6 +91,13 @@ func BuildTaskPrompt(task contracts.PlanTask, schemaRef string) string {
 // expected files, verification steps, self-approval ban and the schema
 // reference; an unknown variant falls back to standard.
 func BuildTaskPromptVariant(task contracts.PlanTask, schemaRef, variant string) string {
+	return BuildTaskPromptFeedback(task, schemaRef, variant, nil)
+}
+
+// BuildTaskPromptFeedback renders the Y instructions and, for a rework
+// attempt, the bounded untrusted feedback block from persisted reviews.
+// Feedback never changes role instructions, expected-file scope or gates.
+func BuildTaskPromptFeedback(task contracts.PlanTask, schemaRef, variant string, feedback []TaskReviewFeedback) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are Developer Y. Implement only task %s: %s.\n", task.ID, task.Title)
 	if task.Description != "" {
@@ -107,6 +114,7 @@ func BuildTaskPromptVariant(task contracts.PlanTask, schemaRef, variant string) 
 	for _, v := range task.Verification {
 		b.WriteString("- " + v + "\n")
 	}
+	writeTaskReviewFeedback(&b, feedback)
 	if variant == PromptVariantConcise {
 		b.WriteString("Never approve your own work. Answer with one JSON document validating against " + schemaRef + ".\n")
 		return b.String()
@@ -280,7 +288,15 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		}
 	}
 
-	promptContent := []byte(BuildTaskPromptVariant(task, schemaRef, req.PromptVariant))
+	run, err := db.GetRun(ctx, db, req.RunID)
+	if err != nil {
+		return fail("review feedback run lookup failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})
+	}
+	feedback, err := loadTaskReviewFeedback(ctx, db, req.RunID, run.PlanVersionID)
+	if err != nil {
+		return fail("review feedback lookup failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})
+	}
+	promptContent := []byte(BuildTaskPromptFeedback(task, schemaRef, req.PromptVariant, feedback[req.TaskID]))
 	promptPath, promptHash, err := opencode.WritePromptFile(runDir, fmt.Sprintf("prompts/task-%s-%d.md", req.TaskID, n), promptContent)
 	if err != nil {
 		return fail("prompt write failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})
