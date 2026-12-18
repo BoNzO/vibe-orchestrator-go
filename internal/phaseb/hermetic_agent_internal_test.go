@@ -80,6 +80,81 @@ func TestHermeticPlannerAdapterThroughPlanRun(t *testing.T) {
 	}
 }
 
+// TestHermeticInvalidPlannerOutputStopsBeforeWorker proves invalid planner
+// candidate paths and verification commands are refused at PlanRun before any
+// task, attempt, execution effect or worker launch, using the real phase B
+// composition boundary.
+func TestHermeticInvalidPlannerOutputStopsBeforeWorker(t *testing.T) {
+	cases := []struct {
+		name string
+		plan string
+		want string
+	}{
+		{
+			name: "unsafe expected file",
+			plan: strings.Replace(syntheticPlanJSON, `"expected_files":["app.txt"]`, `"expected_files":["migrations/*.sql"]`, 1),
+			want: "unsafe expected_files",
+		},
+		{
+			name: "unsafe verification",
+			plan: strings.Replace(syntheticPlanJSON, `"verification":["./scripts/check"]`, `"verification":["go test -count=1 ./..."]`, 1),
+			want: "verification",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, _ := fixture(t)
+			if err := os.Chmod(cfg.Root, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			cfg.Plan = nil
+			cfg.FixturePreAuthorized = false
+			cfg.PlannerAgent, cfg.PlannerModel = "plan", "vibe-fixture/plan"
+			cfg.PlanSchema = filepath.Join(cfg.Root, "plan.schema.json")
+			if err := os.WriteFile(cfg.PlanSchema, []byte(`{}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range []string{cfg.Stages, filepath.Join(cfg.Stages, ".outputs")} {
+				if err := os.MkdirAll(p, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			old := newPlannerRunner
+			newPlannerRunner = func(Config, *podmanruntime.OfflineLauncher, *storage.DB, string) (orchestrator.AgentRunner, error) {
+				return hermeticAgentAdapter{role: "plan", text: tc.plan}, nil
+			}
+			defer func() { newPlannerRunner = old }()
+			comp, err := ComposeWithCommand(context.Background(), cfg, exec.Command("/usr/bin/true"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = comp.Close() }()
+			err = comp.Seed(context.Background())
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Seed error = %v, want %q", err, tc.want)
+			}
+			run, rerr := comp.DB.GetRun(context.Background(), comp.DB, cfg.RunID)
+			if rerr != nil || run.Status != string(orchestrator.RunCreated) {
+				t.Fatalf("invalid plan left run %+v err=%v, want created", run, rerr)
+			}
+			for _, table := range []string{"plan_versions", "tasks", "attempts", "execution_intents"} {
+				var count int
+				if qerr := comp.DB.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM `+table+` WHERE run_id=?`, cfg.RunID).Scan(&count); qerr != nil || count != 0 {
+					t.Fatalf("invalid plan created %s rows: count=%d err=%v", table, count, qerr)
+				}
+			}
+			var effects int
+			if qerr := comp.DB.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM execution_effects`).Scan(&effects); qerr != nil || effects != 0 {
+				t.Fatalf("invalid plan created execution effects: count=%d err=%v", effects, qerr)
+			}
+			var ready int
+			if qerr := comp.DB.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM events WHERE run_id=? AND type='run.plan_ready'`, cfg.RunID).Scan(&ready); qerr != nil || ready != 0 {
+				t.Fatalf("invalid plan emitted plan_ready: count=%d err=%v", ready, qerr)
+			}
+		})
+	}
+}
+
 // TestHermeticReviewerAdapterShape pins the deterministic reviewer payload used
 // by RunTaskReviews parsing.
 func TestHermeticReviewerAdapterShape(t *testing.T) {
