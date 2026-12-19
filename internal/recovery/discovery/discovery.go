@@ -201,6 +201,13 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 	if err := ctx.Err(); err != nil {
 		return resolver.Inventory{}, err
 	}
+	domainRoot := ""
+	if scoped, ok := d.journal.(interface{ RuntimeDomainRoot() string }); ok {
+		domainRoot = scoped.RuntimeDomainRoot()
+		if domainRoot != "" && (!filepath.IsAbs(domainRoot) || filepath.Clean(domainRoot) != domainRoot) {
+			return resolver.Inventory{}, errors.New("discovery: noncanonical runtime domain root")
+		}
+	}
 	if err := privateRoot(d.root); err != nil {
 		return resolver.Inventory{}, err
 	}
@@ -229,6 +236,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 	}
 	known := make(map[string]recovery.Intent, len(history))
 	ledger := make(map[string]map[string]Effect, len(history))
+	inDomain := make(map[string]bool, len(history))
 	foundCurrent := false
 	checkpointsByWorkspace := make(map[string][]workspace.Checkpoint)
 	var unrecordedCheckpoints []workspace.Checkpoint
@@ -243,6 +251,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		}
 		past.Workspace = mapped
 		known[past.ID] = past
+		inDomain[past.ID] = runtimeDomainContains(domainRoot, past.Workspace)
 		effects, err := d.journal.Effects(ctx, past.ID)
 		if err != nil {
 			return resolver.Inventory{}, err
@@ -572,6 +581,9 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 	seenContainers := make(map[string]bool, len(containers))
 	for _, c := range containers {
 		past := known[c.IntentID]
+		if past.ID != "" && !inDomain[past.ID] {
+			return resolver.Inventory{}, errors.New("discovery: retained container outside current runtime domain")
+		}
 		containerStage := ""
 		if past.ID != "" {
 			containerStage, _, _ = stageFor(past, ledger[past.ID], d.observer)
@@ -612,6 +624,12 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		seenContainers[c.IntentID] = true
 	}
 	for _, past := range history {
+		if !inDomain[past.ID] {
+			// Disposable runtime domains share the durable campaign journal but
+			// not their container namespace. Historical artifacts and checkpoints
+			// remain auditable; only this domain's containers are retained here.
+			continue
+		}
 		for _, effect := range ledger[past.ID] {
 			if effect.Kind == "container" && !seenContainers[past.ID] {
 				return resolver.Inventory{}, errors.New("discovery: expected or observed container missing")
@@ -822,6 +840,17 @@ func (d *Discovery) publish(ctx context.Context, id string, b []byte) (err error
 // different roots (/var/... vs /fence), so the ledger must key them by the
 // identity below the stages root. Non-path resources (refs, names) are kept.
 // localWorkspace maps a journaled host workspace to this process's view.
+func runtimeDomainContains(root, path string) bool {
+	if root == "" {
+		return true
+	}
+	if path == "" || !filepath.IsAbs(path) {
+		return false
+	}
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 func (d *Discovery) localWorkspace(p string) (string, error) {
 	if o, ok := d.observer.(interface{ WorkspacePath(string) (string, error) }); ok {
 		return o.WorkspacePath(p)

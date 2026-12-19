@@ -188,7 +188,7 @@ func TestCampaignSecondCSlotAuditsHistoricalRootsAndReachesWorker(t *testing.T) 
 		t.Fatal(err)
 	}
 	vA := campaignSlotVerifier(t, ctx, db, cfgA, campaignID, "run-a", "fixture-a")
-	auditA, err := newHostAudit(hostAuditJournal{Journal: sqlitejournal.Journal{DB: db}, mapRunPath: vA.MapRunResource}, &idleCampaignAuditLauncher{root: cfgA.Stages}, cfgA.Records)
+	auditA, err := newHostAudit(hostAuditJournal{Journal: sqlitejournal.Journal{DB: db}, mapRunPath: vA.MapRunResource, domainRoot: cfgA.Root}, &idleCampaignAuditLauncher{root: cfgA.Stages}, cfgA.Records)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestCampaignSecondCSlotAuditsHistoricalRootsAndReachesWorker(t *testing.T) 
 		t.Fatal(err)
 	}
 	vB := campaignSlotVerifier(t, ctx, db, cfgB, campaignID, "run-b", "fixture-b")
-	histJournal := hostAuditJournal{Journal: sqlitejournal.Journal{DB: db}, mapRunPath: vB.MapRunResource}
+	histJournal := hostAuditJournal{Journal: sqlitejournal.Journal{DB: db}, mapRunPath: vB.MapRunResource, domainRoot: cfgB.Root}
 	history, err := histJournal.History(ctx)
 	if err != nil || len(history) != 1 || history[0].Workspace != cfgA.Source {
 		t.Fatalf("historical mapping after restart: %+v %v", history, err)
@@ -427,7 +427,7 @@ func TestCampaignSharedRootSharedStagesSecondSlotAuditsHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	observerA := &retainedCampaignAuditLauncher{idleCampaignAuditLauncher: idleCampaignAuditLauncher{root: stages}}
-	auditA, err := newHostAudit(hostAuditJournal{Journal: sqlitejournal.Journal{DB: db}, mapRunPath: vA.MapRunResource}, observerA, recordsA)
+	auditA, err := newHostAudit(hostAuditJournal{Journal: sqlitejournal.Journal{DB: db}, mapRunPath: vA.MapRunResource, domainRoot: shared}, observerA, recordsA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +476,7 @@ func TestCampaignSharedRootSharedStagesSecondSlotAuditsHistory(t *testing.T) {
 	if vB, err = vB.WithCampaignRoots(ctx, campaignID, "run-b", shared, "shared-fixture"); err != nil {
 		t.Fatal(err)
 	}
-	histJournal := hostAuditJournal{Journal: sqlitejournal.Journal{DB: db}, mapRunPath: vB.MapRunResource}
+	histJournal := hostAuditJournal{Journal: sqlitejournal.Journal{DB: db}, mapRunPath: vB.MapRunResource, domainRoot: shared}
 	history, err := histJournal.History(ctx)
 	if err != nil || len(history) != 1 || history[0].Workspace != srcA {
 		t.Fatalf("shared-root historical mapping: %+v %v", history, err)

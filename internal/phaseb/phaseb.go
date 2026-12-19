@@ -682,7 +682,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 	}
 	storageJournal.WithResourcePath(verifier.MapResource)
 	offlineExec.WorkspacePath = verifier.MapWorkspace
-	auditJournal := hostAuditJournal{Journal: journal, mapPath: verifier.MapResource}
+	auditJournal := hostAuditJournal{Journal: journal, mapPath: verifier.MapResource, domainRoot: c.Root}
 	if c.CampaignID != "" {
 		auditJournal.mapRunPath = verifier.MapRunResource
 	}

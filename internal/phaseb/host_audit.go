@@ -16,6 +16,7 @@ type hostAuditJournal struct {
 	sqlitejournal.Journal
 	mapPath    func(string) (string, error)
 	mapRunPath func(string, string) (string, error)
+	domainRoot string
 }
 
 func (j hostAuditJournal) mapResource(runID, resource string) (string, error) {
@@ -40,6 +41,8 @@ func (j hostAuditJournal) mapIntents(rows []recovery.Intent, err error) ([]recov
 	}
 	return rows, nil
 }
+func (j hostAuditJournal) RuntimeDomainRoot() string { return j.domainRoot }
+
 func (j hostAuditJournal) Pending(ctx context.Context) ([]recovery.Intent, error) {
 	return j.mapIntents(j.Journal.Pending(ctx))
 }
