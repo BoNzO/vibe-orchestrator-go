@@ -14,7 +14,13 @@ executed; historical results are not modified, rescored or replaced.
    owner-approved frozen protocol/evaluator/environment, a new explicit GO and
    complete independently evaluated A/B/C results for all scheduled slots. No
    such GO exists for the current candidate; no campaign is started by this
-   status.
+   status. A prospective R13 45-slot freeze package
+   ([M5-PROTOCOL-R13](M5-PROTOCOL-R13.md),
+   [M5-FREEZE-R13](M5-FREEZE-R13.md)) is prepared for owner review only: no
+   owner GO is recorded, capacity preflight is currently BLOCKED (27 GiB free
+   < 80 GiB required), and release remains NO-GO regardless of any future
+   campaign authorization; acceptance depends on complete independent D65
+   results and separate owner sign-off.
 3. **D46 and D53–D64 acceptance evidence recorded; D65 benchmark still open.**
    [M5-D46-D53-D65-EVIDENCE](M5-D46-D53-D65-EVIDENCE.md) records proof, outcome
    and limit per requirement on `7df7bb1`: clean-candidate `make check` green,
