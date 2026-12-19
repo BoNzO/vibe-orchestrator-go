@@ -92,3 +92,28 @@ policy execution.
 - **Note**: read-only Go module-cache files required making the Group 1
   directories writable before `rm`; the operation resumed from the exact
   planned path list and no path outside the plan was touched.
+
+## Post-removal finding and helper protection (2026-12-19)
+
+The R13 preflight after Group 1 removal exposed a cleanup error: the Group 1
+path `<campaign>/bin` included `m5-measured-r12/20261218T172000Z/bin` and
+therefore removed the frozen fixture helper `m5-init-authority` (SHA-256
+`b1e72cf14fedbd454e6d56b751d5af9b77b9978a733faa2208e10e09346347cd`), which was
+a required R13 input. A read-only search found no exact backup copy; only
+`m5-dry-run/phaseb-r8-failed-setup-20261217T001340Z/m5-init-authority.old`
+(SHA-256 `b92f47d3057ecc118926c53e47e52567fdeee5044d40d9bb3aabc79e235b39ea`)
+and `helper-src/main.go` remained. The `.old` binary was not substituted under
+the frozen digest. R13 failed preflight with zero slots/zero campaign DB; see
+[M5-R13-PREFLIGHT-FAILED](M5-R13-PREFLIGHT-FAILED.md).
+
+Protection rule for future freezes:
+
+- Frozen helper binaries must live under the dedicated protected directory
+  `~/AIorchestrator/m5-freeze-inputs/`, never under a historical campaign
+  root's `bin/`; future removal inventories must explicitly exclude and verify
+  every helper path and digest listed by the active freeze record.
+- The R14 helper is rebuilt from tracked source
+  `cmd/m5-init-authority/main.go` and stored at
+  `~/AIorchestrator/m5-freeze-inputs/m5-init-authority` with SHA-256
+  `8b1bbf684da3178a5292108d0315d2ec7b8fd09e70441af6768663c65cbc1049`. It is an
+  R14 input and must not be modified or removed by retention cleanup.
