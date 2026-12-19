@@ -15,12 +15,14 @@ executed; historical results are not modified, rescored or replaced.
    complete independently evaluated A/B/C results for all scheduled slots. No
    such GO exists for the current candidate; no campaign is started by this
    status.
-3. **D46 and D53–D65 not all closed with release evidence.** The evidence
-   inventory in
-   [M5-D46-D53-D65-EVIDENCE](M5-D46-D53-D65-EVIDENCE.md) maps each item in
-   `docs/en/grill/RELEASE-ACCEPTANCE.md` to existing invariant/hermetic
-   evidence and records the missing release evidence. All checkboxes remain
-   open; this document does not retroactively mark them verified.
+3. **D46 and D53–D64 acceptance evidence recorded; D65 benchmark still open.**
+   [M5-D46-D53-D65-EVIDENCE](M5-D46-D53-D65-EVIDENCE.md) records proof, outcome
+   and limit per requirement on `7df7bb1`: clean-candidate `make check` green,
+   pinned-OpenCode mock-provider `make check-live` pass, `make dist` six-target
+   checksums and 8/8 preregistered critical canary mutants detected on disposable
+   copies, plus new hermetic controls I163–I168 and existing invariant/live-card
+   evidence. D46 and D53–D64 cases are closed; the complete D65 A/B/C
+   benchmark, empirical thresholds and owner sign-off remain open.
 4. **Operational rehearsal completed within declared limit.** The runbook in
    [M5-OPERATIONS-RUNBOOK](M5-OPERATIONS-RUNBOOK.md) and
    [M5-EXTERNAL-FIX-REHEARSAL](M5-EXTERNAL-FIX-REHEARSAL.md) record a clean
@@ -45,7 +47,7 @@ executed; historical results are not modified, rescored or replaced.
   SQLite write failure, crash consistency, contained worker exit, invalid
   stream, two consecutive slots same domain, deadline during second review,
   disk preflight and backup collision pass.
-- `GOTOOLCHAIN=go1.27.5 make check` is green on the clean-current commit.
+- `GOTOOLCHAIN=go1.27.5 make check`, pinned-CLI mock-provider `make check-live` and `make dist` are green on clean clone `7df7bb1`; evidence is under `~/AIorchestrator/m5-release-gates/20261218T235759Z`.
 
 These close specific technical checks only; they do not satisfy the release
 threshold or authorize a campaign. Release requires a new owner decision and

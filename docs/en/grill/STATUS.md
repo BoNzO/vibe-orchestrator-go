@@ -24,19 +24,19 @@ The imported overlay was written against the original baseline and assessed no i
 
 | Requirement | Design agreed | Implementation | Independent verification |
 |---|---|---|---|
-| H08 | Yes, D53 | Partial evidence only; not independently verified | Pending |
-| H09 | Yes, D54 | Partial evidence only; not independently verified | Pending |
-| H10 | Yes, D55 | Partial evidence only; not independently verified | Pending |
-| H11 | Yes, D56 | Partial evidence only; not independently verified | Pending |
-| H12 | Yes, D57 | Partial evidence only; not independently verified | Pending |
-| H13 | Yes, D58 | Partial evidence only; not independently verified | Pending |
-| H14 | Yes, D59 | Partial evidence only; not independently verified | Pending |
-| H15 | Yes, D60 | Partial evidence only; not independently verified | Pending |
-| H16 | Yes, D61 | Partial evidence only; not independently verified | Pending |
-| H17 | Yes, D62 | Partial evidence only; not independently verified | Pending |
-| H18 | Yes, D63 | Partial evidence only; not independently verified | Pending |
-| H19 | Yes, D64 | Partial evidence only; not independently verified | Pending |
-| H20 | Yes, D65 | Partial evidence only; not independently verified | Pending |
+| H08 | Yes, D53 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H09 | Yes, D54 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H10 | Yes, D55 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H11 | Yes, D56 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H12 | Yes, D57 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H13 | Yes, D58 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H14 | Yes, D59 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H15 | Yes, D60 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H16 | Yes, D61 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H17 | Yes, D62 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H18 | Yes, D63 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H19 | Yes, D64 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H20 | Yes, D65 | Not assessed against current implementation | Pending |
 
 ## Evidence snapshot 2026-12-09 (recorded)
 
