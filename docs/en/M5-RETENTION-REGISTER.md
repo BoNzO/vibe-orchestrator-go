@@ -1,7 +1,7 @@
 # M5 retention register — compact historical retention and Group 1 removal
 
-Status: compact retention policy registered 2026-12-19 **before** executing
-Group 1 removal. Release remains **NO-GO / withheld**; this policy changes only
+Status: compact retention policy registered 2026-12-19 before Group 1 removal;
+Group 1 removal executed 2026-12-19 under that policy. Release remains **NO-GO / withheld**; this policy changes only
 local historical retention, not release acceptance, R13 authorization, the
 frozen R13 package inputs or the excluded VM R12.
 
@@ -66,3 +66,29 @@ re-verified locally. The removed path list, sizes and pre/post free-space
 measurements are preserved in `~/AIorchestrator/m5-retention-20261219/`.
 VM R12 removal remains separately unauthorized and is not covered by this
 policy execution.
+
+## Executed Group 1 removal outcome (2026-12-19)
+
+- **Targets removed**: 1,010 exact paths, 2,750,003 files, 99.723 GiB
+  logical file bytes (hardlinks counted per path; actual disk recovery
+  measured below).
+- **Removed-path record**:
+  `~/AIorchestrator/m5-retention-20261219/removed-paths.tsv` (path, type,
+  logical bytes, files) and `removed-paths.txt` (one exact path per line);
+  plan in `removal-plan.tsv`. Every planned path is absent after removal.
+- **Space before**: `free_bytes=52310564864` (`48.718 GiB`; `df` 49 GiB free).
+- **Space after**: `free_bytes=129095520256` (`120.230 GiB`; `df` 120 GiB
+  free). Recovered: **76,784,955,392 bytes (~71.5 GiB)**.
+- **Kept evidence unchanged**: `kept-before.sha256` and `kept-after.sha256`
+  both cover 32,772 files and are byte-identical
+  (`KEPT_MANIFEST_IDENTICAL`). All 98 signed verdicts/evaluator seal remain
+  valid; R13 inputs re-verified: config manifest OK, host/guest/relay binary
+  hashes unchanged, image/OpenCode hashes unchanged, pinned P1–P5 baseline
+  commits clean and unchanged, protocol/freeze/runner/guard digests unchanged,
+  repository clean at policy commit `6077840`.
+- **Not touched**: R12 VM raw disk/config (still running and preserved), group
+  A+B evidence, R13 freeze package inputs, `m5-freeze-r13`, `m5-protected`,
+  `m5-product-fixes`, historical measured-configs/logs.
+- **Note**: read-only Go module-cache files required making the Group 1
+  directories writable before `rm`; the operation resumed from the exact
+  planned path list and no path outside the plan was touched.
