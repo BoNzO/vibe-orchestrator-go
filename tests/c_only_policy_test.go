@@ -441,3 +441,91 @@ func TestCOnlyPolicyV2ExplicitCauseAndTwoSlotTransition(t *testing.T) {
 		t.Fatalf("v2 caps rejected: %v", got)
 	}
 }
+
+func TestR18RunnerPackageConstants(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not installed")
+	}
+	runner, err := filepath.Abs(filepath.Join("..", "scripts", "m5", "run-measured-r18.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	protocol, err := filepath.Abs(filepath.Join("..", "docs", "en", "M5-PROTOCOL-R18.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := filepath.Abs(filepath.Join("..", "tests", "benchmark", "m5", "run-order-r18-c-only.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRoot := filepath.Join(home, "AIorchestrator", "m5-baselines-20261220")
+	code := `import hashlib, importlib.util, json, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("r18_runner", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+protocol = Path(sys.argv[2]).read_bytes()
+body = hashlib.sha256(b"".join(protocol.splitlines(keepends=True)[:-1])).hexdigest()
+print(json.dumps({
+    "campaign": m.CAMPAIGN,
+    "code_commit": m.CODE_COMMIT,
+    "run_order_sha": m.RUN_ORDER_SHA,
+    "policy_sha": m.POLICY_SHA,
+    "protocol_body": m.PROTOCOL_BODY,
+    "protocol_computed": body,
+    "protocol_file_sha": hashlib.sha256(protocol).hexdigest(),
+    "policy_actual": m.sha(m.POLICY_SCRIPT),
+    "order_actual": m.sha(Path(sys.argv[3])),
+    "baseline_root": str(m.BASELINES_ROOT),
+    "global_cap": m.c_only_policy.C_GLOBAL_CAP_USD,
+    "per_run_cap": m.c_only_policy.C_PER_RUN_CAP_USD,
+    "cap_errors": m.c_only_policy.validate_caps(1.0, 1.0),
+}, sort_keys=True))`
+	cmd := exec.Command(python, "-c", code, runner, protocol, order)
+	cmd.Env = append(cmd.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("R18 runner package check failed: %v\n%s", err, out)
+	}
+	var got struct {
+		Campaign     string   `json:"campaign"`
+		CodeCommit   string   `json:"code_commit"`
+		RunOrderSHA  string   `json:"run_order_sha"`
+		PolicySHA    string   `json:"policy_sha"`
+		ProtocolBody string   `json:"protocol_body"`
+		ProtocolCalc string   `json:"protocol_computed"`
+		ProtocolFile string   `json:"protocol_file_sha"`
+		PolicyActual string   `json:"policy_actual"`
+		OrderActual  string   `json:"order_actual"`
+		BaselineRoot string   `json:"baseline_root"`
+		GlobalCap    float64  `json:"global_cap"`
+		PerRunCap    float64  `json:"per_run_cap"`
+		CapErrors    []string `json:"cap_errors"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("invalid runner check output: %v\n%s", err, out)
+	}
+	if got.Campaign != "m5-measured-r18" || got.CodeCommit != "9bf06567be10b4081f0ede33f1e3d174162a5271" {
+		t.Fatalf("runner campaign/commit = %q/%q", got.Campaign, got.CodeCommit)
+	}
+	if got.ProtocolBody != got.ProtocolCalc || got.ProtocolBody != "775b2b0dc65a2d53e9f814ea1c4a71ee631553f22c5899a74811c6b1886810e8" {
+		t.Fatalf("protocol body digest drift: loaded=%s computed=%s", got.ProtocolBody, got.ProtocolCalc)
+	}
+	if got.ProtocolFile != "d152753b1e08085ca3b652e5d7951620ffd681420a919c60dee513e39ca0dd3f" {
+		t.Fatalf("protocol file digest drift: %s", got.ProtocolFile)
+	}
+	if got.RunOrderSHA != got.OrderActual || got.PolicySHA != got.PolicyActual {
+		t.Fatalf("runner order/policy digest mismatch: order=%s/%s policy=%s/%s", got.RunOrderSHA, got.OrderActual, got.PolicySHA, got.PolicyActual)
+	}
+	if got.BaselineRoot != wantRoot {
+		t.Fatalf("R18 baseline root = %q, want %q", got.BaselineRoot, wantRoot)
+	}
+	if got.GlobalCap != 1.00 || got.PerRunCap != 1.00 || len(got.CapErrors) != 0 {
+		t.Fatalf("R18 runner caps invalid: global=%g per_run=%g errors=%v", got.GlobalCap, got.PerRunCap, got.CapErrors)
+	}
+}
