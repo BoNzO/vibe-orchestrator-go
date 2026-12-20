@@ -97,6 +97,7 @@ func BuildReviewPrompt(task contracts.PlanTask, scope []string, gateSummary, sch
 	b.WriteString("Gate results:\n" + gateSummary + "\n")
 	b.WriteString("Report only concrete issues with severity (critical/major/minor), file, line, the scenario that triggers the issue, and how to fix it. ")
 	b.WriteString("Do not report issues about files outside the task files list above. ")
+	b.WriteString("Severity guides the verdict: REWORK only for critical or major findings in the task files; minor notes never block APPROVE. ")
 	b.WriteString("This task is one increment in a multi-task plan. Judge only the listed task files against this task's acceptance criteria at the interfaces they implement: do not require unchanged callers or other files outside the task files list to be updated in this task, and treat later-task wiring as out of scope. If a concern can only be fixed in files outside the task files list, do not report it as a blocking defect and do not choose REWORK for it; when the plan itself is wrong, use REPLAN or SPLIT instead. ")
 	b.WriteString("If there are no concrete issues, say so explicitly instead of inventing any.\n")
 	b.WriteString("In requirement_evidence, use each mapped requirement ID listed above as a key with non-empty evidence.\n")
@@ -120,7 +121,7 @@ func BuildSupervisorPrompt(task contracts.PlanTask, scope []string, gateSummary,
 	if priorFindings != "" {
 		b.WriteString("Independent reviewer findings to weigh:\n" + priorFindings + "\n")
 	}
-	b.WriteString("Decide one verdict: APPROVE only when the task files are correct, complete and covered by evidence; REWORK for fixable issues; BLOCKED when you cannot judge; REPLAN when the plan itself is wrong; SPLIT when the task must be divided; REJECT when the approach must be abandoned.\n")
+	b.WriteString("Decide one verdict: APPROVE only when the task files are correct, complete and covered by evidence; REWORK only for critical or major fixable issues in the task files (minor notes never block APPROVE); BLOCKED when you cannot judge; REPLAN when the plan itself is wrong; SPLIT when the task must be divided; REJECT when the approach must be abandoned.\n")
 	b.WriteString("Do not report issues about files outside the task files list above.\n")
 	b.WriteString("This task is one increment in a multi-task plan. Judge only the listed task files against this task's acceptance criteria at the interfaces they implement: do not require unchanged callers or other files outside the task files list to be updated in this task, and treat later-task wiring as out of scope. If a concern can only be fixed in files outside the task files list, do not report it as a blocking defect and do not choose REWORK for it; when the plan itself is wrong, use REPLAN or SPLIT instead.\n")
 	b.WriteString("In requirement_evidence, use each mapped requirement ID listed above as a key with non-empty evidence.\n")
