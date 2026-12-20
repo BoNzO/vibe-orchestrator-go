@@ -26,8 +26,9 @@ capacity plan below.
 3. **Mandatory post-GO gates before slot 1:** fresh R19 non-counted provider
    USD probe for both `opencode-go/deepseek-v4.1-flash` and
    `opencode-go/claude-haiku-5-5` with positive `usage.opencode.list_cost` and
-   `billing_source=go`; live capacity preflight >= `80 GiB` (currently about
-   `79.96 GiB`, so space must be freed first), Podman policy only stopped
+   `billing_source=go`; live capacity preflight >= `80 GiB` (after cleanup live free space is
+   about `83.55 GiB`, above threshold; the post-GO live check remains
+   mandatory), Podman policy only stopped
    default + exact stopped R12 with no active R12 processes, persistent
    baseline verification, config manifest/config/order/cap/policy checks,
    helper/evaluator/binary verification. Any failure blocks both slots.
@@ -50,7 +51,7 @@ capacity plan below.
 | Measured code candidate commit | `2b3a2fc53e6f148ab3ccfec87bec1b72721401a4` |
 | R19 protocol body SHA-256 | `5a7851c5e8d0bbb6d8e138af140bda2250f6c9c474ff1cede80ed378f5ff5d9d` |
 | R19 protocol file SHA-256 | `9d5b3194db3ae5babe016e50fcb6328e4219b4e91d6fcc8bef10cdacfd48731e` |
-| R19 freeze record SHA-256 | `117a8eb9aba69dcd4d6151f35c61f646e5cdb7f4db465937bb648822f80b7c9e` |
+| R19 freeze record SHA-256 | `3b670618727425247f354af66326ed2f47b48d538b95fe17be36e8b46c1b5694` |
 | R19 capacity plan SHA-256 | `7e49e664e9c75642c4695d836448c839af2d4107fd0a9afe27fd49655d31545c` |
 | R19 runner SHA-256 | `a0fbaf2398744bd87f689c59bf998ff329400ab123fd8707c3c4c1a07ced5804` |
 | R19 policy v3 SHA-256 | `98f42d97497cbda440389c476c6274cae4bfbd38ca503fa24ac68ded7b98ad93` |

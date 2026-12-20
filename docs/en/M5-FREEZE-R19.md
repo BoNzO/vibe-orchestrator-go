@@ -89,9 +89,11 @@ candidate/binaries/helper/runner/policy/order/config/baseline/evaluator
 digests. R18's prior GO and probe cannot be reused. A fresh R19 non-counted
 provider USD probe for both models and live capacity + Podman + config/
 baseline/order/cap/preflight checks must pass immediately before slot 1; any
-failure blocks both slots. The local preflight record observed free space
-`85850529792` bytes (about `79.96 GiB`), just below the frozen
-`85899345920`-byte (80 GiB) live minimum; space must be freed before any
-post-GO live capacity check, otherwise the runner must block both slots. R19
-authorizes at most two C-only slots and no A/B measurement; release remains
-NO-GO, and the functional threshold remains to be demonstrated later.
+failure blocks both slots. The original local preflight record observed free
+space `85850529792` bytes (about `79.96 GiB`), just below the frozen
+`85899345920`-byte (80 GiB) live minimum; after removing 192 leftover
+`/private/tmp/vibe-check.*` gate temp directories (~2.7 GiB) the live free
+space is about `83.55 GiB`, above the threshold. The post-GO live capacity
+check remains mandatory. R19 authorizes at most two C-only slots and no A/B
+measurement; release remains NO-GO, and the functional threshold remains to be
+demonstrated later.
