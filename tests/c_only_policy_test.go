@@ -847,3 +847,93 @@ print(json.dumps({
 		t.Fatalf("R21 runner caps invalid: global=%g per_run=%g errors=%v", got.GlobalCap, got.PerRunCap, got.CapErrors)
 	}
 }
+
+func TestR22RunnerPackageConstants(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not installed")
+	}
+	runner, err := filepath.Abs(filepath.Join("..", "scripts", "m5", "run-measured-r22.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	protocol, err := filepath.Abs(filepath.Join("..", "docs", "en", "M5-PROTOCOL-R22.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := filepath.Abs(filepath.Join("..", "tests", "benchmark", "m5", "run-order-r22-c-only.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := `import hashlib, importlib.util, json, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("r22_runner", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+protocol = Path(sys.argv[2]).read_bytes()
+body = hashlib.sha256(b"".join(protocol.splitlines(keepends=True)[:-1])).hexdigest()
+print(json.dumps({
+    "campaign": m.CAMPAIGN,
+    "code_commit": m.CODE_COMMIT,
+    "run_order_sha": m.RUN_ORDER_SHA,
+    "policy_sha": m.POLICY_SHA,
+    "protocol_body": m.PROTOCOL_BODY,
+    "protocol_computed": body,
+    "protocol_file_sha": hashlib.sha256(protocol).hexdigest(),
+    "policy_actual": m.sha(m.POLICY_SCRIPT),
+    "policy_name": Path(m.POLICY_SCRIPT).name,
+    "probe_actual": m.sha(m.PROBE_SCRIPT),
+    "probe_name": Path(m.PROBE_SCRIPT).name,
+    "order_actual": m.sha(Path(sys.argv[3])),
+    "global_cap": m.c_only_policy.C_GLOBAL_CAP_USD,
+    "per_run_cap": m.c_only_policy.C_PER_RUN_CAP_USD,
+    "cap_errors": m.c_only_policy.validate_caps(1.0, 1.0),
+}, sort_keys=True))`
+	cmd := exec.Command(python, "-c", code, runner, protocol, order)
+	cmd.Env = append(cmd.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("R22 runner package check failed: %v\n%s", err, out)
+	}
+	var got struct {
+		Campaign     string   `json:"campaign"`
+		CodeCommit   string   `json:"code_commit"`
+		RunOrderSHA  string   `json:"run_order_sha"`
+		PolicySHA    string   `json:"policy_sha"`
+		ProtocolBody string   `json:"protocol_body"`
+		ProtocolCalc string   `json:"protocol_computed"`
+		ProtocolFile string   `json:"protocol_file_sha"`
+		PolicyActual string   `json:"policy_actual"`
+		PolicyName   string   `json:"policy_name"`
+		ProbeActual  string   `json:"probe_actual"`
+		ProbeName    string   `json:"probe_name"`
+		OrderActual  string   `json:"order_actual"`
+		GlobalCap    float64  `json:"global_cap"`
+		PerRunCap    float64  `json:"per_run_cap"`
+		CapErrors    []string `json:"cap_errors"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("invalid R22 runner check output: %v\n%s", err, out)
+	}
+	if got.Campaign != "m5-measured-r22" || got.CodeCommit != "cebfc7abd2041a8f253eaae11da2e9e3dbf0fffc" {
+		t.Fatalf("R22 runner campaign/commit = %q/%q", got.Campaign, got.CodeCommit)
+	}
+	if got.ProtocolBody != got.ProtocolCalc || got.ProtocolBody != "d3f790f0fbd899df32e1231cccb5895342f0b4f8f91992ec126b0ae69a5a2dbb" {
+		t.Fatalf("R22 protocol body digest drift: loaded=%s computed=%s", got.ProtocolBody, got.ProtocolCalc)
+	}
+	if got.ProtocolFile != "e419815362e28b0c6b1bb25d1d4c4ef9cf9b002d060d91fb3ce4ae6216fbdcc6" {
+		t.Fatalf("R22 protocol file digest drift: %s", got.ProtocolFile)
+	}
+	if got.RunOrderSHA != got.OrderActual || got.RunOrderSHA != "46e18b310d0197248d07fd6f6b05bbdf95bb0eb4fbc568a2800140162686f407" {
+		t.Fatalf("R22 order digest mismatch: %s/%s", got.RunOrderSHA, got.OrderActual)
+	}
+	if got.PolicyName != "c_only_policy_v3.py" || got.PolicySHA != got.PolicyActual || got.PolicySHA != "98f42d97497cbda440389c476c6274cae4bfbd38ca503fa24ac68ded7b98ad93" {
+		t.Fatalf("R22 policy digest mismatch: name=%s sha=%s actual=%s", got.PolicyName, got.PolicySHA, got.PolicyActual)
+	}
+	if got.ProbeName != "usd_probe_v3.py" || got.ProbeActual != "ce692b6f2fda3e46b36388b81a4c9f0823d4108aeffa6665deaf9c939a60de28" {
+		t.Fatalf("R22 probe digest mismatch: name=%s sha=%s", got.ProbeName, got.ProbeActual)
+	}
+	if got.GlobalCap != 1.00 || got.PerRunCap != 1.00 || len(got.CapErrors) != 0 {
+		t.Fatalf("R22 runner caps invalid: global=%g per_run=%g errors=%v", got.GlobalCap, got.PerRunCap, got.CapErrors)
+	}
+}
