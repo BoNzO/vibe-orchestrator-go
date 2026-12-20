@@ -157,7 +157,7 @@ func (r Runner) Run(ctx context.Context, req VerifyRequest) (Manifest, error) {
 	if err := extractCandidate(ctx, req.Workspace, req.CandidateCommit, root, maxArchive); err != nil {
 		return Manifest{}, err
 	}
-	protectedHash, err := restoreProtected(req.ProtectedRoot, root, req.Policy.Policy.ProtectedPaths)
+	protectedHash, err := restoreProtectedForScope(req.ProtectedRoot, root, req.Policy.Policy.ProtectedPaths, req.Policy.Policy.RunOnlyProtectedPaths, req.Admission.Scope)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -430,8 +430,22 @@ func ProtectedIdentity(protectedRoot string, paths []string) (string, error) {
 }
 
 func restoreProtected(protectedRoot, dest string, paths []string) (string, error) {
+	return restoreProtectedForScope(protectedRoot, dest, paths, nil, "")
+}
+
+// restoreProtectedForScope hashes every protected path (the admitted identity)
+// while copying run-only protected files only for run-scope verification.
+// Task-scope verification therefore sees task-local repository files and tests
+// without the public PRD acceptance file that belongs to the integrated run.
+func restoreProtectedForScope(protectedRoot, dest string, paths, runOnly []string, scope string) (string, error) {
 	if len(paths) == 0 {
 		return sha256Hex(nil), nil
+	}
+	skip := map[string]bool{}
+	if scope != ScopeRun {
+		for _, rel := range runOnly {
+			skip[rel] = true
+		}
 	}
 	var parts []string
 	for _, rel := range paths {
@@ -453,6 +467,10 @@ func restoreProtected(protectedRoot, dest string, paths []string) (string, error
 		if err != nil {
 			return "", err
 		}
+		parts = append(parts, rel+"\x00"+sha256Hex(data))
+		if skip[rel] {
+			continue
+		}
 		target := filepath.Join(dest, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return "", err
@@ -465,7 +483,6 @@ func restoreProtected(protectedRoot, dest string, paths []string) (string, error
 		if err := os.Chmod(target, info.Mode().Perm()&0o700); err != nil {
 			return "", err
 		}
-		parts = append(parts, rel+"\x00"+sha256Hex(data))
 	}
 	sort.Strings(parts)
 	return sha256Hex([]byte(strings.Join(parts, "\n"))), nil

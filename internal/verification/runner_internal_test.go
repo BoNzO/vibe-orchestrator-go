@@ -193,6 +193,73 @@ func TestRunnerRestoresProtectedTestsAndLeavesSourceUntouched(t *testing.T) {
 	}
 }
 
+func TestRunnerRestoresRunOnlyProtectedTestOnlyAtRunScope(t *testing.T) {
+	ws, base, cand := candidateRepo(t)
+	prot := protectedRoot(t)
+	if err := os.MkdirAll(filepath.Join(prot, "internal", "cli"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(prot, "internal", "cli", "m5_public_test.go"), []byte("package cli\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	criteria := CriteriaVersion{Criteria: Criteria{Version: 1, Requirements: []Criterion{{ID: "C1", Text: "t", Mandatory: true}}}}
+	criteria.Hash = CriteriaHash(criteria.Criteria)
+	policy := runnerPolicy(t, criteria, true)
+	policy.Policy.ProtectedPaths = []string{"scripts/check", "internal/cli/m5_public_test.go"}
+	policy.Policy.RunOnlyProtectedPaths = []string{"internal/cli/m5_public_test.go"}
+	policy.Hash = PolicyHash(policy.Policy)
+	if err := ValidatePolicy(policy.Policy, &criteria.Criteria); err != nil {
+		t.Fatal(err)
+	}
+	db, _ := fixture(t)
+	for _, scope := range []string{ScopeTask, ScopeRun} {
+		task, attempt := testTask, testAtt
+		if scope == ScopeRun {
+			task, attempt = "", ""
+		}
+		hash, err := ProtectedIdentity(prot, policy.Policy.ProtectedPaths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		adm, err := AdmitVerification(context.Background(), db, AdmitRequest{
+			RunID: testRun, Scope: scope, TaskID: task, AttemptID: attempt,
+			CandidateCommit: cand, BaselineCommit: base,
+			RuntimeIdentity: "fake-runtime/v1", DependencyIdentity: "deps/sha256:test", ProtectedTestsHash: hash,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sawPublic := false
+		r := Runner{Admit: admitFor(db), Runtime: FakeRuntime{Handler: func(req RuntimeRequest) (RuntimeOutcome, error) {
+			check, err := os.ReadFile(filepath.Join(req.WorkDir, "scripts", "check"))
+			if err != nil || string(check) != "trusted acceptance check\n" {
+				return RuntimeOutcome{ExitCode: 1, Stdout: "protected check missing"}, nil
+			}
+			_, statErr := os.Stat(filepath.Join(req.WorkDir, "internal", "cli", "m5_public_test.go"))
+			sawPublic = statErr == nil
+			return RuntimeOutcome{ExitCode: 0}, nil
+		}}}
+		req := runnerRequest(ws, prot, base, cand, criteria, policy, adm)
+		req.TaskID, req.AttemptID = task, attempt
+		if scope == ScopeRun {
+			req.TaskID, req.AttemptID = "", ""
+		}
+		m, err := r.Run(context.Background(), req)
+		if err != nil || m.Status != StatusPassed {
+			t.Fatalf("scope %s manifest=%+v err=%v", scope, m, err)
+		}
+		if scope == ScopeTask && sawPublic {
+			t.Fatal("task scope saw run-only public test")
+		}
+		if scope == ScopeRun && !sawPublic {
+			t.Fatal("run scope missing run-only public test")
+		}
+		if m.ProtectedTestsHash != hash {
+			t.Fatalf("scope %s protected hash = %s want %s", scope, m.ProtectedTestsHash, hash)
+		}
+	}
+}
+
 func TestRunnerMandatoryFailureAndNoHostFallback(t *testing.T) {
 	ws, base, cand := candidateRepo(t)
 	prot := protectedRoot(t)

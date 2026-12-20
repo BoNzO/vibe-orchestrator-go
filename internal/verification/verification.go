@@ -78,13 +78,14 @@ type Check struct {
 
 // Policy is the owner-controlled trusted verification policy.
 type Policy struct {
-	Version            int      `json:"version"`
-	CriteriaVersion    int      `json:"criteria_version"`
-	Checks             []Check  `json:"checks"`
-	ProtectedPaths     []string `json:"protected_paths"`
-	ProtectedTestsHash string   `json:"protected_tests_hash"`
-	RuntimeIdentity    string   `json:"runtime_identity"`
-	DependencyIdentity string   `json:"dependency_identity"`
+	Version               int      `json:"version"`
+	CriteriaVersion       int      `json:"criteria_version"`
+	Checks                []Check  `json:"checks"`
+	ProtectedPaths        []string `json:"protected_paths"`
+	RunOnlyProtectedPaths []string `json:"run_only_protected_paths,omitempty"`
+	ProtectedTestsHash    string   `json:"protected_tests_hash"`
+	RuntimeIdentity       string   `json:"runtime_identity"`
+	DependencyIdentity    string   `json:"dependency_identity"`
 }
 
 // PolicyVersion is the stored policy together with its canonical hash.
@@ -203,6 +204,8 @@ func normalizePolicy(p Policy) Policy {
 	}
 	out.ProtectedPaths = append([]string(nil), p.ProtectedPaths...)
 	sort.Strings(out.ProtectedPaths)
+	out.RunOnlyProtectedPaths = append([]string(nil), p.RunOnlyProtectedPaths...)
+	sort.Strings(out.RunOnlyProtectedPaths)
 	return out
 }
 
@@ -270,9 +273,16 @@ func ValidatePolicy(p Policy, criteria *Criteria) error {
 	if !hex64(p.ProtectedTestsHash) || strings.TrimSpace(p.RuntimeIdentity) == "" || strings.TrimSpace(p.DependencyIdentity) == "" {
 		return fmt.Errorf("verification: policy must bind protected-test, runtime and dependency identities")
 	}
+	protectedSet := map[string]bool{}
 	for _, path := range p.ProtectedPaths {
 		if !SafeRelativePath(path) {
 			return fmt.Errorf("verification: unsafe protected path %q", path)
+		}
+		protectedSet[path] = true
+	}
+	for _, path := range p.RunOnlyProtectedPaths {
+		if !SafeRelativePath(path) || !protectedSet[path] {
+			return fmt.Errorf("verification: run-only protected path %q must be a protected path", path)
 		}
 	}
 	if criteria != nil {
