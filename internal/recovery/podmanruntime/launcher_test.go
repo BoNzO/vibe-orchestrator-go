@@ -156,8 +156,9 @@ case "$1" in
 info) echo true ;;
 ps) if [ -e created ]; then echo ` + id + `; fi ;;
 create) touch create-entered; if [ -e delay-create ]; then sleep 5; fi; touch created; echo ` + id + ` ;;
-container) if [ -e exited ]; then cat stopped; else cat created-state; fi ;;
-start) touch exited; if [ -e fail ]; then echo '{"type":"error","message":"gateway denied"}'; exit 42; fi; if [ -e malformed ]; then echo bad; fi; if [ -e mixed ]; then printf '%s\n' '{"type":"text","sessionID":"other","part":{"text":"x"}}'; fi; if [ -e overflow ]; then head -c 8192 /dev/zero; fi; if [ -e r17stream ]; then printf '%s\n' 'permission requested: external_directory (/); auto-rejecting' >&2; cat r17stream; exit 0; fi; printf '%s\n' '{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}' ;;
+container) if [ -e exited ]; then if [ -e failactive ]; then cat running-state; else cat stopped; fi; else cat created-state; fi ;;
+start) touch exited; if [ -e fail ]; then echo '{"type":"error","message":"gateway denied"}'; exit 42; fi; if [ -e failactive ]; then echo 'start failed while active' >&2; exit 42; fi; if [ -e malformed ]; then echo bad; fi; if [ -e mixed ]; then printf '%s\n' '{"type":"text","sessionID":"other","part":{"text":"x"}}'; fi; if [ -e overflow ]; then head -c 8192 /dev/zero; fi; if [ -e r17stream ]; then printf '%s\n' 'permission requested: external_directory (/); auto-rejecting' >&2; cat r17stream; exit 0; fi; printf '%s\n' '{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}' ;;
+stop) rm -f failactive; exit 0 ;;
 inspect) if [ -e badexit ]; then echo 1; else echo 0; fi ;;
 *) exit 9 ;;
 esac
@@ -175,15 +176,23 @@ esac
 		t.Fatal(err)
 	}
 	l, i, lease := launchFixtureAt(t, r, image, root)
-	for _, s := range []string{"created", "exited"} {
-		obj := []any{map[string]any{"Id": id, "Image": id, "Mounts": []any{map[string]any{"Type": "bind", "Source": l.StagePath(i.ID), "Destination": "/workspace", "RW": true}, map[string]any{"Type": "tmpfs", "Source": "tmpfs", "Destination": "/tmp", "RW": true}}, "Pod": "", "State": map[string]any{"Status": s, "Running": false, "Paused": false, "Restarting": false, "Pid": 0}, "Config": map[string]any{"Entrypoint": []string{}, "Cmd": []string{"--pure", "run", "--format", "json", "--agent", "build", "--model", "offline/fixture", "--dir", "/workspace", "--", "synthetic"}, "Labels": map[string]string{"io.vibe.managed": "1", "io.vibe.intent": i.ID, "io.vibe.run": i.RunID, "io.vibe.workspace": i.Workspace, "io.vibe.stage": l.StagePath(i.ID)}}, "HostConfig": map[string]any{"NetworkMode": "none", "ReadonlyRootfs": true, "Privileged": false, "RestartPolicy": map[string]string{"Name": "no"}, "CapAdd": []string{}, "CapDrop": []string{"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID", "CAP_KILL", "CAP_NET_BIND_SERVICE", "CAP_SETFCAP", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_CHROOT"}, "SecurityOpt": []string{"no-new-privileges"}, "PidMode": "private", "IpcMode": "shareable", "UtsMode": "private", "PublishAllPorts": false, "PortBindings": map[string]any{}}, "NetworkSettings": map[string]any{"Networks": map[string]any{"none": map[string]any{}}}}}
+	for _, s := range []string{"created", "exited", "running"} {
+		running := s == "running"
+		pid := 0
+		if running {
+			pid = 4242
+		}
+		obj := []any{map[string]any{"Id": id, "Image": id, "Mounts": []any{map[string]any{"Type": "bind", "Source": l.StagePath(i.ID), "Destination": "/workspace", "RW": true}, map[string]any{"Type": "tmpfs", "Source": "tmpfs", "Destination": "/tmp", "RW": true}}, "Pod": "", "State": map[string]any{"Status": s, "Running": running, "Paused": false, "Restarting": false, "Pid": pid}, "Config": map[string]any{"Entrypoint": []string{}, "Cmd": []string{"--pure", "run", "--format", "json", "--agent", "build", "--model", "offline/fixture", "--dir", "/workspace", "--", "synthetic"}, "Labels": map[string]string{"io.vibe.managed": "1", "io.vibe.intent": i.ID, "io.vibe.run": i.RunID, "io.vibe.workspace": i.Workspace, "io.vibe.stage": l.StagePath(i.ID)}}, "HostConfig": map[string]any{"NetworkMode": "none", "ReadonlyRootfs": true, "Privileged": false, "RestartPolicy": map[string]string{"Name": "no"}, "CapAdd": []string{}, "CapDrop": []string{"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID", "CAP_KILL", "CAP_NET_BIND_SERVICE", "CAP_SETFCAP", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_CHROOT"}, "SecurityOpt": []string{"no-new-privileges"}, "PidMode": "private", "IpcMode": "shareable", "UtsMode": "private", "PublishAllPorts": false, "PortBindings": map[string]any{}}, "NetworkSettings": map[string]any{"Networks": map[string]any{"none": map[string]any{}}}}}
 		b, e := json.Marshal(obj)
 		if e != nil {
 			t.Fatal(e)
 		}
 		name := "created-state"
-		if s == "exited" {
+		switch s {
+		case "exited":
 			name = "stopped"
+		case "running":
+			name = "running-state"
 		}
 		write(t, filepath.Join(d, name), string(b))
 	}
@@ -577,5 +586,29 @@ func TestOfflineLauncherR17ExitZeroLastStepToolCallsContainedWithDiagnostic(t *t
 	incidents, incErr := db.UnresolvedExecutionIncidents(context.Background())
 	if incErr != nil || len(incidents) != 0 {
 		t.Fatalf("contained R17 stream failure opened quarantine: %+v %v", incidents, incErr)
+	}
+}
+
+func TestOfflineLauncherAttachFailureWithActiveWorkerQuarantines(t *testing.T) {
+	l, i, lease, d := fakeLauncher(t)
+	write(t, filepath.Join(d, "failactive"), "")
+	_, err := l.Launch(context.Background(), i, lease, launchConfig())
+	if err == nil || !strings.Contains(err.Error(), "attach failed") {
+		t.Fatalf("attach failure missing: %v", err)
+	}
+	if podmanruntime.IsContainedFailure(err) {
+		t.Fatalf("active worker attach failure was contained: %v", err)
+	}
+	db, err := storage.Open(filepath.Join(filepath.Dir(i.Workspace), "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	incidents, err := db.UnresolvedExecutionIncidents(context.Background())
+	if err != nil || len(incidents) != 1 || incidents[0].IntentID != i.ID || incidents[0].Code != "launch_uncertain" {
+		t.Fatalf("active attach failure did not open launch_uncertain: %+v %v", incidents, err)
+	}
+	if _, err := db.PrepareExecutionIntent(context.Background(), "next", "run", i.Workspace); !errors.Is(err, storage.ErrExecutionQuarantined) {
+		t.Fatalf("admission after active attach failure: %v", err)
 	}
 }

@@ -1,0 +1,35 @@
+package cli
+
+import (
+ "os"
+ "path/filepath"
+ "strings"
+ "testing"
+)
+
+// Public PRD-derived check: strict duplicate refusal must expose the
+// observable DUPLICATE_INPUT code and publish no result. This is not the
+// protected evaluator rubric.
+func TestM5PublicDuplicateInputCode(t *testing.T) {
+ for _, side := range []string{"left", "right"} {
+  t.Run(side, func(t *testing.T) {
+   left := writeInferInput(t, "reference")
+   right := writeInferInput(t, "reference")
+   duplicate := map[string]string{"left": left, "right": right}[side]
+   f, err := os.OpenFile(duplicate, os.O_APPEND|os.O_WRONLY, 0)
+   if err != nil { t.Fatal(err) }
+   if _, err := f.WriteString("2024-01-01,1.00,REF-000\n"); err != nil { _ = f.Close(); t.Fatal(err) }
+   if err := f.Close(); err != nil { t.Fatal(err) }
+   output := filepath.Join(t.TempDir(), "result.json")
+   root := newRootCmd("test", "test")
+   root.SetArgs([]string{"reconcile", left, right, "--auto", "--fail-on-duplicates", "--out", output})
+   err = root.Execute()
+   if err == nil || !strings.Contains(err.Error(), "DUPLICATE_INPUT") {
+    t.Fatalf("strict duplicate refusal = %v, want observable DUPLICATE_INPUT", err)
+   }
+   if _, statErr := os.Stat(output); !os.IsNotExist(statErr) {
+    t.Fatalf("strict refusal wrote output: %v", statErr)
+   }
+  })
+ }
+}

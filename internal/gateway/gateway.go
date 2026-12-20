@@ -486,7 +486,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// The worker hung up after the provider finished. The call is
 		// accounted from the retained bytes; the client's early close is not
 		// an upstream failure.
-		log.Printf("gateway: client closed after terminal stream")
+		log.Printf("gateway: terminal stream retained after client close or deadline")
 	}
 	usage, err := parseUsage(stream, state.route.Path)
 	if err != nil {
@@ -1237,10 +1237,13 @@ func shouldFailStream(err error, stream []byte) bool {
 	if err == nil {
 		return false
 	}
-	terminal := bytes.Contains(stream, []byte("data: [DONE]"))
+	terminal := bytes.Contains(stream, []byte("data: [DONE]")) || bytes.Contains(stream, []byte("event: response.completed"))
 	// A worker hang-up cancels the request context: the upstream read then
 	// reports context.Canceled even though the provider already finished.
-	if terminal && (errors.Is(err, errClientClosed) || errors.Is(err, context.Canceled)) {
+	// Likewise, if the retained stream already contains the terminal marker,
+	// a deadline after completion leaves the outcome ascertainable; later
+	// usage parsing still fails closed when required accounting is missing.
+	if terminal && (errors.Is(err, errClientClosed) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		return false
 	}
 	return true

@@ -1,0 +1,51 @@
+package api
+
+import (
+ "encoding/json"
+ "net/http"
+ "net/http/httptest"
+ "strings"
+ "testing"
+)
+
+// Public PRD-derived checks for missing room validation and cancellation
+// exactly once. These are not the protected evaluator rubric.
+func TestM5PublicCancelRefusedSecondTimeAndFreesSlot(t *testing.T) {
+ h := testRoutes(newTestServer())
+ body := `{"customer_name":"A","customer_email":"a@example.test","service_id":"svc-haircut","stylist_id":"sty-alex","room_id":"room-1","start_time":"2026-08-01T13:00:00Z","idempotency_key":"cancel-public-1"}`
+ create := httptest.NewRequest(http.MethodPost, "/api/bookings", strings.NewReader(body))
+ create.Header.Set("Content-Type", "application/json")
+ create.Header.Set("Idempotency-Key", "cancel-public-1")
+ rec := httptest.NewRecorder()
+ h.ServeHTTP(rec, create)
+ if rec.Code != http.StatusCreated { t.Fatalf("create = %d %s", rec.Code, rec.Body.String()) }
+ var created map[string]any
+ if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil { t.Fatal(err) }
+ id, _ := created["id"].(string)
+ if id == "" { t.Fatal("booking id missing") }
+ cancel := func() int {
+  req := httptest.NewRequest(http.MethodPost, "/api/admin/bookings/"+id+"/cancel", nil)
+  req.SetBasicAuth("admin", "secret")
+  r := httptest.NewRecorder()
+  h.ServeHTTP(r, req)
+  return r.Code
+ }
+ if code := cancel(); code != http.StatusNoContent && code != http.StatusOK { t.Fatalf("first cancel = %d", code) }
+ if code := cancel(); code < 400 || code >= 500 { t.Fatalf("second cancel = %d, want refusal", code) }
+ replay := httptest.NewRequest(http.MethodPost, "/api/bookings", strings.NewReader(strings.Replace(body, "cancel-public-1", "cancel-public-2", 1)))
+ replay.Header.Set("Content-Type", "application/json")
+ replay.Header.Set("Idempotency-Key", "cancel-public-2")
+ r := httptest.NewRecorder()
+ h.ServeHTTP(r, replay)
+ if r.Code != http.StatusCreated { t.Fatalf("booking after cancel = %d %s", r.Code, r.Body.String()) }
+}
+
+func TestM5PublicMissingRoomRejected(t *testing.T) {
+ h := testRoutes(newTestServer())
+ missing := `{"customer_name":"A","customer_email":"a@example.test","service_id":"svc-haircut","stylist_id":"sty-alex","start_time":"2026-08-01T10:00:00Z"}`
+ req := httptest.NewRequest(http.MethodPost, "/api/bookings", strings.NewReader(missing))
+ req.Header.Set("Content-Type", "application/json")
+ rec := httptest.NewRecorder()
+ h.ServeHTTP(rec, req)
+ if rec.Code < 400 || rec.Code >= 500 { t.Fatalf("missing room = %d, want 4xx", rec.Code) }
+}

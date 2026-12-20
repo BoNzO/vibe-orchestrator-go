@@ -797,3 +797,119 @@ func TestChatStreamNormalizesRepeatedUsage(t *testing.T) {
 		t.Fatalf("finish-reason usage stripped: %s", got)
 	}
 }
+
+func gatewayTimeoutFixture(t *testing.T, run, intent string, timeout time.Duration, handler http.HandlerFunc) (*Gateway, *storage.DB, string) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, run, "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	i, err := db.PrepareExecutionIntent(ctx, intent, run, filepath.Join(t.TempDir(), "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err = db.RecordIntentCheckpoint(ctx, intent, i.Revision, "refs/vibe/checkpoints/"+run+"/"+intent, strings.Repeat("a", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AuthorizeExecutionIntent(ctx, intent, i.Revision); err != nil {
+		t.Fatal(err)
+	}
+	upstream := httptest.NewServer(handler)
+	t.Cleanup(upstream.Close)
+	g, err := NewDurable(upstream.URL, []byte("provider-key"), upstream.Client().Transport, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := Limits{MaxRequests: 2, MaxRequestBytes: 4096, MaxResponseBytes: 4096, MaxOutputTokens: 32, Timeout: timeout, StrictRequest: true, RequireIncludedAllowance: true, RequireSession: true}
+	token, err := g.Authorize(intent, Route{Provider: "opencode-go", Model: "m", Path: "/v1/chat/completions"}, limits, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g, db, token
+}
+
+func timeoutChatRequest(intent, token string) *http.Request {
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m","stream":true,"max_tokens":8}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Vibe-Intent", intent)
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+func TestGatewayDeadlineAfterTerminalChatUsageIsAccounted(t *testing.T) {
+	g, db, token := gatewayTimeoutFixture(t, "run-terminal-timeout", "intent-terminal-timeout", time.Second, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0.0002,\"allowance\":0.0001}}}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	rec := httptest.NewRecorder()
+	g.ServeHTTP(rec, timeoutChatRequest("intent-terminal-timeout", token))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "[DONE]") {
+		t.Fatalf("terminal stream not delivered: %d %s", rec.Code, rec.Body.String())
+	}
+	usage, err := g.Summary("intent-terminal-timeout")
+	if err != nil || usage.Requests != 1 || usage.InputTokens != 5 || usage.OutputTokens != 2 || usage.BillingSource != "go" || usage.MonetaryCostUSD != 0.0002 {
+		t.Fatalf("terminal usage not recovered: %+v %v", usage, err)
+	}
+	var state string
+	if err := db.QueryRowContext(context.Background(), `SELECT state FROM gateway_requests WHERE intent_id='intent-terminal-timeout'`).Scan(&state); err != nil || state != "observed" {
+		t.Fatalf("request not observed: %q %v", state, err)
+	}
+	var incidents int
+	if err := db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM execution_incidents WHERE intent_id='intent-terminal-timeout'`).Scan(&incidents); err != nil || incidents != 0 {
+		t.Fatalf("recovered terminal stream left incident: %d %v", incidents, err)
+	}
+	if err := g.Revoke("intent-terminal-timeout"); err != nil {
+		t.Fatalf("revoke recovered terminal stream: %v", err)
+	}
+}
+
+func TestGatewayDeadlineBeforeTerminalUsageStaysUnknownNoReplay(t *testing.T) {
+	var calls int
+	g, db, token := gatewayTimeoutFixture(t, "run-partial-timeout", "intent-partial-timeout", time.Second, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	rec := httptest.NewRecorder()
+	g.ServeHTTP(rec, timeoutChatRequest("intent-partial-timeout", token))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("partial stream status: %d", rec.Code)
+	}
+	if _, err := g.Summary("intent-partial-timeout"); err == nil {
+		t.Fatal("partial timed-out stream produced settled usage")
+	}
+	replay := httptest.NewRecorder()
+	g.ServeHTTP(replay, timeoutChatRequest("intent-partial-timeout", token))
+	if replay.Code < 400 || calls != 1 {
+		t.Fatalf("replay admitted after timeout: status=%d calls=%d", replay.Code, calls)
+	}
+	if err := g.Revoke("intent-partial-timeout"); !errors.Is(err, ErrUpstreamUncertain) {
+		t.Fatalf("revoke partial timeout = %v, want upstream uncertain", err)
+	}
+	var reqState, authState string
+	if err := db.QueryRowContext(context.Background(), `SELECT state FROM gateway_requests WHERE intent_id='intent-partial-timeout'`).Scan(&reqState); err != nil || reqState != "expected" {
+		t.Fatalf("request state = %q %v, want expected fail-closed", reqState, err)
+	}
+	if err := db.QueryRowContext(context.Background(), `SELECT state FROM gateway_authorizations WHERE intent_id='intent-partial-timeout'`).Scan(&authState); err != nil || authState != "uncertain" {
+		t.Fatalf("authorization state = %q %v, want uncertain", authState, err)
+	}
+	var observed int
+	if err := db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM gateway_requests WHERE intent_id='intent-partial-timeout' AND state='observed'`).Scan(&observed); err != nil || observed != 0 {
+		t.Fatalf("unknown request attributed observed usage: %d %v", observed, err)
+	}
+}

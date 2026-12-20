@@ -1,0 +1,65 @@
+# M5 R23 draft protocol — live C-only P1/P2 quality and reliable completion
+
+Status: **DRAFT / NO GO / no package freeze**. Prepared 2026-12-20 for owner
+review; it does not authorize a probe, campaign, slot or provider call. R22,
+R21 and all historical campaigns/results remain unchanged; release remains
+**NO-GO**.
+
+## Purpose and entry conditions
+
+R23 is a single targeted C-only live trial on P1 and P2 after the two remaining
+blockers are addressed prospectively:
+
+1. **C result quality:** public PRD-derived tests are available to the agent
+   without exposing the sealed protected rubric (`tests/benchmark/m5/public/`,
+   [M5-PUBLIC-PRD-CHECKS](M5-PUBLIC-PRD-CHECKS.md)); P1 strict duplicate
+   refusal must expose observable `DUPLICATE_INPUT`; P2 must reject second
+   cancellation while keeping room/stylist/idempotency contracts. P3–P5 remain
+   verified through public PRD gap checks and are not part of this short live
+   trial.
+2. **Reliable completion:** hermetic reproductions of the R22 upstream stream
+   timeout and attach failure must pass, with governed recovery only where the
+   outcome is ascertainable and fail-closed unknown call, reservation and
+   no-blind-replay preserved. The current gateway terminal-stream recovery and
+   attach-quarantine checks are in `internal/gateway` and
+   `internal/recovery/podmanruntime`; any remaining governed-recovery gap must
+   be closed with a fresh hermetic test and gate before R23 freeze.
+
+No live slot starts until a new explicit owner GO references an exact new
+freeze/commit/config/order/probe package.
+
+## Live pass criteria (all mandatory)
+
+For both P1 `r23-s01-p1-r1-c` and P2 `r23-s02-p2-r1-c` in fresh domains/VMs:
+
+- both runs finish **`completed`** (not merely failed with a candidate);
+- verification and review conclude successfully (no blocked/rework failure);
+- **no open execution/domain incident**, no `launch_uncertain`/`settlement_unverified`,
+  no pending intent at end;
+- **zero unknown calls**, no unresolved reservation, observed cost within the
+  frozen caps;
+- P1/P2 public PRD contracts satisfied, including P1 observable
+  `DUPLICATE_INPUT` and P2 second-cancel refusal plus room/stylist/idempotency
+  behavior; the independent protected evaluator remains separate and signed.
+
+A pass freezes that candidate, then a separate 15-slot C-only qualification
+campaign (P1–P5 × three repetitions) with independent signed evaluation may be
+prepared under a new owner GO. A failure leaves R23 preserved and does not
+start A/B or another full campaign as a debugger.
+
+## Historical A/B declaration (must be frozen before any R23 run)
+
+Historical A and B arms (R6 and later historical campaigns) were measured on
+older code candidates, baselines/settings snapshots and campaign identities.
+They are **not rerun** for R23/debugging and **must not be numerically compared**
+to a new R23/final candidate as if they were matched paired trials. Historical
+A/B data may be referenced only as immutable historical context. No new A/B
+campaign is planned for debugging; the qualification threshold is computed
+from the independent signed C-only 15-slot evaluation.
+
+## Release boundary
+
+Production GO still requires the independent signed C result **>=135/150**
+criteria on the frozen final candidate, all applicable security/recovery gates
+green, and a separate owner release sign-off. R23 pass alone is not release
+acceptance; the release remains **NO-GO**.
