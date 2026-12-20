@@ -64,6 +64,9 @@ func TestReviewPromptScopeIsTheTask(t *testing.T) {
 		if !strings.Contains(prompt, "Do not report issues about files outside the task files list") {
 			t.Fatalf("%s prompt must forbid out-of-scope findings: %s", name, prompt)
 		}
+		if !strings.Contains(prompt, "one increment in a multi-task plan") || !strings.Contains(prompt, "do not require unchanged callers or other files outside the task files list to be updated in this task") || !strings.Contains(prompt, "do not choose REWORK") {
+			t.Fatalf("%s prompt must confine review to the task increment and forbid rework for future-task wiring: %s", name, prompt)
+		}
 		// Unrelated dirty paths are never part of the review scope.
 		for _, noise := range []string{"adgr", ".opencode/agents"} {
 			if strings.Contains(prompt, noise) {
