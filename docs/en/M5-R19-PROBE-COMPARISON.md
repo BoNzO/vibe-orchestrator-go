@@ -31,22 +31,30 @@ by a read-only diagnostic follow-up with the same Python-urllib client.
 
 ## Prospective corrected probe client and diagnostic contract
 
-`scripts/m5/usd_probe.py` replaces the ad-hoc Python-urllib probe:
+`scripts/m5/usd_probe.py` replaced the ad-hoc Python-urllib probe and stays
+frozen for R20. `scripts/m5/usd_probe_v2.py` is the prospective corrected
+client adding the R20-diagnosed provider session header:
 
 - uses the system `curl` binary with explicit headers `User-Agent:
-  curl/8.7.1`, `Accept: application/json`, `Content-Type: application/json`;
-  the bearer key is read from a private file and passed through a private
-  curl config file (never argv, stdout, stderr or diagnostics);
+  curl/8.7.1`, `Accept: application/json`, `Content-Type: application/json`,
+  and `x-opencode-session` derived with the production gateway rule
+  `sha256("vibe-provider-session:"+intent)[0:16]` hex from its own probe
+  identity `probe:<campaign>:<model>` (unique per campaign/model, never a
+  slot ID or R20); the bearer key is read from a private file and passed
+  through a private curl config file (never argv, stdout, stderr or
+  diagnostics);
 - records the sanitized request metadata (client, User-Agent, non-secret
   headers, proxy environment with credentials stripped) and one sanitized JSON
   diagnostic for **every** outcome (success, HTTP error, invalid usage,
   transport/client error), including `http_status`, `error_code`,
   `cloudflare_ray` when present, response header subset, body excerpt and raw
   response SHA-256; it makes a single attempt and never retries;
-- is pinned by hermetic test `TestUSDProbeCurlRequestAndSanitizedDiagnostics`
-  against a loopback HTTP server, checking the real curl request headers/body,
-  success metering parsing, 403/1010/CF-RAY diagnostic recording and absence of
-  the credential from output and diagnostics.
+- v1 is pinned by `TestUSDProbeCurlRequestAndSanitizedDiagnostics` and v2 by
+  `TestUSDProbeV2SessionDerivationAndDiagnostics` against a loopback HTTP
+  server, checking the real curl request headers/body (including the
+  gateway-derived session header and distinct per-model probe identities),
+  success metering parsing, 403/1010/CF-RAY diagnostic recording and absence
+  of the credential from output and diagnostics.
 
 A future C-only package must use this client, a new campaign/root/freeze and an
 explicit owner GO; R19 stays failed/untouched and no identical retry is
