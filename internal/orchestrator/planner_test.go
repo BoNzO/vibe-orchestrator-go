@@ -439,6 +439,32 @@ func TestPlanRunCycleStaysReplannable(t *testing.T) {
 	}
 }
 
+func TestPlannerPromptRequiresCanonicalFilePathScope(t *testing.T) {
+	t.Parallel()
+	prompt := orchestrator.BuildPlannerPrompt("prd.md", "schema.json", []string{"FR-01"}, "")
+	for _, want := range []string{
+		"exact repository-relative file paths",
+		"no directory paths or trailing slashes",
+		"no globs",
+		"list each generated artifact file explicitly",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("planner prompt missing %q: %s", want, prompt)
+		}
+	}
+}
+
+func TestPlanRunRejectsTrailingSlashExpectedFile(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	doc := strings.Replace(plannerPlan, `"expected_files":["vibe.yaml"]`, `"expected_files":["schemas/"]`, 1)
+	_, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(doc)}, plannerReq(t.TempDir()))
+	if err == nil || !strings.Contains(err.Error(), "not canonical") {
+		t.Fatalf("expected non-canonical expected_files rejection, got %v", err)
+	}
+}
+
 func TestPlannerPromptExplicitlyExcludesEqualsAndShellOperators(t *testing.T) {
 	t.Parallel()
 	prompt := orchestrator.BuildPlannerPrompt("prd.md", "schema.json", []string{"FR-01"}, "")
