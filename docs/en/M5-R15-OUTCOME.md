@@ -72,10 +72,22 @@ next validation is **arm C only**, on **fresh fixtures** in a new campaign
 DB/root (no reuse of R15 fixtures or campaign roots, no new A/B campaign):
 
 - Fresh per-slot fixture root and fresh slot VM; separate campaign DB.
-- Arm C only, scheduled C slot(s) only; stop on first failure.
-- Explicit cost cap recorded prospectively before start: proposed campaign cap
-  `1.00 USD` (per-run cap `3.21 USD`, existing provider limits) — actual cap
-  requires owner approval in the new GO message.
+- Arm C only, exactly two consecutive slots (`P1-R1-C` then `P2-R1-C`) in the
+  prospective R16 order; stop immediately before slot 2 on historical audit,
+  unknown cost, incident/quarantine, budget denial or infrastructure failure.
+  A product-level failure of slot 1 is recorded and continues to slot 2 when a
+  settled slot-1 intent observed a container in its own domain.
+- I169 is live-verified only if slot 2 passes the historical admission audit
+  and reaches the execution-repository lifecycle; a later invalid planner
+  path, relay 502 or product failure is recorded as a distinct defect without
+  starting A/B.
+- Explicit caps fixed prospectively: campaign `1.00 USD` and per-run
+  `1.00 USD` (the static arm C provider budget `3.21 USD` remains unchanged
+  and does not increase the global cap). Model reservations are pinned:
+  Haiku `0.557056 USD`, DeepSeek `0.1081344 USD`, within `1.00 USD` with the
+  observed one-outstanding-call serialization.
+- Prospective package: [M5-PROTOCOL-R16](M5-PROTOCOL-R16.md) and
+  [M5-FREEZE-R16](M5-FREEZE-R16.md); a separate owner GO is still required.
 - The R15 cross-domain fix is validated only by the new C run/gate; R15
   evidence is never overwritten or reused.
 
