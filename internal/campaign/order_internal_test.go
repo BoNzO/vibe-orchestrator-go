@@ -29,6 +29,29 @@ func TestLoadRunOrderRealM5File(t *testing.T) {
 	}
 }
 
+func TestLoadRunOrderR16COnly(t *testing.T) {
+	f, err := os.Open("../../tests/benchmark/m5/run-order-r16-c-only.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	slots, err := LoadRunOrder(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(slots) != 2 {
+		t.Fatalf("R16 C-only slots = %d, want 2", len(slots))
+	}
+	for _, slot := range slots {
+		if slot.Arm != "C" {
+			t.Fatalf("R16 C-only order accepted arm %q: %+v", slot.Arm, slot)
+		}
+	}
+	if slots[0].Slot != 1 || slots[0].Project != "P1" || slots[1].Slot != 2 || slots[1].Project != "P2" {
+		t.Fatalf("unexpected R16 C-only order: %+v", slots)
+	}
+}
+
 func TestLoadRunOrderRejectsMalformedInput(t *testing.T) {
 	cases := []string{
 		"",
