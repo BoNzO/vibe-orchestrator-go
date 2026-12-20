@@ -228,6 +228,23 @@ func (j *RemoteJournal) VerifiedAttemptClaim(ctx context.Context, id, runID stri
 	var out bool
 	return out, j.call(ctx, "verified_attempt", struct{ IntentID, RunID string }{id, runID}, &out)
 }
+
+// AuthorizedRoot asks the trusted host for the canonical root registered to a
+// run, so cross-domain discovery never reuses the current guest /fence view for
+// historical artifacts.
+func (j *RemoteJournal) AuthorizedRoot(ctx context.Context, runID string) (string, error) {
+	var out struct{ Root string }
+	if err := j.call(ctx, "authorized_root", struct{ RunID string }{runID}, &out); err != nil {
+		return "", err
+	}
+	return out.Root, nil
+}
+
+// VerifyHistorical asks the trusted host to re-read a historical intent's
+// artifacts through its own authorized campaign root.
+func (j *RemoteJournal) VerifyHistorical(ctx context.Context, intentID string) error {
+	return j.call(ctx, "verify_historical", struct{ IntentID string }{intentID}, nil)
+}
 func (j *RemoteJournal) GatewayAuthorizationExists(ctx context.Context, id string) (bool, error) {
 	var out bool
 	return out, j.call(ctx, "gateway_exists", struct{ IntentID string }{id}, &out)

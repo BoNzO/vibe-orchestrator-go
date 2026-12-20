@@ -211,7 +211,49 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 	if err := privateRoot(d.root); err != nil {
 		return resolver.Inventory{}, err
 	}
-	if mapped, err := d.localWorkspace(i.Workspace); err != nil {
+	rootedJournal, rooted := d.journal.(interface {
+		AuthorizedRoot(context.Context, string) (string, error)
+	})
+	rootCache := make(map[string]string)
+	rootFor := func(runID string) (string, error) {
+		if !rooted {
+			return "", nil
+		}
+		if runID == "" {
+			return "", errors.New("discovery: missing run identity for root authorization")
+		}
+		if root, ok := rootCache[runID]; ok {
+			return root, nil
+		}
+		root, err := rootedJournal.AuthorizedRoot(ctx, runID)
+		if err != nil || root == "" || !filepath.IsAbs(root) || filepath.Clean(root) != root {
+			return "", fmt.Errorf("discovery: run %s root is not authorized", runID)
+		}
+		rootCache[runID] = root
+		return root, nil
+	}
+	currentRoot, err := rootFor(i.RunID)
+	if err != nil {
+		return resolver.Inventory{}, err
+	}
+	mapPath := func(runID, path string) (string, error) {
+		if !rooted {
+			return d.localWorkspace(path)
+		}
+		root, err := rootFor(runID)
+		if err != nil {
+			return "", err
+		}
+		host, err := pathUnderRunRoot(path, root)
+		if err != nil {
+			return "", err
+		}
+		if root == currentRoot {
+			return d.localWorkspace(host)
+		}
+		return host, nil
+	}
+	if mapped, err := mapPath(i.RunID, i.Workspace); err != nil {
 		return resolver.Inventory{}, err
 	} else {
 		i.Workspace = mapped
@@ -221,7 +263,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		return resolver.Inventory{}, err
 	}
 	for n := range pending {
-		mapped, err := d.localWorkspace(pending[n].Workspace)
+		mapped, err := mapPath(pending[n].RunID, pending[n].Workspace)
 		if err != nil {
 			return resolver.Inventory{}, err
 		}
@@ -237,6 +279,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 	known := make(map[string]recovery.Intent, len(history))
 	ledger := make(map[string]map[string]Effect, len(history))
 	inDomain := make(map[string]bool, len(history))
+	materialized := make(map[string]bool, len(history))
 	foundCurrent := false
 	checkpointsByWorkspace := make(map[string][]workspace.Checkpoint)
 	var unrecordedCheckpoints []workspace.Checkpoint
@@ -245,13 +288,23 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		if past.ID == "" || known[past.ID].ID != "" || past.Workspace == "" {
 			return resolver.Inventory{}, errors.New("discovery: ambiguous intent history")
 		}
-		mapped, err := d.localWorkspace(past.Workspace)
+		pastRoot, err := rootFor(past.RunID)
+		if err != nil {
+			return resolver.Inventory{}, err
+		}
+		mapped, err := mapPath(past.RunID, past.Workspace)
 		if err != nil {
 			return resolver.Inventory{}, err
 		}
 		past.Workspace = mapped
 		known[past.ID] = past
-		inDomain[past.ID] = runtimeDomainContains(domainRoot, past.Workspace)
+		if rooted {
+			materialized[past.ID] = pastRoot == currentRoot
+			inDomain[past.ID] = pastRoot == currentRoot
+		} else {
+			materialized[past.ID] = true
+			inDomain[past.ID] = runtimeDomainContains(domainRoot, past.Workspace)
+		}
 		effects, err := d.journal.Effects(ctx, past.ID)
 		if err != nil {
 			return resolver.Inventory{}, err
@@ -262,7 +315,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 				return resolver.Inventory{}, errors.New("discovery: remote operation lacks acknowledgement; fencing required")
 			}
 			if effect.Kind == "staging" || effect.Kind == "output" {
-				mapped, err := d.localWorkspace(effect.Resource)
+				mapped, err := mapPath(past.RunID, effect.Resource)
 				if err != nil {
 					return resolver.Inventory{}, err
 				}
@@ -282,13 +335,24 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		if past.ID == i.ID {
 			foundCurrent = past == i
 		}
+		if !materialized[past.ID] {
+			if verifier, ok := d.journal.(interface {
+				VerifyHistorical(context.Context, string) error
+			}); ok {
+				if err := verifier.VerifyHistorical(ctx, past.ID); err != nil {
+					return resolver.Inventory{}, fmt.Errorf("discovery: historical verification: %w", err)
+				}
+			}
+		}
 		if past.CheckpointRef != "" {
 			cp := effectAt(ledger[past.ID], "checkpoint", past.CheckpointRef)
 			if cp.Kind != "checkpoint" || cp.ExpectedIdentity != past.CheckpointCommit || cp.State != "observed" || cp.Identity != past.CheckpointCommit {
 				return resolver.Inventory{}, errors.New("discovery: checkpoint not bound to effect ledger")
 			}
-			if err := addCheckpoint(checkpointsByWorkspace, past.Workspace, workspace.Checkpoint{Ref: past.CheckpointRef, Commit: past.CheckpointCommit}); err != nil {
-				return resolver.Inventory{}, err
+			if materialized[past.ID] {
+				if err := addCheckpoint(checkpointsByWorkspace, past.Workspace, workspace.Checkpoint{Ref: past.CheckpointRef, Commit: past.CheckpointCommit}); err != nil {
+					return resolver.Inventory{}, err
+				}
 			}
 		} else if past.Phase == "prepared" || past.Phase == "settled" {
 			ref, err := workspace.ExpectedCheckpointRef(past.RunID, past.ID)
@@ -299,7 +363,10 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 				if cp.ExpectedIdentity == "" || (cp.State == "observed" && cp.Identity != cp.ExpectedIdentity) {
 					return resolver.Inventory{}, errors.New("discovery: invalid unrecorded checkpoint")
 				}
-				local, err := d.localWorkspace(past.Workspace)
+				if !materialized[past.ID] {
+					continue
+				}
+				local, err := mapPath(past.RunID, past.Workspace)
 				if err != nil {
 					return resolver.Inventory{}, err
 				}
@@ -325,16 +392,21 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		}
 		if found {
 			candidate := effectAt(ledger[past.ID], "candidate", claim.CandidateRef)
-			outputPath, _, _ := outputFor(past, ledger[past.ID], d.observer)
+			outputPath, _, err := outputForMode(past, ledger[past.ID], d.observer, materialized[past.ID])
+			if err != nil {
+				return resolver.Inventory{}, fmt.Errorf("discovery: result output: %w", err)
+			}
 			output := effectAt(ledger[past.ID], "output", outputPath)
-			if past.Phase != "settled" || claim.IntentID != past.ID || claim.Evidence == "" || candidate.Kind != "candidate" || candidate.State != "observed" || candidate.ExpectedIdentity != past.CheckpointCommit || candidate.Identity != claim.CandidateCommit || output.Kind != "output" || output.ExpectedIdentity != claim.OutputHash {
+			if past.Phase != "settled" || claim.IntentID != past.ID || claim.Evidence == "" || candidate.Kind != "candidate" || candidate.State != "observed" || candidate.ExpectedIdentity != past.CheckpointCommit || candidate.Identity != claim.CandidateCommit || output.Kind != "output" || output.State != "observed" || output.ExpectedIdentity != claim.OutputHash || output.Identity != claim.OutputHash {
 				return resolver.Inventory{}, errors.New("discovery: result not bound to candidate and output effects")
 			}
-			if err := workspace.VerifyCandidateCommit(ctx, past.Workspace, past.RunID, claim.CandidateRef, claim.CandidateCommit, past.CheckpointCommit); err != nil {
-				return resolver.Inventory{}, err
-			}
-			if err := addCheckpoint(checkpointsByWorkspace, past.Workspace, workspace.Checkpoint{Ref: claim.CandidateRef, Commit: claim.CandidateCommit}); err != nil {
-				return resolver.Inventory{}, err
+			if materialized[past.ID] {
+				if err := workspace.VerifyCandidateCommit(ctx, past.Workspace, past.RunID, claim.CandidateRef, claim.CandidateCommit, past.CheckpointCommit); err != nil {
+					return resolver.Inventory{}, err
+				}
+				if err := addCheckpoint(checkpointsByWorkspace, past.Workspace, workspace.Checkpoint{Ref: claim.CandidateRef, Commit: claim.CandidateCommit}); err != nil {
+					return resolver.Inventory{}, err
+				}
 			}
 			results = append(results, claim)
 		}
@@ -350,6 +422,12 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 				continue
 			}
 			currentCandidates++
+			if !materialized[past.ID] {
+				if effect.Resource == "" || effect.ExpectedIdentity != past.CheckpointCommit || (effect.State != "observed" && effect.State != "expected") || (effect.State == "observed" && effect.Identity == "") {
+					return resolver.Inventory{}, errors.New("discovery: historical candidate not bound to checkpoint")
+				}
+				continue
+			}
 			if currentCandidates == 1 && effect.State == "expected" && (past.Phase == "authorized" && past == i || past.Phase == "settled") {
 				present, err := workspace.CandidateRefPresent(ctx, past.Workspace, past.RunID, past.ID)
 				if err != nil {
@@ -403,7 +481,10 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 				}
 				continue
 			}
-			outputPath, _, _ := outputFor(past, ledger[past.ID], d.observer)
+			outputPath, _, err := outputForMode(past, ledger[past.ID], d.observer, materialized[past.ID])
+			if err != nil {
+				return resolver.Inventory{}, fmt.Errorf("discovery: candidate output: %w", err)
+			}
 			output := effectAt(ledger[past.ID], "output", outputPath)
 			if past != i || past.Phase != "authorized" || currentCandidates != 1 || effect.State != "observed" || effect.ExpectedIdentity != past.CheckpointCommit || output.Kind != "output" || output.State != "observed" || output.Identity != output.ExpectedIdentity {
 				all := make([]string, 0, len(ledger[past.ID]))
@@ -423,7 +504,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 	if !foundCurrent {
 		return resolver.Inventory{}, errors.New("discovery: current intent absent from history")
 	}
-	stage, _, err := stageFor(i, ledger[i.ID], d.observer)
+	stage, _, err := stageForMode(i, ledger[i.ID], d.observer, true)
 	if err != nil {
 		return resolver.Inventory{}, err
 	}
@@ -466,7 +547,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		}
 		matched := false
 		for _, past := range history {
-			pastStage, _, stageErr := stageFor(past, ledger[past.ID], d.observer)
+			pastStage, _, stageErr := stageForMode(past, ledger[past.ID], d.observer, materialized[past.ID])
 			if stageErr != nil || pastStage == "" || filepath.Dir(pastStage) != parent || e.Name() != filepath.Base(pastStage) {
 				continue
 			}
@@ -491,11 +572,11 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		}
 	}
 	for _, past := range history {
-		stagePath, stageEffect, err := stageFor(past, ledger[past.ID], d.observer)
+		stagePath, stageEffect, err := stageForMode(past, ledger[past.ID], d.observer, materialized[past.ID])
 		if err != nil {
 			return resolver.Inventory{}, err
 		}
-		if stagePath == "" {
+		if stagePath == "" || !materialized[past.ID] {
 			continue
 		}
 		if stageEffect.State == "observed" && !seenStages[past.ID] {
@@ -513,11 +594,11 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 	// roots remain fail-closed.
 	stageParents := map[string]map[string]bool{}
 	for _, past := range history {
-		stagePath, _, err := stageFor(past, ledger[past.ID], d.observer)
+		stagePath, _, err := stageForMode(past, ledger[past.ID], d.observer, materialized[past.ID])
 		if err != nil {
 			return resolver.Inventory{}, err
 		}
-		if stagePath == "" {
+		if stagePath == "" || !materialized[past.ID] {
 			continue
 		}
 		parent := filepath.Dir(stagePath)
@@ -570,7 +651,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 			return resolver.Inventory{}, err
 		}
 	}
-	outputs, err := d.verifyOutputs(ctx, parent, history, ledger)
+	outputs, err := d.verifyOutputsFor(ctx, parent, history, ledger, materialized)
 	if err != nil {
 		return resolver.Inventory{}, err
 	}
@@ -586,7 +667,7 @@ func (d *Discovery) discover(ctx context.Context, i recovery.Intent, requirePend
 		}
 		containerStage := ""
 		if past.ID != "" {
-			containerStage, _, _ = stageFor(past, ledger[past.ID], d.observer)
+			containerStage, _, _ = stageForMode(past, ledger[past.ID], d.observer, materialized[past.ID])
 		}
 		if past.ID == "" || c.Stage != containerStage || (past.ID == i.ID && len(roots) != 1) {
 			return resolver.Inventory{}, errors.New("discovery: container without matching stage")
@@ -695,21 +776,26 @@ func acknowledgedRuntimeEffect(i recovery.Intent, e Effect) bool {
 		(e.Resource == "relay-create:"+relay && e.ExpectedIdentity == relay)
 }
 
-func (d *Discovery) verifyOutputs(ctx context.Context, _ string, history []recovery.Intent, ledger map[string]map[string]Effect) ([]capturedOutput, error) {
+func (d *Discovery) verifyOutputs(ctx context.Context, parent string, history []recovery.Intent, ledger map[string]map[string]Effect) ([]capturedOutput, error) {
+	return d.verifyOutputsFor(ctx, parent, history, ledger, nil)
+}
+
+func (d *Discovery) verifyOutputsFor(ctx context.Context, _ string, history []recovery.Intent, ledger map[string]map[string]Effect, materialized map[string]bool) ([]capturedOutput, error) {
 	expected := make(map[string]capturedOutput)
 	roots := make(map[string]bool)
+	local := func(id string) bool { return materialized == nil || materialized[id] }
 	for _, past := range history {
-		stagePath, _, stageErr := stageFor(past, ledger[past.ID], d.observer)
+		stagePath, _, stageErr := stageForMode(past, ledger[past.ID], d.observer, local(past.ID))
 		if stageErr != nil {
 			return nil, stageErr
 		}
-		if stagePath != "" {
+		if stagePath != "" && local(past.ID) {
 			outRoot := filepath.Join(filepath.Dir(stagePath), ".outputs")
 			if _, err := os.Lstat(outRoot); err == nil {
 				roots[outRoot] = true
 			}
 		}
-		path, effect, err := outputFor(past, ledger[past.ID], d.observer)
+		path, effect, err := outputForMode(past, ledger[past.ID], d.observer, local(past.ID))
 		if err != nil {
 			return nil, err
 		}
@@ -732,6 +818,9 @@ func (d *Discovery) verifyOutputs(ctx context.Context, _ string, history []recov
 		}
 		if effect.State == "observed" && effect.Identity != effect.ExpectedIdentity {
 			return nil, errors.New("discovery: output identity differs from expectation")
+		}
+		if !local(past.ID) {
+			continue
 		}
 		expected[path] = capturedOutput{past.ID, path, effect.ExpectedIdentity}
 		roots[filepath.Dir(path)] = true
@@ -858,6 +947,35 @@ func (d *Discovery) localWorkspace(p string) (string, error) {
 	return p, nil
 }
 
+// pathUnderRunRoot maps a durable resource (host path or guest /fence view)
+// into the canonical root authorized for its own run, rejecting escapes.
+func pathUnderRunRoot(path, root string) (string, error) {
+	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return "", errors.New("discovery: noncanonical authorized resource path")
+	}
+	if path == root || pathWithin(root, path) {
+		return path, nil
+	}
+	const guestRoot = "/fence"
+	if path == guestRoot || strings.HasPrefix(path, guestRoot+string(filepath.Separator)) {
+		rel := strings.TrimPrefix(path, guestRoot)
+		rel = strings.TrimPrefix(rel, string(filepath.Separator))
+		if rel == "" {
+			return root, nil
+		}
+		if filepath.IsAbs(rel) || filepath.Clean(rel) != rel || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", errors.New("discovery: authorized resource escapes guest root")
+		}
+		return filepath.Join(root, rel), nil
+	}
+	return "", errors.New("discovery: resource outside authorized run root")
+}
+
+func pathWithin(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 func canonicalPathKey(resource string) string {
 	const marker = "/stages/"
 	if i := strings.LastIndex(resource, marker); i >= 0 {
@@ -894,6 +1012,10 @@ func effectAt(m map[string]Effect, kind, resource string) Effect {
 }
 
 func stageFor(past recovery.Intent, ledger map[string]Effect, observer Observer) (string, Effect, error) {
+	return stageForMode(past, ledger, observer, true)
+}
+
+func stageForMode(past recovery.Intent, ledger map[string]Effect, observer Observer, requirePhysical bool) (string, Effect, error) {
 	var found Effect
 	var path string
 	for _, e := range ledger {
@@ -911,7 +1033,7 @@ func stageFor(past recovery.Intent, ledger map[string]Effect, observer Observer)
 	if found.State != "expected" && found.State != "observed" {
 		return "", Effect{}, errors.New("discovery: invalid staging state")
 	}
-	if err := validateStagePath(path, past.ID, found.State == "observed"); err != nil {
+	if err := validateStagePath(path, past.ID, requirePhysical && found.State == "observed"); err != nil {
 		return "", Effect{}, err
 	}
 	return path, found, nil
@@ -959,7 +1081,11 @@ func validateOwnedStage(path, intentID string) error {
 }
 
 func outputFor(past recovery.Intent, ledger map[string]Effect, observer Observer) (string, Effect, error) {
-	stage, _, err := stageFor(past, ledger, observer)
+	return outputForMode(past, ledger, observer, true)
+}
+
+func outputForMode(past recovery.Intent, ledger map[string]Effect, observer Observer, requirePhysical bool) (string, Effect, error) {
+	stage, _, err := stageForMode(past, ledger, observer, requirePhysical)
 	if err != nil {
 		return "", Effect{}, err
 	}

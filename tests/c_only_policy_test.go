@@ -442,6 +442,51 @@ func TestCOnlyPolicyV2ExplicitCauseAndTwoSlotTransition(t *testing.T) {
 	}
 }
 
+func TestCOnlyPolicyV3I169UsesRecordedAdmissionNotRecoveryWords(t *testing.T) {
+	// Mirrors R18: admission passed, lifecycle intent recorded, and later
+	// recovery emits a generic "discovery:" word. The verdict must stay true.
+	later := map[string]any{
+		"teardown_ok": true, "run_status": "failed", "unknown_calls": 0,
+		"open_incidents": 1, "pending_intents": 1, "observed_containers": 1,
+		"lifecycle_intents": 1, "admission_passed": true,
+		"log": `recovery evidence: discovery: result output: discovery: observed staging missing`,
+	}
+	got := runCOnlyPolicyScript(t, "c_only_policy_v3.py", map[string]any{"op": "decide", "phase": "slot2", "snapshot": later})
+	if got["action"] != "end" || got["i169_verified"] != true || !strings.Contains(got["reason"].(string), "distinct later defect") {
+		t.Fatalf("recorded admission passage overridden by later recovery word: %v", got)
+	}
+	// A truly failed historical admission is not verified.
+	failedAudit := map[string]any{
+		"teardown_ok": true, "run_status": "failed", "observed_containers": 1,
+		"lifecycle_intents": 0, "admission_passed": false,
+		"log": "admission historical effects: discovery: expected or observed container missing",
+	}
+	got = runCOnlyPolicyScript(t, "c_only_policy_v3.py", map[string]any{"op": "decide", "phase": "slot2", "snapshot": failedAudit})
+	if got["action"] != "end" || got["i169_verified"] != false || !strings.Contains(got["reason"].(string), "failed historical admission audit") {
+		t.Fatalf("failed admission audit misclassified: %v", got)
+	}
+	// Without a recorded admission passage even a clean log must fail closed.
+	missing := map[string]any{
+		"teardown_ok": true, "run_status": "completed", "observed_containers": 1,
+		"lifecycle_intents": 0, "admission_passed": false, "log": "phaseb: guest run completed",
+	}
+	got = runCOnlyPolicyScript(t, "c_only_policy_v3.py", map[string]any{"op": "decide", "phase": "slot2", "snapshot": missing})
+	if got["action"] != "end" || got["i169_verified"] != false || !strings.Contains(got["reason"].(string), "no recorded admission passage") {
+		t.Fatalf("missing admission passage accepted: %v", got)
+	}
+	// Slot 1 still stops on a real historical audit failure before admission.
+	slot1 := map[string]any{
+		"teardown_ok": true, "run_status": "failed", "unknown_calls": 0,
+		"open_incidents": 0, "pending_intents": 0, "observed_containers": 1,
+		"lifecycle_intents": 0, "admission_passed": false,
+		"log": "phaseb: guest authority session wrapper failed; inner cause: exit status 1: admission historical effects: discovery: expected or observed container missing",
+	}
+	got = runCOnlyPolicyScript(t, "c_only_policy_v3.py", map[string]any{"op": "decide", "phase": "slot1", "snapshot": slot1})
+	if got["action"] != "stop" || !strings.Contains(got["reason"].(string), "historical audit failure") {
+		t.Fatalf("slot1 audit failure not stopped: %v", got)
+	}
+}
+
 func TestR18RunnerPackageConstants(t *testing.T) {
 	python, err := exec.LookPath("python3")
 	if err != nil {

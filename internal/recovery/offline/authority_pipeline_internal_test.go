@@ -386,6 +386,9 @@ func TestProductPipelineUsesHostGuestAuthority(t *testing.T) {
 	if err != nil || intent.Phase != "settled" || intent.Outcome != "completed" {
 		t.Fatalf("bookkeeping did not complete: %+v %v", intent, err)
 	}
+	if err := authority.VerifyHistorical(ctx, intent.ID); err != nil {
+		t.Fatalf("historical verification through host authority failed: %v", err)
+	}
 	effects, err := db.ListExecutionEffects(ctx, "authority-intent")
 	if err != nil {
 		t.Fatal(err)

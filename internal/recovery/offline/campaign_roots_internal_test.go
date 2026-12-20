@@ -2,7 +2,10 @@ package offline
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -107,6 +110,19 @@ func TestProductVerifierCampaignRootsScopeAndRestart(t *testing.T) {
 			t.Fatalf("map %s %q = %q, %v; want %q", tc.run, tc.resource, got, err, tc.want)
 		}
 	}
+	for _, tc := range []struct{ run, want string }{
+		{"run-a", rootA}, {"run-b", rootB},
+	} {
+		got, err := v.AuthorizedRoot(tc.run)
+		if err != nil || got != tc.want {
+			t.Fatalf("authorized root %s = %q, %v; want %q", tc.run, got, err, tc.want)
+		}
+	}
+	for _, run := range []string{"run-c", "missing", ""} {
+		if got, err := v.AuthorizedRoot(run); err == nil {
+			t.Fatalf("unauthorized root query %q accepted as %q", run, got)
+		}
+	}
 	for _, tc := range []struct{ run, resource string }{
 		{"run-c", filepath.Join(rootC, "stages", "x")},
 		{"missing", filepath.Join(rootA, "stages", "x")},
@@ -146,6 +162,9 @@ func TestProductVerifierCampaignRootsScopeAndRestart(t *testing.T) {
 	}
 	if got, err := v2.MapRunResource("run-a", "/fence/source"); err != nil || got != filepath.Join(rootA, "source") {
 		t.Fatalf("mapping after restart: %q %v", got, err)
+	}
+	if got, err := v2.AuthorizedRoot("run-a"); err != nil || got != rootA {
+		t.Fatalf("authorized root after restart: %q %v", got, err)
 	}
 }
 
@@ -238,4 +257,117 @@ func TestProductVerifierCampaignRootArtifactsFailClosed(t *testing.T) {
 	if err := v.safeArtifact(text, true); err == nil {
 		t.Fatal("wrong artifact type accepted")
 	}
+}
+
+func TestProductVerifierVerifyHistoricalUsesAuthorizedRootAndRejectsTamper(t *testing.T) {
+	ctx := context.Background()
+	_, db, rootA, rootB, _ := seedCampaignRoots(t)
+	for _, runID := range []string{"run-a", "run-b"} {
+		if err := db.CreateRun(ctx, db, runID, "created", "h", "prd"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := filepath.Join(rootA, "run", "execution-repo")
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(rootA, "stages", ".outputs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=f", "GIT_AUTHOR_EMAIL=f@example.invalid", "GIT_COMMITTER_NAME=f", "GIT_COMMITTER_EMAIL=f@example.invalid")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	if err := os.WriteFile(filepath.Join(repo, "app.txt"), []byte("base\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "app.txt")
+	git("commit", "-qm", "base")
+	base := git("rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(repo, "app.txt"), []byte("candidate\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "app.txt")
+	git("commit", "-qm", "candidate")
+	candidate := git("rev-parse", "HEAD")
+	candidateRef := "refs/vibe/checkpoints/run-a/candidate-intent-a"
+	git("update-ref", candidateRef, candidate)
+	checkpointRef := "refs/vibe/checkpoints/run-a/intent-a"
+	git("update-ref", checkpointRef, base)
+	stage := filepath.Join(rootA, "stages", sha256HexValue("intent-a"))
+	if err := os.MkdirAll(stage, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(rootA, "stages", ".outputs", filepath.Base(stage)+".jsonl")
+	if err := os.WriteFile(output, []byte("historical output\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("historical output\n"))
+	outputHash := hex.EncodeToString(sum[:])
+	intent, err := db.PrepareExecutionIntent(ctx, "intent-a", "run-a", repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, err = db.RecordIntentCheckpoint(ctx, intent.ID, intent.Revision, checkpointRef, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, err = db.AuthorizeExecutionIntent(ctx, intent.ID, intent.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effects := []struct{ kind, resource, expected, identity string }{
+		{"checkpoint", checkpointRef, base, base},
+		{"staging", stage, base, base},
+		{"output", output, outputHash, outputHash},
+		{"candidate", candidateRef, base, candidate},
+	}
+	for _, effect := range effects {
+		created, err := db.ExpectExecutionEffect(ctx, intent.ID, effect.kind, effect.resource, effect.expected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.RecordExecutionEffect(ctx, intent.ID, effect.kind, effect.resource, created.Revision, effect.identity); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const evidence = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	intent, err = db.SettleExecutionIntent(ctx, intent.ID, intent.Revision, intent.Phase, "reconciled", evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.BindExecutionResult(ctx, storage.ExecutionResult{IntentID: intent.ID, CandidateRef: candidateRef, CandidateCommit: candidate, OutputHash: outputHash, Evidence: evidence}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := NewProductVerifier(db, filepath.Join(rootB, "proofs"), filepath.Join(rootB, "stages"), rootB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err = v.WithGuestMapping("/fence", rootB); err != nil {
+		t.Fatal(err)
+	}
+	if v, err = v.WithCampaignRoots(ctx, "m5", "run-b", rootB, "fixture-b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.VerifyHistorical(ctx, intent.ID); err != nil {
+		t.Fatalf("valid historical intent rejected through authorized root: %v", err)
+	}
+	if err := os.WriteFile(output, []byte("tampered historical output\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.VerifyHistorical(ctx, intent.ID); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
+		t.Fatalf("tampered historical output accepted or wrong error: %v", err)
+	}
+}
+
+func sha256HexValue(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
 }
