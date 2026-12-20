@@ -3,6 +3,7 @@ package controller_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 type loopFixture struct {
@@ -518,6 +520,28 @@ func TestHostLoopCommandHandlerRejectsUnknownMethod(t *testing.T) {
 		t.Fatalf("unknown method error = %v", err)
 	}
 	_ = err.Error()
+}
+
+func TestRemoteLoopJournalVerifyRunPreservesChecksFailedSentinel(t *testing.T) {
+	ctx := context.Background()
+	f := newLoopFixture(t)
+	f.useServices(controller.HostLoopServices{
+		VerifyRun: func(_ context.Context, cfg orchestrator.LoopConfig) error {
+			if cfg.RunID != f.runID {
+				return fmt.Errorf("unexpected run id %q", cfg.RunID)
+			}
+			return fmt.Errorf("%w: public check failed", verification.ErrChecksFailed)
+		},
+	})
+	client, _ := startLoopForTest(t, f)
+	remote, err := controller.NewRemoteLoopJournal(client, f.guest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = remote.VerifyRun(ctx, orchestrator.LoopConfig{RunID: f.runID})
+	if !errors.Is(err, verification.ErrChecksFailed) {
+		t.Fatalf("remote verify run error = %v, want verification.ErrChecksFailed preserved across the guest protocol", err)
+	}
 }
 
 func TestRemoteLoopJournalSupportsControlCommands(t *testing.T) {

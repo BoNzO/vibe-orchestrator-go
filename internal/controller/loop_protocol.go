@@ -171,6 +171,18 @@ type verifyRunPayload struct{ RunID string }
 
 type repairRunResponse struct{ Created bool }
 
+const loopCodeChecksFailed = "loop_checks_failed"
+
+// loopChecksFailedError carries a failed mandatory verification check over the
+// loop command protocol without flattening it into a generic authorization
+// denial, so the guest loop can still create a bounded repair task.
+type loopChecksFailedError struct{ err error }
+
+func (e *loopChecksFailedError) Error() string { return e.err.Error() }
+func (e *loopChecksFailedError) ProtocolCode() string {
+	return loopCodeChecksFailed
+}
+
 type completeRunPayload struct {
 	RunID  string
 	Actor  string

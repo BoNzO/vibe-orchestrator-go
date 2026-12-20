@@ -30,8 +30,9 @@ const (
 )
 
 var (
-	ErrProtocol      = errors.New("runtimeauthority: session protocol error")
-	ErrSessionClosed = errors.New("runtimeauthority: session closed")
+	ErrProtocol         = errors.New("runtimeauthority: session protocol error")
+	ErrSessionClosed    = errors.New("runtimeauthority: session closed")
+	ErrLoopChecksFailed = errors.New("runtimeauthority: loop verification checks failed")
 )
 
 type wireRequest struct {
@@ -338,6 +339,8 @@ func responseOK(response wireResponse) error {
 		return fmt.Errorf("%w: %s", ErrM2Quarantined, response.Error)
 	case "m2_unavailable":
 		return fmt.Errorf("%w: %s", ErrM2Unavailable, response.Error)
+	case "loop_checks_failed":
+		return fmt.Errorf("%w: %s", ErrLoopChecksFailed, response.Error)
 	default:
 		return fmt.Errorf("%w: %s", ErrUnauthorized, response.Error)
 	}

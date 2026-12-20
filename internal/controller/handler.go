@@ -9,6 +9,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 // HostLoopServices carries the host-owned dependencies for loop commands whose
@@ -220,7 +221,11 @@ func (h *HostLoopCommandHandler) HandleLoopCommand(ctx context.Context, method s
 		if err := decodeLoopPayload(payload, &req); err != nil {
 			return nil, err
 		}
-		return nil, h.verifyRun(ctx, req)
+		err := h.verifyRun(ctx, req)
+		if err != nil && errors.Is(err, verification.ErrChecksFailed) {
+			return nil, &loopChecksFailedError{err: err}
+		}
+		return nil, err
 	case methodRepairRun:
 		var req runIDPayload
 		if err := decodeLoopPayload(payload, &req); err != nil {

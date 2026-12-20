@@ -9,6 +9,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 // RemoteLoopJournal implements orchestrator.LoopJournal by sending typed
@@ -195,7 +196,11 @@ func (j *RemoteLoopJournal) VerifyTask(ctx context.Context, cfg orchestrator.Loo
 
 // VerifyRun asks the host to run the trusted final verification.
 func (j *RemoteLoopJournal) VerifyRun(ctx context.Context, cfg orchestrator.LoopConfig) error {
-	return j.call(ctx, methodVerifyRun, verifyRunPayload{RunID: cfg.RunID}, nil)
+	err := j.call(ctx, methodVerifyRun, verifyRunPayload{RunID: cfg.RunID}, nil)
+	if errors.Is(err, runtimeauthority.ErrLoopChecksFailed) {
+		return fmt.Errorf("%w: %w", verification.ErrChecksFailed, err)
+	}
+	return err
 }
 
 // RepairRun asks the host to create one bounded repair task from the latest
