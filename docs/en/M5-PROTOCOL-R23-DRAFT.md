@@ -1,9 +1,10 @@
 # M5 R23 draft protocol — live C-only P1/P2 quality and reliable completion
 
-Status: **DRAFT / NO GO / no package freeze**. Prepared 2026-12-20 for owner
-review; it does not authorize a probe, campaign, slot or provider call. R22,
-R21 and all historical campaigns/results remain unchanged; release remains
-**NO-GO**.
+Status: **DRAFT / NO GO**. Superseded for the prospective freeze package by
+[M5-PROTOCOL-R23](M5-PROTOCOL-R23.md), [M5-FREEZE-R23](M5-FREEZE-R23.md) and
+[M5-CAPACITY-PLAN-R23](M5-CAPACITY-PLAN-R23.md); no R23 owner GO exists and no
+probe, campaign, slot or provider call is authorized. R22, R21 and all
+historical campaigns/results remain unchanged; release remains **NO-GO**.
 
 ## Purpose and entry conditions
 
