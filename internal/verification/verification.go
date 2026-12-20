@@ -40,6 +40,7 @@ var (
 	ErrCorrupt       = errors.New("verification: manifest evidence corrupted")
 	ErrNotApplicable = errors.New("verification: evidence not applicable")
 	ErrStale         = errors.New("verification: evidence is stale")
+	ErrChecksFailed  = errors.New("verification: mandatory checks failed")
 )
 
 // Criterion is one owner-controlled acceptance requirement. Mandatory

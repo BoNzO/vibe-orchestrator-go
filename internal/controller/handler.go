@@ -34,6 +34,7 @@ type HostLoopServices struct {
 	Review      func(context.Context, orchestrator.ReviewRequest) (orchestrator.ReviewOutcome, error)
 	VerifyTask  func(context.Context, orchestrator.LoopConfig, string, string) error
 	VerifyRun   func(context.Context, orchestrator.LoopConfig) error
+	RepairRun   func(context.Context, orchestrator.LoopConfig) (bool, error)
 	CompleteRun func(context.Context, orchestrator.LoopConfig, string, string) error
 }
 
@@ -220,6 +221,16 @@ func (h *HostLoopCommandHandler) HandleLoopCommand(ctx context.Context, method s
 			return nil, err
 		}
 		return nil, h.verifyRun(ctx, req)
+	case methodRepairRun:
+		var req runIDPayload
+		if err := decodeLoopPayload(payload, &req); err != nil {
+			return nil, err
+		}
+		created, err := h.repairRun(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return repairRunResponse{Created: created}, nil
 	case methodCompleteRun:
 		var req completeRunPayload
 		if err := decodeLoopPayload(payload, &req); err != nil {
@@ -301,6 +312,17 @@ func (h *HostLoopCommandHandler) verifyRun(ctx context.Context, req verifyRunPay
 		return h.services.VerifyRun(ctx, cfg)
 	}
 	return h.journal.VerifyRun(ctx, cfg)
+}
+
+func (h *HostLoopCommandHandler) repairRun(ctx context.Context, req runIDPayload) (bool, error) {
+	cfg := h.loopConfig(req.RunID)
+	if cfg.RunID == "" {
+		cfg.RunID = req.RunID
+	}
+	if h.services.RepairRun != nil {
+		return h.services.RepairRun(ctx, cfg)
+	}
+	return h.journal.RepairRun(ctx, cfg)
 }
 
 func (h *HostLoopCommandHandler) completeRun(ctx context.Context, req completeRunPayload) error {

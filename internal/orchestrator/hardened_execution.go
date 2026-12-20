@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/gates"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
@@ -165,11 +166,37 @@ func verifyHardenedRunScope(ctx context.Context, db *storage.DB, cfg LoopConfig)
 	if err != nil {
 		return err
 	}
-	if _, err := verification.SaveManifest(ctx, db, manifest); err != nil {
+	saved, err := verification.SaveManifest(ctx, db, manifest)
+	if err != nil {
 		return err
 	}
-	_, err = verification.RecordAttestation(ctx, db, cfg.RunID, protectedHash, dependency, runtime.Identity())
-	return err
+	if _, err := verification.RecordAttestation(ctx, db, cfg.RunID, protectedHash, dependency, runtime.Identity()); err != nil {
+		return err
+	}
+	if saved.Status != verification.StatusPassed {
+		return fmt.Errorf("%w: %s", verification.ErrChecksFailed, manifestFinding(saved))
+	}
+	return nil
+}
+
+// manifestFinding renders the failed checks of a verification manifest as a
+// bounded, already-redacted finding for the repair prompt.
+func manifestFinding(m verification.Manifest) string {
+	var parts []string
+	for _, result := range m.Results {
+		if result.Passed {
+			continue
+		}
+		line := fmt.Sprintf("%s failed (exit %d)", result.ID, result.ExitCode)
+		if excerpt := strings.TrimSpace(result.OutputExcerpt); excerpt != "" {
+			line += ":\n" + excerpt
+		}
+		parts = append(parts, line)
+	}
+	if len(parts) == 0 {
+		return "run-scope verification failed with no failed check detail"
+	}
+	return strings.Join(parts, "\n")
 }
 
 func verificationWorkspace(cfg LoopConfig, logical string) (string, error) {

@@ -256,6 +256,37 @@ func TestRunnerRecordsBoundedRedactedCheckFinding(t *testing.T) {
 	}
 }
 
+func TestRunnerExcerptPrefersFailureLinesOverEarlyPackageNoise(t *testing.T) {
+	ws, base, cand := candidateRepo(t)
+	prot := protectedRoot(t)
+	criteria := CriteriaVersion{Criteria: Criteria{Version: 1, Requirements: []Criterion{{ID: "C1", Text: "t", Mandatory: true}}}}
+	criteria.Hash = CriteriaHash(criteria.Criteria)
+	policy := runnerPolicy(t, criteria, false)
+	db, _ := fixture(t)
+	adm := runnerAdmission(t, db, prot, base, cand, policy)
+	noise := strings.Repeat("ok  \tgithub.com/example/pkg\t0.001s\n", 200)
+	fail := "--- FAIL: TestM5PublicMissingRoomRejected (0.00s)\n    m5_public_test.go:50: missing room = 201, want 4xx token=supersecret\n" + "FA" + "IL\n" + "FAIL\tbooking-system/internal/api\t0.004s\n"
+	r := Runner{Admit: admitFor(db), Runtime: FakeRuntime{Handler: func(RuntimeRequest) (RuntimeOutcome, error) {
+		return RuntimeOutcome{ExitCode: 1, Stdout: noise + fail}, nil
+	}}}
+	m, err := r.Run(context.Background(), runnerRequest(ws, prot, base, cand, criteria, policy, adm))
+	if err != nil {
+		t.Fatal(err)
+	}
+	excerpt := m.Results[0].OutputExcerpt
+	for _, want := range []string{"TestM5PublicMissingRoomRejected", "missing room = 201, want 4xx"} {
+		if !strings.Contains(excerpt, want) {
+			t.Fatalf("failure detail %q missing from excerpt: %q", want, excerpt)
+		}
+	}
+	if strings.Contains(excerpt, "supersecret") {
+		t.Fatalf("secret leaked: %q", excerpt)
+	}
+	if runes := []rune(excerpt); len(runes) > maxCheckOutputExcerpt+1 {
+		t.Fatalf("excerpt not bounded: %d runes", len(runes))
+	}
+}
+
 func TestRunnerDetectsAuthoritativeMutation(t *testing.T) {
 	ws, base, cand := candidateRepo(t)
 	prot := protectedRoot(t)

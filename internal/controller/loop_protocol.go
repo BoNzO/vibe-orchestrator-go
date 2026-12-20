@@ -41,6 +41,7 @@ const (
 	methodReview            = "loop_review"
 	methodVerifyTask        = "loop_verify_task"
 	methodVerifyRun         = "loop_verify_run"
+	methodRepairRun         = "loop_repair_run"
 	methodCompleteRun       = "loop_complete_run"
 )
 
@@ -167,6 +168,8 @@ type verifyTaskPayload struct {
 }
 
 type verifyRunPayload struct{ RunID string }
+
+type repairRunResponse struct{ Created bool }
 
 type completeRunPayload struct {
 	RunID  string

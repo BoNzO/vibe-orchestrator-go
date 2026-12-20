@@ -242,7 +242,9 @@ const maxCheckOutputExcerpt = 2048
 // checkOutputExcerpt keeps a bounded, redacted finding from a trusted check so
 // the next developer attempt can see the concrete failure without storing raw
 // output or credentials. The evidence hash still covers the complete bounded
-// stdout; the excerpt is a prompt aid only.
+// stdout; the excerpt is a prompt aid only. When output is longer than the
+// bound, the excerpt prefers failure-bearing lines and the tail instead of
+// drowning them under early successful package lines.
 func checkOutputExcerpt(stdout, stderr string) string {
 	text := strings.TrimSpace(stdout)
 	if extra := strings.TrimSpace(stderr); extra != "" {
@@ -252,11 +254,36 @@ func checkOutputExcerpt(stdout, stderr string) string {
 		text += extra
 	}
 	text = logging.Redact(text)
-	runes := []rune(text)
-	if len(runes) > maxCheckOutputExcerpt {
-		return string(runes[:maxCheckOutputExcerpt]) + "…"
+	lines := strings.Split(text, "\n")
+	marker := -1
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "--- FAIL") || strings.HasPrefix(trimmed, "FAIL") ||
+			strings.HasPrefix(trimmed, "panic:") || strings.Contains(trimmed, ": error") ||
+			strings.HasPrefix(trimmed, "# ") || strings.Contains(trimmed, "build failed") {
+			marker = i
+			break
+		}
 	}
-	return text
+	if marker >= 0 {
+		selected := strings.Join(lines[marker:], "\n")
+		if runes := []rune(selected); len(runes) > maxCheckOutputExcerpt {
+			return string(runes[:maxCheckOutputExcerpt]) + "…"
+		}
+		return selected
+	}
+	runes := []rune(text)
+	if len(runes) <= maxCheckOutputExcerpt {
+		return text
+	}
+	const separator = "\n…\n"
+	budget := maxCheckOutputExcerpt - len([]rune(separator))
+	if budget < 2 {
+		return string(runes[len(runes)-maxCheckOutputExcerpt:])
+	}
+	head := budget / 2
+	tail := budget - head
+	return string(runes[:head]) + separator + string(runes[len(runes)-tail:])
 }
 
 func commandHash(cmd []string) string {

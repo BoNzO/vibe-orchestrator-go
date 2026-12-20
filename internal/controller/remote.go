@@ -198,6 +198,16 @@ func (j *RemoteLoopJournal) VerifyRun(ctx context.Context, cfg orchestrator.Loop
 	return j.call(ctx, methodVerifyRun, verifyRunPayload{RunID: cfg.RunID}, nil)
 }
 
+// RepairRun asks the host to create one bounded repair task from the latest
+// failed run-scope manifest. The guest never supplies scope, files or commands.
+func (j *RemoteLoopJournal) RepairRun(ctx context.Context, cfg orchestrator.LoopConfig) (bool, error) {
+	var out repairRunResponse
+	if err := j.call(ctx, methodRepairRun, runIDPayload{RunID: cfg.RunID}, &out); err != nil {
+		return false, err
+	}
+	return out.Created, nil
+}
+
 // CompleteRun asks the host to run the final gate and complete the run. The
 // guest never supplies a command, environment or working directory.
 func (j *RemoteLoopJournal) CompleteRun(ctx context.Context, cfg orchestrator.LoopConfig, actor, corrID string) error {

@@ -35,10 +35,14 @@ func (idleRecoveryRuntime) Inventory(context.Context) ([]recovery.Worker, error)
 func (idleRecoveryRuntime) Stop(context.Context, recovery.Worker) error          { return nil }
 
 type hardenedLauncher struct {
-	root  string
-	j     sqlitejournal.Journal
-	gw    *gateway.Gateway
-	usage gateway.Usage
+	root          string
+	j             sqlitejournal.Journal
+	gw            *gateway.Gateway
+	usage         gateway.Usage
+	launches      int
+	stubBLaunches int
+	bVersions     []string
+	messages      []string
 }
 
 func (l *hardenedLauncher) StagePath(id string) string {
@@ -56,7 +60,7 @@ func (l *hardenedLauncher) ObserveRetainedAll(_ context.Context, history []recov
 	}
 	return out, nil
 }
-func (l *hardenedLauncher) Launch(ctx context.Context, i recovery.Intent, lease *workspace.Lease, _ opencode.RunConfig) (opencode.Outcome, error) {
+func (l *hardenedLauncher) Launch(ctx context.Context, i recovery.Intent, lease *workspace.Lease, cfg opencode.RunConfig) (opencode.Outcome, error) {
 	stage := l.StagePath(i.ID)
 	if err := l.j.ExpectEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
 		return opencode.Outcome{}, err
@@ -70,8 +74,16 @@ func (l *hardenedLauncher) Launch(ctx context.Context, i recovery.Intent, lease 
 	if err := os.WriteFile(filepath.Join(stage, "a.txt"), []byte("A\n"), 0o600); err != nil {
 		return opencode.Outcome{}, err
 	}
+	l.launches++
+	l.messages = append(l.messages, cfg.Message)
 	b := "B-stub\n"
-	if _, statErr := os.Stat(filepath.Join(stage, "b.txt")); statErr == nil {
+	if len(l.bVersions) > 0 {
+		idx := l.launches - 1
+		if idx >= len(l.bVersions) {
+			idx = len(l.bVersions) - 1
+		}
+		b = l.bVersions[idx]
+	} else if _, statErr := os.Stat(filepath.Join(stage, "b.txt")); statErr == nil && l.launches > l.stubBLaunches {
 		b = "B-final\n"
 	}
 	if err := os.WriteFile(filepath.Join(stage, "b.txt"), []byte(b), 0o600); err != nil {

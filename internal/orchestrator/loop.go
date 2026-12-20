@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 // LoopConfig is everything the serial engine loop needs. Paths resolve
@@ -284,13 +286,100 @@ func loopStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner A
 			return reviewStep(ctx, db, journal, runner, cfg, t.ID, att.ID, out)
 		}
 	}
+	// A run-level repair task is engine-generated after a failed run-scope
+	// verification. It uses the union of the plan's authorized expected files
+	// and runs after every original plan task is approved/skipped. It is not in
+	// the immutable plan JSON, so schedule it explicitly; a blocked repair task
+	// parks the run instead of being treated as completed work.
+	var repairTask *storage.Task
+	originalDone := true
+	for i := range tasks {
+		t := tasks[i]
+		if t.PlanVersionID != run.PlanVersionID {
+			continue
+		}
+		if strings.HasPrefix(t.ID, runRepairTaskPrefix) {
+			switch TaskStatus(t.Status) {
+			case TaskBlocked:
+				return stopBlocked(ctx, journal, cfg, "task "+t.ID+" blocked", out)
+			case TaskPending, TaskReady, TaskRework:
+				if repairTask == nil || t.Seq < repairTask.Seq {
+					cp := t
+					repairTask = &cp
+				}
+			}
+			continue
+		}
+		if TaskStatus(t.Status) != TaskApproved && TaskStatus(t.Status) != TaskSkipped {
+			originalDone = false
+		}
+	}
+	if repairTask != nil && originalDone {
+		if err := journal.CheckRunBudget(ctx, cfg.RunID); err != nil {
+			blockRun(ctx, journal, cfg.RunID, "budget exhausted: "+logging.Redact(err.Error()), cfg.CorrelationID)
+			out.RunStatus = string(RunBlocked)
+			out.Reason = "budget exhausted"
+			return true, nil
+		}
+		if err := journal.MarkTaskReady(ctx, repairTask.ID, ActorOrchestrator, cfg.CorrelationID); err != nil {
+			return false, err
+		}
+		if cfg.Offline != nil {
+			start, err := executeOfflineTask(ctx, journal, cfg, repairTask.ID, snap)
+			if err != nil {
+				return false, err
+			}
+			return offlineSchedulerReview(ctx, db, journal, runner, cfg, run.Hardened, repairTask.ID, start.AttemptID, out)
+		}
+		attempt, err := ExecuteTaskAttempt(ctx, db, runner, TaskAttemptRequest{
+			RunID: cfg.RunID, TaskID: repairTask.ID, RunDir: cfg.RunDir,
+			WorkspaceRoot: cfg.WorkspaceRoot, WorkDir: cfg.WorkDir,
+			Agent: cfg.DeveloperAgent, Model: cfg.DeveloperModel,
+			Executable: cfg.Executable, CLIVersion: cfg.CLIVersion,
+			SchemaRef: cfg.SchemaDeveloper, Timeout: cfg.TimeoutAttempt,
+			GateTimeout: cfg.TimeoutGate, MaxOutputBytes: cfg.MaxOutputBytes,
+			Env: cfg.Env, GateCommand: cfg.GateCommand,
+			MaxAttempts: cfg.MaxAttempts, PromptVariant: cfg.PromptVariant,
+			CorrelationID: cfg.CorrelationID, Log: log,
+		})
+		if err != nil {
+			return false, err
+		}
+		switch attempt.TaskStatus {
+		case TaskVerifying:
+			return reviewStep(ctx, db, journal, runner, cfg, repairTask.ID, attempt.AttemptID, out)
+		case TaskRework:
+			return false, nil
+		case TaskBlocked:
+			return stopBlocked(ctx, journal, cfg, "task "+repairTask.ID+" blocked", out)
+		default:
+			return false, fmt.Errorf("orchestrator: unexpected attempt outcome %s for repair task %s", attempt.TaskStatus, repairTask.ID)
+		}
+	}
 	eligible := Eligible(nodes, deps, satisfied)
 	if len(eligible) == 0 {
-		if cfg.Offline != nil {
-			if run.Hardened {
-				return finishOrBlock(ctx, db, journal, cfg, run.Hardened, out)
-			}
+		if cfg.Offline != nil && !run.Hardened {
 			return stopOfflineReview(out)
+		}
+		if run.Hardened {
+			// Run the trusted run-scope verification before arming completion.
+			// A failed check creates a bounded repair task when budget remains;
+			// completion stays unreachable until the run manifest is green.
+			if err := journal.VerifyRun(ctx, cfg); err != nil {
+				if errors.Is(err, verification.ErrChecksFailed) {
+					repaired, rerr := journal.RepairRun(ctx, cfg)
+					if rerr != nil {
+						return false, rerr
+					}
+					if repaired {
+						return false, nil
+					}
+				}
+				blockRun(ctx, journal, cfg.RunID, "final verification failed: "+logging.Redact(err.Error()), cfg.CorrelationID)
+				out.RunStatus = string(RunBlocked)
+				out.Reason = "final verification failed"
+				return true, nil
+			}
 		}
 		return finishOrBlock(ctx, db, journal, cfg, run.Hardened, out)
 	}

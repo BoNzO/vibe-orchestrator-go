@@ -533,6 +533,7 @@ func TestRemoteLoopJournalSupportsControlCommands(t *testing.T) {
 		verifyTask   orchestrator.LoopConfig
 		verifyTaskID string
 		verifyRun    orchestrator.LoopConfig
+		repairRun    orchestrator.LoopConfig
 		completeRun  orchestrator.LoopConfig
 		completeWho  string
 	)
@@ -557,6 +558,10 @@ func TestRemoteLoopJournalSupportsControlCommands(t *testing.T) {
 		VerifyRun: func(_ context.Context, cfg orchestrator.LoopConfig) error {
 			verifyRun = cfg
 			return nil
+		},
+		RepairRun: func(_ context.Context, cfg orchestrator.LoopConfig) (bool, error) {
+			repairRun = cfg
+			return true, nil
 		},
 		CompleteRun: func(_ context.Context, cfg orchestrator.LoopConfig, actor, _ string) error {
 			completeRun, completeWho = cfg, actor
@@ -610,6 +615,12 @@ func TestRemoteLoopJournalSupportsControlCommands(t *testing.T) {
 	}
 	if verifyRun.RunID != f.runID || len(verifyRun.GateCommand) != 0 {
 		t.Fatalf("verify run not mapped: %+v", verifyRun)
+	}
+	if repaired, err := remote.RepairRun(ctx, orchestrator.LoopConfig{RunID: f.runID, WorkDir: "/host/should/not/cross"}); err != nil || !repaired {
+		t.Fatalf("repair run: %v %v", repaired, err)
+	}
+	if repairRun.RunID != f.runID || repairRun.WorkDir != "" {
+		t.Fatalf("repair run not mapped: %+v", repairRun)
 	}
 	if err := remote.CompleteRun(ctx, orchestrator.LoopConfig{RunID: f.runID, GateCommand: []string{"guest"}}, "actor", "corr"); err != nil {
 		t.Fatal(err)

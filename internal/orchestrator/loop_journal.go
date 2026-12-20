@@ -3,12 +3,15 @@ package orchestrator
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 // LoopJournal is the local-first boundary between the serial scheduler and a
@@ -60,6 +63,11 @@ type LoopJournal interface {
 	VerifyTask(ctx context.Context, cfg LoopConfig, taskID, attemptID string) error
 	// VerifyRun produces the trusted final verification manifest for a run.
 	VerifyRun(ctx context.Context, cfg LoopConfig) error
+	// RepairRun creates one bounded run-level repair task from a failed
+	// run-scope verification manifest, using the union of the plan's
+	// authorized expected files. It creates no task once the repair budget is
+	// exhausted or the latest run manifest is not failed.
+	RepairRun(ctx context.Context, cfg LoopConfig) (bool, error)
 	// BlockRun parks a run with a redacted reason.
 	BlockRun(ctx context.Context, runID, reason, corrID string) error
 	// ApplyRunVerifying arms final completion once every active task is done.
@@ -82,6 +90,11 @@ type LoopSnapshot struct {
 	TaskFeedback  map[string][]TaskReviewFeedback
 	Clock         time.Time
 }
+
+// runRepairTaskPrefix identifies engine-generated run-level repair tasks. They
+// belong to the current plan version and use the union of the plan's
+// authorized expected files; they never expand scope beyond the plan.
+const runRepairTaskPrefix = "run-repair-"
 
 // Task returns the snapshot task with the given id.
 func (s LoopSnapshot) Task(id string) (storage.Task, bool) {
@@ -309,6 +322,106 @@ func (j *LocalLoopJournal) VerifyTask(ctx context.Context, cfg LoopConfig, taskI
 // VerifyRun delegates to the existing trusted run verification.
 func (j *LocalLoopJournal) VerifyRun(ctx context.Context, cfg LoopConfig) error {
 	return verifyHardenedRunScope(ctx, j.db, cfg)
+}
+
+// RepairRun creates a bounded engine repair task after a failed run-scope
+// verification. The task is scoped to the union of the plan tasks' authorized
+// expected files and maps all plan requirements, so the agent can repair the
+// integrated candidate without widening authority beyond the approved plan.
+// The repair budget is cfg.MaxAttempts repair cycles (at least one), and the
+// task itself runs through the normal attempt/review/verification machinery.
+func (j *LocalLoopJournal) RepairRun(ctx context.Context, cfg LoopConfig) (bool, error) {
+	created := false
+	err := j.db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		run, err := j.db.GetRun(ctx, conn, cfg.RunID)
+		if err != nil {
+			return err
+		}
+		if RunStatus(run.Status) != RunRunning || run.PlanVersionID == "" {
+			return nil
+		}
+		var raw string
+		err = conn.QueryRowContext(ctx,
+			`SELECT manifest_json FROM verification_manifests WHERE run_id=? AND scope=? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+			cfg.RunID, verification.ScopeRun).Scan(&raw)
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var manifest verification.Manifest
+		if err := json.Unmarshal([]byte(raw), &manifest); err != nil {
+			return fmt.Errorf("orchestrator: repair manifest: %w", err)
+		}
+		if manifest.Status != verification.StatusFailed {
+			return nil
+		}
+		tasks, err := j.db.ListTasks(ctx, conn, cfg.RunID)
+		if err != nil {
+			return err
+		}
+		count := 0
+		maxSeq := 0
+		seenReq := map[string]bool{}
+		seenFiles := map[string]bool{}
+		var reqs, files []string
+		for _, task := range tasks {
+			if task.PlanVersionID != run.PlanVersionID {
+				continue
+			}
+			if strings.HasPrefix(task.ID, runRepairTaskPrefix) {
+				count++
+				continue
+			}
+			if task.Seq > maxSeq {
+				maxSeq = task.Seq
+			}
+			for _, id := range task.RequirementIDs {
+				if !seenReq[id] {
+					seenReq[id] = true
+					reqs = append(reqs, id)
+				}
+			}
+			for _, path := range task.ExpectedFiles {
+				if !seenFiles[path] {
+					seenFiles[path] = true
+					files = append(files, path)
+				}
+			}
+		}
+		limit := cfg.MaxAttempts
+		if limit < 1 {
+			limit = 1
+		}
+		if count >= limit || len(files) == 0 || len(reqs) == 0 {
+			return nil
+		}
+		taskID := fmt.Sprintf("%s%d", runRepairTaskPrefix, count+1)
+		finding := manifestFinding(manifest)
+		if len([]rune(finding)) > 8000 {
+			finding = string([]rune(finding)[:8000]) + "…"
+		}
+		task := contracts.PlanTask{
+			ID: taskID, Title: "Repair final public acceptance",
+			Description:    "Final run verification failed. Repair the integrated candidate so the mandatory verification checks pass. Keep changes within the authorized expected files.\nFinding:\n" + finding,
+			RequirementIDs: reqs, AcceptanceCriteria: []string{"final run verification passes"},
+			ExpectedFiles: files, Verification: []string{"go build ./...", "go vet ./..."},
+		}
+		if err := j.db.CreateEngineTask(ctx, conn, cfg.RunID, run.PlanVersionID, maxSeq+1, task, string(TaskPending)); err != nil {
+			return err
+		}
+		body, rerr := json.Marshal(map[string]any{"task_id": taskID, "repair_number": count + 1, "finding": finding})
+		if rerr != nil {
+			return rerr
+		}
+		if err := j.db.AppendEvent(ctx, conn, cfg.RunID, taskID, "run.repair_requested", ActorOrchestrator, string(body), cfg.CorrelationID); err != nil {
+			return err
+		}
+		created = true
+		return nil
+	})
+	return created, err
 }
 
 // BlockRun parks a run with a redacted reason.
