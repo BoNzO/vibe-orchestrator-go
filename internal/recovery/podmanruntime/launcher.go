@@ -523,7 +523,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 			contained = false
 			return out, err
 		}
-		return out, ContainedFailure(errors.New("offline launcher: invalid event stream"))
+		return out, ContainedFailure(invalidStreamFailure(result, parseErr, stderr.buf.String()))
 	}
 	digest := sha256.Sum256(stdout.buf.Bytes())
 	hash := hex.EncodeToString(digest[:])
@@ -543,6 +543,28 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 		return out, err
 	}
 	return opencode.Outcome{SessionID: result.SessionID, Result: result, OutputHash: hash}, nil
+}
+
+// invalidStreamFailure names the precise confirmed exit-0 stream outcome and
+// keeps the bounded, secret-free stderr diagnostic so callers and policy logs
+// do not have to classify a generic "invalid event stream" wrapper.
+func invalidStreamFailure(result opencode.Result, parseErr error, stderr string) error {
+	last := result.TerminalReason
+	if last == "" {
+		last = "none"
+	}
+	msg := fmt.Sprintf("offline launcher: invalid event stream: exit 0 with last step %s", last)
+	if parseErr != nil {
+		msg += ": " + parseErr.Error()
+	} else if result.SessionID == "" {
+		msg += ": missing session id"
+	} else if result.MalformedLines != 0 {
+		msg += fmt.Sprintf(": malformed=%d", result.MalformedLines)
+	} else {
+		msg += ": multiple or unknown session"
+	}
+	msg += diagnostic(stderr)
+	return errors.New(msg)
 }
 
 // confirmedTerminatedWorker proves the exact container exited and is inactive.

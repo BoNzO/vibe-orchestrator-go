@@ -165,6 +165,26 @@ func TestM2ConfigUsesFixedRelayAndDeterministicNames(t *testing.T) {
 	}
 }
 
+func TestM2WorkerConfigExplicitlyDeniesPermissionAsks(t *testing.T) {
+	line, err := m2Config("intent-perm", "vibe-gateway/deepseek-v4.1-flash", "vibe-m2-relay-x", "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Permission map[string]string `json:"permission"`
+	}
+	raw := strings.TrimSuffix(strings.TrimPrefix(line, "OPENCODE_CONFIG_CONTENT="), "\n")
+	if err := json.Unmarshal([]byte(raw), &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.Permission["external_directory"] != "deny" || config.Permission["doom_loop"] != "deny" {
+		t.Fatalf("permission asks not explicitly denied: %v", config.Permission)
+	}
+	if config.Permission["edit"] != "allow" || config.Permission["read"] != "allow" || config.Permission["bash"] != "deny" {
+		t.Fatalf("base worker permissions changed: %v", config.Permission)
+	}
+}
+
 // ---- P0.3a hermetic attestation tests (no podman binary) ----
 
 // p03aRelayBinary creates a real pinned relay binary fixture: a minimal

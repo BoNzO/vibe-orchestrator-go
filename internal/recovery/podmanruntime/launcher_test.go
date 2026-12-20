@@ -157,7 +157,7 @@ info) echo true ;;
 ps) if [ -e created ]; then echo ` + id + `; fi ;;
 create) touch create-entered; if [ -e delay-create ]; then sleep 5; fi; touch created; echo ` + id + ` ;;
 container) if [ -e exited ]; then cat stopped; else cat created-state; fi ;;
-start) touch exited; if [ -e fail ]; then echo '{"type":"error","message":"gateway denied"}'; exit 42; fi; if [ -e malformed ]; then echo bad; fi; if [ -e mixed ]; then printf '%s\n' '{"type":"text","sessionID":"other","part":{"text":"x"}}'; fi; if [ -e overflow ]; then head -c 8192 /dev/zero; fi; printf '%s\n' '{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}' ;;
+start) touch exited; if [ -e fail ]; then echo '{"type":"error","message":"gateway denied"}'; exit 42; fi; if [ -e malformed ]; then echo bad; fi; if [ -e mixed ]; then printf '%s\n' '{"type":"text","sessionID":"other","part":{"text":"x"}}'; fi; if [ -e overflow ]; then head -c 8192 /dev/zero; fi; if [ -e r17stream ]; then printf '%s\n' 'permission requested: external_directory (/); auto-rejecting' >&2; cat r17stream; exit 0; fi; printf '%s\n' '{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}' ;;
 inspect) if [ -e badexit ]; then echo 1; else echo 0; fi ;;
 *) exit 9 ;;
 esac
@@ -511,5 +511,71 @@ func TestOfflineLauncherInvalidStreamPreservesDiagnosticWithoutQuarantine(t *tes
 				t.Fatalf("contained stream failure opened quarantine: %+v %v", incidents, incErr)
 			}
 		})
+	}
+}
+
+// I156/R17: the real R17 worker stream exited 0 with a last step_finish
+// reason "tool-calls" after an auto-rejected external-directory permission.
+// Containment must remain fail-closed and preserve the raw diagnostic output,
+// while naming the precise cause instead of only "invalid event stream".
+func TestOfflineLauncherR17ExitZeroLastStepToolCallsContainedWithDiagnostic(t *testing.T) {
+	stream, err := os.ReadFile(filepath.Join("testdata", "r17-s01-worker-stream.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(stream)
+	const wantHash = "06dc54c8b5cd4ab92a868b860ee5bb6db87a414f9569a06163308057e4482cc7"
+	if hex.EncodeToString(sum[:]) != wantHash {
+		t.Fatalf("R17 stream digest = %x, want %s", sum, wantHash)
+	}
+	l, i, lease, d := fakeLauncher(t)
+	if err := os.WriteFile(filepath.Join(d, "r17stream"), stream, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := launchConfig()
+	cfg.MaxOutputBytes = 1 << 20
+	out, err := l.Launch(context.Background(), i, lease, cfg)
+	if err == nil || out.SessionID != "" {
+		t.Fatalf("exit 0 last step tool-calls accepted: out=%+v err=%v", out, err)
+	}
+	if !podmanruntime.IsContainedFailure(err) {
+		t.Fatalf("R17 stream failure was not contained: %v", err)
+	}
+	message := err.Error()
+	for _, want := range []string{
+		"offline launcher: invalid event stream",
+		"exit 0 with last step tool-calls",
+		`opencode: incomplete run (terminal="tool-calls", malformed=0)`,
+		"permission requested: external_directory",
+	} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("failure diagnostic %q missing %q", message, want)
+		}
+	}
+	raw, readErr := os.ReadFile(l.OutputPath(i.ID))
+	if readErr != nil || string(raw) != string(stream) {
+		t.Fatalf("R17 diagnostic stdout not preserved exactly: bytes=%d err=%v", len(raw), readErr)
+	}
+	db, dbErr := storage.Open(filepath.Join(filepath.Dir(i.Workspace), "state.db"), nil)
+	if dbErr != nil {
+		t.Fatal(dbErr)
+	}
+	defer func() { _ = db.Close() }()
+	effects, effectsErr := db.ListExecutionEffects(context.Background(), i.ID)
+	if effectsErr != nil {
+		t.Fatal(effectsErr)
+	}
+	foundOutput := false
+	for _, effect := range effects {
+		if effect.Kind == "output" && effect.State == "observed" && effect.Resource == l.OutputPath(i.ID) && effect.Identity == wantHash {
+			foundOutput = true
+		}
+	}
+	if !foundOutput {
+		t.Fatalf("R17 diagnostic output effect missing: %+v", effects)
+	}
+	incidents, incErr := db.UnresolvedExecutionIncidents(context.Background())
+	if incErr != nil || len(incidents) != 0 {
+		t.Fatalf("contained R17 stream failure opened quarantine: %+v %v", incidents, incErr)
 	}
 }

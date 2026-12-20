@@ -912,7 +912,7 @@ func (c *Composition) runGuest(ctx context.Context) (orchestrator.LoopResult, er
 	}
 	c.Authority = session
 	if err := session.Wait(); err != nil {
-		return out, fmt.Errorf("phaseb: guest authority session: %w: %s", err, strings.TrimSpace(session.Stderr()))
+		return out, fmt.Errorf("phaseb: guest authority session wrapper failed; inner cause: %w: %s", err, strings.TrimSpace(session.Stderr()))
 	}
 	var guestResult struct {
 		RunStatus  string `json:"run_status"`

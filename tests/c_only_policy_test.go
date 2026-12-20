@@ -368,3 +368,76 @@ print(json.dumps({
 		t.Fatalf("R17 runner caps invalid: global=%g per_run=%g errors=%v", got.GlobalCap, got.PerRunCap, got.CapErrors)
 	}
 }
+
+func runCOnlyPolicyScript(t *testing.T, scriptName string, payload map[string]any) map[string]any {
+	t.Helper()
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not installed")
+	}
+	script, err := filepath.Abs(filepath.Join("..", "scripts", "m5", scriptName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(python, script)
+	cmd.Stdin = strings.NewReader(string(raw))
+	cmd.Env = append(cmd.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("policy %s failed: %v\n%s", scriptName, err, out)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("policy %s output invalid: %v\n%s", scriptName, err, out)
+	}
+	return got
+}
+
+func TestCOnlyPolicyV2ExplicitCauseAndTwoSlotTransition(t *testing.T) {
+	base := map[string]any{
+		"teardown_ok": true, "run_status": "failed", "unknown_calls": 0,
+		"open_incidents": 0, "pending_intents": 0, "observed_containers": 1,
+		"lifecycle_intents": 1,
+	}
+	streamFailure := map[string]any{}
+	for k, v := range base {
+		streamFailure[k] = v
+	}
+	streamFailure["log"] = `phaseb: guest authority session wrapper failed; inner cause: exit status 1: admission launch: offline launcher: invalid event stream: exit 0 with last step tool-calls: opencode: incomplete run (terminal="tool-calls", malformed=0): permission requested: external_directory (/); auto-rejecting`
+	got := runCOnlyPolicyScript(t, "c_only_policy_v2.py", map[string]any{"op": "decide", "phase": "slot1", "snapshot": streamFailure})
+	if got["action"] != "continue" || !strings.Contains(got["reason"].(string), "exit 0 with last step tool-calls") || strings.Contains(got["reason"].(string), "guest authority session") {
+		t.Fatalf("wrapped stream cause not explicit/continue: %v", got)
+	}
+
+	auditWrapper := map[string]any{}
+	for k, v := range base {
+		auditWrapper[k] = v
+	}
+	auditWrapper["log"] = `phaseb: guest authority session wrapper failed; inner cause: exit status 1: admission historical effects: discovery: expected or observed container missing`
+	got = runCOnlyPolicyScript(t, "c_only_policy_v2.py", map[string]any{"op": "decide", "phase": "slot1", "snapshot": auditWrapper})
+	if got["action"] != "stop" || !strings.Contains(got["reason"].(string), "historical audit failure") {
+		t.Fatalf("audit cause behind wrapper not stopped explicitly: %v", got)
+	}
+
+	// Hermetic policy path for two consecutive C slots: slot 1 contained
+	// stream failure proceeds; fresh-domain slot 2 reaches lifecycle and
+	// verifies I169 even when a later defect occurs.
+	slot2 := map[string]any{
+		"teardown_ok": true, "run_status": "failed", "unknown_calls": 0,
+		"open_incidents": 0, "pending_intents": 0, "observed_containers": 2,
+		"lifecycle_intents": 1,
+		"log":               `phaseb: guest authority session wrapper failed; inner cause: exit status 1: read-only launcher: attach failed: Bad Gateway: gateway relay: invalid response`,
+	}
+	got = runCOnlyPolicyScript(t, "c_only_policy_v2.py", map[string]any{"op": "decide", "phase": "slot2", "snapshot": slot2})
+	if got["action"] != "end" || got["i169_verified"] != true || !strings.Contains(got["reason"].(string), "distinct later defect") {
+		t.Fatalf("slot2 cross-domain lifecycle not verified with later defect separated: %v", got)
+	}
+
+	if got := runCOnlyPolicyScript(t, "c_only_policy_v2.py", map[string]any{"op": "caps", "global_cap": 1.00, "per_run_cap": 1.00}); len(policyErrors(t, got)) != 0 {
+		t.Fatalf("v2 caps rejected: %v", got)
+	}
+}
