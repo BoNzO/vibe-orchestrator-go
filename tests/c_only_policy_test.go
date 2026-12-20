@@ -574,3 +574,96 @@ print(json.dumps({
 		t.Fatalf("R18 runner caps invalid: global=%g per_run=%g errors=%v", got.GlobalCap, got.PerRunCap, got.CapErrors)
 	}
 }
+
+func TestR19RunnerPackageConstants(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not installed")
+	}
+	runner, err := filepath.Abs(filepath.Join("..", "scripts", "m5", "run-measured-r19.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	protocol, err := filepath.Abs(filepath.Join("..", "docs", "en", "M5-PROTOCOL-R19.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := filepath.Abs(filepath.Join("..", "tests", "benchmark", "m5", "run-order-r19-c-only.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRoot := filepath.Join(home, "AIorchestrator", "m5-baselines-20261220")
+	code := `import hashlib, importlib.util, json, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("r19_runner", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+protocol = Path(sys.argv[2]).read_bytes()
+body = hashlib.sha256(b"".join(protocol.splitlines(keepends=True)[:-1])).hexdigest()
+print(json.dumps({
+    "campaign": m.CAMPAIGN,
+    "code_commit": m.CODE_COMMIT,
+    "run_order_sha": m.RUN_ORDER_SHA,
+    "policy_sha": m.POLICY_SHA,
+    "protocol_body": m.PROTOCOL_BODY,
+    "protocol_computed": body,
+    "protocol_file_sha": hashlib.sha256(protocol).hexdigest(),
+    "policy_actual": m.sha(m.POLICY_SCRIPT),
+    "policy_name": Path(m.POLICY_SCRIPT).name,
+    "order_actual": m.sha(Path(sys.argv[3])),
+    "baseline_root": str(m.BASELINES_ROOT),
+    "global_cap": m.c_only_policy.C_GLOBAL_CAP_USD,
+    "per_run_cap": m.c_only_policy.C_PER_RUN_CAP_USD,
+    "cap_errors": m.c_only_policy.validate_caps(1.0, 1.0),
+}, sort_keys=True))`
+	cmd := exec.Command(python, "-c", code, runner, protocol, order)
+	cmd.Env = append(cmd.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("R19 runner package check failed: %v\n%s", err, out)
+	}
+	var got struct {
+		Campaign     string   `json:"campaign"`
+		CodeCommit   string   `json:"code_commit"`
+		RunOrderSHA  string   `json:"run_order_sha"`
+		PolicySHA    string   `json:"policy_sha"`
+		ProtocolBody string   `json:"protocol_body"`
+		ProtocolCalc string   `json:"protocol_computed"`
+		ProtocolFile string   `json:"protocol_file_sha"`
+		PolicyActual string   `json:"policy_actual"`
+		PolicyName   string   `json:"policy_name"`
+		OrderActual  string   `json:"order_actual"`
+		BaselineRoot string   `json:"baseline_root"`
+		GlobalCap    float64  `json:"global_cap"`
+		PerRunCap    float64  `json:"per_run_cap"`
+		CapErrors    []string `json:"cap_errors"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("invalid R19 runner check output: %v\n%s", err, out)
+	}
+	if got.Campaign != "m5-measured-r19" || got.CodeCommit != "2b3a2fc53e6f148ab3ccfec87bec1b72721401a4" {
+		t.Fatalf("R19 runner campaign/commit = %q/%q", got.Campaign, got.CodeCommit)
+	}
+	if got.ProtocolBody != got.ProtocolCalc || got.ProtocolBody != "5a7851c5e8d0bbb6d8e138af140bda2250f6c9c474ff1cede80ed378f5ff5d9d" {
+		t.Fatalf("R19 protocol body digest drift: loaded=%s computed=%s", got.ProtocolBody, got.ProtocolCalc)
+	}
+	if got.ProtocolFile != "9d5b3194db3ae5babe016e50fcb6328e4219b4e91d6fcc8bef10cdacfd48731e" {
+		t.Fatalf("R19 protocol file digest drift: %s", got.ProtocolFile)
+	}
+	if got.RunOrderSHA != got.OrderActual || got.RunOrderSHA != "46e18b310d0197248d07fd6f6b05bbdf95bb0eb4fbc568a2800140162686f407" {
+		t.Fatalf("R19 order digest mismatch: %s/%s", got.RunOrderSHA, got.OrderActual)
+	}
+	if got.PolicyName != "c_only_policy_v3.py" || got.PolicySHA != got.PolicyActual || got.PolicySHA != "98f42d97497cbda440389c476c6274cae4bfbd38ca503fa24ac68ded7b98ad93" {
+		t.Fatalf("R19 policy digest mismatch: name=%s sha=%s actual=%s", got.PolicyName, got.PolicySHA, got.PolicyActual)
+	}
+	if got.BaselineRoot != wantRoot {
+		t.Fatalf("R19 baseline root = %q, want %q", got.BaselineRoot, wantRoot)
+	}
+	if got.GlobalCap != 1.00 || got.PerRunCap != 1.00 || len(got.CapErrors) != 0 {
+		t.Fatalf("R19 runner caps invalid: global=%g per_run=%g errors=%v", got.GlobalCap, got.PerRunCap, got.CapErrors)
+	}
+}
