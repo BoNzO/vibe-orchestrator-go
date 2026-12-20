@@ -174,6 +174,13 @@ func (j *LocalLoopJournal) LoadSnapshot(ctx context.Context, runID string) (Loop
 	if snap.TaskFeedback, err = loadTaskReviewFeedback(ctx, j.db, runID, run.PlanVersionID); err != nil {
 		return snap, err
 	}
+	gateFeedback, err := loadTaskGateFeedback(ctx, j.db, runID, run.PlanVersionID)
+	if err != nil {
+		return snap, err
+	}
+	for taskID, items := range gateFeedback {
+		snap.TaskFeedback[taskID] = append(snap.TaskFeedback[taskID], items...)
+	}
 	return snap, nil
 }
 

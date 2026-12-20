@@ -94,7 +94,7 @@ func verifyHardenedTask(ctx context.Context, db *storage.DB, cfg LoopConfig, tas
 		if err := db.CreateGateResult(ctx, db, storage.GateResult{
 			ID: "trusted-" + saved.ID + "-" + result.ID, RunID: cfg.RunID, TaskID: taskID, AttemptID: attemptID,
 			CommandJSON: gates.CommandJSON(check.Command), ExitCode: result.ExitCode,
-			OutputHash: result.OutputHash, Passed: result.Passed,
+			OutputHash: result.OutputHash, OutputExcerpt: result.OutputExcerpt, Passed: result.Passed,
 		}); err != nil {
 			return err
 		}

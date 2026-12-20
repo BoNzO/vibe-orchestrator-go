@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
 )
 
 // Runtime replaces only the external execution boundary. Production M3 has no
@@ -203,7 +204,8 @@ func (r Runner) Run(ctx context.Context, req VerifyRequest) (Manifest, error) {
 			ID: check.ID, CommandHash: commandHash(check.Command),
 			ExitCode: outcome.ExitCode, Passed: passed, TimedOut: outcome.TimedOut,
 			OutputCapped: capped, OutputHash: sha256Hex([]byte(stdout)),
-			DurationMS: r.now().Sub(started).Milliseconds(),
+			OutputExcerpt: checkOutputExcerpt(stdout, outcome.Stderr),
+			DurationMS:    r.now().Sub(started).Milliseconds(),
 		})
 	}
 	after, err := TreeHash(req.Workspace)
@@ -233,6 +235,28 @@ func (r Runner) Run(ctx context.Context, req VerifyRequest) (Manifest, error) {
 		CreatedAt: r.now().UTC().Format(time.RFC3339Nano),
 	}
 	return m.WithHashes()
+}
+
+const maxCheckOutputExcerpt = 2048
+
+// checkOutputExcerpt keeps a bounded, redacted finding from a trusted check so
+// the next developer attempt can see the concrete failure without storing raw
+// output or credentials. The evidence hash still covers the complete bounded
+// stdout; the excerpt is a prompt aid only.
+func checkOutputExcerpt(stdout, stderr string) string {
+	text := strings.TrimSpace(stdout)
+	if extra := strings.TrimSpace(stderr); extra != "" {
+		if text != "" {
+			text += "\n--- stderr ---\n"
+		}
+		text += extra
+	}
+	text = logging.Redact(text)
+	runes := []rune(text)
+	if len(runes) > maxCheckOutputExcerpt {
+		return string(runes[:maxCheckOutputExcerpt]) + "…"
+	}
+	return text
 }
 
 func commandHash(cmd []string) string {

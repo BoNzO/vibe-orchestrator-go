@@ -94,14 +94,15 @@ type PolicyVersion struct {
 
 // CheckResult is the trusted controller's observation of one check.
 type CheckResult struct {
-	ID           string `json:"id"`
-	CommandHash  string `json:"command_hash"`
-	ExitCode     int    `json:"exit_code"`
-	Passed       bool   `json:"passed"`
-	TimedOut     bool   `json:"timed_out"`
-	OutputCapped bool   `json:"output_capped"`
-	OutputHash   string `json:"output_hash"`
-	DurationMS   int64  `json:"duration_ms"`
+	ID            string `json:"id"`
+	CommandHash   string `json:"command_hash"`
+	ExitCode      int    `json:"exit_code"`
+	Passed        bool   `json:"passed"`
+	TimedOut      bool   `json:"timed_out"`
+	OutputCapped  bool   `json:"output_capped"`
+	OutputHash    string `json:"output_hash"`
+	OutputExcerpt string `json:"output_excerpt,omitempty"`
+	DurationMS    int64  `json:"duration_ms"`
 }
 
 // Manifest binds a verification result to the candidate and every material

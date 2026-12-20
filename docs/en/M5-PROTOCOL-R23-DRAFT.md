@@ -7,23 +7,34 @@ R21 and all historical campaigns/results remain unchanged; release remains
 
 ## Purpose and entry conditions
 
-R23 is a single targeted C-only live trial on P1 and P2 after the two remaining
-blockers are addressed prospectively:
+R23 is a single targeted C-only live trial on P1 and P2 after the remaining
+blockers were addressed prospectively and verified hermetically:
 
-1. **C result quality:** public PRD-derived tests are available to the agent
-   without exposing the sealed protected rubric (`tests/benchmark/m5/public/`,
-   [M5-PUBLIC-PRD-CHECKS](M5-PUBLIC-PRD-CHECKS.md)); P1 strict duplicate
-   refusal must expose observable `DUPLICATE_INPUT`; P2 must reject second
-   cancellation while keeping room/stylist/idempotency contracts. P3–P5 remain
-   verified through public PRD gap checks and are not part of this short live
-   trial.
+1. **C result quality:** public PRD-derived checks are wired into the hardened
+   C candidate cycle without exposing the sealed protected rubric
+   (`tests/benchmark/m5/public/`, [M5-PUBLIC-PRD-CHECKS](M5-PUBLIC-PRD-CHECKS.md)).
+   Green control candidates for P1/P2 pass the public checks
+   (`scripts/m5/verify_public_controls.py`); trusted public-check findings are
+   bounded/redacted in the manifest, shown in reviewer gate evidence and in the
+   next developer rework prompt, force rework/refusal on a failed task check,
+   and block run completion when the run-scope check fails
+   (`TestHermeticPublicPRDCheckFeedsAgentAndBlocksRunCompletion`). P1 strict
+   duplicate refusal must expose observable `DUPLICATE_INPUT`; P2 must reject
+   second cancellation while keeping room/stylist/idempotency contracts. P3–P5
+   remain verified through public PRD gap checks and are not part of this short
+   live trial.
 2. **Reliable completion:** hermetic reproductions of the R22 upstream stream
-   timeout and attach failure must pass, with governed recovery only where the
+   timeout and attach failure pass with governed recovery only where the
    outcome is ascertainable and fail-closed unknown call, reservation and
-   no-blind-replay preserved. The current gateway terminal-stream recovery and
-   attach-quarantine checks are in `internal/gateway` and
-   `internal/recovery/podmanruntime`; any remaining governed-recovery gap must
-   be closed with a fresh hermetic test and gate before R23 freeze.
+   no-blind-replay preserved. `TestHermeticTwoDomainSettlementAndUpstreamTimeoutFailsClosed`
+   drives two consecutive domains over one shared campaign journal: domain A
+   settles, domain B's real gateway upstream times out before usage, the call
+   stays unknown with its reservation, no observed usage/result/completion is
+   fabricated, and replay is refused. Gateway terminal-stream recovery and
+   attach-quarantine checks remain in `internal/gateway` and
+   `internal/recovery/podmanruntime`. Any remaining gap must be closed before
+   R23 freeze; the draft itself is still NO GO until the freeze and explicit
+   owner GO exist.
 
 No live slot starts until a new explicit owner GO references an exact new
 freeze/commit/config/order/probe package.
@@ -33,6 +44,9 @@ freeze/commit/config/order/probe package.
 For both P1 `r23-s01-p1-r1-c` and P2 `r23-s02-p2-r1-c` in fresh domains/VMs:
 
 - both runs finish **`completed`** (not merely failed with a candidate);
+- mandatory public PRD checks are green in task and run scope (failed public
+  finding is shown to the agent and blocks approval/completion; no red or
+  missing public manifest);
 - verification and review conclude successfully (no blocked/rework failure);
 - **no open execution/domain incident**, no `launch_uncertain`/`settlement_unverified`,
   no pending intent at end;

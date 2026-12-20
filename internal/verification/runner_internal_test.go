@@ -223,6 +223,39 @@ func TestRunnerMandatoryFailureAndNoHostFallback(t *testing.T) {
 	}
 }
 
+func TestRunnerRecordsBoundedRedactedCheckFinding(t *testing.T) {
+	ws, base, cand := candidateRepo(t)
+	prot := protectedRoot(t)
+	criteria := CriteriaVersion{Criteria: Criteria{Version: 1, Requirements: []Criterion{{ID: "C1", Text: "t", Mandatory: true}}}}
+	criteria.Hash = CriteriaHash(criteria.Criteria)
+	policy := runnerPolicy(t, criteria, false)
+	db, _ := fixture(t)
+	adm := runnerAdmission(t, db, prot, base, cand, policy)
+	r := Runner{Admit: admitFor(db), Runtime: FakeRuntime{Handler: func(RuntimeRequest) (RuntimeOutcome, error) {
+		return RuntimeOutcome{ExitCode: 1, Stdout: "public PRD check failed: DUPLICATE_INPUT missing token=supersecret\n" + strings.Repeat("x", 5000)}, nil
+	}}}
+	m, err := r.Run(context.Background(), runnerRequest(ws, prot, base, cand, criteria, policy, adm))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Status != StatusFailed || len(m.Results) != 1 || m.Results[0].Passed {
+		t.Fatalf("manifest: %+v", m)
+	}
+	excerpt := m.Results[0].OutputExcerpt
+	if !strings.Contains(excerpt, "DUPLICATE_INPUT") {
+		t.Fatalf("public finding missing from excerpt: %q", excerpt)
+	}
+	if strings.Contains(excerpt, "supersecret") {
+		t.Fatalf("secret leaked into excerpt: %q", excerpt)
+	}
+	if runes := []rune(excerpt); len(runes) > maxCheckOutputExcerpt+1 {
+		t.Fatalf("excerpt not bounded: %d runes", len(runes))
+	}
+	if err := ValidateManifest(m); err != nil {
+		t.Fatalf("manifest with excerpt invalid: %v", err)
+	}
+}
+
 func TestRunnerDetectsAuthoritativeMutation(t *testing.T) {
 	ws, base, cand := candidateRepo(t)
 	prot := protectedRoot(t)

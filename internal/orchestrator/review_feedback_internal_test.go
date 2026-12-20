@@ -44,6 +44,62 @@ func TestWriteTaskReviewFeedbackBoundsSizeAndFlattensUnsafeText(t *testing.T) {
 	}
 }
 
+func TestTaskGateFeedbackFeedsNextDeveloperPromptFromLatestAttempt(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), clock.Fixed{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	plan := contracts.Plan{
+		SchemaVersion: contracts.SchemaVersion,
+		Requirements:  []contracts.Requirement{{ID: "FR-01", Text: "x", AcceptanceCriteria: "y"}},
+		Tasks:         []contracts.PlanTask{{ID: "current", Title: "Current", Description: "d", RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"a"}, ExpectedFiles: []string{"a.txt"}, Verification: []string{"go version"}}},
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateRun(ctx, conn, "run-gate", "running", "h", "p"); err != nil {
+			return err
+		}
+		if err := db.CreatePlanVersion(ctx, conn, "pv-gate", "run-gate", 1, plan); err != nil {
+			return err
+		}
+		if err := db.CreateTasks(ctx, conn, "run-gate", "pv-gate", "rework", plan.Tasks); err != nil {
+			return err
+		}
+		if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "att-g1", RunID: "run-gate", TaskID: "current", N: 1, Status: "succeeded", LeaseToken: 1}); err != nil {
+			return err
+		}
+		if err := db.CreateGateResult(ctx, conn, storage.GateResult{ID: "gate-old", RunID: "run-gate", TaskID: "current", AttemptID: "att-g1", CommandJSON: `["go","test","./..."]`, ExitCode: 1, OutputExcerpt: "obsolete-public-finding", Passed: false}); err != nil {
+			return err
+		}
+		if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "att-g2", RunID: "run-gate", TaskID: "current", N: 2, Status: "succeeded", LeaseToken: 1}); err != nil {
+			return err
+		}
+		return db.CreateGateResult(ctx, conn, storage.GateResult{ID: "gate-latest", RunID: "run-gate", TaskID: "current", AttemptID: "att-g2", CommandJSON: `["go","test","./internal/cli"]`, ExitCode: 1, OutputExcerpt: "public PRD check failed: DUPLICATE_INPUT missing (public-marker)", Passed: false})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadTaskGateFeedback(ctx, db, "run-gate", "pv-gate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || len(got["current"]) != 1 {
+		t.Fatalf("gate feedback = %+v, want latest failed gate only", got)
+	}
+	if strings.Contains(got["current"][0].Findings, "obsolete-public-finding") || !strings.Contains(got["current"][0].Findings, "DUPLICATE_INPUT") {
+		t.Fatalf("gate feedback picked wrong attempt: %+v", got["current"])
+	}
+	prompt := buildOfflineTaskPrompt(plan.Tasks[0], got["current"])
+	for _, want := range []string{"Prior review feedback for this rework attempt", "reviewer=gate", "verdict=FAIL", "recorded gate failed", "DUPLICATE_INPUT missing (public-marker)", "Modify only these expected files: a.txt."} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("developer prompt missing %q:\n%s", want, prompt)
+		}
+	}
+}
+
 func TestLoadTaskReviewFeedbackKeepsSameTaskSamePlanLatestAttempt(t *testing.T) {
 	ctx := context.Background()
 	db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), clock.Fixed{})

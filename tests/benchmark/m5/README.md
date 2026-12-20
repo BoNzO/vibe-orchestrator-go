@@ -13,6 +13,8 @@ Recorded 2026-12-15. These five tests are public admission checks, not protected
 P1, P4 and P5 pin a new public interface in addition to the missing behavior. P2 and P3 exercise existing interfaces. A passing result after implementation must also satisfy the rest of the [PRD corpus](../../../docs/en/grill/M5-PRD-CORPUS.md), not merely change the failing assertion. The independent evaluator must prepare separate protected tests and review that each criterion is observable. These public gap tests cannot be used as hidden tests.
 
 Additional public PRD-derived checks for the blockers observed in R22 are in
-[`public/`](public/README.md). They are separate from the protected rubric and
-are intended for disposable candidate checkouts only; baseline checks are
-recorded in [M5-PUBLIC-PRD-CHECKS](../../../docs/en/M5-PUBLIC-PRD-CHECKS.md).
+[`public/`](public/README.md), with tracked control-candidate patches under
+`public/controls/` verified green by `scripts/m5/verify_public_controls.py`.
+They are separate from the protected rubric; baseline checks and the hardened
+C-cycle integration are recorded in
+[M5-PUBLIC-PRD-CHECKS](../../../docs/en/M5-PUBLIC-PRD-CHECKS.md).

@@ -43,8 +43,8 @@ func loadTaskReviewFeedback(ctx context.Context, db *storage.DB, runID, planVers
 		 WHERE t.run_id = ? AND t.plan_version_id = ? AND r.run_id = ?
 		   AND a.n = (
 		     SELECT MAX(a2.n)
-		     FROM reviews r2 JOIN attempts a2 ON a2.id = r2.attempt_id AND a2.task_id = t.id
-		     WHERE r2.run_id = t.run_id AND r2.task_id = t.id
+		     FROM attempts a2
+		     WHERE a2.run_id = t.run_id AND a2.task_id = t.id
 		   )
 		 ORDER BY r.rowid`, runID, planVersionID, runID)
 	if err != nil {
@@ -62,6 +62,55 @@ func loadTaskReviewFeedback(ctx context.Context, db *storage.DB, runID, planVers
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("orchestrator: iterate task review feedback: %w", err)
+	}
+	return out, nil
+}
+
+// loadTaskGateFeedback returns failed recorded gates of each current-plan
+// task's latest attempt as feedback for the next developer prompt. The public
+// check output is untrusted data rendered through the same bounded path as
+// reviewer feedback, so a failing public PRD check is visible to the agent
+// before the next attempt without changing scope or gates.
+func loadTaskGateFeedback(ctx context.Context, db *storage.DB, runID, planVersionID string) (map[string][]TaskReviewFeedback, error) {
+	if planVersionID == "" {
+		return map[string][]TaskReviewFeedback{}, nil
+	}
+	rows, err := db.QueryContext(ctx,
+		`SELECT t.id, g.command_json, g.exit_code, g.output_excerpt
+		 FROM tasks t
+		 JOIN gate_results g ON g.task_id = t.id
+		 JOIN attempts a ON a.id = g.attempt_id AND a.task_id = t.id
+		 WHERE t.run_id = ? AND t.plan_version_id = ? AND g.run_id = ? AND g.passed = 0
+		   AND a.n = (
+		     SELECT MAX(a2.n) FROM attempts a2
+		     WHERE a2.run_id = t.run_id AND a2.task_id = t.id
+		   )
+		 ORDER BY t.id, g.rowid`, runID, planVersionID, runID)
+	if err != nil {
+		return nil, fmt.Errorf("orchestrator: list task gate feedback: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string][]TaskReviewFeedback{}
+	for rows.Next() {
+		var taskID, command string
+		var exit int
+		var excerpt string
+		if err := rows.Scan(&taskID, &command, &exit, &excerpt); err != nil {
+			return nil, fmt.Errorf("orchestrator: scan task gate feedback: %w", err)
+		}
+		findings := strings.TrimSpace(excerpt)
+		if findings == "" {
+			findings = fmt.Sprintf("%s exited %d without output", command, exit)
+		}
+		out[taskID] = append(out[taskID], TaskReviewFeedback{
+			Reviewer:  "gate",
+			Verdict:   "FAIL",
+			Rationale: fmt.Sprintf("recorded gate failed: %s (exit %d)", command, exit),
+			Findings:  findings,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("orchestrator: iterate task gate feedback: %w", err)
 	}
 	return out, nil
 }

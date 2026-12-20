@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
@@ -39,6 +40,12 @@ func taskGateProofTx(ctx context.Context, db *storage.DB, conn storage.Conn, tas
 				passed = false
 			}
 			fmt.Fprintf(&summary, "- %s: %s (exit %d)\n", g.CommandJSON, status, g.ExitCode)
+			if !g.Passed && strings.TrimSpace(g.OutputExcerpt) != "" {
+				finding := truncateRunes(logging.Redact(strings.TrimSpace(g.OutputExcerpt)), 2048)
+				for _, line := range strings.Split(finding, "\n") {
+					fmt.Fprintf(&summary, "    %s\n", line)
+				}
+			}
 		}
 		return gateProof{Passed: passed, Summary: summary.String()}, nil
 	}
