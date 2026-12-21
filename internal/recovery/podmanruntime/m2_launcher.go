@@ -67,6 +67,12 @@ const (
 	// 5.5 at 1.081344 USD). The raw 64 MiB stream ceiling is separate and
 	// unchanged; over-ceiling streams still fail closed as unknown.
 	M2RealExplicitResponseBytes = 1 << 20
+	// R29 slot 2 hit the 1 MiB ceiling by 179 bytes on a token-priced
+	// developer stream. Token-priced models bound output cost from
+	// MaxOutputTokens, not MaxResponseBytes, so their prospective normalized
+	// response ceiling can be raised to the 2 MiB arm A/B ceiling without
+	// changing worst-case reservation or the 1 USD per-request bound.
+	M2RealExplicitTokenResponseBytes = 2 << 20
 )
 
 // m2Profile is the M2 transport for the selected provider mode. The real
@@ -199,6 +205,9 @@ func validateM2RealBudget(spec m2RealModel, timeout time.Duration, maxRequests i
 	if explicit {
 		maxReq, maxCost = M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD
 		requestBytes, responseBytes = M2RealExplicitRequestBytes, M2RealExplicitResponseBytes
+		if spec.PriceBasis != "characters" {
+			responseBytes = M2RealExplicitTokenResponseBytes
+		}
 	}
 	if maxRequests < 1 || maxRequests > maxReq || math.IsNaN(maxCostUSD) || math.IsInf(maxCostUSD, 0) || maxCostUSD <= 0 || maxCostUSD > maxCost {
 		return gateway.Limits{}, errors.New("M2 launcher: invalid production budget")

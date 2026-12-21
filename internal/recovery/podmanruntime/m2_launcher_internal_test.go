@@ -657,7 +657,7 @@ func TestM2RealProfileConfigAndBudget(t *testing.T) {
 		t.Fatalf("worst-case bound out of range: %g", worst)
 	}
 	explicit, err := validateM2RealBudget(spec, 90*time.Second, 100, 3.21, true)
-	if err != nil || explicit.MaxResponseBytes != M2RealExplicitResponseBytes || explicit.MaxRequestBytes != M2RealExplicitRequestBytes {
+	if err != nil || explicit.MaxResponseBytes != M2RealExplicitTokenResponseBytes || explicit.MaxRequestBytes != M2RealExplicitRequestBytes {
 		t.Fatalf("explicit limits drifted: %+v %v", explicit, err)
 	}
 	line, err := m2Config("intent-real", "vibe-gateway/deepseek-v4.1-flash", "vibe-m2-relay-x", "token")
@@ -702,7 +702,10 @@ func TestM2RealProfileConfigAndBudget(t *testing.T) {
 
 func TestM2RealExplicitResponseCeilingFitsWorstCaseBudgets(t *testing.T) {
 	if M2RealExplicitResponseBytes != 1<<20 {
-		t.Fatalf("explicit arm C response ceiling = %d, want 1 MiB", M2RealExplicitResponseBytes)
+		t.Fatalf("explicit arm C character-priced response ceiling = %d, want 1 MiB", M2RealExplicitResponseBytes)
+	}
+	if M2RealExplicitTokenResponseBytes != 2<<20 {
+		t.Fatalf("explicit token-priced response ceiling = %d, want 2 MiB", M2RealExplicitTokenResponseBytes)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
@@ -715,7 +718,11 @@ func TestM2RealExplicitResponseCeilingFitsWorstCaseBudgets(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s explicit budget rejected: %v", name, err)
 		}
-		if limits.MaxResponseBytes != M2RealExplicitResponseBytes || limits.MaxRequestBytes != M2RealExplicitRequestBytes ||
+		wantResponseBytes := int64(M2RealExplicitTokenResponseBytes)
+		if spec.PriceBasis == "characters" {
+			wantResponseBytes = M2RealExplicitResponseBytes
+		}
+		if limits.MaxResponseBytes != wantResponseBytes || limits.MaxRequestBytes != M2RealExplicitRequestBytes ||
 			limits.MaxRequestCostUSD <= 0 || limits.MaxRequestCostUSD > 1 || limits.MaxRequestCostUSD > M2RealExplicitMaxCostUSD ||
 			limits.MaxRequestCostUSD != m2RequestCostBound(spec, limits) || limits.MaxCostUSD != M2RealExplicitMaxCostUSD {
 			t.Fatalf("%s explicit limits out of budget: %+v bound=%g", name, limits, m2RequestCostBound(spec, limits))
