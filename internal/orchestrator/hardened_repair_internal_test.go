@@ -157,8 +157,8 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails bool) (orchestr
 	review := &queueStub{outcomes: []opencode.Outcome{
 		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[0], map[string]string{"FR-01": "task A"}),
 		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[1], map[string]string{"FR-01": "task B"}),
-		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-1", map[string]string{"FR-01": "repair1"}),
-		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-2", map[string]string{"FR-01": "repair2"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-run-repair-1", map[string]string{"FR-01": "repair1"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-run-repair-2", map[string]string{"FR-01": "repair2"}),
 	}}
 	cfg := orchestrator.LoopConfig{
 		RunID: "run-repair", RunDir: runDir, WorkspaceRoot: repoRoot, WorkDir: source,
@@ -189,9 +189,12 @@ func TestHardenedRunRepairShowsFindingAndCompletesAfterGreen(t *testing.T) {
 	if !strings.Contains(launcher.messages[2], "public PRD acceptance failed: final marker missing (repair-marker)") {
 		t.Fatalf("repair prompt missing finding:\n%s", launcher.messages[2])
 	}
-	repair, err := db.GetTask(ctx, db, "run-repair-1")
+	repair, err := db.GetTask(ctx, db, "run-repair-run-repair-1")
 	if err != nil || repair.Status != string(orchestrator.TaskApproved) {
 		t.Fatalf("repair task = %+v err=%v", repair, err)
+	}
+	if !strings.Contains(repair.Description, "Run-only protected public test files are intentionally absent") {
+		t.Fatalf("repair task description must explain intentionally absent run-only public tests: %s", repair.Description)
 	}
 	union := strings.Join(repair.ExpectedFiles, ",")
 	for _, want := range []string{"a.txt", "b.txt", "scripts/check"} {

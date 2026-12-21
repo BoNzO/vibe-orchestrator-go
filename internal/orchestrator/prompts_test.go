@@ -70,6 +70,9 @@ func TestReviewPromptScopeIsTheTask(t *testing.T) {
 		if !strings.Contains(prompt, "minor notes never block APPROVE") || !strings.Contains(prompt, "REWORK only for critical or major") {
 			t.Fatalf("%s prompt must not block on minor notes: %s", name, prompt)
 		}
+		if !strings.Contains(prompt, "Run-only protected public test files are intentionally absent") || !strings.Contains(prompt, "do not choose BLOCKED or REWORK solely because such a file named in a finding is unavailable") {
+			t.Fatalf("%s prompt must not block on intentionally absent run-only protected tests: %s", name, prompt)
+		}
 		// Unrelated dirty paths are never part of the review scope.
 		for _, noise := range []string{"adgr", ".opencode/agents"} {
 			if strings.Contains(prompt, noise) {

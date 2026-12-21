@@ -96,6 +96,12 @@ type LoopSnapshot struct {
 // authorized expected files; they never expand scope beyond the plan.
 const runRepairTaskPrefix = "run-repair-"
 
+// runRepairTaskID namespaces engine repair tasks by run so two runs sharing a
+// campaign database never collide on the global tasks primary key.
+func runRepairTaskID(runID string, n int) string {
+	return fmt.Sprintf("%s%s-%d", runRepairTaskPrefix, runID, n)
+}
+
 // Task returns the snapshot task with the given id.
 func (s LoopSnapshot) Task(id string) (storage.Task, bool) {
 	for _, task := range s.Tasks {
@@ -397,15 +403,15 @@ func (j *LocalLoopJournal) RepairRun(ctx context.Context, cfg LoopConfig) (bool,
 		if count >= limit || len(files) == 0 || len(reqs) == 0 {
 			return nil
 		}
-		taskID := fmt.Sprintf("%s%d", runRepairTaskPrefix, count+1)
+		taskID := runRepairTaskID(cfg.RunID, count+1)
 		finding := manifestFinding(manifest)
 		if len([]rune(finding)) > 8000 {
 			finding = string([]rune(finding)[:8000]) + "…"
 		}
 		task := contracts.PlanTask{
 			ID: taskID, Title: "Repair final public acceptance",
-			Description:    "Final run verification failed. Repair the integrated candidate so the mandatory verification checks pass. Keep changes within the authorized expected files.\nFinding:\n" + finding,
-			RequirementIDs: reqs, AcceptanceCriteria: []string{"final run verification passes"},
+			Description:    "Final run verification failed. Repair the integrated candidate so the mandatory verification checks pass. Keep changes within the authorized expected files.\nRun-only protected public test files are intentionally absent from this task snapshot and must not be edited; the host re-runs the trusted run-scope public check after approval. Judge the authorized files against the finding and do not block solely because that protected test file is unavailable.\nFinding:\n" + finding,
+			RequirementIDs: reqs, AcceptanceCriteria: []string{"finding addressed within the authorized task files; the host re-runs trusted run-scope verification"},
 			ExpectedFiles: files, Verification: []string{"go build ./...", "go vet ./..."},
 		}
 		if err := j.db.CreateEngineTask(ctx, conn, cfg.RunID, run.PlanVersionID, maxSeq+1, task, string(TaskPending)); err != nil {
