@@ -44,6 +44,7 @@ func readOnlyCreateArgs(image, name, stage, canonical, network, role string, tim
 // removed on every path; the internal network is retained as evidence exactly
 // like the worker profile.
 func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent, role ReadOnlyRole, stage string, cfg opencode.RunConfig) (out opencode.Outcome, err error) {
+	contained := false
 	if l.m2 == nil || !safeLabel.MatchString(i.ID) || !safeLabel.MatchString(i.RunID) || i.Workspace == "" {
 		return out, errors.New("read-only launcher: unsupported intent")
 	}
@@ -76,7 +77,14 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 		return out, err
 	}
 	defer func() {
-		err = errors.Join(err, l.completeM2(ctx, i, network, relayID, err))
+		if contained && err != nil {
+			if cleanupErr := l.completeContainedM2(ctx, i, network, relayID); cleanupErr != nil {
+				contained = false
+				err = errors.Join(err, cleanupErr)
+			}
+		} else {
+			err = errors.Join(err, l.completeM2(ctx, i, network, relayID, err))
+		}
 		if err != nil {
 			out = opencode.Outcome{}
 		}
@@ -142,6 +150,11 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 	if active, aerr := c.active(); aerr != nil || active {
 		return out, errors.New("read-only launcher: agent remains active")
 	}
+	// The agent container is confirmed exited/inactive. Like the worker
+	// launcher, a deterministic post-termination failure is contained: the
+	// relay must be stopped and removed so its managed=relay container cannot
+	// poison the dedicated-domain inventory for a later retry in this slot.
+	contained = true
 	exit, err := l.runtime.command(ctx, "inspect", "--format", "{{.State.ExitCode}}", cid)
 	if err != nil || strings.TrimSpace(string(exit)) != "0" {
 		return out, errors.New("read-only launcher: exit not confirmed successful")
