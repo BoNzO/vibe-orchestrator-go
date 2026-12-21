@@ -58,17 +58,28 @@ and the 15-slot C-only qualification was not started.
    `TestPlannerPromptRequiresCanonicalFilePathScope`,
    `TestPlanRunRejectsTrailingSlashExpectedFile` and I178; the invariant count
    is now 172.
-2. **P2 developer wrote a test contradicting the PRD.** Attempt 2 fixed the
-   fractional-second idempotency defect with `RFC3339Nano`, but added
+2. **P2 developer wrote a test contradicting the PRD, and the prompt lacked
+   the mapped PRD constraint.** Attempt 2 fixed the fractional-second
+   idempotency defect with `RFC3339Nano`, but added
    `TestSQLiteStore_SubSecondBoundaries` expecting `ErrOverlap` for two
    bookings with different stylists in different rooms whose intervals
    overlapped by 0.3s. P2 FR-01 explicitly allows different stylists in
    different rooms to share an interval, and the implementation correctly
    allowed it, so the test failed (`p2-task-test`, exit 1) and the red task
    gate blocked review/approval at attempt 2 of the frozen
-   `max_attempts_per_task=2`. This is a product/agent defect, not a harness
-   defect: the gate failed closed as required and no code or config change is
-   made for it. `max_attempts=2` remains frozen by `M5-RATIFICATION`.
+   `max_attempts_per_task=2`. The gate behaved correctly. A post-R26 audit of
+   the actual attempt 2 prompt found that the developer received the review
+   rework reason/findings but not the authoritative PRD requirement text and
+   acceptance criteria for mapped requirements (task-level acceptance did not
+   restate the different-stylist/different-room allowance), and no failed
+   test existed before attempt 2 because attempt 1 gates were green; the
+   gate-feedback path exists for a subsequent attempt after a red gate but
+   `max_attempts=2` left no third attempt. Fixed in `bd73548`: developer
+   prompts now include mapped PRD requirement text and acceptance criteria,
+   plus existing bounded review/gate feedback (I179, 173 invariants); pinned
+   by `TestOfflineReworkPromptReceivesPersistedReviewFeedback` and
+   `TestTaskGateFeedbackFeedsNextDeveloperPromptFromLatestAttempt`.
+   `max_attempts=2` remains frozen by `M5-RATIFICATION`.
 
 ## Pass criteria verdict
 
