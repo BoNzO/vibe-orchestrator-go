@@ -393,3 +393,39 @@ func TestLoopBlocksWhenNothingVerifiable(t *testing.T) {
 		t.Fatalf("run: %+v %v", run, err)
 	}
 }
+
+type replanReviewJournal struct {
+	*orchestrator.LocalLoopJournal
+}
+
+func (r *replanReviewJournal) Review(_ context.Context, _ orchestrator.AgentRunner, _ orchestrator.ReviewRequest) (orchestrator.ReviewOutcome, error) {
+	return orchestrator.ReviewOutcome{Action: orchestrator.ReviewActionReplan, Reason: "supervisor requested replan"}, nil
+}
+
+// A guest loop has no local database or runner: a REPLAN verdict must stop
+// blocked cleanly instead of attempting a local replan that fails on empty
+// schema/database handles.
+func TestGuestLoopReplanBlocksWithoutLocalReplan(t *testing.T) {
+	t.Parallel()
+	workDir := initTaskRepo(t)
+	db := plannerDB(t)
+	seedVerifying(t, db, plannerPRD)
+	runDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(runDir, "prd.md"), []byte(plannerPRD), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := loopCfg("run-1", runDir, workDir)
+	cfg.SchemaPlan = ""
+	var journal orchestrator.LoopJournal = &replanReviewJournal{LocalLoopJournal: orchestrator.NewLocalLoopJournal(db)}
+	out, err := orchestrator.LoopWithJournal(context.Background(), nil, journal, nil, cfg)
+	if err != nil {
+		t.Fatalf("guest replan must stop cleanly, got error: %v", err)
+	}
+	if out.RunStatus != string(orchestrator.RunBlocked) || !strings.Contains(out.Reason, "replan") {
+		t.Fatalf("guest replan outcome = %+v, want blocked replan reason", out)
+	}
+	run, err := db.GetRun(context.Background(), db, "run-1")
+	if err != nil || run.Status != "blocked" {
+		t.Fatalf("run status = %+v err=%v", run, err)
+	}
+}

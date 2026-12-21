@@ -521,6 +521,12 @@ func reviewStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner
 // replanStep triggers a versioned replan after an X REPLAN verdict. The
 // pipeline always requires approval, so the loop stops for a human.
 func replanStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner AgentRunner, cfg LoopConfig, out *LoopResult) (bool, error) {
+	if db == nil || runner == nil {
+		blockRun(ctx, journal, cfg.RunID, "replan requested; owner replan required", cfg.CorrelationID)
+		out.RunStatus = string(RunBlocked)
+		out.Reason = "replan requested; owner replan required"
+		return true, nil
+	}
 	raw, err := os.ReadFile(filepath.Join(cfg.RunDir, "prd.md"))
 	if err != nil {
 		blockRun(ctx, journal, cfg.RunID, "replan without PRD snapshot: "+logging.Redact(err.Error()), cfg.CorrelationID)
