@@ -92,7 +92,7 @@ func TestTaskGateFeedbackFeedsNextDeveloperPromptFromLatestAttempt(t *testing.T)
 	if strings.Contains(got["current"][0].Findings, "obsolete-public-finding") || !strings.Contains(got["current"][0].Findings, "DUPLICATE_INPUT") {
 		t.Fatalf("gate feedback picked wrong attempt: %+v", got["current"])
 	}
-	prompt := buildOfflineTaskPrompt(plan.Tasks[0], got["current"])
+	prompt := buildOfflineTaskPrompt(plan.Tasks[0], plan.Requirements, got["current"])
 	for _, want := range []string{"Prior review feedback for this rework attempt", "reviewer=gate", "verdict=FAIL", "recorded gate failed", "DUPLICATE_INPUT missing (public-marker)", "Modify only these expected files: a.txt."} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("developer prompt missing %q:\n%s", want, prompt)

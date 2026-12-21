@@ -70,7 +70,7 @@ func executionScope(ctx context.Context, journal LoopJournal, cfg LoopConfig) (O
 	return scope, scope.validate()
 }
 
-func buildOfflineTaskPrompt(task contracts.PlanTask, feedback []TaskReviewFeedback) string {
+func buildOfflineTaskPrompt(task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are Developer Y. Implement only task %s: %s.\n", task.ID, task.Title)
 	if task.Description != "" {
@@ -87,6 +87,7 @@ func buildOfflineTaskPrompt(task contracts.PlanTask, feedback []TaskReviewFeedba
 	for _, v := range task.Verification {
 		b.WriteString("- " + v + "\n")
 	}
+	writeRequirementConstraints(&b, task, requirements)
 	writeTaskReviewFeedback(&b, feedback)
 	b.WriteString("Implement the files above and never approve your own work. Stop after this task and report completion.\n")
 	return b.String()
@@ -186,7 +187,7 @@ func executeOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 		ID: stored.ID, Title: stored.Title, Description: stored.Description,
 		RequirementIDs: stored.RequirementIDs, AcceptanceCriteria: stored.AcceptanceCriteria,
 		ExpectedFiles: stored.ExpectedFiles, Verification: stored.Verification,
-	}, snap.TaskFeedback[stored.ID])
+	}, snap.Plan.Requirements, snap.TaskFeedback[stored.ID])
 	_, result, err := cfg.Offline.Pipeline.Execute(ctx, admission.Request{IntentID: intentID, RunID: cfg.RunID, AttemptID: start.AttemptID, Workspace: executionWorkspace, Baseline: executionBase}, invocation, changes, start.AttemptID)
 	if err != nil {
 		return zero, err

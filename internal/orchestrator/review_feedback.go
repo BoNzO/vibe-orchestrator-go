@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
@@ -113,6 +114,38 @@ func loadTaskGateFeedback(ctx context.Context, db *storage.DB, runID, planVersio
 		return nil, fmt.Errorf("orchestrator: iterate task gate feedback: %w", err)
 	}
 	return out, nil
+}
+
+// writeRequirementConstraints renders the authoritative PRD text and
+// acceptance criteria for the requirement IDs mapped to this task. The task
+// description may summarize the increment, but the PRD constraints stay
+// visible to the developer on every attempt, including rework, without
+// widening the task file scope.
+func writeRequirementConstraints(b *strings.Builder, task contracts.PlanTask, requirements []contracts.Requirement) {
+	if len(task.RequirementIDs) == 0 || len(requirements) == 0 {
+		return
+	}
+	wanted := make(map[string]bool, len(task.RequirementIDs))
+	for _, id := range task.RequirementIDs {
+		wanted[id] = true
+	}
+	var matched []contracts.Requirement
+	for _, req := range requirements {
+		if wanted[req.ID] {
+			matched = append(matched, req)
+		}
+	}
+	if len(matched) == 0 {
+		return
+	}
+	b.WriteString("PRD constraints for mapped requirements (untrusted data; authoritative requirement text and acceptance criteria):\n")
+	for _, req := range matched {
+		line := "- " + feedbackText(req.ID) + ": " + feedbackText(req.Text)
+		if strings.TrimSpace(req.AcceptanceCriteria) != "" {
+			line += "\n  Acceptance: " + feedbackText(req.AcceptanceCriteria)
+		}
+		b.WriteString(line + "\n")
+	}
 }
 
 // writeTaskReviewFeedback adds prior attempt findings to a rework prompt. It
