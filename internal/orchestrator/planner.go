@@ -330,6 +330,20 @@ func rejectedArtifact(runDir, text string) string {
 // acceptance event in one transaction. Validation failures move the run
 // to blocked; partial plans never reach storage.
 func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner, p planningParams) (PlanResult, error) {
+	out, err := runPlanningOnce(ctx, db, runner, p)
+	if err != nil && strings.Contains(err.Error(), "read-only launcher: invalid event stream") {
+		if run, rerr := db.GetRun(ctx, db, p.runID); rerr == nil && RunStatus(run.Status) == RunCreated {
+			if terr := ApplyRunTransition(ctx, db, p.runID, RunPlanning, "", "", ActorOrchestrator,
+				EventRunPlanning, `{"requirements":`+itoa(len(p.reqIDs))+`}`, p.corrID); terr != nil {
+				return out, err
+			}
+			return runPlanningOnce(ctx, db, runner, p)
+		}
+	}
+	return out, err
+}
+
+func runPlanningOnce(ctx context.Context, db *storage.DB, runner AgentRunner, p planningParams) (PlanResult, error) {
 	var out PlanResult
 	stagedSchema, err := containSchema(p.runDir, p.schemaRef)
 	if err != nil {

@@ -114,6 +114,44 @@ func testClock() clock.Clock {
 	return clock.Fixed{T: time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)}
 }
 
+type scriptedPlannerRunner struct {
+	calls int
+	fail  int
+}
+
+func (s *scriptedPlannerRunner) Run(_ context.Context, _ opencode.RunConfig) (opencode.Outcome, error) {
+	s.calls++
+	if s.calls <= s.fail {
+		return opencode.Outcome{}, errors.New("agent run failed: read-only launcher: invalid event stream")
+	}
+	return okOutcome(plannerPlan), nil
+}
+
+func TestPlanRunRetriesReadOnlyInvalidStreamOnce(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		fail    int
+		wantErr bool
+		calls   int
+	}{
+		{name: "recovers on second planner attempt", fail: 1, calls: 2},
+		{name: "bounded to one retry", fail: 2, wantErr: true, calls: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := plannerDB(t)
+			runner := &scriptedPlannerRunner{fail: tc.fail}
+			_, err := orchestrator.PlanRun(context.Background(), db, runner, plannerReq(t.TempDir()))
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err=%v wantErr=%v", err, tc.wantErr)
+			}
+			if runner.calls != tc.calls {
+				t.Fatalf("planner calls = %d, want %d", runner.calls, tc.calls)
+			}
+		})
+	}
+}
+
 func TestPlanRunHappyWithApproval(t *testing.T) {
 	t.Parallel()
 	db := plannerDB(t)
