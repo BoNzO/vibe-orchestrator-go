@@ -143,7 +143,7 @@ func (j *RemoteLoopJournal) FinishOfflineTask(ctx context.Context, req orchestra
 func (j *RemoteLoopJournal) FinishOfflineAbort(ctx context.Context, req orchestrator.FinishOfflineAbortRequest) error {
 	return j.call(ctx, methodFinishAbort, finishAbortPayload{
 		RunID: req.RunID, Task: req.Task, Attempt: req.Attempt, IntentID: req.IntentID,
-		CorrelationID: req.CorrelationID,
+		MaxAttempts: req.MaxAttempts, CorrelationID: req.CorrelationID,
 	}, nil)
 }
 

@@ -7,6 +7,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/admission"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 	"path/filepath"
@@ -15,11 +16,12 @@ import (
 )
 
 type schedulerPipeline struct {
-	db      *storage.DB
-	calls   int
-	fail    bool
-	message string
-	t       *testing.T
+	db                *storage.DB
+	calls             int
+	fail              bool
+	containedFailures int
+	message           string
+	t                 *testing.T
 }
 
 func (p *schedulerPipeline) Quiesce(context.Context) error { return nil }
@@ -32,6 +34,17 @@ func (p *schedulerPipeline) Execute(ctx context.Context, r admission.Request, cf
 	}
 	if p.fail {
 		return opencode.Outcome{}, storage.ExecutionResult{}, errors.New("fixture refuses launch")
+	}
+	if p.containedFailures > 0 {
+		p.containedFailures--
+		err := p.db.Transact(ctx, func(ctx context.Context, c storage.Conn) error {
+			if _, err := c.ExecContext(ctx, `INSERT INTO execution_intents(id,run_id,workspace,phase,revision,outcome,evidence,created_at,updated_at) VALUES(?,?,?,'settled',4,'aborted','contained-fixture','now','now')`, r.IntentID, r.RunID, r.Workspace); err != nil {
+				return err
+			}
+			_, err := c.ExecContext(ctx, `INSERT INTO execution_attempt_claims(attempt_id,intent_id,run_id,created_at) VALUES(?,?,?,'now')`, id, r.IntentID, r.RunID)
+			return err
+		})
+		return opencode.Outcome{}, storage.ExecutionResult{}, errors.Join(err, podmanruntime.ContainedFailure(errors.New("offline launcher: invalid event stream: exit 0 with last step length")))
 	}
 	// Fixture represents a completed trusted pipeline; tests of the pipeline itself
 	// establish external evidence integrity. This test checks scheduler bookkeeping.
@@ -193,5 +206,111 @@ func TestOfflineSchedulerRejectsUnboundedCandidatePaths(t *testing.T) {
 	}
 	if n != 0 {
 		t.Fatal("unsafe scope created an attempt")
+	}
+}
+
+func TestOfflineContainedFailureReworksWithinBoundedAttempts(t *testing.T) {
+	ctx := context.Background()
+	db := plannerDB(t)
+	plan, err := contracts.DecodePlan([]byte(plannerPlan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := plannerReq(t.TempDir())
+	req.RunID = "run-contained-rework"
+	req.DeterministicPlan = &plan
+	source, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.OfflineScope = &orchestrator.OfflineScope{Workspace: source, Baseline: strings.Repeat("b", 40)}
+	journal := orchestrator.NewLocalLoopJournal(db)
+	res, err := journal.Plan(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.ApprovePlan(ctx, testClock(), req.RunID, res.ApprovalID, "owner", true, "fixture", ""); err != nil {
+		t.Fatal(err)
+	}
+	pipe := &schedulerPipeline{db: db, t: t, containedFailures: 1}
+	cfg := orchestrator.LoopConfig{RunID: req.RunID, RunDir: req.RunDir, MaxAttempts: 2, Offline: &orchestrator.OfflineExecution{Pipeline: pipe}}
+	out, err := orchestrator.Loop(ctx, db, nil, cfg)
+	if err != nil {
+		t.Fatalf("contained failure escaped as infrastructure error: %v (out=%+v)", err, out)
+	}
+	tasks, err := db.ListTasks(ctx, db, req.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tasks[0].Status != "verifying" || tasks[0].AttemptCount != 2 || pipe.calls != 2 {
+		t.Fatalf("task=%+v calls=%d out=%+v", tasks[0], pipe.calls, out)
+	}
+	if n := countEvents(t, db, req.RunID, orchestrator.EventTaskRework); n != 1 {
+		t.Fatalf("task.rework events = %d, want 1", n)
+	}
+	payloads, err := db.QueryContext(ctx, `SELECT payload_json FROM events WHERE run_id=? AND type=?`, req.RunID, orchestrator.EventTaskRework)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = payloads.Close() }()
+	found := false
+	for payloads.Next() {
+		var raw string
+		if err := payloads.Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(raw, "offline execution aborted with preservation evidence") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("contained rework event lost its reason")
+	}
+	if !strings.Contains(pipe.message, "keep reasoning and each tool call concise") {
+		t.Fatalf("retry prompt missing concise-work guidance: %s", pipe.message)
+	}
+}
+
+func TestOfflineContainedFailureBlocksCleanlyAfterBudget(t *testing.T) {
+	ctx := context.Background()
+	db := plannerDB(t)
+	plan, err := contracts.DecodePlan([]byte(plannerPlan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := plannerReq(t.TempDir())
+	req.RunID = "run-contained-block"
+	req.DeterministicPlan = &plan
+	source, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.OfflineScope = &orchestrator.OfflineScope{Workspace: source, Baseline: strings.Repeat("b", 40)}
+	journal := orchestrator.NewLocalLoopJournal(db)
+	res, err := journal.Plan(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.ApprovePlan(ctx, testClock(), req.RunID, res.ApprovalID, "owner", true, "fixture", ""); err != nil {
+		t.Fatal(err)
+	}
+	pipe := &schedulerPipeline{db: db, t: t, containedFailures: 2}
+	cfg := orchestrator.LoopConfig{RunID: req.RunID, RunDir: req.RunDir, MaxAttempts: 2, Offline: &orchestrator.OfflineExecution{Pipeline: pipe}}
+	out, err := orchestrator.Loop(ctx, db, nil, cfg)
+	if err != nil {
+		t.Fatalf("bounded contained failures must block cleanly, not error: %v", err)
+	}
+	tasks, err := db.ListTasks(ctx, db, req.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tasks[0].Status != "blocked" || tasks[0].AttemptCount != 2 || pipe.calls != 2 || out.RunStatus != "blocked" {
+		t.Fatalf("task=%+v calls=%d out=%+v", tasks[0], pipe.calls, out)
+	}
+	if n := countEvents(t, db, req.RunID, orchestrator.EventTaskRework); n != 1 {
+		t.Fatalf("task.rework events = %d, want 1", n)
+	}
+	if n := countEvents(t, db, req.RunID, orchestrator.EventTaskBlocked); n < 1 {
+		t.Fatalf("task.blocked events = %d, want >=1", n)
 	}
 }

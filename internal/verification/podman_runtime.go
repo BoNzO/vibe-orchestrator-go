@@ -146,8 +146,13 @@ func (r *PodmanRuntime) runCheck(ctx context.Context, req RuntimeRequest) (Runti
 	args := []string{
 		"run", "--pull=never", "--entrypoint=", "--http-proxy=false", "--name", name, "--cidfile", runtimeCID,
 		"--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-		"--pids-limit=256", "--memory=1536m", "--cpus=1",
-		"--tmpfs=/tmp:rw,size=64m,noexec,nosuid,nodev",
+		"--pids-limit=256", "--memory=3072m", "--cpus=1",
+		// Repository test suites may build and execute helper binaries under
+		// /tmp (for example gote e2e); the sandbox remains networkless,
+		// read-only, privilege-dropped and nosuid/nodev. 3072m accommodates
+		// heavy pure-Go builds (modernc sqlite) plus the executable cache
+		// tmpfs without cgroup OOM kills.
+		"--tmpfs=/tmp:rw,size=64m,exec,nosuid,nodev",
 		"--tmpfs=/go-cache:rw,size=768m,exec,nosuid,nodev",
 		"--env=HOME=/go-cache", "--env=TMPDIR=/go-cache",
 		"--env=GOCACHE=/go-cache/go-build", "--env=GOPATH=/go-cache/go",

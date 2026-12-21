@@ -133,6 +133,7 @@ type finishAbortPayload = struct {
 	Task          storage.Task
 	Attempt       storage.Attempt
 	IntentID      string
+	MaxAttempts   int
 	CorrelationID string
 }
 

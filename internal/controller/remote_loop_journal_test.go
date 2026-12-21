@@ -217,7 +217,7 @@ func TestRemoteLoopJournalLoadBeginAbort(t *testing.T) {
 	}
 
 	if err := remote.FinishOfflineAbort(ctx, orchestrator.FinishOfflineAbortRequest{
-		RunID: f.runID, Task: task, Attempt: attempt, IntentID: intentID, CorrelationID: "corr",
+		RunID: f.runID, Task: task, Attempt: attempt, IntentID: intentID, MaxAttempts: 1, CorrelationID: "corr",
 	}); err != nil {
 		t.Fatalf("finish abort: %v", err)
 	}

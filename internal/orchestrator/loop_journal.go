@@ -136,6 +136,7 @@ type FinishOfflineAbortRequest struct {
 	Task          storage.Task
 	Attempt       storage.Attempt
 	IntentID      string
+	MaxAttempts   int
 	CorrelationID string
 }
 
@@ -302,7 +303,7 @@ func (j *LocalLoopJournal) FinishOfflineTask(ctx context.Context, req FinishOffl
 
 // FinishOfflineAbort delegates to the existing atomic abort transaction.
 func (j *LocalLoopJournal) FinishOfflineAbort(ctx context.Context, req FinishOfflineAbortRequest) error {
-	return finishOfflineAbort(ctx, j.db, req.RunID, req.Task, req.Attempt, req.IntentID, req.CorrelationID)
+	return finishOfflineAbort(ctx, j.db, req.RunID, req.Task, req.Attempt, req.IntentID, req.MaxAttempts, req.CorrelationID)
 }
 
 // Plan accepts an offline deterministic plan; it always requires approval.

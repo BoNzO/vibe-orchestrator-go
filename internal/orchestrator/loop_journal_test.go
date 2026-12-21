@@ -243,7 +243,7 @@ func TestLoopJournalFinishAbortAtomic(t *testing.T) {
 	}
 	request := orchestrator.FinishOfflineAbortRequest{
 		RunID: runID, Task: task, Attempt: attempt,
-		IntentID: "intent-abort", CorrelationID: "corr",
+		IntentID: "intent-abort", MaxAttempts: 1, CorrelationID: "corr",
 	}
 	if err := journal.FinishOfflineAbort(ctx, request); err != nil {
 		t.Fatal(err)

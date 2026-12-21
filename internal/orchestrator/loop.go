@@ -326,6 +326,12 @@ func loopStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner A
 		}
 		if cfg.Offline != nil {
 			start, err := executeOfflineTask(ctx, journal, cfg, repairTask.ID, snap)
+			if errors.Is(err, errOfflineAttemptRequeued) {
+				return false, nil
+			}
+			if errors.Is(err, errOfflineAttemptBlocked) {
+				return stopBlocked(ctx, journal, cfg, "task "+repairTask.ID+" blocked", out)
+			}
 			if err != nil {
 				return false, err
 			}
@@ -446,6 +452,12 @@ func loopStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner A
 
 	if cfg.Offline != nil {
 		start, err := executeOfflineTask(ctx, journal, cfg, next.ID, snap)
+		if errors.Is(err, errOfflineAttemptRequeued) {
+			return false, nil
+		}
+		if errors.Is(err, errOfflineAttemptBlocked) {
+			return stopBlocked(ctx, journal, cfg, "task "+next.ID+" blocked", out)
+		}
 		if err != nil {
 			return false, err
 		}
