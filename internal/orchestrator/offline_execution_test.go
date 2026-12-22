@@ -294,7 +294,7 @@ func TestOfflineContainedFailureBlocksCleanlyAfterBudget(t *testing.T) {
 	if err := journal.ApprovePlan(ctx, testClock(), req.RunID, res.ApprovalID, "owner", true, "fixture", ""); err != nil {
 		t.Fatal(err)
 	}
-	pipe := &schedulerPipeline{db: db, t: t, containedFailures: 2}
+	pipe := &schedulerPipeline{db: db, t: t, containedFailures: 3}
 	cfg := orchestrator.LoopConfig{RunID: req.RunID, RunDir: req.RunDir, MaxAttempts: 2, Offline: &orchestrator.OfflineExecution{Pipeline: pipe}}
 	out, err := orchestrator.Loop(ctx, db, nil, cfg)
 	if err != nil {
@@ -304,11 +304,11 @@ func TestOfflineContainedFailureBlocksCleanlyAfterBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tasks[0].Status != "blocked" || tasks[0].AttemptCount != 2 || pipe.calls != 2 || out.RunStatus != "blocked" {
+	if tasks[0].Status != "blocked" || tasks[0].AttemptCount != 3 || pipe.calls != 3 || out.RunStatus != "blocked" {
 		t.Fatalf("task=%+v calls=%d out=%+v", tasks[0], pipe.calls, out)
 	}
-	if n := countEvents(t, db, req.RunID, orchestrator.EventTaskRework); n != 1 {
-		t.Fatalf("task.rework events = %d, want 1", n)
+	if n := countEvents(t, db, req.RunID, orchestrator.EventTaskRework); n != 2 {
+		t.Fatalf("task.rework events = %d, want 2", n)
 	}
 	if n := countEvents(t, db, req.RunID, orchestrator.EventTaskBlocked); n < 1 {
 		t.Fatalf("task.blocked events = %d, want >=1", n)

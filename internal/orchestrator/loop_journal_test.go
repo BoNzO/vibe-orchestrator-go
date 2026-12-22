@@ -318,3 +318,68 @@ func TestBeginTaskAttemptCountsOnlyProductiveAttempts(t *testing.T) {
 		t.Fatalf("third attempt = %+v", third)
 	}
 }
+
+func TestFinishOfflineAbortRequeuesAfterProductiveRework(t *testing.T) {
+	ctx := context.Background()
+	db, cfg, _ := prepareOfflineJournalRun(t, "run-contained-after-rework")
+	journal := orchestrator.NewLocalLoopJournal(db)
+	runID := cfg.RunID
+	if err := journal.StartRun(ctx, runID, orchestrator.Limits{MaxAttempts: 6}, "engine", "orchestrator", "corr"); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := db.ListTasks(ctx, db, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskID := tasks[0].ID
+	if err := journal.MarkTaskReady(ctx, taskID, "orchestrator", "corr"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := journal.BeginTaskAttempt(ctx, orchestrator.TaskAttemptRequest{RunID: runID, TaskID: taskID, MaxAttempts: 2, CorrelationID: "corr"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, c storage.Conn) error {
+		if err := db.FinishAttempt(ctx, c, first.AttemptID, "succeeded", nil, "outhash", storage.AttemptAudit{}); err != nil {
+			return err
+		}
+		if err := db.ReleaseLease(ctx, c, taskID, int64(first.N)); err != nil {
+			return err
+		}
+		_, err := c.ExecContext(ctx, `UPDATE tasks SET status='rework', attempt_count=1 WHERE id=?`, taskID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := journal.BeginTaskAttempt(ctx, orchestrator.TaskAttemptRequest{RunID: runID, TaskID: taskID, MaxAttempts: 2, CorrelationID: "corr"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, c storage.Conn) error {
+		if _, err := c.ExecContext(ctx, `INSERT INTO execution_intents(id,run_id,workspace,phase,revision,outcome,evidence,created_at,updated_at) VALUES(?,?,?,'settled',4,'aborted','contained-fixture','now','now')`, "intent-contained-after", runID, "workspace"); err != nil {
+			return err
+		}
+		_, err := c.ExecContext(ctx, `INSERT INTO execution_attempt_claims(attempt_id,intent_id,run_id,created_at) VALUES(?,?,?,'now')`, second.AttemptID, "intent-contained-after", runID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.FinishOfflineAbort(ctx, orchestrator.FinishOfflineAbortRequest{
+		RunID: runID, Task: storage.Task{ID: taskID, RunID: runID},
+		Attempt:  storage.Attempt{ID: second.AttemptID, N: second.N},
+		IntentID: "intent-contained-after", MaxAttempts: 2, CorrelationID: "corr",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := db.GetTask(ctx, db, taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Status != "rework" {
+		t.Fatalf("contained abort after one productive attempt must requeue rework, got %+v", task)
+	}
+	third, err := journal.BeginTaskAttempt(ctx, orchestrator.TaskAttemptRequest{RunID: runID, TaskID: taskID, MaxAttempts: 2, CorrelationID: "corr"})
+	if err != nil || third.N != 3 {
+		t.Fatalf("replacement attempt = %+v err=%v", third, err)
+	}
+}

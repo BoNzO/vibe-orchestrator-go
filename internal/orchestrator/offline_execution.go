@@ -206,7 +206,7 @@ func executeOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 				})
 			}
 			if aerr == nil {
-				if start.N < cfg.MaxAttempts {
+				if cfg.MaxAttempts > 1 && start.N <= cfg.MaxAttempts {
 					return zero, errOfflineAttemptRequeued
 				}
 				return zero, errOfflineAttemptBlocked
@@ -360,7 +360,7 @@ func finishOfflineAbort(ctx context.Context, db *storage.DB, runID string, task 
 			return err
 		}
 		reason := "offline execution aborted with preservation evidence"
-		if maxAttempts > 0 && current.N < maxAttempts {
+		if maxAttempts > 1 && current.N <= maxAttempts {
 			if err := TransitionTask(TaskRunning, TaskRework); err != nil {
 				return err
 			}
