@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -153,6 +154,7 @@ func TestPlanRunP5SaturatingPlanFallsBackToBoundedStagedConstruction(t *testing.
 	t.Parallel()
 	db := plannerDB(t)
 	ctx := context.Background()
+	runDir := t.TempDir()
 	var outline contracts.PlanOutline
 	if err := json.Unmarshal([]byte(p5StagedOutlineJSON), &outline); err != nil {
 		t.Fatal(err)
@@ -173,6 +175,19 @@ func TestPlanRunP5SaturatingPlanFallsBackToBoundedStagedConstruction(t *testing.
 			return okOutcome(p5StagedOutlineJSON), nil
 		case strings.Contains(cfg.Message, "plan.tasks-"):
 			detailCalls++
+			outlineFile, err := os.ReadFile(filepath.Join(runDir, "prompts", "plan.outline.json"))
+			if err != nil {
+				t.Fatalf("read pretty outline: %v", err)
+			}
+			maxLine := 0
+			for _, line := range strings.Split(string(outlineFile), "\n") {
+				if len(line) > maxLine {
+					maxLine = len(line)
+				}
+			}
+			if strings.Count(string(outlineFile), "\n") < len(outline.Tasks) || maxLine > 2000 {
+				t.Fatalf("outline JSON must be pretty-printed within read-tool line limits: lines=%d maxLine=%d", strings.Count(string(outlineFile), "\n"), maxLine)
+			}
 			promptPath := extractPromptPath(t, cfg.Message)
 			raw, err := os.ReadFile(promptPath)
 			if err != nil {
@@ -200,7 +215,7 @@ func TestPlanRunP5SaturatingPlanFallsBackToBoundedStagedConstruction(t *testing.
 			return opencode.Outcome{}, errors.New("read-only launcher: invalid event stream")
 		}
 	})
-	req := plannerReq(t.TempDir())
+	req := plannerReq(runDir)
 	req.PRDMarkdown = p5SaturatingPRD
 	res, err := orchestrator.PlanRun(ctx, db, runner, req)
 	if err != nil {
