@@ -746,6 +746,9 @@ var realAllowedFields = map[string]bool{
 	"stream_options":        true,
 	"tool_choice":           true,
 	"tools":                 true,
+	// ADR 0049: only the exact bounded low reasoning effort variant is
+	// admitted; all other reasoning controls stay refused.
+	"reasoning_effort": true,
 }
 
 // strictCostField rejects fields that can multiply billable work or bypass
@@ -759,7 +762,12 @@ func strictCostField(name string, value json.RawMessage) bool {
 		if json.Unmarshal(value, &n) != nil || (n != 0 && n != 1) {
 			return true
 		}
-	case "reasoning", "reasoning_effort", "thinking", "enable_thinking":
+	case "reasoning_effort":
+		var effort string
+		if json.Unmarshal(value, &effort) != nil || effort != "low" {
+			return true
+		}
+	case "reasoning", "thinking", "enable_thinking":
 		return true
 	}
 	return false

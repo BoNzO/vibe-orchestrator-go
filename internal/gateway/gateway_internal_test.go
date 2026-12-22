@@ -146,7 +146,7 @@ func TestStrictRequestRejectsCostMultiplyingFields(t *testing.T) {
 	if !validBody([]byte(`{"model":"m","stream":true,"max_tokens":8}`), "m", path, 32, true) {
 		t.Fatal("baseline real request rejected")
 	}
-	for _, extra := range []string{`"n":2`, `"best_of":2`, `"num_choices":3`, `"reasoning_effort":"high"`, `"thinking":true`} {
+	for _, extra := range []string{`"n":2`, `"best_of":2`, `"num_choices":3`, `"reasoning_effort":"medium"`, `"reasoning_effort":"high"`, `"thinking":true`} {
 		body := []byte(`{"model":"m","stream":true,"max_tokens":8,` + extra + `}`)
 		if validBody(body, "m", path, 32, true) {
 			t.Fatalf("strict profile accepted cost-multiplying field %s", extra)
@@ -588,7 +588,7 @@ func TestStrictAllowlistAcceptsObservedShapeAndRejectsUnknown(t *testing.T) {
 	if !validBody(allowed, "m", "/openai/v1/chat/completions", 8, true) {
 		t.Fatal("observed OpenCode shape rejected by the allowlist")
 	}
-	for _, extra := range []string{`"service_tier":"flex"`, `"metadata":{"a":1}`, `"store":true`, `"logprobs":true`, `"n":1`, `"best_of":1`, `"reasoning_effort":"low"`, `"thinking":false`} {
+	for _, extra := range []string{`"service_tier":"flex"`, `"metadata":{"a":1}`, `"store":true`, `"logprobs":true`, `"n":1`, `"best_of":1`, `"reasoning_effort":"high"`, `"thinking":false`} {
 		body := []byte(`{"model":"m","messages":[],"stream":true,"max_tokens":8,` + extra + `}`)
 		if validBody(body, "m", "/openai/v1/chat/completions", 8, true) {
 			t.Fatalf("strict allowlist admitted %s", extra)
@@ -911,5 +911,24 @@ func TestGatewayDeadlineBeforeTerminalUsageStaysUnknownNoReplay(t *testing.T) {
 	var observed int
 	if err := db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM gateway_requests WHERE intent_id='intent-partial-timeout' AND state='observed'`).Scan(&observed); err != nil || observed != 0 {
 		t.Fatalf("unknown request attributed observed usage: %d %v", observed, err)
+	}
+}
+
+// I191 / ADR 0049: the real gateway admits only the exact low reasoning
+// effort variant; any other reasoning control value stays refused and output
+// bounds are unchanged.
+func TestStrictAllowlistAllowsOnlyLowReasoningEffort(t *testing.T) {
+	base := []byte(`{"model":"m","messages":[],"stream":true,"max_tokens":8,"reasoning_effort":"low"}`)
+	if !validBody(base, "m", "/openai/v1/chat/completions", 8, true) {
+		t.Fatal("bounded low reasoning effort rejected")
+	}
+	for _, extra := range []string{`"reasoning_effort":"high"`, `"reasoning_effort":"medium"`, `"reasoning_effort":"LOW"`, `"reasoning_effort":{"effort":"low"}`, `"reasoning_effort":1`, `"reasoning":true`, `"enable_thinking":false`} {
+		body := []byte(`{"model":"m","messages":[],"stream":true,"max_tokens":8,` + extra + `}`)
+		if validBody(body, "m", "/openai/v1/chat/completions", 8, true) {
+			t.Fatalf("strict gateway admitted %s", extra)
+		}
+	}
+	if validBody([]byte(`{"model":"m","messages":[],"stream":true,"max_tokens":9,"reasoning_effort":"low"}`), "m", "/openai/v1/chat/completions", 8, true) {
+		t.Fatal("low reasoning bypassed output bound")
 	}
 }
