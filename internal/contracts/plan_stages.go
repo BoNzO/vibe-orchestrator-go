@@ -2,6 +2,15 @@ package contracts
 
 import "fmt"
 
+const (
+	// Bounded detail limits keep staged planning concise so each downstream
+	// developer prompt stays small enough for one bounded model turn.
+	PlanDetailMaxDescription = 400
+	PlanDetailMaxCriteria    = 6
+	PlanDetailMaxCriterion   = 160
+	PlanDetailMaxTotal       = 900
+)
+
 // PlanTaskOutline is the bounded outline of one task: operational metadata
 // needed for the DAG, ownership and checks, without the verbose prose that
 // is supplied by later bounded detail stages.
@@ -205,14 +214,25 @@ func ValidatePlanTaskDetails(d PlanTaskDetails) error {
 		seen[t.ID] = true
 		if t.Description == "" {
 			add(path+".description", "must not be empty")
+		} else if len(t.Description) > PlanDetailMaxDescription {
+			add(path+".description", fmt.Sprintf("must be at most %d characters", PlanDetailMaxDescription))
 		}
 		if len(t.AcceptanceCriteria) == 0 {
 			add(path+".acceptance_criteria", "at least one criterion is required")
+		} else if len(t.AcceptanceCriteria) > PlanDetailMaxCriteria {
+			add(path+".acceptance_criteria", fmt.Sprintf("at most %d criteria are allowed", PlanDetailMaxCriteria))
 		}
+		total := len(t.Description)
 		for j, c := range t.AcceptanceCriteria {
 			if c == "" {
 				add(fmt.Sprintf("%s.acceptance_criteria[%d]", path, j), "must not be empty")
+			} else if len(c) > PlanDetailMaxCriterion {
+				add(fmt.Sprintf("%s.acceptance_criteria[%d]", path, j), fmt.Sprintf("must be at most %d characters", PlanDetailMaxCriterion))
 			}
+			total += len(c)
+		}
+		if total > PlanDetailMaxTotal {
+			add(path, fmt.Sprintf("description plus acceptance criteria must be at most %d characters", PlanDetailMaxTotal))
 		}
 	}
 	return errs.Valid()

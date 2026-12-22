@@ -333,7 +333,8 @@ func recordIsolatedCheckpoint(ctx context.Context, db *storage.DB, source, runID
 func verifyRoleOutput(role podmanruntime.ReadOnlyRole, output string) error {
 	switch role {
 	case podmanruntime.ReadOnlyPlanner:
-		if _, err := contracts.DecodePlan([]byte(output)); err == nil {
+		_, planErr := contracts.DecodePlan([]byte(output))
+		if planErr == nil {
 			return nil
 		}
 		if _, err := contracts.DecodePlanOutline([]byte(output)); err == nil {
@@ -342,7 +343,7 @@ func verifyRoleOutput(role podmanruntime.ReadOnlyRole, output string) error {
 		if _, err := contracts.DecodePlanTaskDetails([]byte(output)); err == nil {
 			return nil
 		}
-		return errors.New("phaseb: planner output is not a valid plan, outline or task details")
+		return fmt.Errorf("phaseb: planner output is not a valid plan, outline or task details: %v", planErr)
 	case podmanruntime.ReadOnlyReviewer:
 		if _, err := contracts.DecodeReview([]byte(output)); err != nil {
 			return fmt.Errorf("phaseb: reviewer output is not a valid review: %w", err)

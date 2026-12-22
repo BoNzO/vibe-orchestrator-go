@@ -96,6 +96,33 @@ func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 		assertNoPartialPlan(t, db)
 	})
 
+	t.Run("detail role rejection retries once then succeeds", func(t *testing.T) {
+		db := plannerDB(t)
+		fullCalls, outlineCalls, detailCalls := 0, 0, 0
+		runner := opencode.FuncRunner(func(_ context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
+			switch {
+			case strings.Contains(cfg.Message, "plan.outline.md"):
+				outlineCalls++
+				return okOutcome(validOutline), nil
+			case strings.Contains(cfg.Message, "plan.tasks-"):
+				detailCalls++
+				if detailCalls == 1 {
+					return opencode.Outcome{}, errors.New("phaseb: planner output is not a valid plan, outline or task details: too verbose")
+				}
+				return okOutcome(validDetails), nil
+			default:
+				fullCalls++
+				return opencode.Outcome{}, streamErr
+			}
+		})
+		if _, err := orchestrator.PlanRun(context.Background(), db, runner, plannerReq(t.TempDir())); err != nil {
+			t.Fatalf("staged recovery failed: %v", err)
+		}
+		if fullCalls != 1 || outlineCalls != 1 || detailCalls != 2 {
+			t.Fatalf("calls full=%d outline=%d details=%d, want 1/1/2", fullCalls, outlineCalls, detailCalls)
+		}
+	})
+
 	t.Run("outline over task limit rejected before details", func(t *testing.T) {
 		db := plannerDB(t)
 		calls := 0
@@ -300,6 +327,10 @@ func TestStagedPlannerPromptsCarryRulesAndPaths(t *testing.T) {
 		"bounded plan-detail stage",
 		"exactly these task IDs: t1, t2",
 		"must not depend on edits in files owned only by another task",
+		"description at most 400 characters",
+		"1 to 6 acceptance criteria",
+		"each criterion at most 160 characters",
+		"description plus all criteria at most 900 characters",
 		"/run/prompts/plan.outline.json",
 		"replan note",
 		"/run/schema.plan-details.schema.json",
