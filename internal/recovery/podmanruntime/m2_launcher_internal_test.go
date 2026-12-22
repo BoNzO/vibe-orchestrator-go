@@ -650,11 +650,15 @@ func TestM2RealProfileConfigAndBudget(t *testing.T) {
 		t.Fatal("mock alias admitted by real allowlist")
 	}
 	limits := m2RealLimits(spec, 30*time.Second, M2RealMaxRequests, 0.8)
-	if limits.MaxRequests != M2RealMaxRequests || limits.MaxOutputTokens != int64(spec.Output) || limits.MaxCostUSD != 0.8 || limits.MaxRequestBytes > 256<<10 || limits.Timeout > 90*time.Second {
+	if limits.MaxRequests != M2RealMaxRequests || limits.MaxOutputTokens != int64(spec.Output) || limits.MaxCostUSD != 0.8 || limits.MaxRequestBytes > 256<<10 || limits.Timeout > m2RealRequestTimeoutCap {
 		t.Fatalf("real limits drifted: %+v", limits)
 	}
 	if worst := m2WorstCaseCost(spec, limits); worst <= 0 || worst > 0.8 {
 		t.Fatalf("worst-case bound out of range: %g", worst)
+	}
+	slow := m2RealLimits(spec, 10*time.Minute, M2RealMaxRequests, 0.8)
+	if slow.Timeout != m2RealRequestTimeoutCap {
+		t.Fatalf("slow request timeout cap = %v, want %v", slow.Timeout, m2RealRequestTimeoutCap)
 	}
 	explicit, err := validateM2RealBudget(spec, 90*time.Second, 100, 3.21, true)
 	if err != nil || explicit.MaxResponseBytes != M2RealExplicitTokenResponseBytes || explicit.MaxRequestBytes != M2RealExplicitRequestBytes {
@@ -1076,8 +1080,8 @@ func TestCompleteContainedM2RequiresGatewayAndIdentity(t *testing.T) {
 	}
 	l := &OfflineLauncher{m2: &m2Profile{gateway: g, port: 1234, relayBinary: filepath.Join(root, "relay")}}
 	i := recovery.Intent{ID: "intent", RunID: "run", Workspace: root}
-	if err := l.completeContainedM2(context.Background(), i, "", ""); err == nil {
-		t.Fatal("incomplete M2 containment accepted")
+	if err := l.completeContainedM2(context.Background(), i, "", ""); err == nil || !strings.Contains(err.Error(), "incomplete relay identity") {
+		t.Fatalf("incomplete M2 containment must still attempt relay cleanup: %v", err)
 	}
 	empty := &OfflineLauncher{}
 	if err := empty.completeContainedM2(context.Background(), i, "net", "relay"); err == nil {

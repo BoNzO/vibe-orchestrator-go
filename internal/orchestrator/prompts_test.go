@@ -73,6 +73,9 @@ func TestReviewPromptScopeIsTheTask(t *testing.T) {
 		if !strings.Contains(prompt, "Run-only protected public test files are intentionally absent") || !strings.Contains(prompt, "do not choose BLOCKED or REWORK solely because such a file named in a finding is unavailable") {
 			t.Fatalf("%s prompt must not block on intentionally absent run-only protected tests: %s", name, prompt)
 		}
+		if !strings.Contains(prompt, "Before requesting REWORK, verify the suggested fix is compatible with existing tests outside the task files list") && !strings.Contains(prompt, "Before requesting REWORK, verify that the suggested fix stays compatible with existing tests outside the task files list") {
+			t.Fatalf("%s prompt must require compatibility with existing tests outside task files: %s", name, prompt)
+		}
 		if !strings.Contains(prompt, "Use REPLAN only when the plan cannot be satisfied within the listed task files at all") || !strings.Contains(prompt, "distinguishing an absent JSON field from an empty value") {
 			t.Fatalf("%s prompt must reserve REPLAN for unsatisfiable plans: %s", name, prompt)
 		}

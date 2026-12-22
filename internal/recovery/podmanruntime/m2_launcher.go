@@ -157,10 +157,12 @@ func m2RealLimits(spec m2RealModel, timeout time.Duration, maxRequests int, maxC
 	return m2RealLimitsWithBytes(spec, timeout, maxRequests, maxCostUSD, 256<<10, 256<<10)
 }
 
+const m2RealRequestTimeoutCap = 300 * time.Second
+
 func m2RealLimitsWithBytes(spec m2RealModel, timeout time.Duration, maxRequests int, maxCostUSD float64, requestBytes, responseBytes int64) gateway.Limits {
 	t := timeout + 10*time.Second
-	if t > 90*time.Second {
-		t = 90 * time.Second
+	if t > m2RealRequestTimeoutCap {
+		t = m2RealRequestTimeoutCap
 	}
 	limits := gateway.Limits{
 		MaxRequests:      maxRequests,
@@ -821,11 +823,16 @@ func (l *OfflineLauncher) completeContainedM2(ctx context.Context, i recovery.In
 		return errors.New("M2 launcher: contained cleanup unavailable")
 	}
 	recovery.Transition(ctx, "before.m2.gateway.revoke")
-	if err := l.m2.gateway.Revoke(i.ID); err != nil {
-		return err
+	revokeErr := l.m2.gateway.Revoke(i.ID)
+	if revokeErr == nil {
+		recovery.Transition(ctx, "after.m2.gateway.revoke")
 	}
-	recovery.Transition(ctx, "after.m2.gateway.revoke")
-	return l.finishM2(ctx, i, network, relayID)
+	// Even when grant revocation reports an uncertain upstream outcome, the
+	// per-intent relay must be stopped and removed so its managed=relay
+	// container cannot poison dedicated-domain recovery inventory. The
+	// revoke error is still returned joined so callers remain fail-closed.
+	finishErr := l.finishM2(ctx, i, network, relayID)
+	return errors.Join(revokeErr, finishErr)
 }
 
 func (l *OfflineLauncher) completeM2(ctx context.Context, i recovery.Intent, network, relayID string, launchErr error) error {

@@ -487,6 +487,7 @@ func TestPlannerPromptRequiresCanonicalFilePathScope(t *testing.T) {
 		"list each generated artifact file explicitly",
 		"include every file that must change to keep build and tests green",
 		"never leave placeholder methods in a file outside a later task's expected files",
+		"include existing test files whose assertions on that output will become stale",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("planner prompt missing %q: %s", want, prompt)
