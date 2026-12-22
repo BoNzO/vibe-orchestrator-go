@@ -455,7 +455,11 @@ func failReview(ctx context.Context, db *storage.DB, req ReviewRequest, reason s
 func reworkOrBlock(ctx context.Context, db *storage.DB, req ReviewRequest, attemptN int, reason string) (ReviewOutcome, error) {
 	var out ReviewOutcome
 	out.Reason = reason
-	if attemptN >= req.MaxAttempts {
+	var productive int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM attempts WHERE task_id=? AND status<>'unknown'`, req.TaskID).Scan(&productive); err != nil {
+		return out, err
+	}
+	if productive >= req.MaxAttempts {
 		out.Action = ReviewActionBlocked
 		if err := ApplyTaskTransition(ctx, db, req.TaskID, TaskBlocked, attemptN, ActorOrchestrator, EventTaskBlocked, `{"reason":"`+jsonEscape(reason)+`"}`, req.CorrelationID); err != nil {
 			return out, err

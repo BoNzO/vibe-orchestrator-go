@@ -603,3 +603,56 @@ func TestRunTaskReviewsIgnoresOutOfScopeDirt(t *testing.T) {
 		}
 	}
 }
+
+func TestRunTaskReviewsReworkAfterContainedAbortConsumesNoBudget(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateRun(ctx, conn, "run-1", "running", "h", "p"); err != nil {
+			return err
+		}
+		plan := devTaskPlan()
+		if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
+			return err
+		}
+		if err := db.CreateTasks(ctx, conn, "run-1", "pv-1", "verifying", plan.Tasks); err != nil {
+			return err
+		}
+		if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "att-unknown", RunID: "run-1", TaskID: "t1", N: 1, Status: "unknown", LeaseToken: 1}); err != nil {
+			return err
+		}
+		if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "att-1", RunID: "run-1", TaskID: "t1", N: 2, Status: "succeeded", LeaseToken: 2}); err != nil {
+			return err
+		}
+		if err := db.FinishAttempt(ctx, conn, "att-1", "succeeded", intPtr(0), "outhash", storage.AttemptAudit{}); err != nil {
+			return err
+		}
+		if err := db.CreateGateResult(ctx, conn, storage.GateResult{ID: "g-1", RunID: "run-1", TaskID: "t1", AttemptID: "att-1", CommandJSON: `["go","test","./..."]`, ExitCode: 0, OutputHash: "h", OutputExcerpt: "ok", Passed: true}); err != nil {
+			return err
+		}
+		_, err := conn.ExecContext(ctx, `UPDATE tasks SET attempt_count=2 WHERE id='t1'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		reviewOutcomeFor(t, contracts.VerdictRework, "t1", map[string]string{"FR-01": "partial"}),
+		reviewOutcomeFor(t, contracts.VerdictRework, "t1", map[string]string{"FR-01": "partial"}),
+	}}
+	req := reviewReq(t.TempDir(), workDir)
+	req.AttemptID = "att-1"
+	req.MaxAttempts = 2
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionRework {
+		t.Fatalf("one productive attempt plus one contained abort must still allow rework, got %+v", res)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "rework" {
+		t.Fatalf("task: %+v %v", task, err)
+	}
+}

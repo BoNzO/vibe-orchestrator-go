@@ -73,7 +73,7 @@ func TestPodmanRuntimeExecutesInsidePinnedContainer(t *testing.T) {
 		t.Fatalf("unexpected outcome: %#v", out)
 	}
 	joined := strings.Join(got, " ")
-	for _, want := range []string{"--pull=never", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", ":/work:ro", "--tmpfs=/tmp:rw,size=64m,exec,nosuid,nodev", "--memory=3072m", "--tmpfs=/go-cache:rw,size=768m,exec,nosuid,nodev", "--env=GOCACHE=/go-cache/go-build", "--env=GOMODCACHE=/go/pkg/mod", "--env=GOTOOLCHAIN=local", "sha256:" + strings.Repeat("a", 64), "go test ./..."} {
+	for _, want := range []string{"--pull=never", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", ":/work:ro", "--tmpfs=/tmp:rw,size=256m,exec,nosuid,nodev", "--memory=3072m", "--tmpfs=/go-cache:rw,size=768m,exec,nosuid,nodev", "--env=GOCACHE=/go-cache/go-build", "--env=GOMODCACHE=/go/pkg/mod", "--env=GOTOOLCHAIN=local", "sha256:" + strings.Repeat("a", 64), "go test ./..."} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing %q in %s", want, joined)
 		}

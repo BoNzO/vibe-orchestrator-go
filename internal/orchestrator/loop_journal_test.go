@@ -271,3 +271,50 @@ func TestLoopJournalFinishAbortAtomic(t *testing.T) {
 		t.Fatalf("task.blocked events = %d, want 1", n)
 	}
 }
+
+func TestBeginTaskAttemptCountsOnlyProductiveAttempts(t *testing.T) {
+	ctx := context.Background()
+	db, cfg, _ := prepareOfflineJournalRun(t, "run-productive")
+	journal := orchestrator.NewLocalLoopJournal(db)
+	runID := cfg.RunID
+	if err := journal.StartRun(ctx, runID, orchestrator.Limits{MaxAttempts: 2}, "engine", "orchestrator", "corr"); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := db.ListTasks(ctx, db, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskID := tasks[0].ID
+	if err := journal.MarkTaskReady(ctx, taskID, "orchestrator", "corr"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := journal.BeginTaskAttempt(ctx, orchestrator.TaskAttemptRequest{RunID: runID, TaskID: taskID, MaxAttempts: 2, CorrelationID: "corr"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, c storage.Conn) error {
+		if err := db.FinishAttempt(ctx, c, first.AttemptID, "unknown", nil, "", storage.AttemptAudit{}); err != nil {
+			return err
+		}
+		if err := db.ReleaseLease(ctx, c, taskID, int64(first.N)); err != nil {
+			return err
+		}
+		if err := db.CreateAttempt(ctx, c, storage.Attempt{ID: "att-productive", RunID: runID, TaskID: taskID, N: 2, Status: "succeeded", LeaseToken: 2}); err != nil {
+			return err
+		}
+		if err := db.FinishAttempt(ctx, c, "att-productive", "succeeded", nil, "outhash", storage.AttemptAudit{}); err != nil {
+			return err
+		}
+		_, err := c.ExecContext(ctx, `UPDATE tasks SET status='rework', attempt_count=2 WHERE id=?`, taskID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	third, err := journal.BeginTaskAttempt(ctx, orchestrator.TaskAttemptRequest{RunID: runID, TaskID: taskID, MaxAttempts: 2, CorrelationID: "corr"})
+	if err != nil {
+		t.Fatalf("contained abort must not consume productive attempt budget: %v", err)
+	}
+	if third.AttemptID == "" || third.N != 3 {
+		t.Fatalf("third attempt = %+v", third)
+	}
+}

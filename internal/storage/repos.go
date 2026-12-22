@@ -608,13 +608,13 @@ func (db *DB) CountAttempts(ctx context.Context, conn Conn, taskID string) (int,
 	return n, nil
 }
 
-// CountRunAttempts returns how many attempts all tasks of a run have
-// started. The run-level attempt budget counts every try, so a run that
-// burns attempts across many tasks still stops.
+// CountRunAttempts returns how many productive attempts all tasks of a run
+// have started. Contained aborted attempts (status "unknown") remain in the
+// audit history but do not consume the productive run-level attempt budget.
 func (db *DB) CountRunAttempts(ctx context.Context, conn Conn, runID string) (int, error) {
 	var n int
 	err := conn.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM attempts WHERE run_id = ?`, runID).Scan(&n)
+		`SELECT COUNT(*) FROM attempts WHERE run_id = ? AND status<>'unknown'`, runID).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("storage: count run attempts: %w", err)
 	}

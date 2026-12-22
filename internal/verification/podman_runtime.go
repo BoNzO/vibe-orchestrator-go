@@ -152,7 +152,7 @@ func (r *PodmanRuntime) runCheck(ctx context.Context, req RuntimeRequest) (Runti
 		// read-only, privilege-dropped and nosuid/nodev. 3072m accommodates
 		// heavy pure-Go builds (modernc sqlite) plus the executable cache
 		// tmpfs without cgroup OOM kills.
-		"--tmpfs=/tmp:rw,size=64m,exec,nosuid,nodev",
+		"--tmpfs=/tmp:rw,size=256m,exec,nosuid,nodev",
 		"--tmpfs=/go-cache:rw,size=768m,exec,nosuid,nodev",
 		"--env=HOME=/go-cache", "--env=TMPDIR=/go-cache",
 		"--env=GOCACHE=/go-cache/go-build", "--env=GOPATH=/go-cache/go",
