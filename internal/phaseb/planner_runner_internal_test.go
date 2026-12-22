@@ -381,7 +381,17 @@ func TestVerifyRoleOutputRejectsInvalidContracts(t *testing.T) {
 	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, syntheticPlanJSONForTest); err != nil {
 		t.Fatalf("valid plan rejected: %v", err)
 	}
+	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, syntheticPlanOutlineJSONForTest); err != nil {
+		t.Fatalf("valid plan outline rejected: %v", err)
+	}
+	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, syntheticPlanDetailsJSONForTest); err != nil {
+		t.Fatalf("valid plan details rejected: %v", err)
+	}
 }
+
+const syntheticPlanOutlineJSONForTest = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"t","acceptance_criteria":"a"}],"tasks":[{"id":"t1","title":"T","depends_on":[],"requirement_ids":["FR-01"],"expected_files":["a.txt"],"verification":["./scripts/check"]}],"risks":[],"open_questions":[]}`
+
+const syntheticPlanDetailsJSONForTest = `{"schema_version":1,"tasks":[{"id":"t1","description":"do it","acceptance_criteria":["works"]}]}`
 
 const syntheticPlanJSONForTest = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"t","acceptance_criteria":"a"}],"tasks":[{"id":"t1","title":"T","description":"d","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["a"],"expected_files":["a.txt"],"verification":["./scripts/check"]}],"risks":[],"open_questions":[]}`
 

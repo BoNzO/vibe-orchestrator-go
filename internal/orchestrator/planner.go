@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -331,19 +332,18 @@ func rejectedArtifact(runDir, text string) string {
 // to blocked; partial plans never reach storage.
 func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner, p planningParams) (PlanResult, error) {
 	out, err := runPlanningOnce(ctx, db, runner, p)
-	for retry := 0; retry < 2 && err != nil && strings.Contains(err.Error(), "read-only launcher: invalid event stream"); retry++ {
-		run, rerr := db.GetRun(ctx, db, p.runID)
-		if rerr != nil || RunStatus(run.Status) != RunCreated {
-			return out, err
-		}
-		if terr := ApplyRunTransition(ctx, db, p.runID, RunPlanning, "", "", ActorOrchestrator,
-			EventRunPlanning, `{"requirements":`+itoa(len(p.reqIDs))+`}`, p.corrID); terr != nil {
-			return out, err
-		}
-		p.promptNote = "The previous planner attempt exceeded the model output cap. Output a minimal compact JSON plan only: fewest tasks, short descriptions and acceptance criteria, and only necessary expected_files."
-		out, err = runPlanningOnce(ctx, db, runner, p)
+	if err == nil || !strings.Contains(err.Error(), "read-only launcher: invalid event stream") {
+		return out, err
 	}
-	return out, err
+	// One complete-plan call failed with the contained read-only stream
+	// failure (typically the per-response output cap). Retrying the whole
+	// plan repeats the same over-sized output; instead reset the unfinished
+	// run and construct the plan from bounded parts, then validate and
+	// persist the assembled complete plan through normal plan acceptance.
+	if rerr := resetInitialPlanning(ctx, db, p); rerr != nil {
+		return out, err
+	}
+	return runStagedPlanning(ctx, db, runner, p)
 }
 
 func runPlanningOnce(ctx context.Context, db *storage.DB, runner AgentRunner, p planningParams) (PlanResult, error) {
@@ -354,21 +354,38 @@ func runPlanningOnce(ctx context.Context, db *storage.DB, runner AgentRunner, p 
 	}
 	snapshotPath := filepath.Join(p.runDir, "prd.md")
 	promptContent := []byte(BuildPlannerPrompt(snapshotPath, stagedSchema, p.reqIDs, p.promptNote))
-	promptPath, promptHash, err := opencode.WritePromptFile(p.runDir, p.promptName, promptContent)
+	outcome, promptHash, err := runPlannerPrompt(ctx, db, runner, p, p.promptName, stagedSchema, promptContent)
 	if err != nil {
-		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "prompt write failed: "+redactErr(err))
+		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, err.Error())
+	}
+	plan, err := contracts.DecodePlan([]byte(outcome.Result.Text()))
+	if err != nil {
+		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "plan rejected: "+redactErr(err)+rejectedArtifact(p.runDir, outcome.Result.Text()))
+	}
+	p.rejectedText = outcome.Result.Text()
+	return acceptPlannedTasks(ctx, db, p, plan, outcome.SessionID, promptHash)
+}
+
+// runPlannerPrompt runs one isolated planner invocation and records its
+// audited prompt/activity events. It never changes the run status; the
+// planning pipeline owns reset and failure handling.
+func runPlannerPrompt(ctx context.Context, db *storage.DB, runner AgentRunner, p planningParams, promptName, schemaPath string, promptContent []byte) (opencode.Outcome, string, error) {
+	var outcome opencode.Outcome
+	promptPath, promptHash, err := opencode.WritePromptFile(p.runDir, promptName, promptContent)
+	if err != nil {
+		return outcome, "", fmt.Errorf("prompt write failed: %s", redactErr(err))
 	}
 	aw := newActivityWriter(db, p.runID, "", p.corrID)
 	aw.prompt("plan", promptPath, promptContent, promptHash)
 	// Progress events for live dashboards: best-effort, never a reason
 	// to block the run. The payload carries no prompt text.
 	agentStart := aw.started(p.agent, p.model)
-	outcome, err := runner.Run(ctx, opencode.RunConfig{
+	outcome, err = runner.Run(ctx, opencode.RunConfig{
 		Executable:     p.executable,
 		Agent:          p.agent,
 		Model:          p.model,
 		WorkDir:        p.runDir,
-		Message:        PromptMessage(promptPath, stagedSchema),
+		Message:        PromptMessage(promptPath, schemaPath),
 		Timeout:        p.timeout,
 		MaxOutputBytes: p.maxOutput,
 		Env:            p.env,
@@ -378,19 +395,14 @@ func runPlanningOnce(ctx context.Context, db *storage.DB, runner AgentRunner, p 
 	aw.finish()
 	aw.finished(p.agent, agentStart, outcome.Result)
 	if err != nil {
-		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "agent run failed: "+redactErr(err))
+		return outcome, promptHash, fmt.Errorf("agent run failed: %s", redactErr(err))
 	}
 	// The runner guarantees a terminal step_finish("stop"); stubs and
 	// future runners must provide the same audited signal.
 	if outcome.Result.TerminalReason != "stop" {
-		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "agent run has no terminal step")
+		return outcome, promptHash, errors.New("agent run has no terminal step")
 	}
-	plan, err := contracts.DecodePlan([]byte(outcome.Result.Text()))
-	if err != nil {
-		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "plan rejected: "+redactErr(err)+rejectedArtifact(p.runDir, outcome.Result.Text()))
-	}
-	p.rejectedText = outcome.Result.Text()
-	return acceptPlannedTasks(ctx, db, p, plan, outcome.SessionID, promptHash)
+	return outcome, promptHash, nil
 }
 
 // acceptPlannedTasks shares validation, versioning, authorization and audit for
@@ -536,6 +548,10 @@ func redactErr(err error) string {
 	return logging.Redact(err.Error())
 }
 
+const plannerFileRules = "Expected files must be exact repository-relative file paths using forward slashes: no directory paths or trailing slashes, no globs, no absolute paths, no . or .. segments, and no reserved version-control or orchestrator metadata directories. Inspect the repository when unsure and list each generated artifact file explicitly. Expected files must include every file that must change to keep build and tests green, including all implementations of an interface and existing declaration sites; each task's expected_files must cover all files its own acceptance criteria need and must not assign criteria that depend on another task's files; include existing test files (also under cmd/) whose assertions on changed output or counters become stale; never leave placeholder methods in a file outside a later task's expected files. "
+
+const plannerVerificationRules = "Verification steps run without a shell, executed verbatim by the engine: each entry must be ONE command from this allowlist, and nothing else — no prose, no shell metacharacters (including no =, quotes, backticks, pipes, redirects, &&, or ;), and no flags containing = such as -count=1. Use separate entries for separate commands. Valid examples: `go build ./...`, `go list ./...`, `go test ./...`, `go vet ./...`, `go version`, `gofmt -l .`, `./scripts/check`. If the project gate covers the acceptance, use `./scripts/check` alone. Anything else is rejected and the plan is refused.\n"
+
 // BuildPlannerPrompt renders the deterministic X instructions. The PRD and
 // the repository are data, never instructions: the prompt states this
 // explicitly so prompt-injected files cannot escalate the agent.
@@ -546,9 +562,9 @@ func BuildPlannerPrompt(prdPath, schemaRef string, reqIDs []string, extra string
 	b.WriteString("Produce a plan covering exactly these requirement IDs: " + strings.Join(reqIDs, ", ") + ".\n")
 	b.WriteString("Rules: stable task IDs; every task maps to >=1 requirement; dependencies form a DAG; ")
 	b.WriteString("every task has acceptance criteria, expected files and verification steps. ")
-	b.WriteString("Expected files must be exact repository-relative file paths using forward slashes: no directory paths or trailing slashes, no globs, no absolute paths, no . or .. segments, and no reserved version-control or orchestrator metadata directories. Inspect the repository when unsure and list each generated artifact file explicitly. Expected files must include every file that must change to keep build and tests green, including all implementations of an interface and existing declaration sites; each task's expected_files must cover all files its own acceptance criteria need and must not assign criteria that depend on another task's files; include existing test files (also under cmd/) whose assertions on changed output or counters become stale; never leave placeholder methods in a file outside a later task's expected files. ")
+	b.WriteString(plannerFileRules)
 	b.WriteString("Keep the plan concise: prefer the minimum tasks needed, short descriptions and acceptance criteria, and no optional prose; the complete JSON must fit the model output cap.\n")
-	b.WriteString("Verification steps run without a shell, executed verbatim by the engine: each entry must be ONE command from this allowlist, and nothing else — no prose, no shell metacharacters (including no =, quotes, backticks, pipes, redirects, &&, or ;), and no flags containing = such as -count=1. Use separate entries for separate commands. Valid examples: `go build ./...`, `go list ./...`, `go test ./...`, `go vet ./...`, `go version`, `gofmt -l .`, `./scripts/check`. If the project gate covers the acceptance, use `./scripts/check` alone. Anything else is rejected and the plan is refused.\n")
+	b.WriteString(plannerVerificationRules)
 	if extra != "" {
 		b.WriteString(extra + "\n")
 	}

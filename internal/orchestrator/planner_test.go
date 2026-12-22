@@ -114,52 +114,6 @@ func testClock() clock.Clock {
 	return clock.Fixed{T: time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)}
 }
 
-type scriptedPlannerRunner struct {
-	calls   int
-	fail    int
-	prompts []string
-}
-
-func (s *scriptedPlannerRunner) Run(_ context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
-	s.calls++
-	if raw, err := os.ReadFile(filepath.Join(cfg.WorkDir, "prompts", "plan.md")); err == nil {
-		s.prompts = append(s.prompts, string(raw))
-	}
-	if s.calls <= s.fail {
-		return opencode.Outcome{}, errors.New("agent run failed: read-only launcher: invalid event stream")
-	}
-	return okOutcome(plannerPlan), nil
-}
-
-func TestPlanRunRetriesReadOnlyInvalidStreamBounded(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name    string
-		fail    int
-		wantErr bool
-		calls   int
-	}{
-		{name: "recovers on second planner attempt", fail: 1, calls: 2},
-		{name: "recovers on third planner attempt", fail: 2, calls: 3},
-		{name: "bounded to two retries", fail: 3, wantErr: true, calls: 3},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			db := plannerDB(t)
-			runner := &scriptedPlannerRunner{fail: tc.fail}
-			_, err := orchestrator.PlanRun(context.Background(), db, runner, plannerReq(t.TempDir()))
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err=%v wantErr=%v", err, tc.wantErr)
-			}
-			if runner.calls != tc.calls {
-				t.Fatalf("planner calls = %d, want %d", runner.calls, tc.calls)
-			}
-			if tc.fail > 0 && (len(runner.prompts) < 2 || !strings.Contains(runner.prompts[1], "minimal compact JSON plan")) {
-				t.Fatalf("planner retry prompt missing compact output note: %v", runner.prompts)
-			}
-		})
-	}
-}
-
 func TestPlanRunHappyWithApproval(t *testing.T) {
 	t.Parallel()
 	db := plannerDB(t)

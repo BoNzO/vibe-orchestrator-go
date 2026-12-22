@@ -479,3 +479,39 @@ func TestCheckRequirementIDs(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestDecodePlanStagesValidAndReject(t *testing.T) {
+	t.Parallel()
+	outline := `{"schema_version":1,"requirements":[{"id":"FR-01","text":"x","acceptance_criteria":"a"}],"tasks":[{"id":"t1","title":"T","depends_on":[],"requirement_ids":["FR-01"],"expected_files":["a.txt"],"verification":["go version"]}],"risks":[],"open_questions":[]}`
+	if _, err := contracts.DecodePlanOutline([]byte(outline)); err != nil {
+		t.Fatal(err)
+	}
+	for name, doc := range map[string]string{
+		"unknown field":   strings.Replace(outline, `"risks"`, `"bogus"`, 1),
+		"unsafe path":     strings.Replace(outline, `"a.txt"`, `"../a.txt"`, 1),
+		"unmapped req":    strings.Replace(outline, `"requirement_ids":["FR-01"]`, `"requirement_ids":["FR-01"]`, 1),
+		"unknown dep":     strings.Replace(outline, `"depends_on":[]`, `"depends_on":["nope"]`, 1),
+		"missing texture": strings.Replace(outline, `"title":"T"`, `"title":""`, 1),
+	} {
+		if name == "unmapped req" {
+			doc = strings.Replace(outline, `"requirements":[{"id":"FR-01","text":"x","acceptance_criteria":"a"}]`, `"requirements":[{"id":"FR-01","text":"x","acceptance_criteria":"a"},{"id":"FR-02","text":"y","acceptance_criteria":"b"}]`, 1)
+		}
+		if _, err := contracts.DecodePlanOutline([]byte(doc)); err == nil {
+			t.Errorf("outline %s: expected rejection", name)
+		}
+	}
+	details := `{"schema_version":1,"tasks":[{"id":"t1","description":"do it","acceptance_criteria":["works"]}]}`
+	if _, err := contracts.DecodePlanTaskDetails([]byte(details)); err != nil {
+		t.Fatal(err)
+	}
+	for name, doc := range map[string]string{
+		"unknown field":   strings.Replace(details, `"schema_version"`, `"extra":1,"schema_version"`, 1),
+		"empty desc":      strings.Replace(details, `"description":"do it"`, `"description":""`, 1),
+		"empty criteria":  strings.Replace(details, `"acceptance_criteria":["works"]`, `"acceptance_criteria":[""]`, 1),
+		"duplicate tasks": strings.Replace(details, `"acceptance_criteria":["works"]}]`, `"acceptance_criteria":["works"]},{"id":"t1","description":"d","acceptance_criteria":["w"]}]`, 1),
+	} {
+		if _, err := contracts.DecodePlanTaskDetails([]byte(doc)); err == nil {
+			t.Errorf("details %s: expected rejection", name)
+		}
+	}
+}
