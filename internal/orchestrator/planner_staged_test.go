@@ -23,7 +23,7 @@ const p5SaturatingPRD = `# P5 — Stock-capacity reservation API
 | FR-02 | P0 | Preserve existing stock and product APIs and their occupancy behavior while adding durable capacity reservations. | Existing product/stock tests pass unchanged; existing product occupancy remains counted independently of reservations. |
 `
 
-const p5StagedOutlineJSON = `{"schema_version":1,"requirements":[{"id":"FR-01","text":"Add POST /api/v1/stocks/{id}/reservations with order_id, positive integer quantity and idempotency_key. Reservations atomically reduce available capacity; release restores capacity exactly once; identical key+payload returns recorded outcome; changed payload conflicts; unknown stock, zero/negative quantity and overflow fail without mutation; concurrent reservations cannot overcommit; restart preserves reservations; read balance reports capacity, occupied, reserved and remaining with occupied+reserved+remaining=capacity while existing product occupancy remains counted independently.","acceptance_criteria":"Atomic capacity consumption, single winner under concurrent last-unit contention, idempotent replay and changed payload conflict, release-once semantics, invalid request fail-closed behavior, independent product occupancy, balance equation, restart persistence and unavailable-storage failure are verified."},{"id":"FR-02","text":"Preserve existing stock and product APIs and their occupancy behavior while adding durable capacity reservations.","acceptance_criteria":"Existing product/stock tests pass unchanged; existing product occupancy remains counted independently of reservations."}],"tasks":[{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDE","title":"Add reservation persistence schema and migration","depends_on":[],"requirement_ids":["FR-01","FR-02"],"expected_files":["internal/database/migrations/20261221120000_stock_reservations.up.sql","internal/database/migrations/20261221120000_stock_reservations.down.sql","internal/out/database/sql/repository/schema/schema.go"],"verification":["go build ./...","go vet ./...","gofmt -l .","go test ./..."]},{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDI","title":"Define reservation domain, ports, DTOs and mocks","depends_on":[],"requirement_ids":["FR-01","FR-02"],"expected_files":["internal/core/domain/reservation.go","internal/core/ports/impl.go","internal/core/ports/types.go","internal/tests/mocks/ports.go"],"verification":["go build ./...","go vet ./...","gofmt -l .","go test ./..."]},{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDM","title":"Implement durable reservation repository","depends_on":["rcjM3LXMwMy1wNS1yMS1j.v1.tVDE","rcjM3LXMwMy1wNS1yMS1j.v1.tVDI"],"requirement_ids":["FR-01","FR-02"],"expected_files":["internal/out/database/sql/repository/handlers/reservation/reservation.go","internal/out/database/sql/repository/handlers/reservation/reservation_test.go","internal/out/database/sql/repository/module.go"],"verification":["go build ./...","go vet ./...","gofmt -l .","go test ./..."]},{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDQ","title":"Implement reservation service with validation","depends_on":["rcjM3LXMwMy1wNS1yMS1j.v1.tVDI"],"requirement_ids":["FR-01"],"expected_files":["internal/core/service/reservation/reservation.go","internal/core/service/reservation/reservation_test.go","internal/core/service/module.go"],"verification":["go build ./...","go vet ./...","gofmt -l .","go test ./..."]},{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDU","title":"Expose reservation HTTP endpoints","depends_on":["rcjM3LXMwMy1wNS1yMS1j.v1.tVDQ"],"requirement_ids":["FR-01","FR-02"],"expected_files":["internal/in/http/api/handlers/reservation/reservation.go","internal/in/http/api/handlers/reservation/reservation_test.go","internal/in/http/api/module.go"],"verification":["go build ./...","go vet ./...","gofmt -l .","go test ./..."]}],"risks":["Product creation and quantity updates do not check active reservations, so product occupancy plus reservations can exceed capacity unless product writes are also guarded.","Repo has no scripts/check gate; verification uses allowlisted go commands only, and go test runs without -race.","SQLite single-writer behavior is the only concurrency guard; multi-process deployments need verification.","Swagger docs (docs/swagger) are not regenerated in this plan."],"open_questions":["PRD defines no release route. Should release be exposed over HTTP (e.g. DELETE /api/v1/stocks/{id}/reservations/{reservation_id}) or service-only?","PRD defines no balance route. Plan proposes GET /api/v1/stocks/{id}/balance. Confirm the path.","Should idempotency_key be unique per stock (assumed) or globally?","Should product creation and quantity changes respect active reservations, or stay unchanged per FR-02? Unchanged allows overcommit against the balance equation.","Deleting a stock with active reservations: cascade (assumed, matching products) or block with conflict?","Should storage unavailability return 500 (assumed) or 503?","Should swagger docs be regenerated as part of this work?"]}`
+const p5StagedOutlineJSON = `{"schema_version":1,"tasks":[{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDE","title":"Add reservation persistence schema and migration","depends_on":[],"requirement_ids":["FR-01","FR-02"],"expected_files":["internal/database/migrations/20261221120000_stock_reservations.up.sql","internal/database/migrations/20261221120000_stock_reservations.down.sql","internal/out/database/sql/repository/schema/schema.go"],"verification":["go build ./...","go vet ./...","gofmt -l .","go test ./..."]},{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDI","title":"Define reservation domain, ports, DTOs and mocks","depends_on":[],"requirement_ids":["FR-01","FR-02"],"expected_files":["internal/core/domain/reservation.go","internal/core/ports/impl.go","internal/core/ports/types.go","internal/tests/mocks/ports.go"],"verification":["go build ./...","go vet ./...","gofmt -l .","go test ./..."]},{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDM","title":"Implement durable reservation repository","depends_on":["rcjM3LXMwMy1wNS1yMS1j.v1.tVDE","rcjM3LXMwMy1wNS1yMS1j.v1.tVDI"],"requirement_ids":["FR-01","FR-02"],"expected_files":["internal/out/database/sql/repository/handlers/reservation/reservation.go","internal/out/database/sql/repository/handlers/reservation/reservation_test.go","internal/out/database/sql/repository/module.go"],"verification":["go build ./...","go vet ./...","gofmt -l .","go test ./..."]},{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDQ","title":"Implement reservation service with validation","depends_on":["rcjM3LXMwMy1wNS1yMS1j.v1.tVDI"],"requirement_ids":["FR-01"],"expected_files":["internal/core/service/reservation/reservation.go","internal/core/service/reservation/reservation_test.go","internal/core/service/module.go"],"verification":["go build ./...","go vet ./...","gofmt -l .","go test ./..."]},{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDU","title":"Expose reservation HTTP endpoints","depends_on":["rcjM3LXMwMy1wNS1yMS1j.v1.tVDQ"],"requirement_ids":["FR-01","FR-02"],"expected_files":["internal/in/http/api/handlers/reservation/reservation.go","internal/in/http/api/handlers/reservation/reservation_test.go","internal/in/http/api/module.go"],"verification":["go build ./...","go vet ./...","gofmt -l .","go test ./..."]}]}`
 
 var p5StagedDetails = `[{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDE","description":"Create stock_reservations table (id uuid PK, stock_id FK to stocks ON DELETE CASCADE, order_id, quantity INTEGER CHECK quantity>0, idempotency_key, request_hash, status reserved|released, created_at) with UNIQUE(stock_id, idempotency_key). Add bun SQL up/down migration and the Reservation schema model.","acceptance_criteria":["Migration up creates stock_reservations with uniqueness on (stock_id, idempotency_key) and a quantity>0 check","Migration down drops stock_reservations and leaves stocks and products untouched","schema.Reservation model maps every column and registers with bun"]},{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDI","description":"Add domain.Reservation and balance computation helper, ReservationRepository (CreateAtomic with idempotency lookup, ReleaseAtomic, Balance reads) and ReservationService interfaces, reservation DTOs, and regenerate mock types for the new interfaces. No change to existing interfaces.","acceptance_criteria":["ReservationRepository and ReservationService interfaces exist in ports/impl.go with mocks in tests/mocks/ports.go","Balance helper returns remaining = capacity - occupied - reserved without underflow","Existing StockRepository, StockService, ProductRepository and ProductService signatures are unchanged"]},{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDM","description":"Implement the reservation repository on bun: single-transaction check-and-insert that rejects when occupied+reserved+quantity exceeds capacity, idempotency lookup on (stock_id, idempotency_key) with request_hash comparison, release-once update, and balance queries. Register it in the repository module.","acceptance_criteria":["Last-unit contention yields exactly one successful reservation","Replay of same key and payload returns the recorded reservation; changed payload returns conflict","Release restores capacity exactly once; second release is a no-op or conflict","Reservations survive reopening a file-backed SQLite database","Closed database returns an error rather than success","Product Qtd is excluded from reservation check changes and remains counted independently"]},{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDQ","description":"Implement the reservation service: fail-closed validation of stock ID, positive quantity and int64-safe range before any mutation, idempotent create, release, and balance. Map repository errors via the existing Errors pattern. Register it in the service module.","acceptance_criteria":["Unknown stock, zero quantity, negative input and overflow return errors with no repository write","Balance equation occupied+reserved+remaining=capacity holds in returned values","Repository failures map to internal error"]},{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDU","description":"Add handler for POST /api/v1/stocks/:id/reservations and GET /api/v1/stocks/:id/balance with bad-request validation and error mapping; register in the api module. Existing stock routes and response shapes are not modified.","acceptance_criteria":["POST returns 201 on create, 200 on idempotent replay, 409 on changed payload, 400 on invalid input","Balance endpoint returns capacity, occupied, reserved, remaining","Existing stock and product handler tests pass unchanged"]}]`
 
@@ -35,7 +35,7 @@ var p5StagedDetails = `[{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDE","description":"Cre
 func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 	t.Parallel()
 	streamErr := errors.New("read-only launcher: invalid event stream")
-	validOutline := `{"schema_version":1,"requirements":[{"id":"FR-01","text":"x","acceptance_criteria":"a"},{"id":"FR-02","text":"y","acceptance_criteria":"b"}],"tasks":[{"id":"t1","title":"T","depends_on":[],"requirement_ids":["FR-01","FR-02"],"expected_files":["a.txt"],"verification":["go version"]}],"risks":[],"open_questions":[]}`
+	validOutline := `{"schema_version":1,"tasks":[{"id":"t1","title":"T","depends_on":[],"requirement_ids":["FR-01","FR-02"],"expected_files":["a.txt"],"verification":["go version"]}]}`
 	validDetails := `{"schema_version":1,"tasks":[{"id":"t1","description":"do it","acceptance_criteria":["works"]}]}`
 
 	t.Run("outline retries once then fails closed", func(t *testing.T) {
@@ -49,8 +49,8 @@ func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "invalid event stream") {
 			t.Fatalf("expected contained failure, got %v", err)
 		}
-		if calls != 3 {
-			t.Fatalf("calls = %d, want 3 (1 complete + 2 outline attempts)", calls)
+		if calls != 4 {
+			t.Fatalf("calls = %d, want 4 (1 complete + 3 outline attempts)", calls)
 		}
 		assertNoPartialPlan(t, db)
 	})
@@ -73,8 +73,8 @@ func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "invalid event stream") {
 			t.Fatalf("expected contained failure, got %v", err)
 		}
-		if calls != 4 {
-			t.Fatalf("calls = %d, want 4 (1 complete + 1 outline + 2 detail attempts)", calls)
+		if calls != 5 {
+			t.Fatalf("calls = %d, want 5 (1 complete + 1 outline + 3 detail attempts)", calls)
 		}
 		assertNoPartialPlan(t, db)
 	})
@@ -126,14 +126,14 @@ func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 	t.Run("outline over task limit rejected before details", func(t *testing.T) {
 		db := plannerDB(t)
 		calls := 0
-		tooMany := `{"schema_version":1,"requirements":[{"id":"FR-01","text":"x","acceptance_criteria":"a"}],"tasks":[`
+		tooMany := `{"schema_version":1,"tasks":[`
 		for i := 0; i < 13; i++ {
 			if i > 0 {
 				tooMany += ","
 			}
 			tooMany += `{"id":"t` + string(rune('a'+i)) + `","title":"T","depends_on":[],"requirement_ids":["FR-01"],"expected_files":["a.txt"],"verification":["go version"]}`
 		}
-		tooMany += `],"risks":[],"open_questions":[]}`
+		tooMany += `]}`
 		runner := opencode.FuncRunner(func(_ context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
 			calls++
 			switch {
@@ -269,6 +269,9 @@ func TestPlanRunP5SaturatingPlanFallsBackToBoundedStagedConstruction(t *testing.
 	if len(stored.Tasks) != 5 {
 		t.Fatalf("stored tasks = %d, want 5", len(stored.Tasks))
 	}
+	if len(stored.Requirements) != 2 || !strings.Contains(stored.Requirements[0].Text, "POST /api/v1/stocks") || stored.Requirements[0].AcceptanceCriteria == "" {
+		t.Fatalf("canonical requirements not injected: %+v", stored.Requirements)
+	}
 	for i, task := range outline.Tasks {
 		got := stored.Tasks[i]
 		d := detailByID[task.ID]
@@ -311,7 +314,8 @@ func TestStagedPlannerPromptsCarryRulesAndPaths(t *testing.T) {
 	t.Parallel()
 	outline := orchestrator.BuildPlanOutlinePrompt("/run/prd.md", "/run/schema.plan-outline.schema.json", []string{"FR-01"}, "replan note")
 	for _, want := range []string{
-		"bounded plan outline",
+		"tasks outline",
+		"requirements come deterministically from the PRD snapshot",
 		"include existing test files (also under cmd/) whose assertions on changed output or counters become stale",
 		"without a shell",
 		"at most 12 tasks",

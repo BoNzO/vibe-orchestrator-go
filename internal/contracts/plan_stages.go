@@ -23,15 +23,12 @@ type PlanTaskOutline struct {
 	Verification   []string `json:"verification"`
 }
 
-// PlanOutline is the first bounded planning stage. It is not persisted as a
-// plan: details are merged into a complete Plan and validated by the normal
-// plan acceptance path.
+// PlanOutline is the first bounded planning stage: task metadata only.
+// Requirements come deterministically from the canonical PRD; details are
+// merged into a complete Plan and validated by the normal acceptance path.
 type PlanOutline struct {
 	SchemaVersion int               `json:"schema_version"`
-	Requirements  []Requirement     `json:"requirements"`
 	Tasks         []PlanTaskOutline `json:"tasks"`
-	Risks         []string          `json:"risks"`
-	OpenQuestions []string          `json:"open_questions"`
 }
 
 // PlanTaskDetail carries the prose fields of one task in a bounded detail
@@ -87,8 +84,8 @@ func DecodePlanTaskDetails(data []byte) (PlanTaskDetails, error) {
 	return d, nil
 }
 
-// ValidatePlanOutline enforces the outline structure with the same path,
-// dependency and coverage rules as full plans.
+// ValidatePlanOutline enforces the tasks-only outline structure with the same
+// path and dependency rules as full plans.
 func ValidatePlanOutline(o PlanOutline) error {
 	var errs ValidationErrors
 	add := func(path, reason string) {
@@ -96,26 +93,6 @@ func ValidatePlanOutline(o PlanOutline) error {
 	}
 	if o.SchemaVersion != SchemaVersion {
 		add("schema_version", fmt.Sprintf("must be %d", SchemaVersion))
-	}
-	if len(o.Requirements) == 0 {
-		add("requirements", "at least one requirement is required")
-	}
-	reqIDs := map[string]bool{}
-	for i, r := range o.Requirements {
-		path := fmt.Sprintf("requirements[%d]", i)
-		if !requirementIDPattern.MatchString(r.ID) {
-			add(path+".id", "must match FR-## or NFR-## (e.g. FR-01)")
-		}
-		if reqIDs[r.ID] {
-			add(path+".id", "duplicate requirement id")
-		}
-		reqIDs[r.ID] = true
-		if r.Text == "" {
-			add(path+".text", "must not be empty")
-		}
-		if r.AcceptanceCriteria == "" {
-			add(path+".acceptance_criteria", "must not be empty")
-		}
 	}
 	if len(o.Tasks) == 0 {
 		add("tasks", "at least one task is required")
@@ -150,10 +127,15 @@ func ValidatePlanOutline(o PlanOutline) error {
 		if len(t.RequirementIDs) == 0 {
 			add(path+".requirement_ids", "at least one requirement mapping is required")
 		}
+		seenReq := map[string]bool{}
 		for _, rid := range t.RequirementIDs {
-			if !reqIDs[rid] {
-				add(path+".requirement_ids", fmt.Sprintf("unknown requirement %q", rid))
+			if rid == "" {
+				add(path+".requirement_ids", "requirement id must not be empty")
 			}
+			if seenReq[rid] {
+				add(path+".requirement_ids", fmt.Sprintf("duplicate requirement %q", rid))
+			}
+			seenReq[rid] = true
 		}
 		if len(t.ExpectedFiles) == 0 {
 			add(path+".expected_files", "at least one expected file is required")
@@ -165,17 +147,6 @@ func ValidatePlanOutline(o PlanOutline) error {
 		}
 		if len(t.Verification) == 0 {
 			add(path+".verification", "at least one verification step is required")
-		}
-	}
-	covered := map[string]bool{}
-	for _, t := range o.Tasks {
-		for _, rid := range t.RequirementIDs {
-			covered[rid] = true
-		}
-	}
-	for id := range reqIDs {
-		if !covered[id] {
-			add("tasks", "requirement "+id+" is declared but mapped to no task")
 		}
 	}
 	return errs.Valid()
