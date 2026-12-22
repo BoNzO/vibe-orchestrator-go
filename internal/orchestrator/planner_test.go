@@ -127,7 +127,7 @@ func (s *scriptedPlannerRunner) Run(_ context.Context, _ opencode.RunConfig) (op
 	return okOutcome(plannerPlan), nil
 }
 
-func TestPlanRunRetriesReadOnlyInvalidStreamOnce(t *testing.T) {
+func TestPlanRunRetriesReadOnlyInvalidStreamBounded(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
@@ -136,7 +136,8 @@ func TestPlanRunRetriesReadOnlyInvalidStreamOnce(t *testing.T) {
 		calls   int
 	}{
 		{name: "recovers on second planner attempt", fail: 1, calls: 2},
-		{name: "bounded to one retry", fail: 2, wantErr: true, calls: 2},
+		{name: "recovers on third planner attempt", fail: 2, calls: 3},
+		{name: "bounded to two retries", fail: 3, wantErr: true, calls: 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := plannerDB(t)
@@ -487,6 +488,8 @@ func TestPlannerPromptRequiresCanonicalFilePathScope(t *testing.T) {
 		"list each generated artifact file explicitly",
 		"include every file that must change to keep build and tests green",
 		"never leave placeholder methods in a file outside a later task's expected files",
+		"every file needed for that task's own acceptance criteria",
+		"never assign a task acceptance criterion that depends on edits in files owned only by another task",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("planner prompt missing %q: %s", want, prompt)
