@@ -115,12 +115,16 @@ func testClock() clock.Clock {
 }
 
 type scriptedPlannerRunner struct {
-	calls int
-	fail  int
+	calls   int
+	fail    int
+	prompts []string
 }
 
-func (s *scriptedPlannerRunner) Run(_ context.Context, _ opencode.RunConfig) (opencode.Outcome, error) {
+func (s *scriptedPlannerRunner) Run(_ context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
 	s.calls++
+	if raw, err := os.ReadFile(filepath.Join(cfg.WorkDir, "prompts", "plan.md")); err == nil {
+		s.prompts = append(s.prompts, string(raw))
+	}
 	if s.calls <= s.fail {
 		return opencode.Outcome{}, errors.New("agent run failed: read-only launcher: invalid event stream")
 	}
@@ -148,6 +152,9 @@ func TestPlanRunRetriesReadOnlyInvalidStreamBounded(t *testing.T) {
 			}
 			if runner.calls != tc.calls {
 				t.Fatalf("planner calls = %d, want %d", runner.calls, tc.calls)
+			}
+			if tc.fail > 0 && (len(runner.prompts) < 2 || !strings.Contains(runner.prompts[1], "minimal compact JSON plan")) {
+				t.Fatalf("planner retry prompt missing compact output note: %v", runner.prompts)
 			}
 		})
 	}
@@ -488,9 +495,9 @@ func TestPlannerPromptRequiresCanonicalFilePathScope(t *testing.T) {
 		"list each generated artifact file explicitly",
 		"include every file that must change to keep build and tests green",
 		"never leave placeholder methods in a file outside a later task's expected files",
-		"every file needed for that task's own acceptance criteria",
-		"never assign a task acceptance criterion that depends on edits in files owned only by another task",
-		"include existing test files whose assertions on changed output or counters become stale",
+		"cover all files its own acceptance criteria need",
+		"must not assign criteria that depend on another task's files",
+		"include existing test files (also under cmd/) whose assertions on changed output or counters become stale",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("planner prompt missing %q: %s", want, prompt)
