@@ -102,6 +102,7 @@ func BuildReviewPrompt(task contracts.PlanTask, scope []string, gateSummary, sch
 	b.WriteString("Run-only protected public test files are intentionally absent from the task snapshot; do not edit them, and do not choose BLOCKED or REWORK solely because such a file named in a finding is unavailable. Judge the listed task files against the finding; the host re-runs the trusted run-scope public check after approval. ")
 	b.WriteString("Before requesting REWORK, verify the suggested fix is compatible with existing tests outside the task files list; if the only way to satisfy the finding would break such existing tests, do not make it a blocking REWORK—treat it as out of scope, or choose REPLAN or SPLIT only if the plan itself is wrong. ")
 	b.WriteString("Use REPLAN only when the plan cannot be satisfied within the listed task files at all; when a compatible implementation exists inside the task files (for example distinguishing an absent JSON field from an empty value), request REWORK with the concrete fix instead of REPLAN. ")
+	b.WriteString("Keep the JSON response compact: concise rationale, only concrete findings, no repeating code or specifications.\n")
 	b.WriteString("If there are no concrete issues, say so explicitly instead of inventing any.\n")
 	b.WriteString("In requirement_evidence, use each mapped requirement ID listed above as a key with non-empty evidence.\n")
 	b.WriteString("Answer with a single JSON document validating against " + schemaRef + ".\n")
@@ -130,6 +131,7 @@ func BuildSupervisorPrompt(task contracts.PlanTask, scope []string, gateSummary,
 	b.WriteString("Run-only protected public test files are intentionally absent from the task snapshot; do not edit them, and do not choose BLOCKED or REWORK solely because such a file named in a finding is unavailable. Judge the listed task files against the finding; the host re-runs the trusted run-scope public check after approval.\n")
 	b.WriteString("Use REPLAN only when the plan cannot be satisfied within the listed task files at all; when a compatible implementation exists inside the task files (for example distinguishing an absent JSON field from an empty value), request REWORK with the concrete fix instead of REPLAN.\n")
 	b.WriteString("Before requesting REWORK, verify that the suggested fix stays compatible with existing tests outside the task files list; if the only way to satisfy your finding would break such existing tests, do not make it a blocking REWORK—treat it as out of scope, or choose REPLAN or SPLIT only if the plan itself is wrong.\n")
+	b.WriteString("Keep the JSON response compact: concise rationale, only concrete findings, no repeating code or specifications.\n")
 	b.WriteString("In requirement_evidence, use each mapped requirement ID listed above as a key with non-empty evidence.\n")
 	b.WriteString("Answer with a single JSON document validating against " + schemaRef + ".\n")
 	return b.String()
@@ -302,16 +304,22 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		if err != nil {
 			return contracts.Review{}, fmt.Errorf("review snapshot failed: %w", err)
 		}
-		agentStart := aw.started(agent, model)
-		outcome, err := runner.Run(ctx, opencode.RunConfig{
-			Executable: req.Executable, Agent: agent, Model: model, WorkDir: workDir,
-			Message: PromptMessage(promptPath, schemaRef),
-			Timeout: timeout, MaxOutputBytes: req.MaxOutputBytes,
-			Env: req.Env, CLIVersion: req.CLIVersion,
-			OnActivity: aw.hook,
-		})
-		aw.finish()
-		aw.finished(agent, agentStart, outcome.Result)
+		var outcome opencode.Outcome
+		for attempt := 0; ; attempt++ {
+			agentStart := aw.started(agent, model)
+			outcome, err = runner.Run(ctx, opencode.RunConfig{
+				Executable: req.Executable, Agent: agent, Model: model, WorkDir: workDir,
+				Message: PromptMessage(promptPath, schemaRef),
+				Timeout: timeout, MaxOutputBytes: req.MaxOutputBytes,
+				Env: req.Env, CLIVersion: req.CLIVersion,
+				OnActivity: aw.hook,
+			})
+			aw.finish()
+			aw.finished(agent, agentStart, outcome.Result)
+			if err == nil || attempt >= 2 || !strings.Contains(err.Error(), "read-only launcher: invalid event stream") {
+				break
+			}
+		}
 		if err != nil {
 			return contracts.Review{}, err
 		}

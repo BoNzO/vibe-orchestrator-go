@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -654,5 +655,34 @@ func TestRunTaskReviewsReworkAfterContainedAbortConsumesNoBudget(t *testing.T) {
 	task, err := db.GetTask(ctx, db, "t1")
 	if err != nil || task.Status != "rework" {
 		t.Fatalf("task: %+v %v", task, err)
+	}
+}
+
+type flakyReviewRunner struct {
+	calls int
+}
+
+func (f *flakyReviewRunner) Run(_ context.Context, _ opencode.RunConfig) (opencode.Outcome, error) {
+	f.calls++
+	if f.calls == 1 {
+		return opencode.Outcome{}, errors.New("agent run failed: read-only launcher: invalid event stream")
+	}
+	doc := `{"schema_version":1,"task_id":"t1","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"gate green"},"rationale":"ok"}`
+	return opencode.Outcome{SessionID: "ses", Result: opencode.Result{Texts: []string{doc}, TerminalReason: "stop"}}, nil
+}
+
+func TestRunTaskReviewsRetriesReadOnlyInvalidStream(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	stub := &flakyReviewRunner{}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionApprove || stub.calls < 2 {
+		t.Fatalf("reviewer retry failed: action=%+v calls=%d", res, stub.calls)
 	}
 }

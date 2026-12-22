@@ -490,6 +490,7 @@ func TestPlannerPromptRequiresCanonicalFilePathScope(t *testing.T) {
 		"never leave placeholder methods in a file outside a later task's expected files",
 		"every file needed for that task's own acceptance criteria",
 		"never assign a task acceptance criterion that depends on edits in files owned only by another task",
+		"include existing test files whose assertions on changed output or counters become stale",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("planner prompt missing %q: %s", want, prompt)
