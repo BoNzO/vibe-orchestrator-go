@@ -66,7 +66,11 @@ func WorkerTail(h WorkerHarness, cfg opencode.RunConfig, relayName, tokenEnv str
 			"--api-base", FreeHandRelayBase(relayName), "--api-key-env", tokenEnv,
 			"--model", model}, nil
 	default:
-		return []string{"--pure", "run", "--format", "json", "--agent", cfg.Agent, "--model", cfg.Model, "--dir", "/workspace", "--title", "vibe", "--", cfg.Message}, nil
+		args := []string{"--pure", "run", "--format", "json", "--agent", cfg.Agent, "--model", cfg.Model}
+		if m2LowReasoningVariant(cfg.Model) {
+			args = append(args, "--variant", "low")
+		}
+		return append(args, "--dir", "/workspace", "--title", "vibe", "--", cfg.Message), nil
 	}
 }
 

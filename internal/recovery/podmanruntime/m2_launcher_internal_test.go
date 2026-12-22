@@ -1088,3 +1088,40 @@ func TestCompleteContainedM2RequiresGatewayAndIdentity(t *testing.T) {
 		t.Fatal("missing M2 profile accepted")
 	}
 }
+
+// I191: DeepSeek pins the low reasoning variant in config and argv so a
+// bounded coding turn reaches an action instead of consuming 8192 reasoning
+// tokens before any output; other models keep the default variant.
+func TestM2DeepSeekUsesLowReasoningVariant(t *testing.T) {
+	line, err := m2Config("intent-ds", "vibe-gateway/deepseek-v4.1-flash", "vibe-m2-relay-x", "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Provider map[string]struct {
+			Models map[string]struct {
+				Variants map[string]map[string]any `json:"variants"`
+			} `json:"models"`
+		} `json:"provider"`
+	}
+	raw := strings.TrimSuffix(strings.TrimPrefix(line, "OPENCODE_CONFIG_CONTENT="), "\n")
+	if err := json.Unmarshal([]byte(raw), &config); err != nil {
+		t.Fatal(err)
+	}
+	model := config.Provider["vibe-gateway"].Models["deepseek-v4.1-flash"]
+	if model.Variants["low"]["reasoningEffort"] != "low" {
+		t.Fatalf("deepseek low reasoning variant missing: %+v", model.Variants)
+	}
+	tail, err := WorkerTail(HarnessOpenCode, opencode.RunConfig{Agent: "build", Model: "vibe-gateway/deepseek-v4.1-flash", Message: "do it"}, "relay", "")
+	if err != nil || !strings.Contains(strings.Join(tail, " "), "--variant low") {
+		t.Fatalf("worker argv missing low variant: %v %v", tail, err)
+	}
+	ro := readOnlyCreateArgs(OpenCodeM2ImageID, "vibe-x", "/stage/x", "/canonical/x", "vibe-m2-net", "plan", time.Minute, "intent-x", "run-x", "/ws", opencode.RunConfig{Agent: "plan", Model: "vibe-gateway/deepseek-v4.1-flash", Message: "plan it"})
+	if !strings.Contains(strings.Join(ro, " "), "--variant low") {
+		t.Fatalf("readonly argv missing low variant: %v", ro)
+	}
+	claude, err := m2Config("intent-cl", "vibe-gateway/claude-haiku-5-5", "vibe-m2-relay-y", "token")
+	if err != nil || strings.Contains(claude, `"variants"`) {
+		t.Fatalf("claude got a reasoning variant: %v %v", claude, err)
+	}
+}

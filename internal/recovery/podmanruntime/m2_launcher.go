@@ -584,6 +584,12 @@ func m2Config(intentID, model, relayName, token string) (string, error) {
 	return m2ConfigFor(intentID, model, relayName, token, "allow")
 }
 
+// m2LowReasoningVariant reports whether the model uses the pinned low
+// reasoning variant passed on the OpenCode argv.
+func m2LowReasoningVariant(model string) bool {
+	return model == "deepseek-v4.1-flash" || strings.HasSuffix(model, "/deepseek-v4.1-flash")
+}
+
 func m2ConfigFor(intentID, model, relayName, token, editPermission string) (string, error) {
 	providerID, display, context, output := m2MockProviderID, "Vibe fixture", 8192, 1024
 	baseURL := "http://" + relayName + ":8080/v1"
@@ -598,6 +604,14 @@ func m2ConfigFor(intentID, model, relayName, token, editPermission string) (stri
 		// Go chat base_url is /inference/go/openai/v1 (models endpoint).
 		baseURL = "http://" + relayName + ":8080/openai/v1"
 	}
+	modelConfig := map[string]any{"name": display, "limit": map[string]int{"context": context, "output": output}}
+	if modelID == "deepseek-v4.1-flash" {
+		// DeepSeek reasoning can consume the whole 8192 response budget
+		// before the first tool call on complex coding tasks. Pin a low
+		// reasoning variant so the bounded turn reaches an action; the
+		// argv adds --variant low for this model only.
+		modelConfig["variants"] = map[string]any{"low": map[string]any{"reasoningEffort": "low"}}
+	}
 	config := map[string]any{
 		"model": model, "autoupdate": false, "share": "disabled", "plugin": []string{},
 		// A custom agent inherits the provider only when its own model is
@@ -609,7 +623,7 @@ func m2ConfigFor(intentID, model, relayName, token, editPermission string) (stri
 		// Deny these explicitly so the model gets a normal tool error and the
 		// loop continues to a terminal "stop".
 		"permission": map[string]string{"bash": "deny", "webfetch": "deny", "task": "deny", "skill": "deny", "edit": editPermission, "read": "allow", "external_directory": "deny", "doom_loop": "deny"},
-		"provider":   map[string]any{providerID: map[string]any{"npm": "@ai-sdk/openai-compatible", "name": display, "options": map[string]any{"baseURL": baseURL, "apiKey": token, "headers": map[string]string{"X-Vibe-Intent": intentID}}, "models": map[string]any{modelID: map[string]any{"name": display, "limit": map[string]int{"context": context, "output": output}}}}},
+		"provider":   map[string]any{providerID: map[string]any{"npm": "@ai-sdk/openai-compatible", "name": display, "options": map[string]any{"baseURL": baseURL, "apiKey": token, "headers": map[string]string{"X-Vibe-Intent": intentID}}, "models": map[string]any{modelID: modelConfig}}},
 	}
 	raw, err := json.Marshal(config)
 	if err != nil {
