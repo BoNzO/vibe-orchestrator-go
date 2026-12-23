@@ -71,6 +71,8 @@ func TestDeveloperPromptExactSemantics(t *testing.T) {
 			"ensure every referenced package is imported and every import is used",
 			"Before using a CLI subcommand in a test, verify that subcommand is registered",
 			"Use unique UUID fixture IDs for rows inserted into shared SQLite tables",
+			"Enforce acceptance invariants at the current layer before delegating",
+			"validate capacity, resource ownership, parent-stock ownership and state transitions in service methods",
 		} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s developer prompt missing %q:\n%s", name, want, prompt)

@@ -15,8 +15,8 @@ public checks green and zero unknown/incidents/pending; P5 blocked only by the
   run-scope p2-go-test green; imports/plan fixes worked.
 - Slot 2 P3 `r61-s02-p3-r1-c`: **completed**, 66 calls / 0.062614 USD,
   run-scope p3-go-test green; bounded staged planning and CLI tests worked.
-- Slot 3 P4 `r61-s03-p4-r1-c`: **completed**, 110 calls / 0.110000? report
-  0.095932 USD, run-scope p4-go-test green.
+- Slot 3 P4 `r61-s03-p4-r1-c`: **completed**, 110 calls / 0.095932 USD,
+  run-scope p4-go-test green.
 - Slot 4 P5 `r61-s04-p5-r1-c`: `failed/blocked`; task 1 approved, task 2
   gates passed and review requested; reviewer call was denied because campaign
   budget reservation 0.557056 exceeded remaining 1.00 cap after 0.459377

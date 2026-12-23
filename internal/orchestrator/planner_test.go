@@ -1164,6 +1164,9 @@ func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
 		"never require a shared store/API contract change that breaks existing callers or tests unless those caller/test files are in the same task's expected_files",
 		"CLI criteria must be exercised through the real router, not only a locally constructed FlagSet",
 		"closing each resource once",
+		"Each criterion must be enforceable at the layer that owns the state",
+		"validate capacity, ownership and state transitions before delegating or persisting",
+		"mock-only self-contained tests",
 	} {
 		if !strings.Contains(details, want) {
 			t.Fatalf("detail planner prompt missing %q:\n%s", want, details)
