@@ -71,7 +71,7 @@ func executionScope(ctx context.Context, journal LoopJournal, cfg LoopConfig) (O
 	return scope, scope.validate()
 }
 
-func buildOfflineTaskPrompt(task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback) string {
+func buildOfflineTaskPrompt(task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages ...string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are Developer Y. Implement only task %s: %s.\n", task.ID, task.Title)
 	if task.Description != "" {
@@ -93,6 +93,16 @@ func buildOfflineTaskPrompt(task contracts.PlanTask, requirements []contracts.Re
 	b.WriteString("Work efficiently: keep reasoning and each tool call concise; if a turn would be very large, split it into smaller edits.\n")
 	b.WriteString("Implement only this task's description and acceptance criteria within the expected files; other parts of the mapped PRD requirements belong to other tasks. Begin acting promptly after reading only the files you need: make your first edit before spending a long reasoning-only turn. If a tool is unavailable or rejected, do not call it again; continue with the other available file tools.\n")
 	b.WriteString("Follow the acceptance semantics exactly: updates, deletes and releases target exactly one record by its primary identifier unless the requirement explicitly names another lookup key; never OR-match a primary key with another column. Tests and fixtures must create their own data and close each database, server or resource exactly once, never both explicitly and through a helper. Preserve existing caller behavior and CLI output unless this task explicitly changes them. Tests you add must compile inside the existing package import graph: ensure every referenced package is imported and every import is used (Go rejects both missing and unused imports), never import a package that directly or indirectly imports the package under test (no test import cycle); for CLI help assertions match Go flag package actual output (-flag and --flag forms) and exercise real parsing through the router rather than brittle substring checks. Before using a CLI subcommand in a test, verify that subcommand is registered in this repository and use only its real name and flags. Use unique UUID fixture IDs for rows inserted into shared SQLite tables so they never collide with seeded or helper rows. Enforce acceptance invariants at the current layer before delegating: validate capacity, resource ownership, parent-stock ownership and state transitions in service methods even if the repository also checks, so a direct caller cannot violate a balance equation or release another owner's resource; add mock-only tests for these cases.\n")
+	for _, base := range baseMessages {
+		if strings.TrimSpace(base) == "" {
+			continue
+		}
+		b.WriteString("Project-level instructions and visible public PRD checks (trusted context; the task scope and expected files above remain authoritative):\n")
+		b.WriteString(base)
+		if !strings.HasSuffix(base, "\n") {
+			b.WriteString("\n")
+		}
+	}
 
 	b.WriteString("Implement the files above and never approve your own work. Stop after this task and report completion.\n")
 	return b.String()
@@ -197,7 +207,7 @@ func executeOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 		ID: stored.ID, Title: stored.Title, Description: stored.Description,
 		RequirementIDs: stored.RequirementIDs, AcceptanceCriteria: stored.AcceptanceCriteria,
 		ExpectedFiles: stored.ExpectedFiles, Verification: stored.Verification,
-	}, snap.Plan.Requirements, snap.TaskFeedback[stored.ID])
+	}, snap.Plan.Requirements, snap.TaskFeedback[stored.ID], cfg.Offline.Invocation.Message)
 	_, result, err := cfg.Offline.Pipeline.Execute(ctx, admission.Request{IntentID: intentID, RunID: cfg.RunID, AttemptID: start.AttemptID, Workspace: executionWorkspace, Baseline: executionBase}, invocation, changes, start.AttemptID)
 	if err != nil {
 		if podmanruntime.IsContainedFailure(err) {

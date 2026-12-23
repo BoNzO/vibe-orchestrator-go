@@ -121,6 +121,50 @@ func TestOfflineSchedulerCreatesAttemptWithoutApprovingTask(t *testing.T) {
 	}
 }
 
+// TestOfflineTaskPromptRetainsVisiblePublicCheckMessage pins the R63 slot-1
+// regression: the trusted project message (which carries the visible public
+// PRD check source) must survive task-scoped prompt construction so the
+// developer can see literal fixtures such as room-1 instead of guessing.
+func TestOfflineTaskPromptRetainsVisiblePublicCheckMessage(t *testing.T) {
+	ctx := context.Background()
+	db := plannerDB(t)
+	plan, err := contracts.DecodePlan([]byte(plannerPlan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := plannerReq(t.TempDir())
+	req.DeterministicPlan = &plan
+	source, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.OfflineScope = &orchestrator.OfflineScope{Workspace: source, Baseline: strings.Repeat("b", 40)}
+	res, err := orchestrator.PlanRun(ctx, db, nil, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := orchestrator.ApprovePlan(ctx, db, testClock(), req.RunID, res.ApprovalID, "owner", true, "fixture", ""); err != nil {
+		t.Fatal(err)
+	}
+	base := "Implement the P2 requirement.\n\nVisible public PRD check (enforced by trusted verification):\n```go\nroom_id: \"room-1\"\n```\n"
+	pipe := &schedulerPipeline{db: db, t: t}
+	cfg := orchestrator.LoopConfig{RunID: req.RunID, RunDir: req.RunDir, MaxAttempts: 1, Offline: &orchestrator.OfflineExecution{
+		Pipeline:   pipe,
+		Invocation: opencode.RunConfig{Message: base},
+	}}
+	if _, err := orchestrator.Loop(ctx, db, nil, cfg); err != nil {
+		t.Fatalf("loop: %v", err)
+	}
+	if pipe.calls != 1 {
+		t.Fatalf("calls = %d, want 1", pipe.calls)
+	}
+	for _, want := range []string{"You are Developer Y", base, "Visible public PRD check", "room-1"} {
+		if !strings.Contains(pipe.message, want) {
+			t.Fatalf("offline task prompt missing %q:\n%s", want, pipe.message)
+		}
+	}
+}
+
 func (p *schedulerPipeline) RecoverResult(ctx context.Context, intentID, attemptID string) (storage.ExecutionResult, error) {
 	return p.db.GetExecutionResult(ctx, intentID)
 }

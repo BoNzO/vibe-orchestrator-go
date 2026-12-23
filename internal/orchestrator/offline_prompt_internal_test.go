@@ -43,6 +43,14 @@ func TestOfflineDeveloperPromptForbidsUnavailableShellTools(t *testing.T) {
 	}
 }
 
+func TestOfflineDeveloperPromptOmitsEmptyBaseMessage(t *testing.T) {
+	task := contracts.PlanTask{ID: "T1", Title: "Rooms", AcceptanceCriteria: []string{"ok"}, ExpectedFiles: []string{"a.go"}}
+	prompt := buildOfflineTaskPrompt(task, nil, nil, "   \n")
+	if strings.Contains(prompt, "Project-level instructions and visible public PRD checks") {
+		t.Fatalf("empty base message added context block:\n%s", prompt)
+	}
+}
+
 // TestDeveloperPromptExactSemantics pins I195 and the R58 P5 blocker:
 // primary-key updates/deletes/releases must not OR-match another column, and
 // test resources must be closed exactly once.
