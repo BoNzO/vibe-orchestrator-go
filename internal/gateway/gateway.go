@@ -112,6 +112,86 @@ type Gateway struct {
 	byToken  map[[32]byte]*grant
 	byIntent map[string]*grant
 	campaign CampaignGuard
+	// now and wallTick are test seams for the independent wall-clock request
+	// deadline watchdog. Production leaves them nil (time.Now, 250ms).
+	now      func() time.Time
+	wallTick time.Duration
+}
+
+// watchedBody lets the wall-clock deadline watchdog close a response body
+// that an upstream transport is still reading after the authorized deadline.
+type watchedBody struct {
+	mu      sync.Mutex
+	closer  io.Closer
+	closed  bool
+	expired bool
+}
+
+func (w *watchedBody) set(c io.Closer) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		if c != nil {
+			_ = c.Close()
+		}
+		return
+	}
+	w.closer = c
+}
+
+func (w *watchedBody) expire() {
+	w.mu.Lock()
+	w.closed = true
+	w.expired = true
+	c := w.closer
+	w.closer = nil
+	w.mu.Unlock()
+	if c != nil {
+		_ = c.Close()
+	}
+}
+
+func (w *watchedBody) isExpired() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.expired
+}
+
+// watchWallDeadline enforces the authorized per-request deadline against the
+// wall clock for the entire request, including streamed response body reads.
+// The context deadline relies on the runtime monotonic timer, which pauses
+// while the host sleeps; a short wall-clock ticker catches the expired
+// deadline promptly after wake, cancels the request and closes its body.
+func (g *Gateway) watchWallDeadline(ctx context.Context, cancel context.CancelFunc, deadline time.Time, body *watchedBody) func() {
+	interval := g.wallTick
+	if interval <= 0 {
+		interval = 250 * time.Millisecond
+	}
+	wallDeadline := deadline.Round(0)
+	done := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				now := time.Now()
+				if g.now != nil {
+					now = g.now()
+				}
+				if !now.Round(0).Before(wallDeadline) {
+					body.expire()
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return func() { close(done) }
 }
 
 type CampaignGuard interface {
@@ -321,6 +401,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer cancel()
 	defer g.finish(state)
+	var responseBody watchedBody
+	deadline, hasDeadline := ctx.Deadline()
+	stopWatch := func() {}
+	if hasDeadline {
+		stopWatch = g.watchWallDeadline(ctx, cancel, deadline, &responseBody)
+	}
+	defer stopWatch()
 	raw, err := io.ReadAll(io.LimitReader(r.Body, state.limits.MaxRequestBytes+1))
 	if err != nil || int64(len(raw)) > state.limits.MaxRequestBytes || !validBodyFor(state.route.Engine, raw, state.route.Model, state.route.Path, state.limits.MaxOutputTokens, state.limits.StrictRequest) {
 		log.Printf("gateway: invalid request engine=%q %s", state.route.Engine, requestStructure(raw))
@@ -410,7 +497,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	recovery.Transition(ctx, "after.m2.gateway.upstream")
-	defer func() { _ = response.Body.Close() }()
+	responseBody.set(response.Body)
+	defer func() {
+		responseBody.set(nil)
+		_ = response.Body.Close()
+	}()
 	wantType := "text/event-stream"
 	if !streaming {
 		wantType = "application/json"
@@ -475,6 +566,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		stream, err = copyChatBounded(w, response.Body, state.limits.MaxResponseBytes)
 	} else {
 		stream, err = copyBounded(w, response.Body, state.limits.MaxResponseBytes)
+	}
+	if responseBody.isExpired() && err != nil {
+		err = context.DeadlineExceeded
 	}
 	if shouldFailStream(err, stream) {
 		log.Printf("gateway: stream copy failed: %v", err)
