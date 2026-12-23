@@ -91,6 +91,7 @@ func buildOfflineTaskPrompt(task contracts.PlanTask, requirements []contracts.Re
 	writeRequirementConstraints(&b, task, requirements)
 	writeTaskReviewFeedback(&b, feedback)
 	b.WriteString("Work efficiently: keep reasoning and each tool call concise; if a turn would be very large, split it into smaller edits.\n")
+	b.WriteString("Implement only this task's description and acceptance criteria within the expected files; other parts of the mapped PRD requirements belong to other tasks. Begin acting promptly after reading only the files you need: make your first edit before spending a long reasoning-only turn.\n")
 	b.WriteString("Implement the files above and never approve your own work. Stop after this task and report completion.\n")
 	return b.String()
 }

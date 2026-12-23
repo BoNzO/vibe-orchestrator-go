@@ -266,8 +266,8 @@ func TestOfflineContainedFailureReworksWithinBoundedAttempts(t *testing.T) {
 	if !found {
 		t.Fatal("contained rework event lost its reason")
 	}
-	if !strings.Contains(pipe.message, "keep reasoning and each tool call concise") {
-		t.Fatalf("retry prompt missing concise-work guidance: %s", pipe.message)
+	if !strings.Contains(pipe.message, "keep reasoning and each tool call concise") || !strings.Contains(pipe.message, "make your first edit before spending a long reasoning-only turn") || !strings.Contains(pipe.message, "Implement only this task's description and acceptance criteria within the expected files") {
+		t.Fatalf("retry prompt missing concise-work/scoped-task guidance: %s", pipe.message)
 	}
 }
 

@@ -6,7 +6,7 @@ const (
 	// Bounded detail limits keep staged planning concise so each downstream
 	// developer prompt stays small enough for one bounded model turn.
 	PlanDetailMaxDescription = 400
-	PlanDetailMaxCriteria    = 6
+	PlanDetailMaxCriteria    = 4
 	PlanDetailMaxCriterion   = 160
 	PlanDetailMaxTotal       = 900
 )
