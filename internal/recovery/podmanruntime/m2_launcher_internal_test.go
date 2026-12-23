@@ -177,8 +177,11 @@ func TestM2WorkerConfigExplicitlyDeniesPermissionAsks(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &config); err != nil {
 		t.Fatal(err)
 	}
-	if config.Permission["external_directory"] != "deny" || config.Permission["doom_loop"] != "deny" {
-		t.Fatalf("permission asks not explicitly denied: %v", config.Permission)
+	if config.Permission["external_directory"] != "deny" {
+		t.Fatalf("external_directory ask not explicitly denied: %v", config.Permission)
+	}
+	if config.Permission["doom_loop"] != "allow" {
+		t.Fatalf("doom_loop must not abort a worker on repeated invalid tool calls: %v", config.Permission)
 	}
 	if config.Permission["edit"] != "allow" || config.Permission["read"] != "allow" || config.Permission["bash"] != "deny" {
 		t.Fatalf("base worker permissions changed: %v", config.Permission)

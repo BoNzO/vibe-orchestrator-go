@@ -1,0 +1,44 @@
+package orchestrator
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+)
+
+// TestOfflineDeveloperPromptForbidsUnavailableShellTools pins the R56 slot-2
+// regression: the worker has no bash tool in its sandbox config, so the
+// prompt must not suggest a restricted shell and must tell the model never to
+// call bash and never to retry a rejected or unavailable tool.
+func TestOfflineDeveloperPromptForbidsUnavailableShellTools(t *testing.T) {
+	task := contracts.PlanTask{
+		ID: "T1", Title: "Rooms", Description: "Add room checks.",
+		RequirementIDs:     []string{"FR-01"},
+		AcceptanceCriteria: []string{"Room conflicts are rejected."},
+		ExpectedFiles:      []string{"internal/booking/store.go"},
+		Verification:       []string{"go test ./..."},
+	}
+	prompt := buildOfflineTaskPrompt(task, nil, nil)
+	for _, want := range []string{
+		"You have no shell or bash tool",
+		"never call bash",
+		"If a tool is unavailable or rejected, do not call it again",
+		"use read, grep, glob, edit and write",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("offline developer prompt missing %q:\n%s", want, prompt)
+		}
+	}
+	for _, forbidden := range []string{
+		"your shell is restricted",
+		"read-only git commands",
+	} {
+		if strings.Contains(prompt, forbidden) {
+			t.Fatalf("offline developer prompt still suggests unavailable shell %q:\n%s", forbidden, prompt)
+		}
+	}
+	if !strings.Contains(prompt, "go test ./...") {
+		t.Fatalf("offline developer prompt lost verification context:\n%s", prompt)
+	}
+}

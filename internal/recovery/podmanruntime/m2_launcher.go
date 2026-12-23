@@ -620,9 +620,13 @@ func m2ConfigFor(intentID, model, relayName, token, editPermission string) (stri
 		// Non-interactive runs cannot answer permission prompts: an "ask" rule
 		// is auto-rejected by the CLI, and a rejected tool call aborts the
 		// agent loop with exit 0 and a last step_finish reason "tool-calls".
-		// Deny these explicitly so the model gets a normal tool error and the
-		// loop continues to a terminal "stop".
-		"permission": map[string]string{"bash": "deny", "webfetch": "deny", "task": "deny", "skill": "deny", "edit": editPermission, "read": "allow", "external_directory": "deny", "doom_loop": "deny"},
+		// Deny external_directory explicitly so it becomes a normal tool error.
+		// Keep doom_loop allowed: the CLI treats a repeated unavailable/invalid
+		// tool call under doom_loop=deny as a fatal UnknownError (exit 1) while
+		// a provider stream is still open, which leaves an unknown gateway call;
+		// with allow, the rejected call stays a normal tool error and the
+		// bounded loop can recover or stop using its request/cost/time budgets.
+		"permission": map[string]string{"bash": "deny", "webfetch": "deny", "task": "deny", "skill": "deny", "edit": editPermission, "read": "allow", "external_directory": "deny", "doom_loop": "allow"},
 		"provider":   map[string]any{providerID: map[string]any{"npm": "@ai-sdk/openai-compatible", "name": display, "options": map[string]any{"baseURL": baseURL, "apiKey": token, "headers": map[string]string{"X-Vibe-Intent": intentID}}, "models": map[string]any{modelID: modelConfig}}},
 	}
 	raw, err := json.Marshal(config)

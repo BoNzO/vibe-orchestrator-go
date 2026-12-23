@@ -84,14 +84,14 @@ func buildOfflineTaskPrompt(task contracts.PlanTask, requirements []contracts.Re
 	}
 	b.WriteString("Requirement IDs: " + strings.Join(task.RequirementIDs, ", ") + ".\n")
 	b.WriteString("Modify only these expected files: " + strings.Join(task.ExpectedFiles, ", ") + ".\n")
-	b.WriteString("The engine runs these verification steps plus the mandatory gate after you finish; do not run commands yourself (your shell is restricted to read-only git commands).\n")
+	b.WriteString("The engine runs these verification steps plus the mandatory gate after you finish; do not run commands yourself. You have no shell or bash tool: never call bash or any command runner; use read, grep, glob, edit and write only. Verification commands are context, not actions for you.\n")
 	for _, v := range task.Verification {
 		b.WriteString("- " + v + "\n")
 	}
 	writeRequirementConstraints(&b, task, requirements)
 	writeTaskReviewFeedback(&b, feedback)
 	b.WriteString("Work efficiently: keep reasoning and each tool call concise; if a turn would be very large, split it into smaller edits.\n")
-	b.WriteString("Implement only this task's description and acceptance criteria within the expected files; other parts of the mapped PRD requirements belong to other tasks. Begin acting promptly after reading only the files you need: make your first edit before spending a long reasoning-only turn.\n")
+	b.WriteString("Implement only this task's description and acceptance criteria within the expected files; other parts of the mapped PRD requirements belong to other tasks. Begin acting promptly after reading only the files you need: make your first edit before spending a long reasoning-only turn. If a tool is unavailable or rejected, do not call it again; continue with the other available file tools.\n")
 	b.WriteString("Implement the files above and never approve your own work. Stop after this task and report completion.\n")
 	return b.String()
 }

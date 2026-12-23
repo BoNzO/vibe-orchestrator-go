@@ -117,7 +117,7 @@ func BuildTaskPromptFeedbackWithRequirements(task contracts.PlanTask, requiremen
 	}
 	b.WriteString("Requirement IDs: " + strings.Join(task.RequirementIDs, ", ") + ".\n")
 	b.WriteString("Modify only these expected files: " + strings.Join(task.ExpectedFiles, ", ") + ".\n")
-	b.WriteString("The engine runs these verification steps plus the mandatory gate after you finish; do not run commands yourself (your shell is restricted to read-only git commands).\n")
+	b.WriteString("The engine runs these verification steps plus the mandatory gate after you finish; do not run commands yourself. You have no shell or bash tool: never call bash or any command runner; use read, grep, glob, edit and write only. Verification commands are context, not actions for you.\n")
 	for _, v := range task.Verification {
 		b.WriteString("- " + v + "\n")
 	}
