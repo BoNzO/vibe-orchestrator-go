@@ -68,6 +68,9 @@ func TestDeveloperPromptExactSemantics(t *testing.T) {
 			"Preserve existing caller behavior and CLI output unless this task explicitly changes them",
 			"never import a package that directly or indirectly imports the package under test (no test import cycle)",
 			"match Go flag package actual output (-flag and --flag forms)",
+			"ensure every referenced package is imported and every import is used",
+			"Before using a CLI subcommand in a test, verify that subcommand is registered",
+			"Use unique UUID fixture IDs for rows inserted into shared SQLite tables",
 		} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s developer prompt missing %q:\n%s", name, want, prompt)
