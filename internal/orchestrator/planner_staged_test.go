@@ -342,6 +342,7 @@ func TestStagedPlannerPromptsCarryRulesAndPaths(t *testing.T) {
 		"include existing test files (also under cmd/) whose assertions on changed output or counters become stale",
 		"without a shell",
 		"at most 12 tasks",
+		"never a standalone test-only task",
 		"replan note",
 		"/run/schema.plan-outline.schema.json",
 	} {
@@ -359,6 +360,7 @@ func TestStagedPlannerPromptsCarryRulesAndPaths(t *testing.T) {
 		"each criterion at most 160 characters",
 		"description plus all criteria at most 900 characters",
 		"do not require modifying existing unrelated endpoints, handlers or response shapes",
+		"Tests described in a task must be self-contained within that task's expected_files",
 		"/run/prompts/plan.outline.json",
 		"replan note",
 		"/run/schema.plan-details.schema.json",
