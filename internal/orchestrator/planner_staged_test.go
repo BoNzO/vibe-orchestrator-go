@@ -335,6 +335,7 @@ func TestStagedPlannerPromptsCarryRulesAndPaths(t *testing.T) {
 		"1 to 6 acceptance criteria",
 		"each criterion at most 160 characters",
 		"description plus all criteria at most 900 characters",
+		"do not require modifying existing unrelated endpoints, handlers or response shapes",
 		"/run/prompts/plan.outline.json",
 		"replan note",
 		"/run/schema.plan-details.schema.json",
