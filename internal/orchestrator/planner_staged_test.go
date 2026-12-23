@@ -123,6 +123,29 @@ func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 		}
 	})
 
+	t.Run("detail superset containing requested IDs is accepted and extra ignored", func(t *testing.T) {
+		db := plannerDB(t)
+		outline := `{"schema_version":1,"tasks":[{"id":"t1","title":"T1","depends_on":[],"requirement_ids":["FR-01"],"expected_files":["a.txt"],"verification":["go version"]},{"id":"t2","title":"T2","depends_on":["t1"],"requirement_ids":["FR-02"],"expected_files":["b.txt"],"verification":["go version"]}]}`
+		details := `{"schema_version":1,"tasks":[{"id":"t1","description":"do one","acceptance_criteria":["one works"]},{"id":"t2","description":"do two","acceptance_criteria":["two works"]},{"id":"t3","description":"extra","acceptance_criteria":["extra works"]}]}`
+		runner := opencode.FuncRunner(func(_ context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
+			switch {
+			case strings.Contains(cfg.Message, "plan.outline.md"):
+				return okOutcome(outline), nil
+			case strings.Contains(cfg.Message, "plan.tasks-"):
+				return okOutcome(details), nil
+			default:
+				return opencode.Outcome{}, streamErr
+			}
+		})
+		res, err := orchestrator.PlanRun(context.Background(), db, runner, plannerReq(t.TempDir()))
+		if err != nil {
+			t.Fatalf("superset detail chunk rejected: %v", err)
+		}
+		if len(res.Order) != 2 {
+			t.Fatalf("tasks = %d, want 2", len(res.Order))
+		}
+	})
+
 	t.Run("outline over task limit rejected before details", func(t *testing.T) {
 		db := plannerDB(t)
 		calls := 0

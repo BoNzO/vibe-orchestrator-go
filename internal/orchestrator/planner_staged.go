@@ -162,21 +162,34 @@ func runStagedPlanning(ctx context.Context, db *storage.DB, runner AgentRunner, 
 		}
 		promptName := fmt.Sprintf("prompts/plan.tasks-%d.md", chunk+1)
 		content := []byte(BuildPlanDetailsPrompt(snapshotPath, detailsSchema, outlinePath, ids, p.promptNote))
-		stageOut, stageHash, err := runStagedStage(ctx, db, runner, p, promptName, detailsSchema, content)
-		if err != nil {
-			return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, err.Error())
-		}
-		decoded, err := contracts.DecodePlanTaskDetails([]byte(stageOut.Result.Text()))
-		if err != nil {
-			return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "plan task details rejected: "+redactErr(err)+rejectedArtifact(p.runDir, stageOut.Result.Text()))
-		}
-		if !stagedDetailIDsMatch(ids, decoded.Tasks) {
-			return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log,
-				fmt.Sprintf("plan task details rejected: task IDs do not match requested group %s", strings.Join(ids, ", ")))
+		var decoded contracts.PlanTaskDetails
+		var stageHash string
+		for attempt := 0; attempt <= planStageRetries; attempt++ {
+			stageOut, hash, err := runStagedStage(ctx, db, runner, p, promptName, detailsSchema, content)
+			if err != nil {
+				return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, err.Error())
+			}
+			stageHash = hash
+			decoded, err = contracts.DecodePlanTaskDetails([]byte(stageOut.Result.Text()))
+			if err != nil {
+				return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "plan task details rejected: "+redactErr(err)+rejectedArtifact(p.runDir, stageOut.Result.Text()))
+			}
+			if stagedDetailIDsCover(ids, decoded.Tasks) {
+				break
+			}
+			decoded = contracts.PlanTaskDetails{}
+			if attempt == planStageRetries {
+				return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log,
+					fmt.Sprintf("plan task details rejected: missing requested task IDs from group %s", strings.Join(ids, ", ")))
+			}
 		}
 		promptHashes = append(promptHashes, stageHash)
+		byID := make(map[string]contracts.PlanTaskDetail, len(decoded.Tasks))
 		for _, d := range decoded.Tasks {
-			details[d.ID] = d
+			byID[d.ID] = d
+		}
+		for _, id := range ids {
+			details[id] = byID[id]
 		}
 	}
 	plan := contracts.Plan{
@@ -208,21 +221,20 @@ func runStagedPlanning(ctx context.Context, db *storage.DB, runner AgentRunner, 
 	return acceptPlannedTasks(ctx, db, p, plan, outcome.SessionID, hex.EncodeToString(combined[:]))
 }
 
-func stagedDetailIDsMatch(want []string, got []contracts.PlanTaskDetail) bool {
-	if len(want) != len(got) {
-		return false
-	}
-	wantSet := make(map[string]bool, len(want))
-	for _, id := range want {
-		wantSet[id] = true
-	}
+// stagedDetailIDsCover reports whether every requested task ID is present in
+// the decoded detail chunk. Extra well-formed details are ignored; the final
+// plan only contains outline task IDs.
+func stagedDetailIDsCover(want []string, got []contracts.PlanTaskDetail) bool {
+	have := make(map[string]bool, len(got))
 	for _, d := range got {
-		if !wantSet[d.ID] {
+		have[d.ID] = true
+	}
+	for _, id := range want {
+		if !have[id] {
 			return false
 		}
-		delete(wantSet, d.ID)
 	}
-	return len(wantSet) == 0
+	return true
 }
 
 func stagedCanonicalRequirements(p planningParams) []contracts.Requirement {
