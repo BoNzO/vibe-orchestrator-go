@@ -271,7 +271,15 @@ func newGateway(rawURL string, providerKey []byte, transport http.RoundTripper, 
 		return nil, errors.New("gateway: unsupported upstream")
 	}
 	if transport == nil {
-		transport = &http.Transport{Proxy: nil, DialContext: dialPublic, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ForceAttemptHTTP2: true}
+		// Real M5 provider traffic uses HTTP/1.1: long-lived HTTP/2 streams to
+		// the provider produced peer PROTOCOL_ERROR resets after many reviewer
+		// calls (R59 slot 4), turning a completed request into an unknown call.
+		transport = &http.Transport{
+			Proxy: nil, DialContext: dialPublic,
+			TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+			ForceAttemptHTTP2: false,
+			TLSNextProto:      map[string]func(string, *tls.Conn) http.RoundTripper{},
+		}
 	}
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return &Gateway{ledger: ledger, upstream: u, secret: bytes.Clone(providerKey), client: client, byToken: make(map[[32]byte]*grant), byIntent: make(map[string]*grant)}, nil

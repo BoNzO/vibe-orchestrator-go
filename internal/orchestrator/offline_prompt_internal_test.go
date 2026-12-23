@@ -66,6 +66,8 @@ func TestDeveloperPromptExactSemantics(t *testing.T) {
 			"close each database, server or resource exactly once",
 			"never both explicitly and through a helper",
 			"Preserve existing caller behavior and CLI output unless this task explicitly changes them",
+			"never import a package that directly or indirectly imports the package under test (no test import cycle)",
+			"match Go flag package actual output (-flag and --flag forms)",
 		} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s developer prompt missing %q:\n%s", name, want, prompt)

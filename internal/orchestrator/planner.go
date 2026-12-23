@@ -330,9 +330,22 @@ func rejectedArtifact(runDir, text string) string {
 // PRD snapshot, and persists the next plan version, its tasks and the
 // acceptance event in one transaction. Validation failures move the run
 // to blocked; partial plans never reach storage.
+var errPlanNeedsStaged = errors.New("plan exceeds bounded task contract")
+
+func validateBoundedPlan(plan contracts.Plan) error {
+	details := contracts.PlanTaskDetails{SchemaVersion: plan.SchemaVersion, Tasks: make([]contracts.PlanTaskDetail, 0, len(plan.Tasks))}
+	for _, t := range plan.Tasks {
+		details.Tasks = append(details.Tasks, contracts.PlanTaskDetail{ID: t.ID, Description: t.Description, AcceptanceCriteria: t.AcceptanceCriteria})
+	}
+	return contracts.ValidatePlanTaskDetails(details)
+}
+
 func runPlanningPipeline(ctx context.Context, db *storage.DB, runner AgentRunner, p planningParams) (PlanResult, error) {
 	out, err := runPlanningOnce(ctx, db, runner, p)
-	if err == nil || !strings.Contains(err.Error(), "read-only launcher: invalid event stream") {
+	if err == nil {
+		return out, nil
+	}
+	if !strings.Contains(err.Error(), "read-only launcher: invalid event stream") && !strings.Contains(err.Error(), errPlanNeedsStaged.Error()) {
 		return out, err
 	}
 	// One complete-plan call failed with the contained read-only stream
@@ -361,6 +374,9 @@ func runPlanningOnce(ctx context.Context, db *storage.DB, runner AgentRunner, p 
 	plan, err := contracts.DecodePlan([]byte(outcome.Result.Text()))
 	if err != nil {
 		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "plan rejected: "+redactErr(err)+rejectedArtifact(p.runDir, outcome.Result.Text()))
+	}
+	if boundErr := validateBoundedPlan(plan); boundErr != nil {
+		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, errPlanNeedsStaged.Error()+": "+redactErr(boundErr)+rejectedArtifact(p.runDir, outcome.Result.Text()))
 	}
 	p.rejectedText = outcome.Result.Text()
 	return acceptPlannedTasks(ctx, db, p, plan, outcome.SessionID, promptHash)
@@ -548,7 +564,7 @@ func redactErr(err error) string {
 	return logging.Redact(err.Error())
 }
 
-const plannerFileRules = "Expected files must be exact repository-relative file paths using forward slashes: no directory paths or trailing slashes, no globs, no absolute paths, no . or .. segments, and no reserved version-control or orchestrator metadata directories. Inspect the repository when unsure and list each generated artifact file explicitly. Expected files must include every file that must change to keep build and tests green, including all implementations of an interface and existing declaration sites; each task's expected_files must cover all files its own acceptance criteria need and must not assign criteria that depend on another task's files; include existing test files (also under cmd/) whose assertions on changed output or counters become stale; never leave placeholder methods in a file outside a later task's expected files. Every task must keep the full repository build and tests green using only its own expected_files: if a task changes an existing shared store or API contract, CLI output, JSON field, counter, default, or flag, include every existing caller and test (including cmd/*/main_test.go and end-to-end tests) whose behavior or assertions would break; otherwise preserve the legacy behavior until the task that updates those callers. For a new or changed CLI command or flag, inspect the real router and global flag parser, never reuse a flag the router consumes before command dispatch (such as a global --config), include router or entry files in expected_files when they must change, and cover CLI behavior through the real router. "
+const plannerFileRules = "Expected files must be exact repository-relative file paths using forward slashes: no directory paths or trailing slashes, no globs, no absolute paths, no . or .. segments, and no reserved version-control or orchestrator metadata directories. Inspect the repository when unsure and list each generated artifact file explicitly. Expected files must include every file that must change to keep build and tests green, including all implementations of an interface and existing declaration sites; each task's expected_files must cover all files its own acceptance criteria need and must not assign criteria that depend on another task's files; include existing test files (also under cmd/) whose assertions on changed output or counters become stale; never leave placeholder methods in a file outside a later task's expected files. Every task must keep the full repository build and tests green using only its own expected_files: if a task changes an existing shared store or API contract, CLI output, JSON field, counter, default, or flag, search the repository for and include every existing caller and test (including internal/cli/*_test.go, cmd/*/main_test.go and end-to-end tests) whose behavior or assertions would break; otherwise preserve the legacy behavior until the task that updates those callers. For a new or changed CLI command or flag, inspect the real router and global flag parser, never reuse a flag the router consumes before command dispatch (such as a global --config), include router or entry files in expected_files when they must change, and cover CLI behavior through the real router. "
 
 const plannerVerificationRules = "Verification steps run without a shell, executed verbatim by the engine: each entry must be ONE command from this allowlist, and nothing else — no prose, no shell metacharacters (including no =, quotes, backticks, pipes, redirects, &&, or ;), and no flags containing = such as -count=1. Use separate entries for separate commands. Valid examples: `go build ./...`, `go list ./...`, `go test ./...`, `go vet ./...`, `go version`, `gofmt -l .`, `./scripts/check`. If the project gate covers the acceptance, use `./scripts/check` alone. Anything else is rejected and the plan is refused.\n"
 

@@ -370,3 +370,40 @@ func TestStagedPlannerPromptsCarryRulesAndPaths(t *testing.T) {
 		}
 	}
 }
+
+// TestPlanRunOversizedCompletePlanFallsBackToBoundedStaged pins I196 and the
+// R59 P3/P4 recurrence: a syntactically valid complete plan whose tasks exceed
+// the bounded detail contract (more than four criteria and overlong detail)
+// is not accepted directly; it resets the unfinished run and rebuilds through
+// bounded outline + details stages instead.
+func TestPlanRunOversizedCompletePlanFallsBackToBoundedStaged(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	oversized := `{"schema_version":1,"requirements":[{"id":"FR-01","text":"Guided setup","acceptance_criteria":"init green"},{"id":"FR-02","text":"Snapshots","acceptance_criteria":"hash stored"}],"tasks":[{"id":"t1","title":"Setup","description":"` + strings.Repeat("verbose ", 80) + `","depends_on":[],"requirement_ids":["FR-01","FR-02"],"acceptance_criteria":["a","b","c","d","e"],"expected_files":["vibe.yaml"],"verification":["go version"]}],"risks":[],"open_questions":[]}`
+	outline := `{"schema_version":1,"tasks":[{"id":"t1","title":"Setup","depends_on":[],"requirement_ids":["FR-01","FR-02"],"expected_files":["vibe.yaml"],"verification":["go version"]}]}`
+	details := `{"schema_version":1,"tasks":[{"id":"t1","description":"Set up","acceptance_criteria":["doctor green"]}]}`
+	fullCalls, outlineCalls, detailCalls := 0, 0, 0
+	runner := opencode.FuncRunner(func(_ context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
+		switch {
+		case strings.Contains(cfg.Message, "plan.outline.md"):
+			outlineCalls++
+			return okOutcome(outline), nil
+		case strings.Contains(cfg.Message, "plan.tasks-"):
+			detailCalls++
+			return okOutcome(details), nil
+		default:
+			fullCalls++
+			return okOutcome(oversized), nil
+		}
+	})
+	res, err := orchestrator.PlanRun(context.Background(), db, runner, plannerReq(t.TempDir()))
+	if err != nil {
+		t.Fatalf("oversized complete plan should fall back to staged construction: %v", err)
+	}
+	if fullCalls != 1 || outlineCalls != 1 || detailCalls != 1 {
+		t.Fatalf("calls full=%d outline=%d detail=%d, want 1/1/1", fullCalls, outlineCalls, detailCalls)
+	}
+	if len(res.Order) != 1 {
+		t.Fatalf("tasks = %d, want 1", len(res.Order))
+	}
+}

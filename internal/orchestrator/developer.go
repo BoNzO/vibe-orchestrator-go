@@ -123,7 +123,7 @@ func BuildTaskPromptFeedbackWithRequirements(task contracts.PlanTask, requiremen
 	}
 	writeRequirementConstraints(&b, task, requirements)
 	writeTaskReviewFeedback(&b, feedback)
-	b.WriteString("Follow the acceptance semantics exactly: updates, deletes and releases target exactly one record by its primary identifier unless the requirement explicitly names another lookup key; never OR-match a primary key with another column. Tests and fixtures must create their own data and close each database, server or resource exactly once, never both explicitly and through a helper. Preserve existing caller behavior and CLI output unless this task explicitly changes them.\n")
+	b.WriteString("Follow the acceptance semantics exactly: updates, deletes and releases target exactly one record by its primary identifier unless the requirement explicitly names another lookup key; never OR-match a primary key with another column. Tests and fixtures must create their own data and close each database, server or resource exactly once, never both explicitly and through a helper. Preserve existing caller behavior and CLI output unless this task explicitly changes them. Tests you add must compile inside the existing package import graph: never import a package that directly or indirectly imports the package under test (no test import cycle); for CLI help assertions match Go flag package actual output (-flag and --flag forms) and exercise real parsing through the router rather than brittle substring checks.\n")
 	if variant == PromptVariantConcise {
 		b.WriteString("Never approve your own work. Answer with one JSON document validating against " + schemaRef + ".\n")
 		return b.String()

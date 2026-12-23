@@ -1147,7 +1147,7 @@ func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
 	for name, prompt := range map[string]string{"full": full, "outline": outline} {
 		for _, want := range []string{
 			"Every task must keep the full repository build and tests green using only its own expected_files",
-			"include every existing caller and test (including cmd/*/main_test.go and end-to-end tests)",
+			"search the repository for and include every existing caller and test (including internal/cli/*_test.go, cmd/*/main_test.go and end-to-end tests)",
 			"preserve the legacy behavior until the task that updates those callers",
 			"inspect the real router and global flag parser",
 			"never reuse a flag the router consumes before command dispatch (such as a global --config)",

@@ -932,3 +932,20 @@ func TestStrictAllowlistAllowsOnlyLowReasoningEffort(t *testing.T) {
 		t.Fatal("low reasoning bypassed output bound")
 	}
 }
+
+// TestProductionGatewayDisablesHTTP2 pins the R59 slot-4 reliability fix:
+// long-lived production provider traffic uses HTTP/1.1 so a peer HTTP/2
+// PROTOCOL_ERROR reset cannot turn a completed reviewer call into unknown.
+func TestProductionGatewayDisablesHTTP2(t *testing.T) {
+	g, err := NewCampaign("https://opencode.ai/inference/go", []byte("provider-key"), &fakeCampaignGuard{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, ok := g.client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("production transport type = %T", g.client.Transport)
+	}
+	if tr.ForceAttemptHTTP2 || tr.TLSNextProto == nil || len(tr.TLSNextProto) != 0 {
+		t.Fatalf("production gateway must not negotiate HTTP/2: ForceAttemptHTTP2=%v TLSNextProto=%d", tr.ForceAttemptHTTP2, len(tr.TLSNextProto))
+	}
+}
