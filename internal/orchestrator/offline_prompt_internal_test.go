@@ -42,3 +42,34 @@ func TestOfflineDeveloperPromptForbidsUnavailableShellTools(t *testing.T) {
 		t.Fatalf("offline developer prompt lost verification context:\n%s", prompt)
 	}
 }
+
+// TestDeveloperPromptExactSemantics pins I195 and the R58 P5 blocker:
+// primary-key updates/deletes/releases must not OR-match another column, and
+// test resources must be closed exactly once.
+func TestDeveloperPromptExactSemantics(t *testing.T) {
+	task := contracts.PlanTask{
+		ID: "T1", Title: "Reservations", Description: "Implement release.",
+		RequirementIDs:     []string{"FR-01"},
+		AcceptanceCriteria: []string{"Release restores capacity once."},
+		ExpectedFiles:      []string{"reservation.go"},
+		Verification:       []string{"go test ./..."},
+	}
+	prompts := map[string]string{
+		"offline":  buildOfflineTaskPrompt(task, nil, nil),
+		"standard": BuildTaskPromptFeedbackWithRequirements(task, nil, "schema.json", PromptVariantStandard, nil),
+		"concise":  BuildTaskPromptFeedbackWithRequirements(task, nil, "schema.json", PromptVariantConcise, nil),
+	}
+	for name, prompt := range prompts {
+		for _, want := range []string{
+			"updates, deletes and releases target exactly one record by its primary identifier",
+			"never OR-match a primary key with another column",
+			"close each database, server or resource exactly once",
+			"never both explicitly and through a helper",
+			"Preserve existing caller behavior and CLI output unless this task explicitly changes them",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Fatalf("%s developer prompt missing %q:\n%s", name, want, prompt)
+			}
+		}
+	}
+}

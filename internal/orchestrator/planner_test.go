@@ -1135,3 +1135,38 @@ func TestReplanRaisesAttemptCapOnTopOfSpentAttempts(t *testing.T) {
 		t.Fatalf("replan must grant its allowance on top of spent attempts (4+6=10): %+v", b)
 	}
 }
+
+// TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter pins I195 and
+// the R58 P2/P3/P4 blockers: every task must stay green with only its own
+// expected_files (including stale cmd/e2e tests and existing callers), and
+// CLI tasks must respect the real router/global flags and test through it.
+func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
+	full := orchestrator.BuildPlannerPrompt("prd.md", "schema.json", []string{"FR-01"}, "")
+	outline := orchestrator.BuildPlanOutlinePrompt("prd.md", "schema.outline.json", []string{"FR-01"}, "")
+	details := orchestrator.BuildPlanDetailsPrompt("prd.md", "schema.details.json", "outline.json", []string{"t1"}, "")
+	for name, prompt := range map[string]string{"full": full, "outline": outline} {
+		for _, want := range []string{
+			"Every task must keep the full repository build and tests green using only its own expected_files",
+			"include every existing caller and test (including cmd/*/main_test.go and end-to-end tests)",
+			"preserve the legacy behavior until the task that updates those callers",
+			"inspect the real router and global flag parser",
+			"never reuse a flag the router consumes before command dispatch (such as a global --config)",
+			"include router or entry files in expected_files when they must change",
+			"cover CLI behavior through the real router",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Fatalf("%s planner prompt missing %q:\n%s", name, want, prompt)
+			}
+		}
+	}
+	for _, want := range []string{
+		"Acceptance criteria must keep all existing repository tests green using only that task's outline expected_files",
+		"never require a shared store/API contract change that breaks existing callers or tests unless those caller/test files are in the same task's expected_files",
+		"CLI criteria must be exercised through the real router, not only a locally constructed FlagSet",
+		"closing each resource once",
+	} {
+		if !strings.Contains(details, want) {
+			t.Fatalf("detail planner prompt missing %q:\n%s", want, details)
+		}
+	}
+}
