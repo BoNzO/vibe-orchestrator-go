@@ -84,6 +84,11 @@ func TestDeveloperPromptExactSemantics(t *testing.T) {
 			"serialize the whole critical section with a mutex or a single atomic repository operation",
 			"add a mock-only concurrent test with goroutines",
 			"never leave an unsynchronized read-then-write",
+			"include that exact literal in the returned error text or output as well as structured fields",
+			"assert it through the real command and router path",
+			"never pass a logical source or config name where a resolved file path is required",
+			"verify every referenced helper signature and fixture path",
+			"tests must execute from t.TempDir files through the real router",
 		} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s developer prompt missing %q:\n%s", name, want, prompt)

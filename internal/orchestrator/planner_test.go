@@ -1155,6 +1155,8 @@ func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
 			"cover CLI behavior through the real router",
 			"serialize the service critical section from lookup through mutation (mutex or single atomic repository operation)",
 			"include a mock-only concurrent test",
+			"require the literal in the actual error text or output",
+			"require correct resolved file paths and helper parameter meaning",
 		} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s planner prompt missing %q:\n%s", name, want, prompt)
@@ -1171,6 +1173,8 @@ func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
 		"mock-only self-contained tests",
 		"require the service critical section from lookup through mutation to be serialized (mutex or single atomic repository operation) with a mock-only concurrent test",
 		"an unsynchronized read-then-write is not acceptable",
+		"must require that literal in the actual error text or output and a real-router assertion",
+		"criteria using existing helpers must require correct resolved file paths and helper parameter meaning",
 	} {
 		if !strings.Contains(details, want) {
 			t.Fatalf("detail planner prompt missing %q:\n%s", want, details)
