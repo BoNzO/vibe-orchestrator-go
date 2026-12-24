@@ -1157,6 +1157,8 @@ func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
 			"include a mock-only concurrent test",
 			"require the literal in the actual error text or output",
 			"require correct resolved file paths and helper parameter meaning",
+			"preserve legacy inputs until the later caller-update task",
+			"never assign strict rejection to an earlier store task while existing callers or tests outside its expected_files still send legacy inputs",
 		} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s planner prompt missing %q:\n%s", name, want, prompt)
@@ -1175,6 +1177,8 @@ func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
 		"an unsynchronized read-then-write is not acceptable",
 		"must require that literal in the actual error text or output and a real-router assertion",
 		"criteria using existing helpers must require correct resolved file paths and helper parameter meaning",
+		"preserve legacy inputs until the later caller-update task",
+		"never assign strict rejection to an earlier store task while existing callers or tests outside its expected_files still send legacy inputs",
 	} {
 		if !strings.Contains(details, want) {
 			t.Fatalf("detail planner prompt missing %q:\n%s", want, details)

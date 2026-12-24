@@ -89,6 +89,8 @@ func TestDeveloperPromptExactSemantics(t *testing.T) {
 			"never pass a logical source or config name where a resolved file path is required",
 			"verify every referenced helper signature and fixture path",
 			"tests must execute from t.TempDir files through the real router",
+			"preserve compatibility for those legacy inputs",
+			"never split strict validation ahead of caller updates outside your expected files",
 		} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s developer prompt missing %q:\n%s", name, want, prompt)
