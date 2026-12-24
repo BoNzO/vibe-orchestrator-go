@@ -1153,6 +1153,8 @@ func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
 			"never reuse a flag the router consumes before command dispatch (such as a global --config)",
 			"include router or entry files in expected_files when they must change",
 			"cover CLI behavior through the real router",
+			"serialize the service critical section from lookup through mutation (mutex or single atomic repository operation)",
+			"include a mock-only concurrent test",
 		} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s planner prompt missing %q:\n%s", name, want, prompt)
@@ -1167,6 +1169,8 @@ func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
 		"Each criterion must be enforceable at the layer that owns the state",
 		"validate capacity, ownership and state transitions before delegating or persisting",
 		"mock-only self-contained tests",
+		"require the service critical section from lookup through mutation to be serialized (mutex or single atomic repository operation) with a mock-only concurrent test",
+		"an unsynchronized read-then-write is not acceptable",
 	} {
 		if !strings.Contains(details, want) {
 			t.Fatalf("detail planner prompt missing %q:\n%s", want, details)

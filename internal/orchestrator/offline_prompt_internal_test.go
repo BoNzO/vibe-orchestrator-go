@@ -81,6 +81,9 @@ func TestDeveloperPromptExactSemantics(t *testing.T) {
 			"Use unique UUID fixture IDs for rows inserted into shared SQLite tables",
 			"Enforce acceptance invariants at the current layer before delegating",
 			"validate capacity, resource ownership, parent-stock ownership and state transitions in service methods",
+			"serialize the whole critical section with a mutex or a single atomic repository operation",
+			"add a mock-only concurrent test with goroutines",
+			"never leave an unsynchronized read-then-write",
 		} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s developer prompt missing %q:\n%s", name, want, prompt)
