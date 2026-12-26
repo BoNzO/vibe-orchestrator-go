@@ -5,7 +5,7 @@ before any probe/live execution.** Historical R69 package/evidence is untouched.
 
 | Item | Pin |
 |---|---|
-| Candidate product commit | `93ceb4b0007e9bf4149cb98e129a3ff62c05272c` (`93ceb4b`); executable packaging commit recorded in `M5-T20-OFFLINE-PREFLIGHT-EVIDENCE.md`; packaging-only commits after candidate allowed and verified |
+| Candidate product commit | `93ceb4b0007e9bf4149cb98e129a3ff62c05272c` (`93ceb4b`); executable packaging commit `ff30b302440cbff8145f7c7e42df931e5d12b3f7` (`ff30b30`); packaging-only commits after candidate allowed and verified |
 | Campaign ID | `m5-t20-diagnostic` |
 | Protocol version | `M5-T20-DIAGNOSTIC` |
 | Protocol file | `docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md` digest in preflight evidence |
@@ -18,8 +18,8 @@ before any probe/live execution.** Historical R69 package/evidence is untouched.
 | Rendered configs manifest | SHA-256 `ea892a535bacb2373cd9abee31ab6e2ef4dbb17792753ff6ebe8edccc537ae05` |
 | Rendered configs manifest.sha256 | SHA-256 `28bd54de9378818a4076e1f1864833a90db192aadeda664321b28026a86a66ab` |
 | Recipe manifest | SHA-256 `729174de293761a1d7e384629ee568909a191029102e50041263d570b2a7e741` |
-| Package manifest SHA-256 | `07fe0d9229386169a6a31fb10d24a8c45f35c55a1891005b8b1debfa71a36f4a` |
-| Protocol SHA-256 | `1ed7289a79a192d0390bbdffbc873cd5b7ea6cbe823b096e950747318411d0ca` |
+| Package manifest SHA-256 | `6438969ace8c5c29cc70a28758760b0f9fd7f296bb19b2a37f560d2d2a9add88` |
+| Protocol SHA-256 | `898e421e32186536d4a2edc6dfd015cb7006c9419d268666245dacb51d108296` |
 | Persistent opencode | SHA-256 `7b63b34fafabded7d9231f6a9032755d0cdeaf8b9d2b70df8e25535471469eea` (historical persistent input, verified) |
 | Helper | SHA-256 `8b1bbf684da3178a5292108d0315d2ec7b8fd09e70441af6768663c65cbc1049` |
 | Images golang / opencode | `f045696c93430bbcebc8728a958be316b66f3bc03bb56d64aa5c55b402327d56` / `67afa984eff1a6efc8485a6bcc65b468d511db87d363ea1eccfca6183f1313a1` |
@@ -39,9 +39,10 @@ after owner GO and provider quota window reset (see protocol).
 | Module | SHA-256 |
 |---|---|
 | capacity | `b882ed21d8c840e5d222174354d1d64f65527ceda80945642f8affce099bdce2` |
-| isolation | `5f837f72aa7c9664123e4fb104c0995e18ca516a42ca8b3ca598dba0849d5edc` |
+| evaluator | `79803699e13d5ab16c19d8192456120e642b202c515ba492876cae0ff8f6410c` |
+| isolation | `f547606a462a5c5861acc1de9fde5533748eb2d5c07c4477ee6fc363f0c00751` |
 | policy | `5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016` |
 | preflight | `47b459eeedfa5f32e0e435a36d67aca2855e4d89f39596a67ddbc5a4c8557df9` |
-| protocol | `1ed7289a79a192d0390bbdffbc873cd5b7ea6cbe823b096e950747318411d0ca` |
+| protocol | `898e421e32186536d4a2edc6dfd015cb7006c9419d268666245dacb51d108296` |
 | renderer | `43d0cc0100443033b145355a0bcecb82e7d33c5711572c3f45372d20372f23ef` |
-| runner | `0a3d91786290cb8f95a2acc0bd25a9b4cf5bf36aa1103e73d484422e68b675f5` |
+| runner | `f726ff374f666860e20f3cea101ec7ce7062b4c23d882843b1211d4f46efd0e8` |
