@@ -91,6 +91,7 @@ func TestExecutionUnknownBlocksCompletionAndRequiresSingleUseEvidence(t *testing
 	ctx := context.Background()
 	clock := &mutableClock{t: time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)}
 	l, cfg, _, _ := replicaSetup(t, clock, 1, 3.21)
+	installSimulatedAuthority(l)
 	if err := l.ReserveExecutionCall(ctx, cfg.ID, "rep-1", "rcall-1", "model", 0.5); err != nil {
 		t.Fatal(err)
 	}
@@ -108,14 +109,11 @@ func TestExecutionUnknownBlocksCompletionAndRequiresSingleUseEvidence(t *testing
 		t.Fatalf("unknown inferred observed: %v", err)
 	}
 	evidence := strings.Repeat("b", 64)
-	if err := l.ReconcileExecutionCall(ctx, cfg.ID, "rep-1", "rcall-1", Usage{CostUSD: func() *float64 { v := 0.2; return &v }(), Provenance: ProvenanceEstimated, BillingSource: "go"}, evidence); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("estimated reconciliation accepted: %v", err)
-	}
-	cost := 0.2
-	if err := l.ReconcileExecutionCall(ctx, cfg.ID, "rep-1", "rcall-1", Usage{CostUSD: &cost, Provenance: ProvenanceMeasured, BillingSource: "go"}, evidence); err != nil {
+	claimExec := signedClaim(t, l, cfg.ID, "run-1r", "rep-1", "rcall-1", "opencode-go", 0.2, evidence, clock.t)
+	if err := l.ReconcileExecutionCall(ctx, cfg.ID, "rep-1", "rcall-1", claimExec); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.ReconcileExecutionCall(ctx, cfg.ID, "rep-1", "rcall-1", Usage{CostUSD: &cost, Provenance: ProvenanceMeasured, BillingSource: "go"}, evidence); !errors.Is(err, ErrCallObserved) {
+	if err := l.ReconcileExecutionCall(ctx, cfg.ID, "rep-1", "rcall-1", claimExec); !errors.Is(err, ErrCallObserved) {
 		t.Fatalf("second reconciliation accepted: %v", err)
 	}
 	// The same evidence digest cannot settle a second physical call.
@@ -125,10 +123,10 @@ func TestExecutionUnknownBlocksCompletionAndRequiresSingleUseEvidence(t *testing
 	if err := l.ObserveCall(ctx, cfg.ID, "run-1", "call-1", Usage{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.ReconcileCall(ctx, cfg.ID, "run-1", "call-1", Usage{CostUSD: &cost, Provenance: ProvenanceMeasured, BillingSource: "go"}, evidence); !errors.Is(err, ErrReconciliationEvidence) {
+	if err := l.ReconcileCall(ctx, cfg.ID, "run-1", "call-1", signedClaim(t, l, cfg.ID, "run-1", "", "call-1", "opencode-go", 0.2, evidence, clock.t)); !errors.Is(err, ErrReconciliationEvidence) {
 		t.Fatalf("reused evidence accepted: %v", err)
 	}
-	if err := l.ReconcileCall(ctx, cfg.ID, "run-1", "call-1", Usage{CostUSD: &cost, Provenance: ProvenanceMeasured, BillingSource: "go"}, strings.Repeat("c", 64)); err != nil {
+	if err := l.ReconcileCall(ctx, cfg.ID, "run-1", "call-1", signedClaim(t, l, cfg.ID, "run-1", "", "call-1", "opencode-go", 0.2, strings.Repeat("c", 64), clock.t)); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.CompleteRun(ctx, cfg.ID, "run-1", RunCompleted); err != nil {

@@ -2,36 +2,67 @@ package campaign
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
 func evidenceUsed(ctx context.Context, conn storage.Conn, digest string) (bool, error) {
 	var n int
-	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM campaign_call_reconciliations WHERE evidence_digest=?`, digest).Scan(&n); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM campaign_call_reconciliation_evidence WHERE evidence_digest=?`, digest).Scan(&n); err != nil {
 		return false, err
 	}
 	return n != 0, nil
 }
 
-// ReconcileCall is the only transition from unknown to observed. It requires
-// measured usage and a single-use authoritative evidence digest; inference
-// from a new root, VM, retry or local success is refused.
-func (l *Ledger) ReconcileCall(ctx context.Context, campaignID, runID, callID string, usage Usage, evidenceDigest string) error {
-	if l == nil || l.db == nil || !validID(campaignID) || !validID(runID) || !validID(callID) || !validDigest(evidenceDigest) ||
-		usage.CostUSD == nil || usage.Provenance == ProvenanceEstimated || usage.Provenance == ProvenanceUnknown || usage.BillingSource == "" {
+func reconciliationFingerprint(campaignID, runID, executionID, callID, model string, reserved float64, createdAt string) string {
+	raw := strings.Join([]string{campaignID, runID, executionID, callID, model, fmt.Sprintf("%.9f", reserved), createdAt}, "|")
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+func validateVerified(o ReconciliationOriginal, c ReconciliationClaim, v VerifiedReconciliation, now time.Time) (*float64, Usage, error) {
+	if v.CampaignID != o.CampaignID || v.RunID != o.RunID || v.ExecutionID != o.ExecutionID || v.CallID != o.CallID ||
+		v.Provider != c.Provider || c.Provider == "" || v.RequestFingerprint != o.RequestFingerprint || c.RequestFingerprint != o.RequestFingerprint ||
+		v.EvidenceDigest != c.EvidenceDigest || v.Authority != c.Authority || c.Authority == "" || !validDigest(c.EvidenceDigest) {
+		return nil, Usage{}, ErrReconciliationRejected
+	}
+	if v.IssuedAt.IsZero() || c.IssuedAt.IsZero() || v.IssuedAt.After(now) || !v.IssuedAt.Equal(c.IssuedAt) {
+		return nil, Usage{}, ErrReconciliationRejected
+	}
+	// Claim and verified evidence must agree on measured usage/cost; caller
+	// cannot substitute a cost after authority verification.
+	if c.Usage.CostUSD == nil || v.Usage.CostUSD == nil || c.Usage.Provenance != ProvenanceMeasured || v.Usage.Provenance != ProvenanceMeasured ||
+		!finiteNonNegative(*c.Usage.CostUSD) || !finiteNonNegative(*v.Usage.CostUSD) || *c.Usage.CostUSD != *v.Usage.CostUSD ||
+		c.Usage.BillingSource == "" || c.Usage.BillingSource != v.Usage.BillingSource || c.Usage.InputTokens != v.Usage.InputTokens || c.Usage.OutputTokens != v.Usage.OutputTokens || c.Usage.AllowanceUSD != v.Usage.AllowanceUSD {
+		return nil, Usage{}, ErrReconciliationRejected
+	}
+	return v.Usage.CostUSD, v.Usage, nil
+}
+
+// ReconcileCall is the only transition from unknown to observed. Production
+// installs no authoritative verifier (the provider exposes no reconciliation
+// API), so this fails closed; hermetic tests may inject a simulated authority
+// on the Ledger directly. The transition binds campaign/run/execution/call,
+// provider, original request fingerprint, usage/cost and authority identity.
+func (l *Ledger) ReconcileCall(ctx context.Context, campaignID, runID, callID string, claim ReconciliationClaim) error {
+	if l == nil || l.db == nil || !validID(campaignID) || !validID(runID) || !validID(callID) {
 		return ErrInvalid
 	}
-	state, cost, provenance, err := normalizeUsage(usage)
-	if err != nil || state != CallObserved || cost == nil || provenance != ProvenanceMeasured {
-		return ErrInvalid
+	if l.reconciler == nil {
+		return ErrReconciliationUnavailable
 	}
 	return l.db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		var current string
-		err := conn.QueryRowContext(ctx, `SELECT state FROM campaign_calls WHERE campaign_id=? AND run_id=? AND call_id=?`, campaignID, runID, callID).Scan(&current)
+		var current, model, created string
+		var reserved float64
+		err := conn.QueryRowContext(ctx, `SELECT state,model,reserved_cost_usd,created_at FROM campaign_calls WHERE campaign_id=? AND run_id=? AND call_id=?`, campaignID, runID, callID).Scan(&current, &model, &reserved, &created)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrCallNotFound
 		}
@@ -44,22 +75,36 @@ func (l *Ledger) ReconcileCall(ctx context.Context, campaignID, runID, callID st
 		case current != string(CallUnknown):
 			return ErrCallNotUnknown
 		}
-		used, err := evidenceUsed(ctx, conn, evidenceDigest)
+		fp := reconciliationFingerprint(campaignID, runID, "", callID, model, reserved, created)
+		orig := ReconciliationOriginal{CampaignID: campaignID, RunID: runID, CallID: callID, Model: model, ReservedUSD: reserved, CreatedAt: created, RequestFingerprint: fp}
+		if claim.CampaignID != campaignID || claim.RunID != runID || claim.ExecutionID != "" || claim.CallID != callID || claim.RequestFingerprint != fp {
+			return ErrReconciliationRejected
+		}
+		verified, err := l.reconciler.VerifyReconciliation(ctx, orig, claim)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrReconciliationRejected, err)
+		}
+		cost, usage, err := validateVerified(orig, claim, verified, l.db.Now())
+		if err != nil {
+			return err
+		}
+		used, err := evidenceUsed(ctx, conn, claim.EvidenceDigest)
 		if err != nil {
 			return err
 		}
 		if used {
 			return ErrReconciliationEvidence
 		}
-		if _, err := conn.ExecContext(ctx, `INSERT INTO campaign_call_reconciliations(campaign_id,run_id,execution_id,call_id,evidence_digest,created_at) VALUES(?,?,?,?,?,?)`,
-			campaignID, runID, "", callID, evidenceDigest, formatTime(l.db.Now())); err != nil {
+		usageRaw, _ := json.Marshal(usage)
+		if _, err := conn.ExecContext(ctx, `INSERT INTO campaign_call_reconciliation_evidence(campaign_id,run_id,execution_id,call_id,evidence_digest,authority,provider,request_fingerprint,evidence_usage_json,cost_usd,provenance,issued_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'measured',?,?)`,
+			campaignID, runID, "", callID, claim.EvidenceDigest, verified.Authority, verified.Provider, fp, string(usageRaw), *cost, formatTime(verified.IssuedAt), formatTime(l.db.Now())); err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return ErrReconciliationEvidence
 			}
 			return err
 		}
-		res, err := conn.ExecContext(ctx, `UPDATE campaign_calls SET state='observed',cost_usd=?,cost_provenance=?,input_tokens=?,output_tokens=?,allowance_usd=?,billing_source=?,updated_at=? WHERE campaign_id=? AND run_id=? AND call_id=? AND state='unknown'`,
-			*cost, string(provenance), usage.InputTokens, usage.OutputTokens, usage.AllowanceUSD, usage.BillingSource, formatTime(l.db.Now()), campaignID, runID, callID)
+		res, err := conn.ExecContext(ctx, `UPDATE campaign_calls SET state='observed',cost_usd=?,cost_provenance='measured',input_tokens=?,output_tokens=?,allowance_usd=?,billing_source=?,updated_at=? WHERE campaign_id=? AND run_id=? AND call_id=? AND state='unknown'`,
+			*cost, usage.InputTokens, usage.OutputTokens, usage.AllowanceUSD, usage.BillingSource, formatTime(l.db.Now()), campaignID, runID, callID)
 		if err != nil {
 			return err
 		}
@@ -186,18 +231,17 @@ func (l *Ledger) ObserveExecutionCall(ctx context.Context, campaignID, execution
 }
 
 // ReconcileExecutionCall is the execution-domain counterpart of ReconcileCall.
-func (l *Ledger) ReconcileExecutionCall(ctx context.Context, campaignID, executionID, callID string, usage Usage, evidenceDigest string) error {
-	if l == nil || l.db == nil || !validID(campaignID) || !validID(executionID) || !validID(callID) || !validDigest(evidenceDigest) ||
-		usage.CostUSD == nil || usage.Provenance == ProvenanceEstimated || usage.Provenance == ProvenanceUnknown || usage.BillingSource == "" {
+func (l *Ledger) ReconcileExecutionCall(ctx context.Context, campaignID, executionID, callID string, claim ReconciliationClaim) error {
+	if l == nil || l.db == nil || !validID(campaignID) || !validID(executionID) || !validID(callID) {
 		return ErrInvalid
 	}
-	state, cost, provenance, err := normalizeUsage(usage)
-	if err != nil || state != CallObserved || cost == nil || provenance != ProvenanceMeasured {
-		return ErrInvalid
+	if l.reconciler == nil {
+		return ErrReconciliationUnavailable
 	}
 	return l.db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-		var current string
-		err := conn.QueryRowContext(ctx, `SELECT state FROM campaign_execution_calls WHERE campaign_id=? AND execution_id=? AND call_id=?`, campaignID, executionID, callID).Scan(&current)
+		var current, model, runID, created string
+		var reserved float64
+		err := conn.QueryRowContext(ctx, `SELECT c.state,c.model,c.reserved_cost_usd,c.created_at,e.run_id FROM campaign_execution_calls c JOIN campaign_executions e ON e.campaign_id=c.campaign_id AND e.execution_id=c.execution_id WHERE c.campaign_id=? AND c.execution_id=? AND c.call_id=?`, campaignID, executionID, callID).Scan(&current, &model, &reserved, &created, &runID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrCallNotFound
 		}
@@ -210,22 +254,36 @@ func (l *Ledger) ReconcileExecutionCall(ctx context.Context, campaignID, executi
 		case current != string(CallUnknown):
 			return ErrCallNotUnknown
 		}
-		used, err := evidenceUsed(ctx, conn, evidenceDigest)
+		fp := reconciliationFingerprint(campaignID, runID, executionID, callID, model, reserved, created)
+		orig := ReconciliationOriginal{CampaignID: campaignID, RunID: runID, ExecutionID: executionID, CallID: callID, Model: model, ReservedUSD: reserved, CreatedAt: created, RequestFingerprint: fp}
+		if claim.CampaignID != campaignID || claim.RunID != runID || claim.ExecutionID != executionID || claim.CallID != callID || claim.RequestFingerprint != fp {
+			return ErrReconciliationRejected
+		}
+		verified, err := l.reconciler.VerifyReconciliation(ctx, orig, claim)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrReconciliationRejected, err)
+		}
+		cost, usage, err := validateVerified(orig, claim, verified, l.db.Now())
+		if err != nil {
+			return err
+		}
+		used, err := evidenceUsed(ctx, conn, claim.EvidenceDigest)
 		if err != nil {
 			return err
 		}
 		if used {
 			return ErrReconciliationEvidence
 		}
-		if _, err := conn.ExecContext(ctx, `INSERT INTO campaign_call_reconciliations(campaign_id,run_id,execution_id,call_id,evidence_digest,created_at) VALUES(?,?,?,?,?,?)`,
-			campaignID, "", executionID, callID, evidenceDigest, formatTime(l.db.Now())); err != nil {
+		usageRaw, _ := json.Marshal(usage)
+		if _, err := conn.ExecContext(ctx, `INSERT INTO campaign_call_reconciliation_evidence(campaign_id,run_id,execution_id,call_id,evidence_digest,authority,provider,request_fingerprint,evidence_usage_json,cost_usd,provenance,issued_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'measured',?,?)`,
+			campaignID, runID, executionID, callID, claim.EvidenceDigest, verified.Authority, verified.Provider, fp, string(usageRaw), *cost, formatTime(verified.IssuedAt), formatTime(l.db.Now())); err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return ErrReconciliationEvidence
 			}
 			return err
 		}
-		res, err := conn.ExecContext(ctx, `UPDATE campaign_execution_calls SET state='observed',cost_usd=?,cost_provenance=?,input_tokens=?,output_tokens=?,allowance_usd=?,billing_source=?,updated_at=? WHERE campaign_id=? AND execution_id=? AND call_id=? AND state='unknown'`,
-			*cost, string(provenance), usage.InputTokens, usage.OutputTokens, usage.AllowanceUSD, usage.BillingSource, formatTime(l.db.Now()), campaignID, executionID, callID)
+		res, err := conn.ExecContext(ctx, `UPDATE campaign_execution_calls SET state='observed',cost_usd=?,cost_provenance='measured',input_tokens=?,output_tokens=?,allowance_usd=?,billing_source=?,updated_at=? WHERE campaign_id=? AND execution_id=? AND call_id=? AND state='unknown'`,
+			*cost, usage.InputTokens, usage.OutputTokens, usage.AllowanceUSD, usage.BillingSource, formatTime(l.db.Now()), campaignID, executionID, callID)
 		if err != nil {
 			return err
 		}

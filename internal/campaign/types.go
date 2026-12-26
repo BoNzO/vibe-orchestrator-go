@@ -1,6 +1,7 @@
 package campaign
 
 import (
+	"context"
 	"errors"
 	"math"
 	"regexp"
@@ -24,6 +25,8 @@ var (
 	ErrCallNotUnknown             = errors.New("campaign: call is not unknown")
 	ErrCallReconciliationRequired = errors.New("campaign: unknown call requires authoritative reconciliation evidence")
 	ErrReconciliationEvidence     = errors.New("campaign: reconciliation evidence invalid or already used")
+	ErrReconciliationUnavailable  = errors.New("campaign: authoritative reconciliation unavailable")
+	ErrReconciliationRejected     = errors.New("campaign: authoritative reconciliation rejected")
 	ErrIntentNotFound             = errors.New("campaign: execution intent not found")
 	ErrCallPending                = errors.New("campaign: call accounting incomplete")
 	ErrBudgetExhausted            = errors.New("campaign: budget exhausted")
@@ -90,6 +93,59 @@ type Execution struct {
 	Status              string
 	InvalidEvidence     string
 	CreatedAt           string
+}
+
+// ReconciliationOriginal is the canonical original request identity passed to
+// the authoritative verifier. It is derived from persisted ledger state, never
+// from caller claims.
+type ReconciliationOriginal struct {
+	CampaignID         string
+	RunID              string
+	ExecutionID        string
+	CallID             string
+	Model              string
+	ReservedUSD        float64
+	CreatedAt          string
+	RequestFingerprint string
+}
+
+// ReconciliationClaim is the callback's request to settle an unknown call.
+// Proof carries the provider/authority evidence reference; the verifier must
+// authenticate it and return a matching VerifiedReconciliation.
+type ReconciliationClaim struct {
+	CampaignID         string
+	RunID              string
+	ExecutionID        string
+	CallID             string
+	Provider           string
+	RequestFingerprint string
+	EvidenceDigest     string
+	Authority          string
+	Proof              string
+	Usage              Usage
+	IssuedAt           time.Time
+}
+
+// VerifiedReconciliation is what an authoritative verifier returns after
+// validating the provider evidence. It must match the original call and claim.
+type VerifiedReconciliation struct {
+	CampaignID         string
+	RunID              string
+	ExecutionID        string
+	CallID             string
+	Provider           string
+	RequestFingerprint string
+	EvidenceDigest     string
+	Authority          string
+	Usage              Usage
+	IssuedAt           time.Time
+}
+
+// ReconciliationVerifier verifies provider-side authoritative evidence (for
+// example a signed billing receipt). Production has no provider reconciliation
+// API, so no verifier is installed and reconciliation remains unavailable.
+type ReconciliationVerifier interface {
+	VerifyReconciliation(ctx context.Context, original ReconciliationOriginal, claim ReconciliationClaim) (VerifiedReconciliation, error)
 }
 
 // ReplicaProof is the deterministic evidence required before an

@@ -15,7 +15,8 @@ import (
 )
 
 type Ledger struct {
-	db *storage.DB
+	db         *storage.DB
+	reconciler ReconciliationVerifier
 }
 
 type campaignRow struct {

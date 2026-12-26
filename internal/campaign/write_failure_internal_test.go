@@ -60,8 +60,9 @@ func TestCampaignObserveWriteFailurePreservesExpectedReservation(t *testing.T) {
 	if err := l.CompleteRun(ctx, "m5", "run-a", RunCompleted); !errors.Is(err, ErrCostUnknown) {
 		t.Fatalf("unknown call lost blocking state: %v", err)
 	}
-	reconciled := 0.1
-	if err := l.ReconcileCall(ctx, "m5", "run-a", "call-1", Usage{CostUSD: &reconciled, Provenance: ProvenanceMeasured, BillingSource: "go"}, strings.Repeat("b", 64)); err != nil {
+	installSimulatedAuthority(l)
+	claim := signedClaim(t, l, "m5", "run-a", "", "call-1", "opencode-go", 0.1, strings.Repeat("b", 64), clock.t)
+	if err := l.ReconcileCall(ctx, "m5", "run-a", "call-1", claim); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.CompleteRun(ctx, "m5", "run-a", RunCompleted); err != nil {
