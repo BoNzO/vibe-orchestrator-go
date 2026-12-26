@@ -25,17 +25,25 @@ func TestHermeticFifteenSlotSimulationAndFaultMatrix(t *testing.T) {
 	if res.ProviderCallsReal != 0 || res.TotalCostUSD <= 0 || res.TotalCostUSD > 5.0 {
 		t.Fatalf("cost/provider accounting: %+v", res)
 	}
-	staged := 0
+	staged, reworks, repairs, recipes := 0, 0, 0, 0
 	for _, s := range res.Slots {
-		if s.Status != "completed" || !s.PlanApproved || s.ReviewVerdict != "APPROVE" || !s.Delivered || s.Calls != 1 || s.ExecutionID == "" {
+		if s.Status != "completed" || !s.PlanApproved || s.ReviewVerdict != "APPROVE" || !s.Delivered || s.Calls != 1 || s.ExecutionID == "" || s.CostUSD != 0.05 {
 			t.Fatalf("slot not complete: %+v", s)
 		}
 		if s.StagedPlan {
 			staged++
 		}
+		reworks += s.Reworks
+		repairs += s.RunScopeRepairs
+		if s.RecipeApplied {
+			recipes++
+		}
 	}
-	if staged != 3 {
-		t.Fatalf("staged fallback slots = %d, want 3", staged)
+	if staged != 3 || reworks < 1 || repairs < 1 || recipes != 15 {
+		t.Fatalf("coverage staged=%d reworks=%d repairs=%d recipes=%d", staged, reworks, repairs, recipes)
+	}
+	if res.Fidelity == "" || len(res.Limits) == 0 || res.NegativeControls != 8 {
+		t.Fatalf("fidelity/negative controls: %+v", res)
 	}
 	wantFaults := []string{
 		"planner_oversized_staged",
@@ -46,6 +54,14 @@ func TestHermeticFifteenSlotSimulationAndFaultMatrix(t *testing.T) {
 		"cap_concurrency_disk_rollback",
 		"eligible_and_unauthorized_replicas",
 		"manifest_verdict_coherent",
+		"negative_missing_candidate",
+		"negative_binding_tamper",
+		"negative_review_rework",
+		"negative_failed_verification",
+		"negative_unknown_cost_completion",
+		"negative_unresolved_incident",
+		"negative_wrong_recipe",
+		"negative_real_failure_no_go",
 	}
 	if len(res.Faults) != len(wantFaults) {
 		t.Fatalf("fault scenarios = %d, want %d", len(res.Faults), len(wantFaults))

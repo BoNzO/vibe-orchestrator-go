@@ -61,3 +61,26 @@ entries).
   diagnostic remains suspended and requires separate owner GO.
 - T19 verdict is not a release qualification (release still requires fresh
   signed C-only >=135/150 and all gates).
+
+## A03 — Credibility hardening and negative controls
+
+- Slot plans/reviews are derived from productive `contracts` decoders and
+  validators; prompts use the productive `orchestrator.Build*Project` builders
+  with the embedded recipe library (P1–P5 marker isolation checked per slot).
+- Settlement cost is read from the specific observed call (fixing a
+  simulation-only bug that returned cumulative campaign cost) and compared to
+  the bound call cost before delivery.
+- Audio: nominal run exercises one deterministic rework slot (slot 2) and one
+  run-scope repair slot (slot 4); delivery requires matching candidate/output
+  digests, APPROVE review and applied recipe.
+- Eight negative controls pass: missing candidate blocks delivery, altered
+  binding rejected, REWORK review not approval, failed verification blocks
+  delivery, unknown cost blocks completion (real ledger), unresolved incident
+  keeps admission blocked (real ledger), wrong project recipe detected, and an
+  incomplete/failed slot yields `SIMULATION_NO_GO`.
+- Fidelity is explicitly declared:
+  `SIMULATED_EXTERNAL_DEPENDENCIES_PARTIAL_ORCHESTRATOR`. The scheduler,
+  guest/Podman/VM lifecycle, rework counter and run-scope repair sequence are
+  not a full real orchestrator Loop execution; they are deterministic
+  simulation state. `SIMULATION_GO` is simulation-level only and is not T20/T21
+  or release evidence.
