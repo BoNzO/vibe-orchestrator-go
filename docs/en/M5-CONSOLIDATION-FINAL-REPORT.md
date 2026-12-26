@@ -167,3 +167,10 @@ headroom; R69 remains historical exposure under ADR 0051. Do not proceed to T21/
 diagnostic succeeds, a fresh independent signed C-only qualification reaches
 ≥135/150 on the frozen candidate with zero critical/open/unknown/pending
 items, and all release gates pass.
+
+## Closing preparation A09–A11
+
+T19 final corrections and owner R69 governance are complete (A09/A10). The
+frozen T20 diagnostic package is prepared with offline preflight PASS (A11);
+live T20 requires a separate explicit owner GO and is not started. Release is
+NO-GO; T21/T22 remain unstarted.

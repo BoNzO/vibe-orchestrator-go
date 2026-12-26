@@ -17,7 +17,8 @@ before any probe/live execution.** Historical R69 package/evidence is untouched.
 | Rendered configs manifest | SHA-256 `ea892a535bacb2373cd9abee31ab6e2ef4dbb17792753ff6ebe8edccc537ae05` |
 | Rendered configs manifest.sha256 | SHA-256 `28bd54de9378818a4076e1f1864833a90db192aadeda664321b28026a86a66ab` |
 | Recipe manifest | SHA-256 `729174de293761a1d7e384629ee568909a191029102e50041263d570b2a7e741` |
-| Package manifest SHA-256 | `docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE.md` after clean-tree preflight |
+| Package manifest SHA-256 | `7cd1ad1ad0574184fe947de82008664d0860e4cf631163a73965a4d17d090c79` |
+| Protocol SHA-256 | `43524a3baff99006fa617612cf97581edc124c606239017844a80b25af0cbe8e` |
 | Persistent opencode | SHA-256 `7b63b34fafabded7d9231f6a9032755d0cdeaf8b9d2b70df8e25535471469eea` (historical persistent input, verified) |
 | Helper | SHA-256 `8b1bbf684da3178a5292108d0315d2ec7b8fd09e70441af6768663c65cbc1049` |
 | Images golang / opencode | `f045696c93430bbcebc8728a958be316b66f3bc03bb56d64aa5c55b402327d56` / `67afa984eff1a6efc8485a6bcc65b468d511db87d363ea1eccfca6183f1313a1` |

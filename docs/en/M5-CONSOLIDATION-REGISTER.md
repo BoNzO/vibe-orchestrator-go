@@ -99,3 +99,25 @@ A05/A06/A08 VERIFIED; T18 DEFERRED; T20 BLOCKED; T21/T22 non avviati.
 Commit audit: `1095c24` (A01/A02), `13fecb6` (A04), `907ff6f` (A05),
 `51b6dce` (A06), `d9d1e11` (A03), `8d8f784` (A07), commit audit A08.
 Raccomandazione T20: **NOT READY**; release **NO-GO**.
+
+## Closing block A09–A11 (2026-12-26)
+
+- A09 T19 corrections: commit `be0aa2b`; artifacts/result binding via real
+  storage protocol, observable run-scope repair events, productive approval
+  validation, ledger RunFailed on failed delivery, quota admission/replica
+  scenario, 15/15 slots, 16 negative controls, 25 fault-map entries;
+  fidelity SIMULATED_EXTERNAL_DEPENDENCIES_PARTIAL_ORCHESTRATOR (SIMULATED_ONLY
+  properties excluded from live claims). I210 added; 204 invariants.
+- A10 R69 owner governance: commit `797e331`; owner decision + ADR 0051 EN/IT;
+  R69 preserved untouched (unknown/0.557056 USD reservation/pending intent);
+  historical exposure separate; R69 excluded from qualification/score; future
+  independent diagnostic campaign only with proven ADR 0050 isolation and
+  separate owner GO; quota-readiness/audit/final-report contradictions fixed.
+- A11 T20 package: commit `d555743`; protocol/capacity/freeze/GO draft/IT
+  summary, run order, frozen policy, renderer/prepare/preflight/guarded runner/
+  status observability, offline package prepared at
+  `~/AIorchestrator/m5-t20-package`, clean-tree offline preflight PASS
+  (`docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE.md`). T20 live remains NOT
+  authorized; owner GO draft remains DRAFT. T20/T21/T22 not started.
+- Blocking status: none for package preparation; live T20 requires separate
+  explicit owner GO (and live preflight/probe after GO). Release remains NO-GO.

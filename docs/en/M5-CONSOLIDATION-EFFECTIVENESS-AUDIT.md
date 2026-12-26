@@ -91,3 +91,19 @@ were already real and retained.
 live diagnostic/qualification exists, R69 governance is recorded (ADR 0051),
 quota policy/headroom must be frozen and verified after weekly reset,
 and T20/T21/T22 require separate owner GO. Release is NO-GO.
+
+## Closing block A09–A11 outcome
+
+- A09 fixed the four residual T19 issues: observed repair events (no direct
+  repair counter assignment), distinct candidate/output/evidence artifacts
+  bound through real storage result protocol and independent rehash, productive
+  plan/review approval validation, ledger RunFailed on failed delivery, and a
+  real quota admission/replica scenario; 16 negative controls pass. Scheduler/
+  VM/runtime remain SIMULATED_ONLY.
+- A10 owner decision and ADR 0051 preserve R69 untouched and define independent
+  future campaign isolation; no permanent block from R69 on a proven isolated
+  future campaign, only exclusion of R69 from qualification/score.
+- A11 freeze package prepared offline; clean-tree preflight PASS; live T20
+  still requires separate approved owner GO (see
+  `M5-PROTOCOL-T20-DIAGNOSTIC.md`, `M5-FREEZE-T20-DIAGNOSTIC.md`,
+  `M5-OWNER-DECISION-T20-GO.md`, `M5-T20-OFFLINE-PREFLIGHT-EVIDENCE.md`).
