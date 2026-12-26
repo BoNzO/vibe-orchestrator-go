@@ -1,0 +1,114 @@
+//go:build !windows
+
+package contract_test
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not installed")
+	}
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := filepath.Join(root, "tests/benchmark/m5/run-order-t20-diagnostic-c.csv")
+	orderRaw, err := os.ReadFile(order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(orderRaw)
+	orderSHA := hex.EncodeToString(sum[:])
+	manifestRaw, err := os.ReadFile(filepath.Join(root, "tests/benchmark/m5/t20-package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pkg struct {
+		CampaignID  string            `json:"campaign_id"`
+		Protocol    string            `json:"protocol_version"`
+		Candidate   string            `json:"candidate_commit"`
+		RunOrderSHA string            `json:"run_order_sha256"`
+		Caps        map[string]any    `json:"caps"`
+		Quota       map[string]any    `json:"quota_policy"`
+		Replicas    map[string]any    `json:"replica_policy"`
+		Binaries    map[string]string `json:"binaries"`
+		RelaySHA    string            `json:"relay_sha256"`
+	}
+	if err := json.Unmarshal(manifestRaw, &pkg); err != nil {
+		t.Fatal(err)
+	}
+	if pkg.CampaignID != "m5-t20-diagnostic" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "797e331" || pkg.RunOrderSHA != orderSHA {
+		t.Fatalf("T20 manifest core pin mismatch: %+v order=%s", pkg, orderSHA)
+	}
+	if pkg.Caps["global_usd"] != 5.0 || pkg.Caps["per_run_usd"] != 1.0 || pkg.Caps["deadline_hours"] != 5.0 {
+		t.Fatalf("caps mismatch: %+v", pkg.Caps)
+	}
+	if pkg.Quota["require_provider_quota"] != true || pkg.Quota["ttl_seconds"] != 900.0 || pkg.Quota["min_free_percent"] != 10.0 {
+		t.Fatalf("quota policy mismatch: %+v", pkg.Quota)
+	}
+	if pkg.Replicas["max_per_slot"] != 1.0 || pkg.Replicas["max_per_campaign"] != 2.0 || pkg.Replicas["automatic"] != false {
+		t.Fatalf("replica policy mismatch: %+v", pkg.Replicas)
+	}
+	for _, name := range []string{"vibe", "vibe-phaseb-linux-arm64", "vibe-m2-relay"} {
+		if len(pkg.Binaries[name]) != 64 {
+			t.Fatalf("binary digest missing for %s", name)
+		}
+	}
+	if pkg.Binaries["vibe-m2-relay"] != pkg.RelaySHA || len(pkg.RelaySHA) != 64 {
+		t.Fatalf("relay digest mismatch")
+	}
+	for _, rel := range []string{
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md",
+		"docs/en/M5-CAPACITY-PLAN-T20-DIAGNOSTIC.md",
+		"docs/en/M5-FREEZE-T20-DIAGNOSTIC.md",
+		"docs/en/M5-OWNER-DECISION-T20-GO.md",
+		"docs/it/M5-T20-DIAGNOSTIC-PACKAGE.md",
+	} {
+		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
+			t.Fatalf("missing T20 doc %s", rel)
+		}
+	}
+	goDoc, _ := os.ReadFile(filepath.Join(root, "docs/en/M5-OWNER-DECISION-T20-GO.md"))
+	if !strings.Contains(string(goDoc), "DRAFT — NOT APPROVED") {
+		t.Fatal("T20 owner GO draft must remain not approved during preparation")
+	}
+	code := `import csv, importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("p", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+rows = list(csv.DictReader(open(sys.argv[2])))
+print(json.dumps({"order_errors": m.validate_order(rows), "policy_errors": m.validate_policy(),
+ "replica_bad": m.check_replica_policy(["root-old"], ["root-old"], True, 1, 0),
+ "replica_ok": m.check_replica_policy(["root-old"], ["root-new"], True, 1, 0),
+ "success_ok": m.diagnostic_success({"slots_completed":5,"public_gates_green":True,"verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":0,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
+ "success_bad": m.diagnostic_success({"slots_completed":4,"unknown_unresolved":1})}, sort_keys=True))`
+	cmd := exec.Command(python, "-c", code, filepath.Join(root, "scripts/m5/t20_policy.py"), order)
+	cmd.Env = append(cmd.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("T20 policy check failed: %v\n%s", err, out)
+	}
+	var res struct {
+		OrderErrors  []string `json:"order_errors"`
+		PolicyErrors []string `json:"policy_errors"`
+		ReplicaBad   []string `json:"replica_bad"`
+		ReplicaOK    []string `json:"replica_ok"`
+		SuccessOK    []string `json:"success_ok"`
+		SuccessBad   []string `json:"success_bad"`
+	}
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.OrderErrors) != 0 || len(res.PolicyErrors) != 0 || len(res.ReplicaBad) == 0 || len(res.ReplicaOK) != 0 || len(res.SuccessOK) != 0 || len(res.SuccessBad) == 0 {
+		t.Fatalf("T20 policy checks unexpected: %+v", res)
+	}
+}
