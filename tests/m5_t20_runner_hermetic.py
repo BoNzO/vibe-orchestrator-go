@@ -23,7 +23,7 @@ class FakeDeps:
         if self.quota:
             return self.quota.pop(0)
         return {"status":"quota_available","reason":"ok"}
-    def historical_isolation(self, root, package):
+    def historical_isolation(self, phase, root, package, slot=None):
         return {"ok": not self.isolation_errors, "errors": list(self.isolation_errors)}
     def capacity(self, phase, root=None):
         if self.capacity_bad:
@@ -57,7 +57,7 @@ class FakeDeps:
         return ev
     def evaluate_diagnostic(self, root, package, evidence):
         self.eval_calls += 1
-        return {"completed": self.eval_completed, "result": "pass" if self.eval_completed else "incomplete", "critical_regressions": 0, "errors": [] if self.eval_completed else ["evaluator incomplete"]}
+        return {"completed": self.eval_completed, "result": "pass" if self.eval_completed else "incomplete", "critical_regressions": 0, "errors": [] if self.eval_completed else ["evaluator incomplete"], "diagnostic_only": True, "qualification_score": False}
     def write_evidence_manifest(self, root, data):
         self.manifest_written = True
         p=Path(root)/"evidence-manifest.json"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(data,sort_keys=True)+"\n")
@@ -85,7 +85,7 @@ def make_fixture(tmp):
     # configs
     cm={"campaign_id":"m5-t20-diagnostic","projects":{}}
     for i in range(1,6):
-        proj=f"P{i}"; cfg={"campaign_id":"m5-t20-diagnostic","project":proj,"max_cost_usd":1.0,"max_wall_seconds":18000,"provider_key_file":str(inputs/"provider.key")}
+        proj=f"P{i}"; cfg={"campaign_id":"m5-t20-diagnostic","project":proj,"max_cost_usd":1.0,"max_wall_seconds":18000,"provider_key_file":str(inputs/"provider.key"),"planner_agent":"plan","agent":"build","reviewer_agent":"plan"}
         (inputs/"provider.key").write_text("key\n")
         cp=pkg/"configs"/f"{proj}.json"; cp.write_text(json.dumps(cfg,sort_keys=True)+"\n")
         cm["projects"][proj]={"config_sha256":sha(cp)}

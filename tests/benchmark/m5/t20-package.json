@@ -31,14 +31,15 @@
   },
   "module_digests": {
     "capacity": "b882ed21d8c840e5d222174354d1d64f65527ceda80945642f8affce099bdce2",
-    "isolation": "5f837f72aa7c9664123e4fb104c0995e18ca516a42ca8b3ca598dba0849d5edc",
+    "evaluator": "79803699e13d5ab16c19d8192456120e642b202c515ba492876cae0ff8f6410c",
+    "isolation": "f547606a462a5c5861acc1de9fde5533748eb2d5c07c4477ee6fc363f0c00751",
     "policy": "5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016",
     "preflight": "47b459eeedfa5f32e0e435a36d67aca2855e4d89f39596a67ddbc5a4c8557df9",
-    "protocol": "1ed7289a79a192d0390bbdffbc873cd5b7ea6cbe823b096e950747318411d0ca",
+    "protocol": "898e421e32186536d4a2edc6dfd015cb7006c9419d268666245dacb51d108296",
     "renderer": "43d0cc0100443033b145355a0bcecb82e7d33c5711572c3f45372d20372f23ef",
-    "runner": "0a3d91786290cb8f95a2acc0bd25a9b4cf5bf36aa1103e73d484422e68b675f5"
+    "runner": "f726ff374f666860e20f3cea101ec7ce7062b4c23d882843b1211d4f46efd0e8"
   },
-  "packaging_head": "4805ab446d8bbd49ff5bab1731ae21f7e8d05453",
+  "packaging_head": "707bb73a3329d475dac3fe9e756b5e5bbbf19f93",
   "policy_sha256": "5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016",
   "protocol_version": "M5-T20-DIAGNOSTIC",
   "quota_policy": {

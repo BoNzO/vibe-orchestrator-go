@@ -117,16 +117,32 @@ wrong slots/budget/deadline/campaign are rejected before probe/init/VM.
 only in temporary fixtures.
 
 Runner live flow: validate package/GO/digests/commit/binaries -> capacity
-preflight -> historical isolation ADR 0050/0051 -> pre-init read-only quota
-probe via `m5-quota-probe` (production gateway classifier) -> fresh root/new
-DB/order -> campaign init with mandatory quota policy and `--min-free-bytes`
-slot floor -> per slot: capacity floor, fresh quota probe, isolation recheck,
+preflight -> PRE_INIT historical isolation ADR 0050/0051 (fresh/absent root,
+no historical writers/VMs/authority reuse, R69 read-only preserved) -> pre-init
+read-only quota probe via `m5-quota-probe` (production gateway classifier) ->
+fresh root/new DB/order -> campaign init with mandatory quota policy and
+`--min-free-bytes` slot floor -> per slot: capacity floor, fresh quota probe,
+PRE_SLOT isolation recheck (root permissions, order/protocol digests, state.db
+identity, campaign order/caps/quota policy, target slot pending),
 independent fixture/VM creation (`vibe-m5t20-sXX`), `vibe m5 run --arm C`,
-teardown verified, accounting/incident/pending stop checks -> evidence
-manifest -> independent diagnostic artifact evaluation -> strict criteria
-verdict. A failed delivery/teardown/quota/unknown/incident/pending/capacity/
-isolation stops before the next slot; no automatic replica, replay, budget
-increase or reservation release. Evidence: `evidence-manifest.json(.sha256)`,
+teardown verified by a valid post-teardown Podman inventory without the VM,
+accounting/incident/pending stop checks -> evidence manifest -> independent
+diagnostic artifact evaluation -> strict criteria verdict. A failed delivery/
+teardown/quota/unknown/incident/pending/capacity/isolation stops before the next
+slot; no automatic replica, replay, budget increase or reservation release.
+
+Evidence verification uses real artifacts: review/verification evidence reads
+the run's active SQLite plan/tasks/final attempts/reviews/reviewers/rationale/
+verification/candidate bindings and ignores REWORK only on superseded attempts
+whose final attempt is validly approved; delivery manifests are checked against
+the production schema/version/run/candidate/config fingerprint/criteria digest/
+integrated head/attempts/intents output+result effects/verification manifest
+hashes/DB candidate artifact/result applicability; diagnostic evaluation calls
+the external sealed evaluator bridge and verifies five signed diagnostic_only
+results bound to campaign/run/slot/project/repetition/completed state/candidate/
+artifact/output/result/raw hashes, complete rubric coverage and zero critical
+regressions. Podman/process inventory commands fail closed and teardown requires
+the valid post-teardown inventory. Evidence: `evidence-manifest.json(.sha256)`,
 `runner-result.json`, per-slot logs, state DB.
 
 Capacity policy (`scripts/m5/t20_capacity.py`, hardlink-aware): offline prep

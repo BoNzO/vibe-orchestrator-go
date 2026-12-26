@@ -95,6 +95,7 @@ def main():
             "policy": sha(Path(__file__).resolve().parent / "t20_policy.py"),
             "capacity": sha(Path(__file__).resolve().parent / "t20_capacity.py"),
             "isolation": sha(Path(__file__).resolve().parent / "t20_isolation.py"),
+            "evaluator": sha(Path(__file__).resolve().parent / "t20_evaluator.py"),
             "renderer": sha(Path(__file__).resolve().parent / "render_t20_diagnostic_configs.py"),
             "protocol": sha(REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md"),
         },

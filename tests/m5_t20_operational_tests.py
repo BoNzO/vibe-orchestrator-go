@@ -1,0 +1,560 @@
+#!/usr/bin/env python3
+"""Hermetic operational integration suite exercising real T20 LiveDependencies
+implementations with only external boundaries simulated (Podman/VM/provider/
+remote transport/external evaluator/signing keys in temp fixtures)."""
+import argparse, csv, hashlib, importlib.util, json, os, shutil, sqlite3, stat, subprocess, sys, tempfile, time
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/"scripts/m5"))
+def sha_file(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+def write(p, data):
+    p=Path(p); p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(data if isinstance(data,bytes) else data.encode())
+def load_mod(name, path):
+    spec=importlib.util.spec_from_file_location(name, path); m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+
+def make_key(tmp):
+    key=Path(tmp)/"id_ed25519"
+    subprocess.run(["ssh-keygen","-q","-t","ed25519","-N","","-f",str(key)],check=True)
+    pub=(Path(str(key)+".pub")).read_text().strip().split()
+    allowed=Path(tmp)/"allowed_signers"; allowed.write_text(f"test {' '.join(pub[:2])}\n")
+    return key, allowed
+
+def sign(key, path):
+    subprocess.run(["ssh-keygen","-q","-Y","sign","-f",str(key),"-n","m5-protected",str(path)],check=True)
+
+def make_protected(tmp):
+    tmp=Path(tmp); prot=tmp/"protected"
+    (prot/"rubric").mkdir(parents=True); (prot/"runner").mkdir(); (prot/"seal").mkdir(); (prot/"cases").mkdir()
+    criteria=[]
+    for i in range(1,6):
+        p=f"P{i}"
+        criteria.append({"criterion_id":f"{p}.01","project":p,"description":"synthetic criterion 1","severity":"critical","test_file":f"cases/{p}/m5_protected_test.go","test_name_prefix":f"TestM5Protected{p}_01"})
+        criteria.append({"criterion_id":f"{p}.02","project":p,"description":"synthetic criterion 2","severity":"major","test_file":f"cases/{p}/m5_protected_test.go","test_name_prefix":f"TestM5Protected{p}_02"})
+    write(prot/"rubric/rubric.json", json.dumps({"schema_version":1,"criteria":criteria},indent=2)+"\n")
+    write(prot/"runner/run.sh", "#!/bin/sh\nexit 0\n"); os.chmod(prot/"runner/run.sh",0o755)
+    write(prot/"cases/placeholder", "synthetic\n")
+    return prot
+
+def seal_protected(prot, key, allowed, tmp):
+    # manifest covers rubric and runner; seal signed with temp key
+    lines=[]
+    for rel in ["rubric/rubric.json","runner/run.sh","cases/placeholder"]:
+        lines.append(f"{sha_file(prot/rel)}  {rel}")
+    write(prot/"seal/manifest.sha256", "\n".join(sorted(lines))+"\n")
+    # sign manifest with key, allowed_signers for identity "test"
+    sign(key, prot/"seal/manifest.sha256")
+    (prot/"seal/manifest.sha256.sig").rename(prot/"seal/manifest.sha256.sig")
+    shutil.copy2(allowed, prot/"seal/allowed_signers")
+
+def base_evidence(tmp, runs, candidate_files):
+    ev={"slots":[],"details":[],"evidence_errors":[]}
+    for i in range(1,6):
+        p=f"P{i}"; rid=f"t20-s{i:02d}-{p.lower()}-r1-c"; art=candidate_files[i]
+        h=sha_file(art)
+        ev["slots"].append({"slot":i,"project":p,"status":"completed"})
+        ev["details"].append({"slot":i,"run_id":rid,"project":p,"candidate_commit":"a"*40,"candidate_artifact_path":str(art),
+            "candidate_source":"integrated_candidate","output_sha256":"b"*64,"result_sha256":"c"*64,"status":"completed","baseline_commits":["d"*40]})
+    return ev
+
+def write_valid_result(ev, idx, rubric, allowed, key, results_dir, mode="valid"):
+    d=ev["details"][idx]; rid=d["run_id"]; proj=d["project"]
+    raw=results_dir/f"{rid}.raw.jsonl"; write(raw, json.dumps({"Action":"pass","Test":f"TestM5Protected{proj}_01"})+"\n")
+    raw_h=sha_file(raw)
+    crit=[]
+    for cid, sev in sorted(rubric[proj].items()):
+        verdict="fulfilled"
+        if mode=="critical" and sev=="critical": verdict="failed"
+        crit.append({"id":cid,"verdict":verdict,"reason":"synthetic test","evidence_sha256":raw_h})
+    if mode=="incomplete": crit=crit[:-1]
+    doc={"schema_version":2,"diagnostic_only":True,"qualification_score":False,"campaign_id":"m5-t20-diagnostic","protocol_version":"M5-T20-DIAGNOSTIC",
+         "run_id":rid,"slot":d["slot"],"block":f"{proj}-R1","project":proj,"repetition":1,"arm":"C","run_status":"completed",
+         "candidate_commit":d["candidate_commit"],"artifact_sha256":sha_file(d["candidate_artifact_path"]),
+         "output_sha256":d["output_sha256"],"result_sha256":d["result_sha256"],"raw_result_sha256":raw_h,
+         "evaluator_id":"Hermetic Evaluator","evaluated_at_utc":"2026-12-26T00:00:00Z","criteria":crit}
+    if mode=="wrong_candidate": doc["candidate_commit"]="e"*40
+    if mode=="altered_digest": doc["artifact_sha256"]="f"*64
+    if mode=="wrong_slot": doc["slot"]= ((d["slot"] % 5)+1)
+    res=results_dir/f"{rid}.json"; write(res, json.dumps(doc,indent=2,sort_keys=True)+"\n")
+    if mode!="missing_sig":
+        sign(key,res)
+        if mode=="wrong_sig":
+            # replace signature with signature of another file/key
+            other=results_dir/"other.txt"; write(other,"other")
+            sign(key,other)
+            shutil.copy2(str(other)+".sig", str(res)+".sig")
+    return res
+
+def fake_eval_handler(argv):
+    ap=argparse.ArgumentParser()
+    ap.add_argument("--protected-root",required=True); ap.add_argument("--project",required=True)
+    ap.add_argument("--candidate-dir",required=True); ap.add_argument("--meta",required=True)
+    ap.add_argument("--out-dir",required=True); ap.add_argument("--signing-key",required=True)
+    a=ap.parse_args(argv)
+    meta=json.loads(Path(a.meta).read_text())
+    rubric_mod=load_mod("ev","%s/tests/m5_t20_operational_tests.py"%ROOT) if False else None
+    # minimal rubric load/criteria
+    rawr=json.loads((Path(a.protected_root)/"rubric/rubric.json").read_text())
+    crit=[]
+    rid=meta["run_id"]; out=Path(a.out_dir); out.mkdir(parents=True,exist_ok=True)
+    raw=out/f"{rid}.raw.jsonl"; raw.write_text(json.dumps({"Action":"pass","Test":f"TestM5Protected{a.project}_01"})+"\n")
+    raw_h=sha_file(raw)
+    for c in rawr["criteria"]:
+        if c["project"]==a.project:
+            crit.append({"id":c["criterion_id"],"verdict":"fulfilled","reason":"synthetic external evaluator","evidence_sha256":raw_h})
+    cand=Path(a.candidate_dir)
+    head=subprocess.run(["git","-C",str(cand),"rev-parse","HEAD"],capture_output=True,text=True).stdout.strip()
+    archive=subprocess.run(["git","-C",str(cand),"archive","--format=tar",head],capture_output=True).stdout
+    doc={"schema_version":2,"diagnostic_only":True,"qualification_score":False,"campaign_id":"m5-t20-diagnostic","protocol_version":"M5-T20-DIAGNOSTIC",
+         "run_id":rid,"slot":meta["slot"],"block":meta["block"],"project":a.project,"repetition":meta["repetition"],"arm":meta["arm"],"run_status":meta["run_status"],
+         "candidate_commit":head,"artifact_sha256":hashlib.sha256(archive).hexdigest(),"output_sha256":meta["output_sha256"],"result_sha256":meta["result_sha256"],
+         "raw_result_sha256":raw_h,"evaluator_id":"T20 Independent Evaluator","evaluated_at_utc":"2026-12-26T00:00:00Z","criteria":crit}
+    rp=out/f"{rid}.json"; rp.write_text(json.dumps(doc,indent=2,sort_keys=True)+"\n")
+    subprocess.run(["ssh-keygen","-q","-Y","sign","-f",a.signing_key,"-n","m5-protected",str(rp)],check=True)
+    return 0
+
+def test_evaluator():
+    failures=[]
+    def chk(name,cond,detail=""):
+        if not cond: failures.append(f"{name}: {detail}")
+    with tempfile.TemporaryDirectory() as td:
+        tmp=Path(td); key,allowed=make_key(tmp); prot=make_protected(tmp); seal_protected(prot,key,allowed,tmp)
+        ev_mod=load_mod("t20ev", ROOT/"scripts/m5/t20_evaluator.py")
+        root=tmp/"root"; pkg=tmp/"pkg"; root.mkdir(); pkg.mkdir()
+        files={}
+        for i in range(1,6):
+            f=tmp/f"candidate-{i}.txt"; write(f,f"candidate-{i}\n"); files[i]=f
+        ev=base_evidence(tmp,5,files)
+        rubric=ev_mod.load_rubric(prot)
+        # red regression: false positive old pattern (empty records/no root/package) must fail
+        class Dummy:
+            pass
+        r=load_mod("t20r_eval", ROOT/"scripts/m5/run_t20_diagnostic.py")
+        d=r.LiveDependencies(ROOT); d.protected_root=prot; d.allowed_signers=allowed; d.evaluator_identity="test"; d.evaluator_signing_key=key; d.results_dir=None
+        empty_ev={"slots":[{}, {}, {}, {}, {}],"public_gates":[True]*5,"teardown_ok":True}
+        summary=d.evaluate_diagnostic(tmp/"missing-root",tmp/"missing-pkg",empty_ev)
+        chk("empty_records_rejected", summary.get("completed") is False and summary.get("result")!="pass", str(summary))
+        d.results_dir=tmp/"results-empty"; d.results_dir.mkdir()
+        # five empty slot evidence with valid root/package but no details must still fail before evaluator
+        res=d.evaluate_diagnostic(root,pkg,{"slots":[{}, {}, {}, {}, {}],"details":[],"evidence_errors":[]})
+        chk("five_empty_records_rejected", res.get("completed") is False, str(res))
+        # valid five via real verify path + external process boundary simulation
+        resdir=tmp/"results-ok"; resdir.mkdir()
+        for idx in range(5): write_valid_result(ev,idx,rubric,allowed,key,resdir)
+        res=ev_mod.verify_evaluation(root,pkg,ev,resdir,prot,allowed,identity="test")
+        chk("five_valid", res["completed"] and res["result"]=="pass" and res["critical_regressions"]==0 and res["diagnostic_only"] and not res["qualification_score"], str(res))
+        # negative variants
+        def variant(name, mode=None, mutate=None):
+            rd=tmp/f"results-{name}"; rd.mkdir()
+            for idx in range(5):
+                write_valid_result(ev,idx,rubric,allowed,key,rd,mode if (mode and idx==0) else "valid")
+            if mutate: mutate(rd)
+            res=ev_mod.verify_evaluation(root,pkg,ev,rd,prot,allowed,identity="test")
+            chk(name, not res["completed"] or res["result"]!="pass", str(res))
+            return res
+        variant("missing_root", mutate=lambda rd: None) if False else None
+        # root missing
+        rd=tmp/"results-ok2"; rd.mkdir()
+        for idx in range(5): write_valid_result(ev,idx,rubric,allowed,key,rd)
+        chk("missing_root", ev_mod.verify_evaluation(tmp/"nope",pkg,ev,rd,prot,allowed,"test")["completed"] is False)
+        # artifact missing
+        ev_missing=json.loads(json.dumps(ev)); os.remove(files[1])
+        chk("artifact_missing", ev_mod.verify_evaluation(root,pkg,ev_missing,rd,prot,allowed,"test")["completed"] is False)
+        write(files[1],"candidate-1\n")
+        variant("wrong_candidate", mode="wrong_candidate")
+        variant("altered_digest", mode="altered_digest")
+        variant("missing_signature", mode="missing_sig")
+        variant("wrong_signature", mode="wrong_sig")
+        variant("wrong_slot", mode="wrong_slot")
+        variant("incomplete_criteria", mode="incomplete")
+        variant("critical_regression", mode="critical")
+        # duplicate verdict file same slot
+        def dup(rd):
+            # add another JSON record claiming slot 1 different run id
+            res=json.loads((rd/"t20-s01-p1-r1-c.json").read_text()); res["run_id"]="dup-slot-1"; p=rd/"dup.json"; p.write_text(json.dumps(res))
+        variant("duplicate_verdict", mutate=dup)
+        # evaluator process path through LiveDeps using fake external evaluator process (same test script handler)
+        resdir2=tmp/"results-proc"; os.environ["M5_T20_FAKE_EVAL"]="1"
+        d.results_dir=resdir2; d.evaluator_command=[sys.executable, str(Path(__file__).resolve()), "--fake-eval"]
+        # candidate artifact must be git repo for fake evaluator; replace candidate files with git repos? create commits matching evidence
+        # Instead fake handler supports file artifact? simulate process writes valid result with artifact file digest via branch; adjust handler below if env flag
+        # Use git candidate repos for full integration; here skip process path in unit part (covered in full integration).
+    return failures
+
+
+def make_min_db(path):
+    con=sqlite3.connect(path)
+    con.executescript("""
+    CREATE TABLE campaigns(id TEXT PRIMARY KEY, protocol_sha256 TEXT, global_cap_usd REAL, per_run_cap_usd REAL, status TEXT);
+    CREATE TABLE campaign_runs(campaign_id TEXT, slot INTEGER, project TEXT, repetition INTEGER, arm TEXT, status TEXT, run_id TEXT, PRIMARY KEY(campaign_id,slot));
+    CREATE TABLE campaign_provider_quota_policy(campaign_id TEXT PRIMARY KEY, ttl_seconds INTEGER, min_free_percent INTEGER);
+    CREATE TABLE runs(id TEXT PRIMARY KEY,status TEXT,prd_hash TEXT,prd_snapshot_path TEXT,plan_version_id TEXT,engine_owner TEXT,created_at TEXT,updated_at TEXT);
+    CREATE TABLE tasks(id TEXT PRIMARY KEY,run_id TEXT,plan_version_id TEXT,seq INTEGER,title TEXT,description TEXT,status TEXT,requirement_ids TEXT,expected_files TEXT,verification TEXT,acceptance_criteria TEXT,attempt_count INTEGER,created_at TEXT,updated_at TEXT);
+    CREATE TABLE attempts(id TEXT PRIMARY KEY,run_id TEXT,task_id TEXT,n INTEGER,status TEXT,lease_token INTEGER,session_id TEXT,prompt_hash TEXT,cli_version TEXT,exit_code INTEGER,output_hash TEXT,started_at TEXT,ended_at TEXT);
+    CREATE TABLE reviews(id TEXT PRIMARY KEY,run_id TEXT,task_id TEXT,attempt_id TEXT,reviewer TEXT,verdict TEXT,findings_json TEXT,rationale TEXT,requirement_evidence_json TEXT,created_at TEXT);
+    CREATE TABLE approvals(id TEXT PRIMARY KEY,run_id TEXT,task_id TEXT,kind TEXT,payload_json TEXT,risk TEXT,status TEXT,requested_at TEXT,decided_at TEXT,decided_by TEXT,reason TEXT,expires_at TEXT);
+    CREATE TABLE verification_manifests(id TEXT PRIMARY KEY,run_id TEXT,task_id TEXT,attempt_id TEXT,candidate_commit TEXT,status TEXT,manifest_json TEXT,created_at TEXT,scope TEXT DEFAULT 'task',admission_id TEXT DEFAULT '');
+    CREATE TABLE execution_intents(id TEXT PRIMARY KEY,run_id TEXT,workspace TEXT,phase TEXT,revision INTEGER,checkpoint_ref TEXT,checkpoint_commit TEXT,outcome TEXT,evidence TEXT,created_at TEXT,updated_at TEXT);
+    CREATE TABLE execution_results(intent_id TEXT PRIMARY KEY,attempt_id TEXT,candidate_ref TEXT,candidate_commit TEXT,output_hash TEXT,evidence TEXT,created_at TEXT);
+    CREATE TABLE run_integrated_heads(run_id TEXT PRIMARY KEY,head_commit TEXT,base_commit TEXT,workspace TEXT,task_id TEXT,attempt_id TEXT,manifest_id TEXT,updated_at TEXT);
+    CREATE TABLE run_configs(run_id TEXT PRIMARY KEY,fingerprint TEXT,created_at TEXT);
+    """)
+    return con
+
+def test_isolation_sequence():
+    fails=[]
+    with tempfile.TemporaryDirectory() as td:
+        t=Path(td); iso=load_mod("iso", ROOT/"scripts/m5/t20_isolation.py")
+        root=t/"newroot"; pkg=t/"pkg"; hist=t/"hist"; pkg.mkdir(); hist.mkdir()
+        ps="PID CMD\n1 init\n"; machines=[]
+        e=iso.check_pre_init(root,pkg,hist,ps_text=ps,machines=machines)
+        if e: fails.append("pre_init valid failed "+str(e))
+        root.mkdir(mode=0o700); (root/"logs").mkdir(mode=0o700)
+        order=ROOT/"tests/benchmark/m5/run-order-t20-diagnostic-c.csv"; shutil.copy2(order, root/"order.csv")
+        protocol_sha=sha_file(ROOT/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md")
+        con=make_min_db(root/"state.db")
+        con.execute("insert into campaigns values(?,?,?,?,?)",("m5-t20-diagnostic",protocol_sha,5.0,1.0,"open"))
+        con.execute("insert into campaign_provider_quota_policy values(?,?,?)",("m5-t20-diagnostic",900,10))
+        for i in range(1,6): con.execute("insert into campaign_runs values(?,?,?,?,?,?,?)",("m5-t20-diagnostic",i,f"P{i}",1,"C","pending",None))
+        con.commit(); con.close()
+        st=os.lstat(root/"state.db"); ident=(st.st_dev,st.st_ino)
+        # red bug: old check_static after init rejects fresh root
+        if iso.check_pre_init(root,pkg,hist,ps_text=ps,machines=machines)==[]:
+            fails.append("pre_init failed to reject initialized root")
+        pre_errors=iso.check_pre_init(root,pkg,hist,ps_text=ps,machines=machines)
+        if not pre_errors: fails.append("pre_init did not reject reused root")
+        for slot in (1,2,5):
+            e=iso.check_pre_slot(root,pkg,hist,"m5-t20-diagnostic",protocol_sha,sha_file(root/"order.csv"),ident,ps_text=ps,machines=machines,slot=slot)
+            if e: fails.append(f"pre_slot {slot} failed "+str(e))
+        # negative pre-slot checks
+        for name,kwargs in [
+            ("protocol",{"campaign_id":"m5-t20-diagnostic","expected_protocol_sha":"0"*64}),
+            ("order",{"expected_order_sha":"0"*64}),
+            ("db_identity",{"db_identity":(0,0)}),
+            ("writer",{"ps_text":"123 python m5-measured-r69-qualification/2026"}),
+            ("hist_vm",{"machines":[{"Name":"vibe-m5r69-s01"}]}),
+            ("wrong_campaign",{"campaign_id":"m5-measured-r69-qualification"}),
+        ]:
+            args=dict(root=root,package_root=pkg,historical_root=hist,campaign_id="m5-t20-diagnostic",expected_protocol_sha=protocol_sha,expected_order_sha=sha_file(root/"order.csv"),db_identity=ident,ps_text=ps,machines=machines,slot=1)
+            args.update({k:v for k,v in kwargs.items() if k!="campaign_id" or True})
+            if "campaign_id" in kwargs: args["campaign_id"]=kwargs["campaign_id"]
+            e=iso.check_pre_slot(**args)
+            if not e: fails.append(f"pre_slot negative {name} accepted")
+    return fails
+
+def setup_review_db(t, candidate):
+    db=t/"rev.db"; con=make_min_db(db); con.row_factory=sqlite3.Row
+    run="t20-s01-p1-r1-c"
+    con.execute("insert into runs values(?,?,?,?,?,?,?,?)",(run,"completed","h","p","pv1","owner","now","now"))
+    con.execute("insert into campaign_runs values(?,?,?,?,?,?,?)",("m5-t20-diagnostic",1,"P1",1,"C","completed",run))
+    con.execute("insert into tasks(id,run_id,plan_version_id,seq,title,description,status,requirement_ids,expected_files,verification,acceptance_criteria,attempt_count,created_at,updated_at) values('t1',?,'pv1',1,'t','d','approved','[]','[]','[]','[]',1,'now','now')",(run,))
+    con.execute("insert into attempts values('att1',?,'t1',1,'succeeded',1,'','','',0,'oh','now','now')",(run,))
+    con.execute("insert into verification_manifests values('vm1',?,'t1','att1',?,'passed',?,'now','task','')",(run,candidate,json.dumps({"manifest_hash":"a"*64})))
+    con.execute("insert into execution_results values('i1','att1','ref',?,?,?,'now')",(candidate,"b"*64,"c"*64))
+    con.execute("insert into reviews values('r1',?,'t1','att1','plan','APPROVE','[]','ok','{}','now')",(run,))
+    con.execute("insert into reviews values('r2',?,'t1','att1','build','APPROVE','[]','ok','{}','now')",(run,))
+    con.commit(); return con, run
+
+def test_reviews_and_delivery():
+    fails=[]; r=load_mod("t20r2", ROOT/"scripts/m5/run_t20_diagnostic.py")
+    with tempfile.TemporaryDirectory() as td:
+        t=Path(td); cand="a"*40
+        con,run=setup_review_db(t,cand)
+        rows,errs=r.collect_reviews_and_verification(con,run,"P1",cand,{"plan","build"})
+        if errs: fails.append("reviews valid failed "+str(errs))
+        # run completed without review
+        con.execute("delete from reviews"); con.commit()
+        if not r.collect_reviews_and_verification(con,run,"P1",cand,{"plan","build"})[1]: fails.append("run completed without review accepted")
+        # missing required reviewer
+        con.execute("insert into reviews values('r1',?,'t1','att1','plan','APPROVE','[]','ok','{}','now')",(run,)); con.commit()
+        if not r.collect_reviews_and_verification(con,run,"P1",cand,{"plan","build"})[1]: fails.append("missing reviewer accepted")
+        con.execute("insert into reviews values('r2',?,'t1','att1','build','APPROVE','[]','ok','{}','now')",(run,)); con.commit()
+        # negative final review
+        con.execute("update reviews set verdict='REWORK' where id='r2'"); con.commit()
+        if not r.collect_reviews_and_verification(con,run,"P1",cand,{"plan","build"})[1]: fails.append("negative final review accepted")
+        con.execute("update reviews set verdict='APPROVE' where id='r2'"); con.commit()
+        # review of previous candidate via verification manifest changed
+        con.execute("update verification_manifests set candidate_commit=?",("d"*40,)); con.commit()
+        if not r.collect_reviews_and_verification(con,run,"P1",cand,{"plan","build"})[1]: fails.append("previous candidate binding accepted")
+        con.execute("update verification_manifests set candidate_commit=?",(cand,)); con.commit()
+        # review other task: change review task_id
+        con.execute("update reviews set task_id='other' where id='r2'"); con.commit()
+        if not r.collect_reviews_and_verification(con,run,"P1",cand,{"plan","build"})[1]: fails.append("other task review accepted")
+        con.execute("update reviews set task_id='t1' where id='r2'"); con.commit()
+        # rework previous attempt followed by valid approval
+        con.execute("insert into attempts values('att0',?,'t1',0,'failed',2,'','','',1,'','now','now')",(run,))
+        con.execute("insert into reviews values('r0',?,'t1','att0','plan','REWORK','[]','fix','{}','now')",(run,))
+        con.commit()
+        if r.collect_reviews_and_verification(con,run,"P1",cand,{"plan","build"})[1]: fails.append("valid final after rework rejected")
+        # query error schema
+        con.execute("drop table reviews"); con.commit()
+        try:
+            errs=r.collect_reviews_and_verification(con,run,"P1",cand,{"plan","build"})[1]
+        except sqlite3.Error:
+            errs=["sqlite error"]
+        if not errs: fails.append("query error not reported")
+        con.close()
+        # delivery manifest tests
+        t2=t/"delivery"; t2.mkdir(); repo=t2/"repo"; repo.mkdir()
+        subprocess.run(["git","init","-q"],cwd=repo,check=True)
+        subprocess.run(["git","config","user.name","t"],cwd=repo,check=True); subprocess.run(["git","config","user.email","t@e"],cwd=repo,check=True)
+        write(repo/"app.txt","v1\n"); subprocess.run(["git","add","app.txt"],cwd=repo,check=True); subprocess.run(["git","commit","-qm","base"],cwd=repo,check=True)
+        base=subprocess.run(["git","rev-parse","HEAD"],cwd=repo,capture_output=True,text=True).stdout.strip()
+        write(repo/"app.txt","v2\n"); subprocess.run(["git","add","app.txt"],cwd=repo,check=True); subprocess.run(["git","commit","-qm","cand"],cwd=repo,check=True)
+        ccommit=subprocess.run(["git","rev-parse","HEAD"],cwd=repo,capture_output=True,text=True).stdout.strip()
+        db=t2/"state.db"; con=make_min_db(db); con.row_factory=sqlite3.Row; con.execute("insert into campaign_runs values(?,?,?,?,?,?,?)",("m5-t20-diagnostic",1,"P1",1,"C","completed","run1"))
+        con.execute("insert into runs values('run1','completed','h','p','pv','o','now','now')")
+        con.execute("insert into run_integrated_heads values('run1',?,'b'*40,'w','t1','a1','vm1','now')",(ccommit,))
+        con.execute("insert into attempts values('a1','run1','t1',1,'succeeded',1,'','','',0,'oh','now','now')")
+        con.execute("insert into tasks(id,run_id,plan_version_id,seq,title,description,status,requirement_ids,expected_files,verification,acceptance_criteria,attempt_count,created_at,updated_at) values('t1','run1','pv',1,'t','d','approved','[]','[]','[]','[]',1,'now','now')")
+        con.execute("insert into run_configs values('run1',?,'now')",("f"*64,))
+        crit_digest=hashlib.sha256("pv|t1|".encode()).hexdigest()
+        con.execute("insert into execution_intents values('i1','run1','w','settled',2,'','','completed',?,'now','now')",("e"*64,))
+        con.execute("insert into execution_results values('i1','a1','ref',?,?,?,'now')",(ccommit,"o"*64,"e"*64))
+        con.execute("insert into verification_manifests values('vm1','run1','t1','a1',?,'passed',?,'now','run','')",(ccommit,json.dumps({"manifest_hash":"7"*64})))
+        con.commit()
+        good={"version":1,"run_id":"run1","built_at":"2026-12-26T00:00:00Z","baseline":base,"candidate":ccommit,"completion":"completed","integration":"integrated","accepted":"not_recorded","attempts":1,"config_fingerprint":"f"*64,"criteria_digest":crit_digest,"intents":[{"id":"i1","outcome":"completed","output_hash":"o"*64,"evidence":"e"*64,"requests":1,"cost_usd":0.05,"cost_unknown":False}],"verification":[{"id":"vm1","status":"passed","manifest_hash":"7"*64}],"decisions":None}
+        mp=t2/"delivery-manifest.json"; write(mp,json.dumps(good))
+        ok,errs=r.verify_delivery_manifest_file(mp,con,"run1",1,"P1",t2,candidate_repo=repo,expected_candidate=ccommit)
+        if not ok: fails.append("delivery positive failed "+str(errs))
+        negs={"legacy_null":{"delivery":None},"empty_delivery":{"delivery":{}},"completion_only":{"version":1,"run_id":"run1","completion":"completed"},"other_run":{**good,"run_id":"other"},"altered_candidate":{**good,"candidate":"0"*40},"altered_output":{**good,"intents":[{**good["intents"][0],"output_hash":"1"*64}]},"altered_result":{**good,"intents":[{**good["intents"][0],"evidence":"2"*64}]}}
+        for name,doc in negs.items():
+            p2=t2/f"{name}.json"; write(p2,json.dumps(doc))
+            ok,_=r.verify_delivery_manifest_file(p2,con,"run1",1,"P1",t2,candidate_repo=repo,expected_candidate=ccommit)
+            if ok: fails.append(f"delivery negative {name} accepted")
+        ok,_=r.verify_delivery_manifest_file(t2/"missing.json",con,"run1",1,"P1",t2,candidate_repo=repo,expected_candidate=ccommit)
+        if ok: fails.append("missing manifest accepted")
+        con.close()
+    return fails
+
+
+def test_live_dependencies_integration():
+    """Exercise real LiveDependencies: real init CLI/SQLite, run_slot local part with
+    simulated external commands/Podman/VM/arm-C worker, real collect_evidence,
+    real evaluator parsing/signature verification, real execute_campaign."""
+    fails=[]
+    with tempfile.TemporaryDirectory() as td:
+        tmp=Path(td)
+        # Reuse package fixture builder from existing hermetic test, then replace host vibe/quota helper with real/fake.
+        h=load_mod("herm", ROOT/"tests/m5_t20_runner_hermetic.py")
+        r, repo, pkg, go_path, go, tmp2 = h.make_fixture(tmp/"fx")
+        # Build real native host vibe binary.
+        env=dict(os.environ, GOTOOLCHAIN="go1.27.5", CGO_ENABLED="0")
+        if (pkg/"build/vibe").exists():
+            (pkg/"build/vibe").unlink()
+        subprocess.run(["go","build","-o",str(pkg/"build/vibe"),"./cmd/vibe"],cwd=ROOT,env=env,check=True)
+        # Fake quota probe executable outputs available decision.
+        qp=pkg/"build/m5-quota-probe"
+        qp.write_text("#!/usr/bin/env python3\nimport json,sys,time\nprint(json.dumps({'decision':{'status':'quota_available','reason':'synthetic'},'observed_at':'2026-12-26T00:00:00Z','meters':{}}))\n"); qp.chmod(0o755)
+        manifest=json.loads((pkg/"package-manifest.json").read_text())
+        manifest["binaries"]["vibe"]=sha_file(pkg/"build/vibe"); manifest["binaries"]["m5-quota-probe"]=sha_file(qp)
+        (pkg/"package-manifest.json").write_text(json.dumps(manifest,sort_keys=True)+"\n")
+        go["package_manifest_sha256"]=sha_file(pkg/"package-manifest.json")
+        go_path.write_text(json.dumps(go,sort_keys=True)+"\n")
+        # temp git baselines matching spec; patch baseline globals
+        bcommit_map={}; bspec={}
+        for i in range(1,6):
+            proj=f"P{i}"; d=tmp/f"baseline-{proj}"; d.mkdir()
+            subprocess.run(["git","init","-q"],cwd=d,check=True); subprocess.run(["git","config","user.name","t"],cwd=d,check=True); subprocess.run(["git","config","user.email","t@e"],cwd=d,check=True)
+            write(d/"go.mod",f"module {proj.lower()}\n"); subprocess.run(["git","add","go.mod"],cwd=d,check=True); subprocess.run(["git","commit","-qm","base"],cwd=d,check=True)
+            commit=subprocess.run(["git","rev-parse","HEAD"],cwd=d,capture_output=True,text=True).stdout.strip(); bcommit_map[proj]=commit
+            bspec[proj]={"dir":f"baseline-{proj}","commit":commit,"tree":"","files":{}}
+        r.BASELINES_ROOT=tmp; r.BASELINE_COMMITS=bcommit_map; r.baseline_preflight.BASELINE_SPECS=bspec
+        # fake historical R69 DB minimal satisfying check_r69_preserved
+        r69=tmp/"r69"; r69.mkdir(); r69db=r69/"state.db"
+        con=sqlite3.connect(r69db)
+        con.executescript("CREATE TABLE campaigns(id TEXT PRIMARY KEY, protocol_sha256 TEXT, global_cap_usd REAL, per_run_cap_usd REAL, deadline_at TEXT, status TEXT, created_at TEXT); CREATE TABLE campaign_runs(campaign_id TEXT, slot INTEGER, block TEXT, project TEXT, repetition INTEGER, position INTEGER, arm TEXT, run_id TEXT, status TEXT, started_at TEXT, stopped_at TEXT); CREATE TABLE campaign_calls(campaign_id TEXT, run_id TEXT, call_id TEXT, state TEXT, reserved_cost_usd REAL); CREATE TABLE execution_intents(id TEXT PRIMARY KEY, run_id TEXT, phase TEXT);")
+        con.execute("insert into campaigns values('m5-measured-r69-qualification','x',5,1,'2030','expired','now')")
+        con.execute("insert into campaign_runs values('m5-measured-r69-qualification',1,'P1-R1','P1',1,1,'C','r1','failed','now','now')")
+        con.execute("insert into campaign_calls values('m5-measured-r69-qualification','r1','c1','unknown',0.557056)")
+        con.execute("insert into execution_intents values('i1','r1','authorized')")
+        con.commit(); con.close()
+        r.R69_ROOT=r69; r.R69_DB=r69db
+        # create fake protected root + key + seal for real evaluator verification, fake external evaluator process
+        key,allowed=make_key(tmp); prot=make_protected(tmp); seal_protected(prot,key,allowed,tmp)
+        # prepare package/repo globals modifications needed by validate_offline
+        r.arm_c_preflight.validate_configs=lambda *a, **k: []
+        r.baseline_preflight.validate_project_configs=lambda *a, **k: []
+        r.R69_ROOT=r69; r.R69_DB=r69db
+        # ensure temp package manifests inputs etc already created by hermetic fixture; update module digests after no script change
+        # Build temp historical root path and new root under tmp base; create base dir for capacity
+        base_dir=tmp/"base"; base_dir.mkdir()
+        go_ok=go_path
+        # seed T20 run simulation state
+        state={"machines":set(),"evalscript":None}
+        def fake_run(cmd, **kw):
+            import types
+            cmd=list(cmd)
+            if cmd[:2]==["ps","-ef"]:
+                return types.SimpleNamespace(returncode=0,stdout="PID CMD\n1 init\n",stderr="")
+            if cmd[:3]==["podman","machine","list"]:
+                return types.SimpleNamespace(returncode=0,stdout=json.dumps([{"Name":n} for n in sorted(state["machines"])]),stderr="")
+            if cmd[:3]==["podman","machine","init"]:
+                state["machines"].add(cmd[3]); return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+            if cmd[:3]==["podman","machine","rm"]:
+                state["machines"].discard(cmd[-1]); return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+            if cmd[:3]==["podman","machine","stop"] or cmd[:3]==["podman","machine","start"]:
+                return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+            if cmd[:3]==["podman","machine","init"]:
+                return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+            if cmd[:3]==["podman","machine","ssh"]:
+                if any(x=="sha256sum" for x in cmd):
+                    return types.SimpleNamespace(returncode=0,stdout=sha_file(pkg/"build/vibe-phaseb-linux-arm64")+"  x\n",stderr="")
+                return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+            if cmd and cmd[0]=="go" and len(cmd)>1 and cmd[1]=="mod":
+                return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+            if cmd and str(cmd[0])==str(r.HELPER):
+                return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+            if cmd and str(cmd[0])==str(pkg/"build/vibe") and len(cmd)>2 and cmd[2]=="run":
+                # Parse args and simulate external arm C result by writing real SQLite rows/artifacts.
+                args={cmd[i]:cmd[i+1] for i in range(len(cmd)-1) if cmd[i].startswith("--") and i+1<len(cmd)}
+                db=args["--db"]; run_id=args["--run-id"]; slot=int(args["--slot"]); cfgpath=args["--phaseb-config"]
+                cfg=json.loads(Path(cfgpath).read_text()); fixture=Path(cfg["root"]); proj=cfg["project"]
+                source=fixture/"source"
+                # candidate commit in source
+                subprocess.run(["git","-C",str(source),"config","user.name","t"],check=True); subprocess.run(["git","-C",str(source),"config","user.email","t@e"],check=True)
+                (source/"candidate.txt").write_text(f"candidate {run_id}\n"); subprocess.run(["git","-C",str(source),"add","candidate.txt"],check=True); subprocess.run(["git","-C",str(source),"commit","-qm","candidate"],check=True)
+                cand=subprocess.run(["git","-C",str(source),"rev-parse","HEAD"],capture_output=True,text=True).stdout.strip()
+                out_h=hashlib.sha256(f"out-{run_id}".encode()).hexdigest(); evid=hashlib.sha256(f"ev-{run_id}".encode()).hexdigest()
+                c=sqlite3.connect(db); c.row_factory=sqlite3.Row
+                c.execute("update campaign_runs set status='completed',run_id=?,started_at='now',stopped_at='now' where campaign_id='m5-t20-diagnostic' and slot=?",(run_id,slot))
+                c.execute("insert into runs(id,status,prd_hash,prd_snapshot_path,plan_version_id,engine_owner,created_at,updated_at) values(?,?,?,?,?,?,?,?)",(run_id,"completed","h","p","pv-"+run_id,"owner","now","now"))
+                c.execute("insert into plan_versions(id,run_id,version,plan_json,created_at) values(?,?,?,?,?)",("pv-"+run_id,run_id,1,"{}","now"))
+                tid="t-"+run_id; aid="att-"+run_id; vid="vm-"+run_id; iid="intent-"+run_id
+                c.execute("insert into tasks(id,run_id,plan_version_id,seq,title,description,status,requirement_ids,expected_files,verification,acceptance_criteria,attempt_count,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(tid,run_id,"pv-"+run_id,1,"t","d","approved","[]","[]","[]","[]",1,"now","now"))
+                c.execute("insert into attempts(id,run_id,task_id,n,status,lease_token,session_id,prompt_hash,cli_version,exit_code,output_hash,started_at,ended_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",(aid,run_id,tid,1,"succeeded",1,"","","",0,out_h,"now","now"))
+                for ridx,rev in enumerate(["plan","build"]):
+                    c.execute("insert into reviews(id,run_id,task_id,attempt_id,reviewer,verdict,findings_json,rationale,requirement_evidence_json,created_at) values(?,?,?,?,?,?,?,?,?,?)",(f"rev-{run_id}-{ridx}",run_id,tid,aid,rev,"APPROVE","[]","approved","{}","now"))
+                mjson=json.dumps({"manifest_hash":"7"*64,"results":[{"id":proj.lower()+"-go-test","passed":True}]})
+                c.execute("insert into verification_manifests(id,run_id,task_id,attempt_id,candidate_commit,status,manifest_json,created_at,scope,admission_id) values(?,?,?,?,?,?,?,?,?,?)",(vid,run_id,tid,aid,cand,"passed",mjson,"now","run",""))
+                c.execute("insert into verification_manifests(id,run_id,task_id,attempt_id,candidate_commit,status,manifest_json,created_at,scope,admission_id) values(?,?,?,?,?,?,?,?,?,?)",("vt-"+run_id,run_id,tid,aid,cand,"passed",json.dumps({"manifest_hash":"6"*64}),"now","task",""))
+                c.execute("insert into execution_intents(id,run_id,workspace,phase,revision,checkpoint_ref,checkpoint_commit,outcome,evidence,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?)",(iid,run_id,str(fixture/"run/execution-repo"),"settled",2,"","","reconciled",evid,"now","now"))
+                c.execute("insert into execution_results(intent_id,attempt_id,candidate_ref,candidate_commit,output_hash,evidence,created_at) values(?,?,?,?,?,?,?)",(iid,aid,"refs/vibe/checkpoints/"+run_id+"/"+iid,cand,out_h,evid,"now"))
+                c.execute("insert into run_integrated_heads(run_id,head_commit,base_commit,workspace,task_id,attempt_id,manifest_id,updated_at) values(?,?,?,?,?,?,?,?)",(run_id,cand,bcommit_map[proj],str(fixture/"source"),tid,aid,vid,"now"))
+                c.execute("insert into campaign_calls(campaign_id,run_id,call_id,arm,model,state,reserved_cost_usd,cost_usd,cost_provenance,input_tokens,output_tokens,allowance_usd,billing_source,created_at,updated_at) values('m5-t20-diagnostic',?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(run_id,"call-"+run_id,"C","deepseek","observed",0.1,0.05,"measured",10,5,0.03,"go","now","now"))
+                c.execute("insert into run_configs(run_id,fingerprint,created_at) values(?,?,'now')",(run_id,"5"*64))
+                crit_digest=hashlib.sha256(f"pv-{run_id}|{tid}|".encode()).hexdigest()
+                c.commit(); c.close()
+                run_dir=fixture/"run"; (run_dir).mkdir(parents=True,exist_ok=True)
+                dm={"version":1,"run_id":run_id,"built_at":"2026-12-26T00:00:00Z","baseline":bcommit_map[proj],"candidate":cand,"completion":"completed","integration":"integrated","accepted":"not_recorded","attempts":1,"config_fingerprint":"5"*64,"criteria_digest":crit_digest,"intents":[{"id":iid,"outcome":"reconciled","output_hash":out_h,"evidence":evid,"requests":1,"cost_usd":0.05,"cost_unknown":False}],"verification":[{"id":vid,"status":"passed","manifest_hash":"7"*64}],"decisions":None}
+                (run_dir/"delivery-manifest.json").write_text(json.dumps(dm,indent=2,sort_keys=True)+"\n")
+                return types.SimpleNamespace(returncode=0,stdout="simulated arm C completed\n",stderr="")
+            return subprocess.run(cmd, **kw)
+        deps=r.LiveDependencies(ROOT)
+        deps.run_external=fake_run
+        deps.protected_root=prot; deps.allowed_signers=allowed; deps.evaluator_identity="test"; deps.evaluator_signing_key=key; deps.results_dir=tmp/"evaluation"
+        # Fake external evaluator process writes git-archive-bound results signed with temp key.
+        deps.evaluator_command=[sys.executable, str(Path(__file__).resolve()), "--fake-eval-git"]
+        root=base_dir/"campaign-root"
+        result=r.execute_campaign(pkg, go_ok, deps, root, repo=repo)
+        if result.get("verdict")!="GO_DIAGNOSTIC":
+            detail=json.dumps(result)[:1200]
+            for sl in result.get("slots",[]):
+                lp=Path(sl.get("log_path",""))
+                if lp.is_file(): detail += "\nLOG:"+lp.read_text(errors="replace")[:2000]
+            fails.append("live integration positive failed: "+detail)
+        if not (root/"evidence-manifest.json").is_file(): fails.append("evidence manifest missing")
+        # negative: run again on existing root must block preflight with no probe/init
+        calls=[]
+        deps2=r.LiveDependencies(ROOT); deps2.run_external=fake_run
+        res2=r.execute_campaign(pkg, go_ok, deps2, root, repo=repo)
+        if res2.get("status")!="BLOCKED_PREFLIGHT": fails.append("restart existing root not blocked")
+        # negative: five empty records cannot pass
+        empty=deps.evaluate_diagnostic(tmp/"missing",pkg,{"slots":[{}, {}, {}, {}, {}]})
+        if empty.get("completed") is not False: fails.append("empty records passed evaluate_diagnostic")
+    return fails
+
+
+def fake_eval_git_handler(argv):
+    ap=argparse.ArgumentParser()
+    for f in ["--protected-root","--project","--candidate-dir","--meta","--out-dir","--signing-key"]: ap.add_argument(f,required=True)
+    a=ap.parse_args(argv)
+    meta=json.loads(Path(a.meta).read_text()); rawr=json.loads((Path(a.protected_root)/"rubric/rubric.json").read_text())
+    out=Path(a.out_dir); out.mkdir(parents=True,exist_ok=True); rid=meta["run_id"]
+    raw=out/f"{rid}.raw.jsonl"; raw.write_text(json.dumps({"Action":"pass","Test":f"TestM5Protected{a.project}_01"})+"\n"); rh=sha_file(raw)
+    crit=[{"id":c["criterion_id"],"verdict":"fulfilled","reason":"synthetic","evidence_sha256":rh} for c in rawr["criteria"] if c["project"]==a.project]
+    cand=Path(a.candidate_dir); head=subprocess.run(["git","-C",str(cand),"rev-parse","HEAD"],capture_output=True,text=True,check=True).stdout.strip()
+    archive=subprocess.run(["git","-C",str(cand),"archive","--format=tar",head],capture_output=True,check=True).stdout
+    doc={"schema_version":2,"diagnostic_only":True,"qualification_score":False,"campaign_id":"m5-t20-diagnostic","protocol_version":"M5-T20-DIAGNOSTIC",
+         "run_id":rid,"slot":meta["slot"],"block":meta["block"],"project":a.project,"repetition":meta["repetition"],"arm":meta["arm"],"run_status":"completed",
+         "candidate_commit":head,"artifact_sha256":hashlib.sha256(archive).hexdigest(),"output_sha256":meta["output_sha256"],"result_sha256":meta["result_sha256"],
+         "raw_result_sha256":rh,"evaluator_id":"T20 Independent Evaluator","evaluated_at_utc":"2026-12-26T00:00:00Z","criteria":crit}
+    rp=out/f"{rid}.json"; rp.write_text(json.dumps(doc,indent=2,sort_keys=True)+"\n")
+    subprocess.run(["ssh-keygen","-q","-Y","sign","-f",a.signing_key,"-n","m5-protected",str(rp)],check=True)
+    return 0
+
+
+def test_podman_fail_closed_and_teardown():
+    import types
+    fails=[]; r=load_mod("t20r_pod", ROOT/"scripts/m5/run_t20_diagnostic.py")
+    def mk(rc=0,out="",err=""):
+        return types.SimpleNamespace(returncode=rc,stdout=out,stderr=err)
+    cases=[
+        ("missing", lambda cmd: (_ for _ in ()).throw(FileNotFoundError("no podman"))),
+        ("timeout", lambda cmd: (_ for _ in ()).throw(subprocess.TimeoutExpired(cmd,1))),
+        ("exit", lambda cmd: mk(2,"[]")),
+        ("empty", lambda cmd: mk(0,"   ")),
+        ("invalid_json", lambda cmd: mk(0,"not-json")),
+        ("wrong_structure", lambda cmd: mk(0,json.dumps({"Name":"x"}))),
+        ("bad_entry", lambda cmd: mk(0,json.dumps(["x"]))),
+        ("missing_name", lambda cmd: mk(0,json.dumps([{"foo":"bar"}]))),
+    ]
+    for name,fn in cases:
+        inv,err=r.podman_machine_inventory(fn)
+        if inv is not None or not err: fails.append(f"podman inventory {name} not blocked: {inv} {err}")
+    # process ps failures
+    for name,fn in [("missing",lambda cmd:(_ for _ in ()).throw(FileNotFoundError("ps"))),("exit",lambda cmd:mk(1,"")),("empty",lambda cmd:mk(0," \n"))]:
+        out,err=r.process_inventory(fn)
+        if out is not None or not err: fails.append(f"process inventory {name} not blocked")
+    # Teardown: nonzero inspect-like command with valid empty/non-vm inventory is OK; invalid/missing VM blocks.
+    ok_runner=lambda cmd: mk(0,json.dumps([{"Name":"other-vm"}]))
+    if not r.verify_machine_teardown(ok_runner,"target-vm"): fails.append("teardown valid inventory without vm rejected")
+    still=lambda cmd: mk(0,json.dumps([{"Name":"target-vm"}]))
+    if r.verify_machine_teardown(still,"target-vm"): fails.append("teardown accepted lingering vm")
+    bad=lambda cmd: mk(1,"[]")
+    if r.verify_machine_teardown(bad,"target-vm"): fails.append("teardown accepted invalid inventory")
+    # historical isolation must block podman failure even if dry-run would otherwise pass
+    with tempfile.TemporaryDirectory() as td:
+        t=Path(td); root=t/"root"; pkg=t/"pkg"; hist=t/"hist"; pkg.mkdir(); hist.mkdir()
+        deps=r.LiveDependencies(ROOT)
+        deps.run_external=lambda cmd, **kw: (_ for _ in ()).throw(FileNotFoundError("podman")) if cmd[:1]==["podman"] else mk(0,"1 init\n")
+        iso=deps.historical_isolation("pre_init",root,pkg)
+        # R69 path mismatch also fails because default R69 real may exist; key is podman error present
+        if iso.get("ok") or not any("podman" in e for e in iso.get("errors",[])): fails.append("isolation did not fail-closed on podman error: "+str(iso))
+    return fails
+
+def test_evaluate_candidate_slot_bridge():
+    fails=[]
+    with tempfile.TemporaryDirectory() as td:
+        t=Path(td); key,allowed=make_key(t); prot=make_protected(t)
+        # Fake sealed runner writes passing raw JSONL and records args.
+        runner=prot/"runner/run.sh"
+        runner.write_text("#!/bin/sh\nprintf '%s\\n' '{\"Action\":\"pass\",\"Test\":\"TestM5ProtectedP1_01\"}' > \"$3\"\nprintf '%s\\n' '{\"Action\":\"pass\",\"Test\":\"TestM5ProtectedP2_01\"}' >> \"$3\"\n")
+        os.chmod(runner,0o755)
+        allowed_bridge=t/"allowed_francesco"
+        allowed_bridge.write_text("francesco " + allowed.read_text().strip().split(None,1)[1] + "\n")
+        seal_protected(prot,key,allowed_bridge,t)
+        repo=t/"cand"; repo.mkdir(); subprocess.run(["git","init","-q"],cwd=repo,check=True)
+        subprocess.run(["git","config","user.name","t"],cwd=repo,check=True); subprocess.run(["git","config","user.email","t@e"],cwd=repo,check=True)
+        write(repo/"f","candidate\n"); subprocess.run(["git","add","f"],cwd=repo,check=True); subprocess.run(["git","commit","-qm","cand"],cwd=repo,check=True)
+        head=subprocess.run(["git","-C",str(repo),"rev-parse","HEAD"],capture_output=True,text=True).stdout.strip()
+        meta=t/"meta.json"; out=t/"out"
+        write(meta,json.dumps({"schema_version":1,"slot":1,"block":"P1-R1","project":"P1","run_id":"t20-s01-p1-r1-c","repetition":1,"arm":"C","run_status":"completed","output_sha256":"b"*64,"result_sha256":"c"*64,"evaluator_id":"T20 Independent Evaluator"}))
+        ev=load_mod("t20ev_bridge", ROOT/"scripts/m5/t20_evaluator.py")
+        rp=ev.evaluate_candidate_slot(prot,"P1",repo,meta,out,key)
+        doc=json.loads(rp.read_text())
+        if doc["artifact_sha256"]!=ev.artifact_digest(repo,head): fails.append("bridge artifact digest mismatch")
+        if ev.verify_signature(rp,Path(str(rp)+".sig"),allowed,"test"): fails.append("bridge signature invalid")
+        if not (out/"t20-s01-p1-r1-c.raw.jsonl").is_file(): fails.append("bridge raw missing")
+        if any(c["verdict"]!="fulfilled" for c in doc["criteria"] if c["id"]=="P1.01"): fails.append("bridge pass not reflected")
+    return fails
+
+if __name__=="__main__":
+    if len(sys.argv)>1 and sys.argv[1]=="--fake-eval":
+        sys.exit(fake_eval_handler(sys.argv[2:]))
+    if len(sys.argv)>1 and sys.argv[1]=="--fake-eval-git":
+        sys.exit(fake_eval_git_handler(sys.argv[2:]))
+    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()
+    if fails:
+        print("FAILURES:"); [print(" -",f) for f in fails]; sys.exit(1)
+    print("T20_OPERATIONAL_TESTS_OK")

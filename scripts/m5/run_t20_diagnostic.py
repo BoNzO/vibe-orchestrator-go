@@ -9,7 +9,7 @@ No provider call occurs in validate/preflight mode or during preparation.
 import argparse, csv, datetime, hashlib, json, os, re, shutil, sqlite3, subprocess, sys, time, traceback
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity, t20_isolation
+import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity, t20_isolation, t20_evaluator
 
 REPO = Path(__file__).resolve().parents[2]
 ORDER = REPO / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv"
@@ -96,6 +96,7 @@ def package_digest_checks(p, manifest, repo=REPO):
         "policy": repo / "scripts/m5/t20_policy.py",
         "capacity": repo / "scripts/m5/t20_capacity.py",
         "isolation": repo / "scripts/m5/t20_isolation.py",
+        "evaluator": repo / "scripts/m5/t20_evaluator.py",
         "renderer": repo / "scripts/m5/render_t20_diagnostic_configs.py",
         "protocol": repo / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md",
     }
@@ -255,10 +256,282 @@ def validate_offline(package, candidate=None, repo=REPO):
             errors.append(f"guest/relay binary not ELF: {name}")
     return errors
 
+
+def _run_external(cmd, **kw):
+    """Single external-command boundary (tests replace per-instance)."""
+    kw.setdefault("capture_output", True)
+    kw.setdefault("text", True)
+    kw.setdefault("timeout", 120)
+    return subprocess.run(cmd, **kw)
+
+def podman_machine_inventory(runner=None):
+    runner = runner or _run_external
+    try:
+        p = runner(["podman", "machine", "list", "--format", "json"])
+    except FileNotFoundError:
+        return None, "podman command unavailable"
+    except subprocess.TimeoutExpired:
+        return None, "podman machine list timeout"
+    except Exception as exc:
+        return None, f"podman machine list error: {exc}"
+    if p.returncode != 0:
+        return None, f"podman machine list exit {p.returncode}"
+    if not isinstance(p.stdout, str) or not p.stdout.strip():
+        return None, "podman machine list empty output"
+    try:
+        data = json.loads(p.stdout)
+    except Exception as exc:
+        return None, f"podman machine list invalid JSON: {exc}"
+    if not isinstance(data, list):
+        return None, "podman machine inventory structure invalid"
+    for item in data:
+        if not isinstance(item, dict):
+            return None, "podman machine inventory entry invalid"
+        name = item.get("Name") if "Name" in item else item.get("name")
+        if not isinstance(name, str) or not name:
+            return None, "podman machine inventory entry missing name"
+    return data, ""
+
+def verify_machine_teardown(runner, vm_name):
+    """Teardown proof: a valid post-teardown inventory without the VM."""
+    inv, err = podman_machine_inventory(runner)
+    if err or inv is None:
+        return False
+    names = [(m.get("Name") if "Name" in m else m.get("name")) for m in inv]
+    return vm_name not in names
+
+def process_inventory(runner=None):
+    runner = runner or _run_external
+    try:
+        p = runner(["ps", "-ef"])
+    except Exception as exc:
+        return None, f"process inventory error: {exc}"
+    if p.returncode != 0 or not isinstance(p.stdout, str) or not p.stdout.strip():
+        return None, "process inventory unavailable"
+    return p.stdout, ""
+
+def verify_delivery_manifest_file(manifest_path, con, run_id, slot, project, fixture_root, candidate_repo=None, expected_candidate=None):
+    """Production-schema delivery manifest verification bound to DB rows/artifacts."""
+    errors = []
+    mp = Path(manifest_path)
+    if not mp.is_file():
+        return False, ["delivery manifest missing"]
+    try:
+        m = t20_evaluator.parse_strict(mp)
+    except Exception as exc:
+        return False, [f"delivery manifest invalid: {exc}"]
+    if not isinstance(m, dict):
+        return False, ["delivery manifest not object"]
+    req = {"version", "run_id", "built_at", "completion", "integration", "attempts", "config_fingerprint", "criteria_digest", "intents", "verification", "decisions"}
+    for k in sorted(req):
+        if k not in m:
+            errors.append(f"delivery manifest missing {k}")
+    if errors:
+        return False, errors
+    if type(m["version"]) is not int or m["version"] != 1:
+        errors.append("delivery manifest version invalid")
+    if m["run_id"] != run_id:
+        errors.append("delivery manifest run mismatch")
+    if not isinstance(m["built_at"], str) or not m["built_at"]:
+        errors.append("delivery manifest built_at missing")
+    else:
+        try:
+            datetime.datetime.fromisoformat(m["built_at"].replace("Z", "+00:00"))
+        except Exception:
+            errors.append("delivery manifest built_at invalid timestamp")
+    if m["completion"] != "completed" or m["integration"] != "integrated":
+        errors.append("delivery manifest not completed/integrated")
+    if "delivery" in m:
+        errors.append("legacy delivery key is not accepted as proof")
+    if m.get("incomplete") not in (None, []):
+        errors.append("delivery manifest declares incomplete entries")
+    cand = m.get("candidate")
+    if not isinstance(cand, str) or not t20_evaluator.is_hex(cand, (40, 64)):
+        errors.append("delivery manifest candidate missing/invalid")
+    if not isinstance(m["config_fingerprint"], str) or not t20_evaluator.is_hex(m["config_fingerprint"], (64,)):
+        errors.append("delivery manifest config_fingerprint invalid")
+    if not isinstance(m["criteria_digest"], str) or not t20_evaluator.is_hex(m["criteria_digest"], (64,)):
+        errors.append("delivery manifest criteria_digest invalid")
+    try:
+        row = con.execute("select status,plan_version_id from runs where id=?", (run_id,)).fetchone()
+        if row is None or row["status"] != "completed":
+            errors.append("DB run not completed")
+        head = con.execute("select head_commit from run_integrated_heads where run_id=?", (run_id,)).fetchone()
+        if head is None or head["head_commit"] != cand:
+            errors.append("delivery candidate does not match integrated head")
+        if expected_candidate and expected_candidate != cand:
+            errors.append("delivery candidate altered vs expected run candidate")
+        rowc = con.execute("select status from campaign_runs where campaign_id=? and run_id=?", (t20_policy.CAMPAIGN, run_id)).fetchone()
+        if rowc is None or rowc["status"] != "completed":
+            errors.append("campaign run not completed")
+        attempts = con.execute("select count(*) from attempts where run_id=?", (run_id,)).fetchone()[0]
+        if type(m["attempts"]) is not int or m["attempts"] != attempts or attempts < 1:
+            errors.append("delivery attempts count mismatch")
+        try:
+            rc = con.execute("select fingerprint from run_configs where run_id=?", (run_id,)).fetchone()
+        except sqlite3.Error as exc:
+            rc = None
+            errors.append(f"delivery run_configs unavailable: {exc}")
+        if rc is None or not t20_evaluator.is_hex(rc["fingerprint"], (64,)) or rc["fingerprint"] != m["config_fingerprint"]:
+            errors.append("delivery config_fingerprint not bound to recorded run config")
+        try:
+            trows = list(con.execute("select id,plan_version_id,acceptance_criteria from tasks where run_id=?", (run_id,)))
+            lines = []
+            for t in trows:
+                raw_acc = t["acceptance_criteria"]
+                try:
+                    acc = json.loads(raw_acc) if raw_acc else []
+                except Exception:
+                    acc = None
+                if not isinstance(acc, list) or any(not isinstance(x, str) for x in acc):
+                    errors.append(f"delivery task criteria invalid: {t['id']}")
+                    break
+                acc = sorted(acc)
+                lines.append((t["plan_version_id"] or "") + "|" + t["id"] + "|" + ";".join(acc))
+            if trows and lines:
+                lines.sort()
+                calc = hashlib.sha256("\n".join(lines).encode()).hexdigest()
+                if calc != m["criteria_digest"]:
+                    errors.append("delivery criteria_digest not bound to run tasks")
+            elif not trows:
+                errors.append("delivery run has no tasks for criteria digest")
+        except sqlite3.Error as exc:
+            errors.append(f"delivery criteria query failed: {exc}")
+        intents = m["intents"]
+        if not isinstance(intents, list) or not intents:
+            errors.append("delivery manifest intents missing")
+        else:
+            db_intents = {r["id"]: r for r in con.execute("select id,outcome,evidence from execution_intents where run_id=?", (run_id,))}
+            for it in intents:
+                if not isinstance(it, dict) or not isinstance(it.get("id"), str):
+                    errors.append("delivery intent entry invalid"); continue
+                di = db_intents.get(it["id"])
+                if di is None or di["outcome"] != it.get("outcome") or di["evidence"] != it.get("evidence"):
+                    errors.append(f"delivery intent {it['id']} not bound to DB")
+                if it.get("outcome") != "aborted":
+                    r = con.execute("select candidate_commit,output_hash,evidence from execution_results where intent_id=?", (it["id"],)).fetchone()
+                    if r is None:
+                        errors.append(f"delivery intent {it['id']} result missing")
+                    else:
+                        if r["candidate_commit"] != cand or r["output_hash"] != it.get("output_hash") or r["evidence"] != it.get("evidence"):
+                            errors.append(f"delivery intent {it['id']} result binding mismatch")
+        verifs = m["verification"]
+        if not isinstance(verifs, list) or not verifs:
+            errors.append("delivery verification evidence missing")
+        else:
+            db_man = {}
+            for r in con.execute("select id,status,manifest_json from verification_manifests where run_id=?", (run_id,)):
+                try:
+                    mj = json.loads(r["manifest_json"])
+                    db_man[r["id"]] = (r["status"], mj.get("manifest_hash"))
+                except Exception:
+                    db_man[r["id"]] = (r["status"], None)
+            for v in verifs:
+                if not isinstance(v, dict) or not isinstance(v.get("id"), str) or not isinstance(v.get("status"), str) or not t20_evaluator.is_hex(v.get("manifest_hash"), (64,)):
+                    errors.append("delivery verification entry invalid (manifest_hash required)")
+                else:
+                    dbv = db_man.get(v["id"])
+                    if dbv is None or dbv[0] != v["status"] or dbv[1] != v["manifest_hash"]:
+                        errors.append(f"delivery verification {v.get('id')} not bound to DB manifest_hash/status")
+        if "decisions" in m and m["decisions"] not in (None, []) and not isinstance(m["decisions"], list):
+            errors.append("delivery decisions field invalid")
+    except sqlite3.Error as exc:
+        errors.append(f"delivery DB query error: {exc}")
+    # Actual candidate artifact integrity against git repository path (not baseline fallback).
+    repo_path = Path(candidate_repo) if candidate_repo else None
+    if repo_path is None or not repo_path.is_dir():
+        errors.append("candidate artifact repository missing")
+    else:
+        try:
+            p = subprocess.run(["git", "-C", str(repo_path), "cat-file", "-e", cand + "^{commit}"], capture_output=True, timeout=30)
+            if p.returncode != 0:
+                errors.append("candidate commit missing from artifact repository")
+            if baseline_preflight.BASELINE_SPECS.get(project, {}).get("commit") == cand:
+                errors.append("delivery candidate is baseline fallback")
+        except Exception as exc:
+            errors.append(f"candidate artifact check failed: {exc}")
+    return (not errors), errors
+
+def collect_reviews_and_verification(con, run_id, project, expected_candidate, expected_reviewers):
+    """Strict SQLite evidence extraction for active plan tasks/reviews/candidate."""
+    errors = []
+    review_rows = []
+    if not isinstance(expected_reviewers, (set, list, tuple)) or not expected_reviewers:
+        return review_rows, ["expected reviewer configuration missing"]
+    row = con.execute("select plan_version_id,status from runs where id=?", (run_id,)).fetchone()
+    if row is None:
+        return review_rows, ["run row missing"]
+    plan_version = row["plan_version_id"]
+    if row["status"] != "completed" or not plan_version:
+        errors.append("run not completed or active plan missing")
+    tasks = list(con.execute("select id,status from tasks where run_id=? and plan_version_id=? order by seq", (run_id, plan_version)))
+    if not tasks:
+        errors.append("active plan has no tasks")
+    for t in tasks:
+        task_id = t["id"]
+        if t["status"] == "skipped":
+            sk = con.execute("select count(*) from approvals where run_id=? and task_id=? and kind='skip' and status='approved'", (run_id, task_id)).fetchone()[0]
+            if sk < 1:
+                errors.append(f"skipped task {task_id} without approved skip")
+            continue
+        if t["status"] != "approved":
+            errors.append(f"task {task_id} not approved: {t['status']}")
+            continue
+        attempts = list(con.execute("select id,n,status from attempts where run_id=? and task_id=? order by n desc", (run_id, task_id)))
+        if not attempts:
+            errors.append(f"task {task_id} has no attempt")
+            continue
+        final = attempts[0]
+        if final["status"] != "succeeded":
+            # latest attempt may be unknown contained abort? final approved attempt can be earlier succeeded only if no later productive? require latest succeeded
+            errors.append(f"task {task_id} final attempt not succeeded: {final['status']}")
+        reviews = list(con.execute("select id,run_id,task_id,attempt_id,reviewer,verdict,findings_json,requirement_evidence_json,rationale from reviews where attempt_id=? order by rowid", (final["id"],)))
+        local = {}
+        for r in reviews:
+            if r["run_id"] != run_id or r["task_id"] != task_id:
+                errors.append(f"review {r['id']} not bound to task/run")
+                continue
+            local.setdefault(r["reviewer"], []).append(dict(r))
+        for rev in expected_reviewers:
+            entries = local.get(rev, [])
+            if not entries:
+                errors.append(f"task {task_id} missing required reviewer {rev} on final attempt")
+                continue
+            if any(e["verdict"] != "APPROVE" for e in entries):
+                errors.append(f"task {task_id} reviewer {rev} final verdict not APPROVE")
+            if not any(e["verdict"] == "APPROVE" and e.get("rationale") for e in entries):
+                errors.append(f"task {task_id} reviewer {rev} approval rationale missing")
+        # Any review on final attempt with non-APPROVE verdict blocks final approval.
+        if any(r["verdict"] != "APPROVE" for r in reviews):
+            errors.append(f"task {task_id} final attempt has negative review")
+        # Candidate binding via verification manifest and/or execution result for final attempt.
+        vm_rows = list(con.execute("select candidate_commit,status,manifest_json from verification_manifests where run_id=? and task_id=? and attempt_id=? order by created_at desc", (run_id, task_id, final["id"])))
+        if not vm_rows:
+            errors.append(f"task {task_id} final attempt verification manifest missing")
+        else:
+            vm = vm_rows[0]
+            if vm["candidate_commit"] != expected_candidate:
+                errors.append(f"task {task_id} verification bound to different candidate")
+            if vm["status"] != "passed":
+                errors.append(f"task {task_id} final verification not passed")
+        res_rows = list(con.execute("select r.candidate_commit,r.output_hash from execution_results r where r.attempt_id=?", (final["id"],)))
+        if res_rows:
+            if not any(r["candidate_commit"] == expected_candidate for r in res_rows):
+                errors.append(f"task {task_id} final result bound to different candidate")
+        else:
+            # candidate may be bound via verification manifest only for synthetic/deterministic plan; require one binding
+            if not vm_rows:
+                errors.append(f"task {task_id} candidate binding missing")
+        review_rows.append({"task_id": task_id, "attempt_id": final["id"], "candidate_commit": expected_candidate,
+                            "reviewers": {rev: [e["verdict"] for e in local.get(rev, [])] for rev in expected_reviewers},
+                            "ok": not errors})
+    # previous attempts with REWORK are ignored when final attempt approved; ensure final approval only.
+    return review_rows, errors
+
 class Dependencies:
     """External dependency interface. LiveDependencies is used by CLI; tests inject fake."""
     def probe_quota(self, phase, package, root, campaign=None): raise NotImplementedError
-    def historical_isolation(self, root, package): raise NotImplementedError
+    def historical_isolation(self, phase, root, package, slot=None): raise NotImplementedError
     def capacity(self, phase, root=None): raise NotImplementedError
     def init_campaign(self, root, package, order_path): raise NotImplementedError
     def run_slot(self, root, package, slot_row, run_id): raise NotImplementedError
@@ -271,14 +544,30 @@ class LiveDependencies(Dependencies):
         self.repo = Path(repo)
         self.start_time = time.time()
         self.package_root = None
+        self.root = None
+        self.db_identity = None
+        self.run_external = _run_external
+        self.protected_root = BASE / "m5-protected"
+        self.allowed_signers = self.protected_root / "seal/allowed_signers"
+        self.evaluator_identity = "francesco"
+        self.evaluator_signing_key = Path(os.environ.get("M5_EVALUATOR_SIGNING_KEY", str(Path.home() / ".ssh/id_ed25519")))
+        self.evaluator_command = None
+        self.results_dir = None
+    def _ext(self, cmd, **kw):
+        kw.setdefault("capture_output", True)
+        kw.setdefault("text", True)
+        kw.setdefault("timeout", 300)
+        return self.run_external(cmd, **kw)
     def _key_file(self, package):
         cfg = json.loads((Path(package) / "configs/P1.json").read_text())
         return cfg["provider_key_file"]
     def probe_quota(self, phase, package, root, campaign=None):
         helper = Path(package) / "build/m5-quota-probe"
         cmd = [str(helper), "--provider-key-file", self._key_file(package), "--min-free-percent", str(t20_policy.QUOTA_MIN_FREE_PERCENT), "--ttl-seconds", str(t20_policy.QUOTA_TTL_SECONDS)]
-        env = dict(os.environ)
-        p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
+        try:
+            p = self._ext(cmd, timeout=60)
+        except Exception as exc:
+            return {"status": "quota_unknown", "reason": f"probe process error: {exc}"}
         try:
             out = json.loads(p.stdout)
         except Exception:
@@ -290,18 +579,26 @@ class LiveDependencies(Dependencies):
         decision["meters"] = out.get("meters")
         decision["exit"] = p.returncode
         return decision
-    def historical_isolation(self, root, package):
-        ps = subprocess.run(["ps", "-ef"], capture_output=True, text=True).stdout
-        machines = []
-        try:
-            pm = subprocess.run(["podman", "machine", "list", "--format", "json"], capture_output=True, text=True, timeout=30)
-            if pm.returncode == 0:
-                machines = json.loads(pm.stdout or "[]")
-        except Exception:
-            machines = []
-        errors = t20_isolation.check_static(root, package, R69_ROOT, ps_text=ps, machines=machines)
+    def historical_isolation(self, phase, root, package, slot=None):
+        errors = []
+        ps, perr = process_inventory(self.run_external)
+        if perr:
+            errors.append(perr)
+        machines, merr = podman_machine_inventory(self.run_external)
+        if merr:
+            errors.append(merr)
+        if errors:
+            return {"ok": False, "errors": errors}
+        expected_protocol = sha(PROTOCOL) if PROTOCOL.is_file() else ""
+        order_path = self.repo / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv"
+        expected_order = sha(order_path) if order_path.is_file() else ""
+        if phase == "pre_init":
+            errors += t20_isolation.check_pre_init(root, package, R69_ROOT, ps_text=ps, machines=machines)
+        elif phase == "pre_slot":
+            errors += t20_isolation.check_pre_slot(root, package, R69_ROOT, t20_policy.CAMPAIGN, expected_protocol, expected_order, self.db_identity, ps_text=ps, machines=machines, slot=slot)
+        else:
+            errors.append(f"unknown isolation phase {phase!r}")
         errors += t20_isolation.check_r69_preserved(R69_DB)
-        # no reuse of historical root paths in new root, already covered; authority/continuity paths new names checked by prepare.
         return {"ok": not errors, "errors": errors}
     def capacity(self, phase, root=None):
         if phase == "preflight":
@@ -315,15 +612,22 @@ class LiveDependencies(Dependencies):
         os.chmod(root, 0o700)
         (root / "logs").mkdir(mode=0o700)
         shutil.copy2(order_path, root / "order.csv"); os.chmod(root / "order.csv", 0o600)
-        p = subprocess.run([
-            str(Path(package) / "build/vibe"), "m5", "init", "--db", str(root / "state.db"),
-            "--campaign", t20_policy.CAMPAIGN, "--protocol", sha(PROTOCOL), "--run-order", str(root / "order.csv"),
-            "--global-cap", f"{t20_policy.GLOBAL_CAP_USD:.2f}", "--run-cap", f"{t20_policy.PER_RUN_CAP_USD:.2f}",
-            "--min-free-bytes", str(t20_capacity.SLOT_FLOOR_FREE_BYTES), "--timeout", f"{t20_policy.DEADLINE_HOURS}h",
-            "--require-provider-quota", "--provider-quota-ttl", f"{t20_policy.QUOTA_TTL_SECONDS}s",
-            "--provider-quota-min-free", str(t20_policy.QUOTA_MIN_FREE_PERCENT),
-        ], capture_output=True, text=True)
-        (root / "logs/init.json").write_text(p.stdout)
+        try:
+            p = self._ext([
+                str(Path(package) / "build/vibe"), "m5", "init", "--db", str(root / "state.db"),
+                "--campaign", t20_policy.CAMPAIGN, "--protocol", sha(PROTOCOL), "--run-order", str(root / "order.csv"),
+                "--global-cap", f"{t20_policy.GLOBAL_CAP_USD:.2f}", "--run-cap", f"{t20_policy.PER_RUN_CAP_USD:.2f}",
+                "--min-free-bytes", str(t20_capacity.SLOT_FLOOR_FREE_BYTES), "--timeout", f"{t20_policy.DEADLINE_HOURS}h",
+                "--require-provider-quota", "--provider-quota-ttl", f"{t20_policy.QUOTA_TTL_SECONDS}s",
+                "--provider-quota-min-free", str(t20_policy.QUOTA_MIN_FREE_PERCENT),
+            ])
+        except Exception as exc:
+            return {"ok": False, "stdout": "", "stderr": str(exc)}
+        (root / "logs/init.json").write_text(p.stdout or "")
+        if p.returncode == 0:
+            st = os.lstat(root / "state.db")
+            self.db_identity = (st.st_dev, st.st_ino)
+            self.root = root
         return {"ok": p.returncode == 0, "stdout": p.stdout, "stderr": p.stderr}
     def _slot_run_id(self, s):
         return f"t20-s{s['slot']:02d}-{s['project'].lower()}-r{s['repetition']}-{s['arm'].lower()}"
@@ -338,33 +642,37 @@ class LiveDependencies(Dependencies):
         for d in ("control", "records", "proofs", "stages", "stages/.outputs", "protected", "run", "bin", "source"):
             (fixture / d).mkdir(parents=True, exist_ok=True); os.chmod(fixture / d, 0o700)
         baseline = BASELINES_ROOT / baseline_preflight.BASELINE_SPECS[s["project"]]["dir"]
-        console = Path(package.parent) / "m5-runtime/clean-dc22e46"  # schemas from candidate clone; rebuilt clean clone path below
-        # Build/use a clean candidate clone is preflight responsibility; use repo copy for schemas/public checks (product tree pinned).
         source_repo = self.repo
-        subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(baseline), str(fixture / "source")], check=True)
-        subprocess.run(["git", "-C", str(fixture / "source"), "checkout", "-q", BASELINE_COMMITS[s["project"]]], check=True)
-        os.chmod(fixture / "source", 0o700)
-        shutil.copy2(source_repo / "internal/contracts/schema/plan.schema.json", fixture / "plan.schema.json")
-        shutil.copy2(source_repo / "internal/contracts/schema/review.schema.json", fixture / "review.schema.json")
-        for f in (fixture / "plan.schema.json", fixture / "review.schema.json"):
-            os.chmod(f, 0o600)
-        for name in ("vibe-phaseb-linux-arm64", "vibe-m2-relay"):
-            shutil.copy2(package / "build" / name, fixture / "bin" / name); os.chmod(fixture / "bin" / name, 0o700)
-        cache = root / "modcache" / s["project"]
-        if not (cache / ".download-ok").exists():
-            cache.mkdir(parents=True, mode=0o700)
-            env = dict(os.environ, GOMODCACHE=str(cache), GOTOOLCHAIN="go1.27.5")
-            subprocess.run(["go", "mod", "download"], cwd=str(fixture / "source"), env=env, check=True, capture_output=True, text=True)
-            subprocess.run(["chmod", "-R", "a+rX", str(cache)], check=True)
-            (cache / ".download-ok").write_text("ok\n"); os.chmod(cache / ".download-ok", 0o600)
-        subprocess.run(["cp", "-al", str(cache), str(fixture / "verifier-modcache")], check=True)
-        if s["project"] in PUBLIC_CHECKS:
-            target, want = PUBLIC_CHECKS[s["project"]]
-            src = source_repo / "tests/benchmark/m5/public" / s["project"].lower() / "m5_public_test.go.txt"
-            dst = fixture / "protected" / target; dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst); os.chmod(dst, 0o600)
-            if sha(dst) != want:
-                raise RuntimeError(f"{s['project']} public test digest mismatch")
+        try:
+            r = self._ext(["git", "clone", "-q", "--no-hardlinks", str(baseline), str(fixture / "source")])
+            if r.returncode != 0: raise RuntimeError("baseline clone failed")
+            r = self._ext(["git", "-C", str(fixture / "source"), "checkout", "-q", BASELINE_COMMITS[s["project"]]])
+            if r.returncode != 0: raise RuntimeError("baseline checkout failed")
+            os.chmod(fixture / "source", 0o700)
+            shutil.copy2(source_repo / "internal/contracts/schema/plan.schema.json", fixture / "plan.schema.json")
+            shutil.copy2(source_repo / "internal/contracts/schema/review.schema.json", fixture / "review.schema.json")
+            for f in (fixture / "plan.schema.json", fixture / "review.schema.json"):
+                os.chmod(f, 0o600)
+            for name in ("vibe-phaseb-linux-arm64", "vibe-m2-relay"):
+                shutil.copy2(package / "build" / name, fixture / "bin" / name); os.chmod(fixture / "bin" / name, 0o700)
+            cache = root / "modcache" / s["project"]
+            if not (cache / ".download-ok").exists():
+                cache.mkdir(parents=True, mode=0o700)
+                env = dict(os.environ, GOMODCACHE=str(cache), GOTOOLCHAIN="go1.27.5")
+                r = self.run_external(["go", "mod", "download"], cwd=str(fixture / "source"), env=env, capture_output=True, text=True, timeout=600)
+                if r.returncode != 0: raise RuntimeError("go mod download failed")
+                self._ext(["chmod", "-R", "a+rX", str(cache)])
+                (cache / ".download-ok").write_text("ok\n"); os.chmod(cache / ".download-ok", 0o600)
+            self._ext(["cp", "-al", str(cache), str(fixture / "verifier-modcache")])
+            if s["project"] in PUBLIC_CHECKS:
+                target, want = PUBLIC_CHECKS[s["project"]]
+                src = source_repo / "tests/benchmark/m5/public" / s["project"].lower() / "m5_public_test.go.txt"
+                dst = fixture / "protected" / target; dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst); os.chmod(dst, 0o600)
+                if sha(dst) != want:
+                    raise RuntimeError(f"{s['project']} public test digest mismatch")
+        except Exception as exc:
+            return {"ok": False, "exit": 1, "run_status": None, "teardown_ok": False, "log_path": "", "fixture": str(fixture), "error": str(exc)}
         cfg = json.loads((package / "configs" / f"{s['project']}.json").read_text())
         vm = self._vm_name(s["slot"])
         storage = f"/var/tmp/m5t20-{os.getpid()}-s{s['slot']:02d}-storage"
@@ -389,108 +697,178 @@ class LiveDependencies(Dependencies):
         log_path = root / "logs" / f"slot-{s['slot']:02d}.log"
         teardown_ok = False
         try:
-            def run(cmd, **kw): return subprocess.run(cmd, **kw)
-            subprocess.run(["podman", "machine", "rm", "-f", vm], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            subprocess.run(["podman", "machine", "init", vm, "--provider", "libkrun", "--cpus", "2", "--memory", "4096", "--disk-size", "20", "-v", f"{fixture}:/fence"], check=True, stdout=subprocess.DEVNULL)
-            subprocess.run(["podman", "machine", "start", vm], check=True, stdout=subprocess.DEVNULL)
+            def must_cmd(cmd, **kw):
+                r = self._ext(cmd, **kw)
+                if getattr(r, "returncode", 1) != 0:
+                    raise RuntimeError(f"command failed ({getattr(r,'returncode','?')}): {cmd[:3]}")
+                return r
+            must_cmd(["podman", "machine", "rm", "-f", vm])
+            must_cmd(["podman", "machine", "init", vm, "--provider", "libkrun", "--cpus", "2", "--memory", "4096", "--disk-size", "20", "-v", f"{fixture}:/fence"])
+            must_cmd(["podman", "machine", "start", vm])
             for _ in range(60):
-                if subprocess.run(["podman", "machine", "ssh", vm, "--", "podman", "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                if self._ext(["podman", "machine", "ssh", vm, "--", "podman", "info"]).returncode == 0:
                     break
                 time.sleep(1)
             else:
                 raise RuntimeError("podman guest not ready")
-            subprocess.run(["podman", "machine", "ssh", vm, "--", "mkdir", "-p", storage, runroot], check=True)
-            subprocess.run(["podman", "machine", "ssh", vm, "--", "chmod", "700", storage, runroot], check=True)
+            must_cmd(["podman", "machine", "ssh", vm, "--", "mkdir", "-p", storage, runroot])
+            must_cmd(["podman", "machine", "ssh", vm, "--", "chmod", "700", storage, runroot])
             for tar in ("opencode.tar", "golang.tar"):
                 with open(IMAGES / tar, "rb") as inp:
-                    if subprocess.run(["podman", "machine", "ssh", vm, "--", "podman", "--root", storage, "--runroot", runroot, "load"], stdin=inp, stdout=subprocess.DEVNULL).returncode != 0:
-                        raise RuntimeError(f"image load failed {tar}")
+                    r = self.run_external(["podman", "machine", "ssh", vm, "--", "podman", "--root", storage, "--runroot", runroot, "load"], input=inp, capture_output=True, timeout=300)
+                if r.returncode != 0:
+                    raise RuntimeError(f"image load failed {tar}")
             for image in ("sha256:9e2522432255ffa17f11c6f414fa0ab896e7fcf4a4a99664d7c5ffb426aab3d8", "sha256:85748d6371188f0d940e4ed13d55acf79f4cc80b64c5a58cd0ad2aa316140258"):
-                subprocess.run(["podman", "machine", "ssh", vm, "--", "podman", "--root", storage, "--runroot", runroot, "image", "exists", image], check=True, capture_output=True)
-            subprocess.run(["podman", "machine", "ssh", vm, "--", "cp", "/fence/bin/vibe-phaseb-linux-arm64", remote], check=True)
-            subprocess.run(["podman", "machine", "ssh", vm, "--", "chmod", "700", remote], check=True)
-            guest_hash = subprocess.run(["podman", "machine", "ssh", vm, "--", "sha256sum", remote], check=True, capture_output=True, text=True).stdout.split()[0]
+                must_cmd(["podman", "machine", "ssh", vm, "--", "podman", "--root", storage, "--runroot", runroot, "image", "exists", image])
+            must_cmd(["podman", "machine", "ssh", vm, "--", "cp", "/fence/bin/vibe-phaseb-linux-arm64", remote])
+            must_cmd(["podman", "machine", "ssh", vm, "--", "chmod", "700", remote])
+            guest_hash = must_cmd(["podman", "machine", "ssh", vm, "--", "sha256sum", remote]).stdout.split()[0]
             if guest_hash != sha(fixture / "bin/vibe-phaseb-linux-arm64"):
                 raise RuntimeError("guest controller digest mismatch")
-            subprocess.run([str(HELPER), str(cfg_path), str(root / "state.db")], check=True)
+            must_cmd([str(HELPER), str(cfg_path), str(root / "state.db")])
             cmd = [str(package / "build/vibe"), "m5", "run", "--db", str(root / "state.db"), "--campaign", t20_policy.CAMPAIGN,
                    "--slot", str(s["slot"]), "--run-id", run_id, "--arm", "C", "--phaseb-config", str(cfg_path)]
-            with open(log_path, "w") as lf:
-                p = subprocess.run(cmd, env=os.environ.copy(), stdout=lf, stderr=subprocess.STDOUT)
+            p = self._ext(cmd)
+            log_path.write_text((getattr(p, "stdout", "") or "") + (getattr(p, "stderr", "") or ""))
             rc = p.returncode
         except Exception as exc:
             log_path.write_text((log_path.read_text(errors="replace") if log_path.exists() else "") + f"\nPREP/RUN ERROR: {exc}\n")
             rc = 1
         finally:
             try:
-                subprocess.run(["podman", "machine", "stop", vm], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                subprocess.run(["podman", "machine", "rm", "-f", vm], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                teardown_ok = subprocess.run(["podman", "machine", "inspect", vm], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0
+                self._ext(["podman", "machine", "stop", vm])
+                self._ext(["podman", "machine", "rm", "-f", vm])
+                teardown_ok = verify_machine_teardown(self.run_external, vm)
             except Exception:
                 teardown_ok = False
         run_status = None
+        candidate_commit = ""
+        candidate_artifact_path = ""
+        output_sha = ""
+        result_sha = ""
         try:
             con = sqlite3.connect(f"file:{root / 'state.db'}?mode=ro", uri=True, timeout=10)
-            row = con.execute("select status from campaign_runs where campaign_id=? and run_id=?", (t20_policy.CAMPAIGN, run_id)).fetchone()
-            run_status = row[0] if row else None
-            con.close()
+            con.row_factory = sqlite3.Row
+            try:
+                row = con.execute("select status from campaign_runs where campaign_id=? and run_id=?", (t20_policy.CAMPAIGN, run_id)).fetchone()
+                run_status = row["status"] if row else None
+                head = con.execute("select head_commit,workspace from run_integrated_heads where run_id=?", (run_id,)).fetchone()
+                if head:
+                    candidate_commit = head["head_commit"]
+                    ws = Path(head["workspace"]) if head["workspace"] else None
+                    if ws is not None and ws.exists():
+                        candidate_artifact_path = str(ws)
+                else:
+                    c = con.execute("select candidate_commit from execution_results r join execution_intents i on i.id=r.intent_id where i.run_id=? order by r.created_at desc limit 1", (run_id,)).fetchone()
+                    if c: candidate_commit = c["candidate_commit"]
+                res = con.execute("select r.output_hash,r.evidence from execution_results r join execution_intents i on i.id=r.intent_id where i.run_id=? order by r.created_at desc limit 1", (run_id,)).fetchone()
+                if res:
+                    output_sha, result_sha = res["output_hash"], res["evidence"]
+            finally:
+                con.close()
         except Exception:
             run_status = None
-        return {"ok": rc == 0 and run_status == "completed", "exit": rc, "run_status": run_status, "teardown_ok": teardown_ok, "log_path": str(log_path), "fixture": str(fixture)}
+        return {"ok": rc == 0 and run_status == "completed", "exit": rc, "run_status": run_status, "teardown_ok": teardown_ok, "log_path": str(log_path), "fixture": str(fixture), "candidate_commit": candidate_commit, "candidate_artifact_path": candidate_artifact_path, "candidate_source": "integrated_candidate" if candidate_commit else "", "output_sha256": output_sha, "result_sha256": result_sha}
     def collect_evidence(self, root, package, slot_results):
-        root = Path(root)
+        root, package = Path(root), Path(package)
         db = root / "state.db"
         evidence = {"slots": [], "public_gates": [], "verification_reviews": [], "delivery_manifests": [],
                     "unknown_calls": 0, "open_incidents": 0, "pending_intents": 0,
-                    "accounting_verified": False, "budget_respected": False, "teardown_ok": True,
+                    "accounting_verified": False, "budget_respected": False, "teardown_ok": False,
                     "evaluator_completed": False, "evaluator_critical_regressions": 0,
-                    "replica_count": 0, "score_transferred_to_t21": False, "details": []}
+                    "replica_count": 0, "score_transferred_to_t21": False, "evidence_errors": [], "details": []}
         if not db.is_file():
+            evidence["evidence_errors"].append("state.db missing")
             return evidence
-        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=10); con.row_factory = sqlite3.Row
         try:
-            rnodes = list(con.execute("select slot,project,status,run_id from campaign_runs where campaign_id=? order by slot", (t20_policy.CAMPAIGN,)))
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=10)
+            con.row_factory = sqlite3.Row
+        except sqlite3.Error as exc:
+            evidence["evidence_errors"].append(f"state.db unreadable: {exc}")
+            return evidence
+        try:
+            try:
+                rnodes = list(con.execute("select slot,project,status,run_id from campaign_runs where campaign_id=? order by slot", (t20_policy.CAMPAIGN,)))
+            except sqlite3.Error as exc:
+                evidence["evidence_errors"].append(f"campaign_runs query failed: {exc}")
+                rnodes = []
             for r in rnodes:
                 evidence["slots"].append({"slot": int(r["slot"]), "project": r["project"], "status": r["status"]})
-            unknown = con.execute("select count(*) n, coalesce(sum(reserved_cost_usd),0) r from campaign_calls where campaign_id=? and (state='unknown' or cost_provenance='unknown' or (state='observed' and cost_usd is null))", (t20_policy.CAMPAIGN,)).fetchone()
-            evidence["unknown_calls"] = int(unknown["n"])
-            evidence["open_incidents"] = int(con.execute("select count(*) from execution_incidents where status='open'").fetchone()[0] + con.execute("select count(*) from execution_domain_incidents where status='open'").fetchone()[0])
-            rids = [r["run_id"] for r in rnodes if r["run_id"]]
-            if rids:
-                ph = ",".join("?" for _ in rids)
-                evidence["pending_intents"] = int(con.execute(f"select count(*) from execution_intents where run_id in ({ph}) and phase!='settled'", tuple(rids)).fetchone()[0])
-            # accounting: observed + reserved <= global cap, each run <= per-run cap
-            used = 0.0
-            budget_ok = True
-            for call in con.execute("select run_id,state,reserved_cost_usd,cost_usd,cost_provenance from campaign_calls where campaign_id=?", (t20_policy.CAMPAIGN,)):
-                if call["state"] == "observed" and call["cost_usd"] is not None and call["cost_provenance"] != "unknown":
-                    used += float(call["cost_usd"])
-                else:
-                    used += float(call["reserved_cost_usd"])
-            if used > t20_policy.GLOBAL_CAP_USD + 1e-9:
-                budget_ok = False
-            for r in rnodes:
-                rid = r["run_id"]
-                if not rid:
-                    continue
-                run_used = 0.0
-                for call in con.execute("select state,reserved_cost_usd,cost_usd,cost_provenance from campaign_calls where campaign_id=? and run_id=?", (t20_policy.CAMPAIGN, rid)):
+            try:
+                unknown = con.execute("select count(*) n, coalesce(sum(reserved_cost_usd),0) r from campaign_calls where campaign_id=? and (state='unknown' or cost_provenance='unknown' or (state='observed' and cost_usd is null))", (t20_policy.CAMPAIGN,)).fetchone()
+                evidence["unknown_calls"] = int(unknown["n"])
+                evidence["open_incidents"] = int(con.execute("select count(*) from execution_incidents where status='open'").fetchone()[0] + con.execute("select count(*) from execution_domain_incidents where status='open'").fetchone()[0])
+                rids = [r["run_id"] for r in rnodes if r["run_id"]]
+                if rids:
+                    ph = ",".join("?" for _ in rids)
+                    evidence["pending_intents"] = int(con.execute(f"select count(*) from execution_intents where run_id in ({ph}) and phase!='settled'", tuple(rids)).fetchone()[0])
+            except sqlite3.Error as exc:
+                evidence["evidence_errors"].append(f"accounting/incident query failed: {exc}")
+            # Budget/accounting checks
+            try:
+                used = 0.0
+                budget_ok = True
+                calls = list(con.execute("select run_id,state,reserved_cost_usd,cost_usd,cost_provenance from campaign_calls where campaign_id=?", (t20_policy.CAMPAIGN,)))
+                states = set()
+                observed_by_run = {}
+                for call in calls:
+                    states.add(call["state"])
                     if call["state"] == "observed" and call["cost_usd"] is not None and call["cost_provenance"] != "unknown":
-                        run_used += float(call["cost_usd"])
+                        used += float(call["cost_usd"])
+                        observed_by_run[call["run_id"]] = observed_by_run.get(call["run_id"], 0) + 1
                     else:
-                        run_used += float(call["reserved_cost_usd"])
-                if run_used > t20_policy.PER_RUN_CAP_USD + 1e-9:
+                        used += float(call["reserved_cost_usd"])
+                if used > t20_policy.GLOBAL_CAP_USD + 1e-9:
                     budget_ok = False
-            evidence["accounting_verified"] = used >= 0 and all(c["state"] in ("observed", "expected", "unknown") for c in con.execute("select state from campaign_calls where campaign_id=?", (t20_policy.CAMPAIGN,)))
-            evidence["budget_respected"] = budget_ok
+                for r in rnodes:
+                    rid = r["run_id"]
+                    if not rid:
+                        continue
+                    run_used = 0.0
+                    for call in con.execute("select state,reserved_cost_usd,cost_usd,cost_provenance from campaign_calls where campaign_id=? and run_id=?", (t20_policy.CAMPAIGN, rid)):
+                        if call["state"] == "observed" and call["cost_usd"] is not None and call["cost_provenance"] != "unknown":
+                            run_used += float(call["cost_usd"])
+                        else:
+                            run_used += float(call["reserved_cost_usd"])
+                    if run_used > t20_policy.PER_RUN_CAP_USD + 1e-9:
+                        budget_ok = False
+                all_runs_observed = all(observed_by_run.get(r["run_id"], 0) > 0 for r in rnodes if r["run_id"])
+                evidence["accounting_verified"] = states <= {"observed"} and len(calls) >= 5 and all_runs_observed
+                evidence["budget_respected"] = budget_ok
+            except sqlite3.Error as exc:
+                evidence["evidence_errors"].append(f"accounting query failed: {exc}")
+            # Active plan tasks/reviews/candidate + delivery manifests
+            reviewer_cfg_cache = {}
             for r in rnodes:
                 rid = r["run_id"]
                 if not rid:
+                    evidence["evidence_errors"].append(f"slot {r['slot']} missing run_id")
                     continue
                 proj = r["project"]
-                check_id = proj.lower() + "-go-test"
+                slot_dir = root / "slots" / f"t20-s{r['slot']:02d}-{proj.lower()}-r1-c"
+                fixture = slot_dir / "fixture"
+                candidate_path = ""
+                candidate_commit = ""
+                try:
+                    head = con.execute("select head_commit,workspace from run_integrated_heads where run_id=?", (rid,)).fetchone()
+                    if head:
+                        candidate_commit = head["head_commit"]
+                        if head["workspace"] and Path(head["workspace"]).exists():
+                            candidate_path = head["workspace"]
+                    res = con.execute("select r.output_hash,r.evidence from execution_results r join execution_intents i on i.id=r.intent_id where i.run_id=? order by r.created_at desc limit 1", (rid,)).fetchone()
+                    output_sha = res["output_hash"] if res else ""
+                    result_sha = res["evidence"] if res else ""
+                except sqlite3.Error as exc:
+                    evidence["evidence_errors"].append(f"slot {r['slot']} candidate/result query failed: {exc}")
+                    output_sha = result_sha = ""
+                if not t20_evaluator.is_hex(candidate_commit, (40, 64)):
+                    evidence["evidence_errors"].append(f"slot {r['slot']} final candidate missing")
+                if not t20_evaluator.is_hex(output_sha, (64,)) or not t20_evaluator.is_hex(result_sha, (64,)):
+                    evidence["evidence_errors"].append(f"slot {r['slot']} output/result digests missing")
+                # Public gate check from run-scope verification manifest
                 gate_ok = False
                 try:
+                    check_id = proj.lower() + "-go-test"
                     for (mraw,) in con.execute("select manifest_json from verification_manifests where run_id=? and status='passed' and scope='run'", (rid,)):
                         try:
                             obj = json.loads(mraw)
@@ -499,38 +877,100 @@ class LiveDependencies(Dependencies):
                         for res in obj.get("results", []):
                             if res.get("id") == check_id and res.get("passed") is True:
                                 gate_ok = True
-                    tasks = list(con.execute("select status from tasks where run_id=?", (rid,)))
-                    all_tasks = bool(tasks) and all(t["status"] in ("approved", "skipped") for t in tasks)
-                    reviews = list(con.execute("select verdict from reviews where run_id=?", (rid,))) if False else []
-                except sqlite3.Error:
-                    all_tasks = False
+                except sqlite3.Error as exc:
+                    evidence["evidence_errors"].append(f"slot {r['slot']} public gate query failed: {exc}")
                 evidence["public_gates"].append(bool(gate_ok))
-                evidence["verification_reviews"].append({"verification_passed": bool(gate_ok or r["status"] == "completed"), "review_approved": bool(r["status"] == "completed")})
-                dm_path = root / "slots" / f"t20-s{r['slot']:02d}-{proj.lower()}-r1-c" / "fixture" / "run" / "delivery-manifest.json"
-                dm_ok = False; dm_sha = ""
-                if dm_path.is_file():
-                    dm_sha = sha(dm_path)
-                    try:
-                        dm = json.loads(dm_path.read_text())
-                        dm_ok = dm.get("completion") == "completed" or "delivery" in dm
-                    except Exception:
-                        dm_ok = False
-                evidence["delivery_manifests"].append({"sha256": dm_sha, "binding_valid": dm_ok})
-            evidence["teardown_ok"] = all(x.get("teardown_ok") and x.get("ok") for x in slot_results)
+                if not gate_ok:
+                    evidence["evidence_errors"].append(f"slot {r['slot']} public gate not verified")
+                # Expected reviewers from frozen config
+                try:
+                    cfg = json.loads((package / "configs" / f"{proj}.json").read_text())
+                    reviewers = set()
+                    for field in ("planner_agent", "agent", "reviewer_agent"):
+                        if cfg.get(field): reviewers.add(cfg[field])
+                except Exception as exc:
+                    reviewers = set()
+                    evidence["evidence_errors"].append(f"slot {r['slot']} config unreadable: {exc}")
+                review_rows, review_errors = [], ["query skipped"]
+                try:
+                    review_rows, review_errors = collect_reviews_and_verification(con, rid, proj, candidate_commit, reviewers)
+                except sqlite3.Error as exc:
+                    review_errors = [f"review query failed: {exc}"]
+                for err in review_errors:
+                    evidence["evidence_errors"].append(f"slot {r['slot']} {err}")
+                v_ok = not any("verification" in e or "candidate" in e or "result" in e for e in review_errors)
+                r_ok = not any("review" in e or "reviewer" in e or "negative" in e for e in review_errors)
+                evidence["verification_reviews"].append({"run_id": rid, "verification_passed": bool(v_ok and gate_ok), "review_approved": bool(r_ok), "details": review_rows})
+                if not candidate_path:
+                    evidence["evidence_errors"].append(f"slot {r['slot']} candidate integrated workspace missing")
+                    candidate_path = str(fixture / "run" / "execution-repo")
+                # Delivery manifest verification
+                dm_path = fixture / "run" / "delivery-manifest.json"
+                dm_sha = sha(dm_path) if dm_path.is_file() else ""
+                try:
+                    dm_ok, dm_errors = verify_delivery_manifest_file(dm_path, con, rid, r["slot"], proj, fixture, candidate_repo=candidate_path, expected_candidate=candidate_commit)
+                except Exception as exc:
+                    dm_ok, dm_errors = False, [f"delivery verification error: {exc}"]
+                for e in dm_errors:
+                    evidence["evidence_errors"].append(f"slot {r['slot']} {e}")
+                evidence["delivery_manifests"].append({"sha256": dm_sha, "binding_valid": bool(dm_ok), "errors": dm_errors})
+                evidence["details"].append({"slot": r["slot"], "run_id": rid, "project": proj, "candidate_commit": candidate_commit,
+                                            "candidate_artifact_path": candidate_path, "candidate_source": "integrated_candidate" if candidate_commit else "",
+                                            "output_sha256": output_sha, "result_sha256": result_sha, "status": r["status"],
+                                            "baseline_commits": [baseline_preflight.BASELINE_SPECS[proj]["commit"]]})
+            try:
+                evidence["replica_count"] = int(con.execute("select count(*) from campaign_executions where campaign_id=? and kind='replica'", (t20_policy.CAMPAIGN,)).fetchone()[0])
+            except sqlite3.Error:
+                evidence["replica_count"] = 0
+            evidence["teardown_ok"] = bool(slot_results) and len(slot_results) == 5 and all(x.get("teardown_ok") and x.get("ok") for x in slot_results)
         finally:
             con.close()
         return evidence
     def evaluate_diagnostic(self, root, package, evidence):
-        # Independent artifact re-hash: verify delivery manifest file digests exist and evidence rows are consistent.
-        errors = []
-        root = Path(root)
-        for row in evidence.get("slots", []):
-            pass
-        completed = len(evidence.get("slots", [])) == 5
-        critical = 0
-        if not all(isinstance(g, bool) and g for g in evidence.get("public_gates", [])):
-            critical += 1
-        return {"completed": completed and evidence.get("teardown_ok") is True, "result": "pass" if not errors and critical == 0 and completed else "fail", "critical_regressions": critical, "errors": errors}
+        root, package = Path(root), Path(package)
+        summary = {"completed": False, "result": "incomplete", "critical_regressions": 0, "errors": [],
+                   "diagnostic_only": True, "qualification_score": False, "slots": []}
+        if not root.is_dir() or not package.is_dir():
+            summary["errors"].append("root or package missing")
+            return summary
+        if evidence.get("evidence_errors"):
+            summary["errors"].extend(evidence["evidence_errors"])
+            return summary
+        if len(evidence.get("slots", [])) != 5 or any(not isinstance(s, dict) or not s.get("run_id") for s in evidence.get("details", [])) or len(evidence.get("details", [])) != 5:
+            summary["errors"].append("incomplete slot evidence for evaluation")
+            return summary
+        results_dir = Path(self.results_dir) if self.results_dir else root / "evaluation"
+        if results_dir.exists() and any(results_dir.iterdir()):
+            summary["errors"].append("evaluation results directory not empty")
+            return summary
+        results_dir.mkdir(parents=True, exist_ok=True)
+        meta_dir = results_dir / "meta"; meta_dir.mkdir(exist_ok=True)
+        base_cmd = self.evaluator_command or [sys.executable, str(REPO / "scripts/m5/t20_evaluator.py")]
+        for det in evidence["details"]:
+            meta = {"run_id": det["run_id"], "slot": det["slot"], "block": f"{det['project']}-R1", "repetition": 1,
+                    "arm": "C", "run_status": det.get("status", ""), "output_sha256": det.get("output_sha256", ""),
+                    "result_sha256": det.get("result_sha256", ""), "evaluator_id": "T20 Independent Evaluator"}
+            meta_path = meta_dir / f"{det['run_id']}.json"
+            meta_path.write_text(json.dumps(meta, sort_keys=True) + "\n")
+            cmd = list(base_cmd) + ["--protected-root", str(self.protected_root), "--project", det["project"],
+                                    "--candidate-dir", str(det.get("candidate_artifact_path", "")),
+                                    "--meta", str(meta_path), "--out-dir", str(results_dir),
+                                    "--signing-key", str(self.evaluator_signing_key)]
+            try:
+                p = self._ext(cmd, timeout=1800)
+                if p.returncode != 0:
+                    summary["errors"].append(f"evaluator process failed for slot {det['slot']}: exit {p.returncode}")
+            except Exception as exc:
+                summary["errors"].append(f"evaluator process error for slot {det['slot']}: {exc}")
+        if summary["errors"]:
+            return summary
+        verified = t20_evaluator.verify_evaluation(root, package, evidence, results_dir, self.protected_root,
+                                                   self.allowed_signers, identity=self.evaluator_identity)
+        verified["errors"] = list(summary["errors"]) + list(verified.get("errors", []))
+        if verified["errors"]:
+            verified["completed"] = False
+            verified["result"] = "incomplete"
+        return verified
     def write_evidence_manifest(self, root, data):
         raw = json.dumps(data, indent=2, sort_keys=True) + "\n"
         path = Path(root) / "evidence-manifest.json"
@@ -556,7 +996,7 @@ def validate_before_live(package, go_path, deps, root, repo=REPO, allow_fake_go=
     cap = deps.capacity("preflight")
     if not cap.get("ok"):
         errors.append("capacity preflight failed: " + "; ".join(cap.get("errors", [])))
-    iso = deps.historical_isolation(root, package)
+    iso = deps.historical_isolation("pre_init", root, package)
     if not iso.get("ok"):
         errors.append("historical isolation failed: " + "; ".join(iso.get("errors", [])))
     if errors:
@@ -597,7 +1037,7 @@ def execute_campaign(package, go_path, deps, root, repo=REPO):
             stops.append(f"quota stop before slot {s['slot']}: {q.get('status')} {q.get('reason','')}")
             break
         # Isolation remains valid before slot.
-        iso = deps.historical_isolation(root, package)
+        iso = deps.historical_isolation("pre_slot", root, package, slot=s["slot"])
         if not iso.get("ok"):
             stops.append("isolation stop before slot %d: %s" % (s["slot"], "; ".join(iso.get("errors", []))))
             break
@@ -618,17 +1058,20 @@ def execute_campaign(package, go_path, deps, root, repo=REPO):
         for key in ("unknown_calls", "open_incidents", "pending_intents"):
             if int(ev.get(key, 0) or 0) > 0:
                 stops.append(f"slot {s['slot']} stop: {key}={ev.get(key)}")
-        if not ev.get("budget_respected", False) or not ev.get("accounting_verified", False):
-            stops.append(f"slot {s['slot']} stop: accounting/budget")
+        if not ev.get("budget_respected", False):
+            stops.append(f"slot {s['slot']} stop: budget exceeded")
         if stops:
             ev = deps.collect_evidence(root, package, slot_results)
             break
     evidence = deps.collect_evidence(root, package, slot_results)
     evaluator = deps.evaluate_diagnostic(root, package, evidence)
-    # Build criteria from actual collected evidence; evaluator overrides evaluator fields.
+    # Build criteria from actual collected evidence; evaluator must be explicitly diagnostic_only.
+    if not isinstance(evaluator, dict) or evaluator.get("diagnostic_only") is not True or evaluator.get("qualification_score") is not False:
+        evaluator = {"completed": False, "result": "incomplete", "critical_regressions": 0, "errors": ["evaluator result not diagnostic_only"], "diagnostic_only": True, "qualification_score": False}
     evidence["evaluator_completed"] = type(evaluator.get("completed")) is bool and evaluator["completed"]
     evidence["evaluator_critical_regressions"] = evaluator.get("critical_regressions") if type(evaluator.get("critical_regressions")) is int else -1
     criteria, crit_errors = t20_policy.derive_diagnostic_criteria(evidence)
+    crit_errors = list(crit_errors) + list(evidence.get("evidence_errors", [])) + list(evaluator.get("errors", []))
     if stops:
         crit_errors = list(crit_errors) + stops
     verdict = "GO_DIAGNOSTIC" if not crit_errors and not t20_policy.diagnostic_success(criteria) else "NO_GO"

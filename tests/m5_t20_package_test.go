@@ -43,6 +43,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		Replicas    map[string]any    `json:"replica_policy"`
 		Binaries    map[string]string `json:"binaries"`
 		RelaySHA    string            `json:"relay_sha256"`
+		Modules     map[string]string `json:"module_digests"`
 	}
 	if err := json.Unmarshal(manifestRaw, &pkg); err != nil {
 		t.Fatal(err)
@@ -66,6 +67,11 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	}
 	if pkg.Binaries["vibe-m2-relay"] != pkg.RelaySHA || len(pkg.RelaySHA) != 64 {
 		t.Fatalf("relay digest mismatch")
+	}
+	for _, name := range []string{"runner", "preflight", "policy", "capacity", "isolation", "evaluator", "renderer", "protocol"} {
+		if len(pkg.Modules[name]) != 64 {
+			t.Fatalf("module digest missing for %s", name)
+		}
 	}
 	for _, rel := range []string{
 		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md",
@@ -142,5 +148,26 @@ func TestM5T20RunnerHermeticExecutionPath(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "T20_HERMETIC_RUNNER_TESTS_OK") {
 		t.Fatalf("unexpected runner test output: %s", out)
+	}
+}
+
+func TestM5T20OperationalLiveDependenciesIntegration(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not installed")
+	}
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(root, "tests/m5_t20_operational_tests.py")
+	cmd := exec.Command(python, script)
+	cmd.Env = append(cmd.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("T20 operational integration test failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "T20_OPERATIONAL_TESTS_OK") {
+		t.Fatalf("unexpected operational test output: %s", out)
 	}
 }
