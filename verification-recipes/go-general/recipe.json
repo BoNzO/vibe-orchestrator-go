@@ -1,0 +1,35 @@
+{
+  "id": "go-general",
+  "version": "1.0.0",
+  "project": "go-general",
+  "baseline": "repo-public-v1",
+  "public_requirements": [
+    "Go module builds and existing repository tests stay green; task scope is limited to expected_files."
+  ],
+  "roles": {
+    "planner": [
+      "Plan the minimum tasks that keep build and repository tests green with exact expected_files; do not assign work outside the task scope."
+    ],
+    "developer": [
+      "Implement only the task scope; keep existing callers and public behavior compatible unless the task explicitly changes them; use approved file tools only."
+    ],
+    "reviewer": [
+      "Evaluate only the task scope and available evidence; require observable diagnostics, focused tests and no unrelated changes."
+    ]
+  },
+  "checks": [
+    "go-build",
+    "go-vet",
+    "go-test"
+  ],
+  "scope": {
+    "task": [
+      "expected_files only"
+    ],
+    "run": [
+      "repository build and tests",
+      "mandatory host gate"
+    ]
+  },
+  "context_budget_chars": 6000
+}

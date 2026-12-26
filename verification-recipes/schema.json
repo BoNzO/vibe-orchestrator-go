@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "baseline_current": "repo-public-v1",
+  "baseline_compatible": ["repo-public-v1"],
+  "roles": ["planner", "developer", "reviewer"],
+  "max_context_budget_chars": 12000,
+  "allowed_checks": {
+    "go-build": {"kind": "snapshot", "command": "go build ./..."},
+    "go-vet": {"kind": "snapshot", "command": "go vet ./..."},
+    "go-test": {"kind": "snapshot", "command": "go test ./..."},
+    "go-race-tests": {"kind": "run_only", "command": "go test -race ./..."},
+    "public-prd-check": {"kind": "run_only", "command": "./scripts/check"}
+  }
+}

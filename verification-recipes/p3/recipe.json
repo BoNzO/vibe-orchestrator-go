@@ -1,0 +1,36 @@
+{
+  "id": "p3",
+  "version": "1.0.0",
+  "project": "P3",
+  "baseline": "repo-public-v1",
+  "public_requirements": [
+    "Incremental indexing, accurate counts, effective CLI command and end-to-end test expectations."
+  ],
+  "roles": {
+    "planner": [
+      "Inspect the real router and include CLI entry, indexing and end-to-end expectation files when outputs/counters change."
+    ],
+    "developer": [
+      "Keep incremental indexing and counts consistent across CLI and store; update real E2E expectations rather than weakening assertions; verify subcommands through the real router."
+    ],
+    "reviewer": [
+      "Check indexing/count consistency, real router usage and E2E expectation updates within task scope."
+    ]
+  },
+  "checks": [
+    "go-build",
+    "go-vet",
+    "go-test",
+    "public-prd-check"
+  ],
+  "scope": {
+    "task": [
+      "task files, router and E2E expectation files"
+    ],
+    "run": [
+      "public PRD checks",
+      "mandatory host gate"
+    ]
+  },
+  "context_budget_chars": 6000
+}

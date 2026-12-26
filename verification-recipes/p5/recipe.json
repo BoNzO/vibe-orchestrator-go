@@ -1,0 +1,35 @@
+{
+  "id": "p5",
+  "version": "1.0.0",
+  "project": "P5",
+  "baseline": "repo-public-v1",
+  "public_requirements": [
+    "Ownership, capacity, state transitions, atomicity, idempotency and SQLite test fixtures."
+  ],
+  "roles": {
+    "planner": [
+      "Include service, repository and test files needed for ownership/capacity/transition invariants and concurrency tests."
+    ],
+    "developer": [
+      "Enforce ownership, capacity, parent-stock ownership and state transitions in service methods; serialize multi-call critical sections; use unique UUID fixture IDs and close each resource once."
+    ],
+    "reviewer": [
+      "Check ownership/capacity/state transitions, atomicity/idempotency and SQLite fixture isolation within task scope."
+    ]
+  },
+  "checks": [
+    "go-build",
+    "go-vet",
+    "go-test",
+    "go-race-tests"
+  ],
+  "scope": {
+    "task": [
+      "service, repository and test files in scope"
+    ],
+    "run": [
+      "race tests and mandatory host gate"
+    ]
+  },
+  "context_budget_chars": 6000
+}

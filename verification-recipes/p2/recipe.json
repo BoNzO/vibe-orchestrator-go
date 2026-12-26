@@ -1,0 +1,36 @@
+{
+  "id": "p2",
+  "version": "1.0.0",
+  "project": "P2",
+  "baseline": "repo-public-v1",
+  "public_requirements": [
+    "API/store compatibility, room validation, conflict handling, idempotency and deletion semantics."
+  ],
+  "roles": {
+    "planner": [
+      "Include every caller and stale test affected by shared store/API contracts; never split strict validation ahead of caller updates."
+    ],
+    "developer": [
+      "Preserve legacy caller inputs until updated; enforce validation, conflicts, idempotency and deletion at the state-owning service layer with serialized critical sections."
+    ],
+    "reviewer": [
+      "Check shared store/API compatibility, room validation, conflict/idempotency/deletion semantics and concurrency serialization within scope."
+    ]
+  },
+  "checks": [
+    "go-build",
+    "go-vet",
+    "go-test",
+    "go-race-tests"
+  ],
+  "scope": {
+    "task": [
+      "task files and existing callers/tests"
+    ],
+    "run": [
+      "shared API compatibility checks",
+      "mandatory host gate"
+    ]
+  },
+  "context_budget_chars": 6000
+}

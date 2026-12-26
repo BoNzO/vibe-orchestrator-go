@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "baseline": "repo-public-v1",
+  "recipes": [
+    {
+      "id": "go-general",
+      "version": "1.0.0",
+      "project": "go-general",
+      "path": "go-general/recipe.json",
+      "sha256": "4942ca4daf692d90c33f33cd4358c36be54bd7c552e17452dcc44236bc064535"
+    },
+    {
+      "id": "p1",
+      "version": "1.0.0",
+      "project": "P1",
+      "path": "p1/recipe.json",
+      "sha256": "8d1b153a4d84138c2cb8146454ce45bd5a477b625affd04703fae49ea07e8557"
+    },
+    {
+      "id": "p2",
+      "version": "1.0.0",
+      "project": "P2",
+      "path": "p2/recipe.json",
+      "sha256": "612667775c7260524651e4b4b3501218079abaabb393c5158a1fbdc42c7f5fa5"
+    },
+    {
+      "id": "p3",
+      "version": "1.0.0",
+      "project": "P3",
+      "path": "p3/recipe.json",
+      "sha256": "cce01b553e15e145471f2dc3613a6d48900f6af9b9e98717fe3aa52e5be3fa81"
+    },
+    {
+      "id": "p4",
+      "version": "1.0.0",
+      "project": "P4",
+      "path": "p4/recipe.json",
+      "sha256": "cc1e628a6edd3346bda424f34f1fa4322f75f1a05d3e2e3d919f653a284c6946"
+    },
+    {
+      "id": "p5",
+      "version": "1.0.0",
+      "project": "P5",
+      "path": "p5/recipe.json",
+      "sha256": "c4447761bcf7945a71e20336142ca01940480c09652f1d59c8ae11fb5c8b44aa"
+    }
+  ]
+}
