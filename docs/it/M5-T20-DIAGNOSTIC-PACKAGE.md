@@ -12,3 +12,13 @@ separata (0.557056 USD) e non trasferisce score; T20 non trasferisce a T21.
 Comandi: `scripts/m5/t20_prepare_package.py`, `t20_offline_preflight.py`,
 `run_t20_diagnostic.py --validate-only`, `t20_status.py`. Vedi freeze/enactment
 EN per digest e evidenze offline. Release NO-GO.
+
+## Completamento A11 (2026-12-26)
+
+Runner `--execute` completo con GO JSON rigoroso vincolato ai digest reali,
+controllo quota produttivo prima di init/ogni slot, isolamento storico ADR
+0050/0051 e R69 read-only, capacità hardlink-aware (2/24/16/10/12/2 GiB),
+test ermetici positivi e 18 negativi sul percorso `execute_campaign`. Pacchetto
+congelato: candidato `93ceb4b`, packaging eseguibile `4805ab4`, preflight
+clean-tree PASS. GO resta DRAFT; nessuna azione live eseguita. Riferimento EN:
+`M5-T20-OFFLINE-PREFLIGHT-EVIDENCE.md` e `M5-FREEZE-T20-DIAGNOSTIC.md`.

@@ -121,3 +121,19 @@ Raccomandazione T20: **NOT READY**; release **NO-GO**.
   authorized; owner GO draft remains DRAFT. T20/T21/T22 not started.
 - Blocking status: none for package preparation; live T20 requires separate
   explicit owner GO (and live preflight/probe after GO). Release remains NO-GO.
+
+## A11 final operational completion (2026-12-26)
+
+- Runner `scripts/m5/run_t20_diagnostic.py` completed with strict structured
+  GO validation bound to actual digests, full `execute_campaign` orchestration,
+  LiveDependencies (quota probe helper, historical isolation, capacity,
+  fixtures/VM/arm C, teardown, evidence, evaluator) and hermetic fake-dependency
+  tests (positive + 18 negative scenarios).
+- Strict diagnostic criteria (no bool("false") coercion) derived from observed
+  evidence; `t20_capacity.py` (2/24/16/10/12/2 GiB hardlink-aware) and
+  `t20_isolation.py` (ADR 0050/0051, R69 read-only preservation) added.
+- Candidate product commit `93ceb4b` (adds read-only `m5-quota-probe` helper);
+  executable packaging commit `4805ab4`; freeze digest refresh `c3a5584`;
+  final offline preflight PASS (`M5-T20-OFFLINE-PREFLIGHT-EVIDENCE.md`).
+- GO document remains DRAFT; no live probe/campaign/VM/spend executed. T20
+  requires separate explicit owner GO. I211 added (205 invariants).

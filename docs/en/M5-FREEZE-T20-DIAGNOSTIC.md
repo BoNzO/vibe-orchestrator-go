@@ -5,7 +5,7 @@ before any probe/live execution.** Historical R69 package/evidence is untouched.
 
 | Item | Pin |
 |---|---|
-| Candidate product commit | `93ceb4b` (full `93ceb4b0007e9bf4149cb98e129a3ff62c05272c`); executable packaging commit recorded in `M5-T20-OFFLINE-PREFLIGHT-EVIDENCE.md`; packaging-only commits after candidate allowed and verified |
+| Candidate product commit | `93ceb4b0007e9bf4149cb98e129a3ff62c05272c` (`93ceb4b`); executable packaging commit recorded in `M5-T20-OFFLINE-PREFLIGHT-EVIDENCE.md`; packaging-only commits after candidate allowed and verified |
 | Campaign ID | `m5-t20-diagnostic` |
 | Protocol version | `M5-T20-DIAGNOSTIC` |
 | Protocol file | `docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md` digest in preflight evidence |

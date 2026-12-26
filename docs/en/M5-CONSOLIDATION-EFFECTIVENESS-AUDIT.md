@@ -107,3 +107,12 @@ and T20/T21/T22 require separate owner GO. Release is NO-GO.
   still requires separate approved owner GO (see
   `M5-PROTOCOL-T20-DIAGNOSTIC.md`, `M5-FREEZE-T20-DIAGNOSTIC.md`,
   `M5-OWNER-DECISION-T20-GO.md`, `M5-T20-OFFLINE-PREFLIGHT-EVIDENCE.md`).
+
+## A11 completion addendum
+
+T20 runner live path is implemented (strict structured GO binding, quota
+pre-init/per-slot via production probe helper, capacity/historical isolation,
+fixture/VM/arm C/teardown/evidence/evaluator) and exercised through the same
+`execute_campaign` path with hermetic fake dependencies (positive + 18
+negative scenarios). Frozen package preflight PASS; GO remains DRAFT and no
+live action was authorized or performed. I211 added (205 invariants).

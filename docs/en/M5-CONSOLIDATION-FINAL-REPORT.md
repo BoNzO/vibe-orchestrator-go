@@ -174,3 +174,11 @@ T19 final corrections and owner R69 governance are complete (A09/A10). The
 frozen T20 diagnostic package is prepared with offline preflight PASS (A11);
 live T20 requires a separate explicit owner GO and is not started. Release is
 NO-GO; T21/T22 remain unstarted.
+
+## A11 final operational completion
+
+T20 package is operationally complete offline: runner --execute path, strict
+GO digest binding, quota pipeline integration, capacity/isolation checks,
+evidence/evaluator and hermetic positive/negative tests all pass; freeze
+candidate `93ceb4b`, executable packaging `4805ab4`, preflight PASS. Only
+separate owner GO is missing; release remains NO-GO.
