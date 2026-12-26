@@ -30,13 +30,13 @@ def sha(path):
 def build_binaries(build_dir):
     BUILD = build_dir
     BUILD.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH="arm64", GOTOOLCHAIN="go1.27.5")
     outputs = {
-        BUILD / "vibe": ["./cmd/vibe"],
-        BUILD / "vibe-phaseb-linux-arm64": ["./cmd/vibe-phaseb"],
-        BUILD / "vibe-m2-relay": ["./cmd/vibe-m2-relay"],
+        BUILD / "vibe": ((["./cmd/vibe"]), dict(os.environ, CGO_ENABLED="0", GOTOOLCHAIN="go1.27.5")),
+        BUILD / "m5-quota-probe": ((["./cmd/m5-quota-probe"]), dict(os.environ, CGO_ENABLED="0", GOTOOLCHAIN="go1.27.5")),
+        BUILD / "vibe-phaseb-linux-arm64": ((["./cmd/vibe-phaseb"]), dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH="arm64", GOTOOLCHAIN="go1.27.5")),
+        BUILD / "vibe-m2-relay": ((["./cmd/vibe-m2-relay"]), dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH="arm64", GOTOOLCHAIN="go1.27.5")),
     }
-    for out, pkg in outputs.items():
+    for out, (pkg, env) in outputs.items():
         subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-o", str(out), *pkg], cwd=REPO, env=env, check=True)
     return {p.name: sha(p) for p in outputs}
 
@@ -89,6 +89,16 @@ def main():
         "run_order_sha256": sha(REPO / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv"),
         "recipe_manifest_sha256": sha(REPO / "verification-recipes/manifest.json"),
         "policy_sha256": sha(Path(__file__).resolve().parent / "t20_policy.py"),
+        "module_digests": {
+            "runner": sha(Path(__file__).resolve().parent / "run_t20_diagnostic.py"),
+            "preflight": sha(Path(__file__).resolve().parent / "t20_offline_preflight.py"),
+            "policy": sha(Path(__file__).resolve().parent / "t20_policy.py"),
+            "capacity": sha(Path(__file__).resolve().parent / "t20_capacity.py"),
+            "isolation": sha(Path(__file__).resolve().parent / "t20_isolation.py"),
+            "renderer": sha(Path(__file__).resolve().parent / "render_t20_diagnostic_configs.py"),
+            "protocol": sha(REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md"),
+        },
+        "capacity_policy": __import__("t20_capacity").policy_snapshot(),
         "inputs": {name: sha(path) for name, path in expected_paths.items()},
     }
     raw = json.dumps(manifest, indent=2, sort_keys=True) + "\n"

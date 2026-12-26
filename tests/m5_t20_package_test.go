@@ -47,7 +47,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if err := json.Unmarshal(manifestRaw, &pkg); err != nil {
 		t.Fatal(err)
 	}
-	if pkg.CampaignID != "m5-t20-diagnostic" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "797e331" || pkg.RunOrderSHA != orderSHA {
+	if pkg.CampaignID != "m5-t20-diagnostic" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "93ceb4b" || pkg.RunOrderSHA != orderSHA {
 		t.Fatalf("T20 manifest core pin mismatch: %+v order=%s", pkg, orderSHA)
 	}
 	if pkg.Caps["global_usd"] != 5.0 || pkg.Caps["per_run_usd"] != 1.0 || pkg.Caps["deadline_hours"] != 5.0 {
@@ -59,7 +59,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if pkg.Replicas["max_per_slot"] != 1.0 || pkg.Replicas["max_per_campaign"] != 2.0 || pkg.Replicas["automatic"] != false {
 		t.Fatalf("replica policy mismatch: %+v", pkg.Replicas)
 	}
-	for _, name := range []string{"vibe", "vibe-phaseb-linux-arm64", "vibe-m2-relay"} {
+	for _, name := range []string{"vibe", "m5-quota-probe", "vibe-phaseb-linux-arm64", "vibe-m2-relay"} {
 		if len(pkg.Binaries[name]) != 64 {
 			t.Fatalf("binary digest missing for %s", name)
 		}
@@ -90,7 +90,12 @@ print(json.dumps({"order_errors": m.validate_order(rows), "policy_errors": m.val
  "replica_bad": m.check_replica_policy(["root-old"], ["root-old"], True, 1, 0),
  "replica_ok": m.check_replica_policy(["root-old"], ["root-new"], True, 1, 0),
  "success_ok": m.diagnostic_success({"slots_completed":5,"public_gates_green":True,"verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":0,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
- "success_bad": m.diagnostic_success({"slots_completed":4,"unknown_unresolved":1})}, sort_keys=True))`
+ "success_bad": m.diagnostic_success({"slots_completed":4,"unknown_unresolved":1}),
+ "strict_false_string": m.diagnostic_success({"slots_completed":5,"public_gates_green":"false","verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":0,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
+ "strict_null": m.diagnostic_success({"slots_completed":None,"public_gates_green":True,"verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":0,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
+ "strict_bool_counter": m.diagnostic_success({"slots_completed":True,"public_gates_green":True,"verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":0,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
+ "strict_negative": m.diagnostic_success({"slots_completed":5,"public_gates_green":True,"verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":-1,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
+ "strict_missing": m.diagnostic_success({"slots_completed":5})}, sort_keys=True))`
 	cmd := exec.Command(python, "-c", code, filepath.Join(root, "scripts/m5/t20_policy.py"), order)
 	cmd.Env = append(cmd.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 	out, err := cmd.CombinedOutput()
@@ -98,17 +103,44 @@ print(json.dumps({"order_errors": m.validate_order(rows), "policy_errors": m.val
 		t.Fatalf("T20 policy check failed: %v\n%s", err, out)
 	}
 	var res struct {
-		OrderErrors  []string `json:"order_errors"`
-		PolicyErrors []string `json:"policy_errors"`
-		ReplicaBad   []string `json:"replica_bad"`
-		ReplicaOK    []string `json:"replica_ok"`
-		SuccessOK    []string `json:"success_ok"`
-		SuccessBad   []string `json:"success_bad"`
+		OrderErrors       []string `json:"order_errors"`
+		PolicyErrors      []string `json:"policy_errors"`
+		ReplicaBad        []string `json:"replica_bad"`
+		ReplicaOK         []string `json:"replica_ok"`
+		SuccessOK         []string `json:"success_ok"`
+		SuccessBad        []string `json:"success_bad"`
+		StrictFalse       []string `json:"strict_false_string"`
+		StrictNull        []string `json:"strict_null"`
+		StrictBoolCounter []string `json:"strict_bool_counter"`
+		StrictNegative    []string `json:"strict_negative"`
+		StrictMissing     []string `json:"strict_missing"`
 	}
 	if err := json.Unmarshal(out, &res); err != nil {
 		t.Fatal(err)
 	}
-	if len(res.OrderErrors) != 0 || len(res.PolicyErrors) != 0 || len(res.ReplicaBad) == 0 || len(res.ReplicaOK) != 0 || len(res.SuccessOK) != 0 || len(res.SuccessBad) == 0 {
+	if len(res.OrderErrors) != 0 || len(res.PolicyErrors) != 0 || len(res.ReplicaBad) == 0 || len(res.ReplicaOK) != 0 || len(res.SuccessOK) != 0 || len(res.SuccessBad) == 0 ||
+		len(res.StrictFalse) == 0 || len(res.StrictNull) == 0 || len(res.StrictBoolCounter) == 0 || len(res.StrictNegative) == 0 || len(res.StrictMissing) == 0 {
 		t.Fatalf("T20 policy checks unexpected: %+v", res)
+	}
+}
+
+func TestM5T20RunnerHermeticExecutionPath(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not installed")
+	}
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(root, "tests/m5_t20_runner_hermetic.py")
+	cmd := exec.Command(python, script)
+	cmd.Env = append(cmd.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("T20 hermetic runner test failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "T20_HERMETIC_RUNNER_TESTS_OK") {
+		t.Fatalf("unexpected runner test output: %s", out)
 	}
 }

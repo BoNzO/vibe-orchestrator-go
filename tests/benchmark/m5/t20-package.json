@@ -1,11 +1,20 @@
 {
   "binaries": {
-    "vibe": "c4816db819cdb2f53a12af7a2d6a1ec1caf598819b7ef7d3c2488e20f260c908",
+    "m5-quota-probe": "1d6f246dbabc82d68a8a3cea1a36dc8f34c35566e63658ac008a079b2629b7f4",
+    "vibe": "f53126979303859738a73a32cd22cfd0442297b0c07746bcee1c526969f546f5",
     "vibe-m2-relay": "37d923e0a180c590545041f964943bd7e3a3f4cf2795633468f01268f993c7e7",
     "vibe-phaseb-linux-arm64": "5329c73a68a7566016aacd879bf467f53518dcd78b90c53b7a50c9e6e9e77595"
   },
   "campaign_id": "m5-t20-diagnostic",
-  "candidate_commit": "797e331",
+  "candidate_commit": "93ceb4b",
+  "capacity_policy": {
+    "max_retained_bytes": 10737418240,
+    "offline_min_free_bytes": 2147483648,
+    "preflight_min_free_bytes": 25769803776,
+    "slot_floor_free_bytes": 17179869184,
+    "sqlite_system_margin_bytes": 2147483648,
+    "transient_vm_headroom_bytes": 12884901888
+  },
   "caps": {
     "deadline_hours": 5,
     "global_usd": 5.0,
@@ -20,8 +29,17 @@
     "opencode": "7b63b34fafabded7d9231f6a9032755d0cdeaf8b9d2b70df8e25535471469eea",
     "protected_seal": "7baffd04a998e4a28e85f1ccde8aa5a4ff64536e34dbc92a1dd72cbc68b4a592"
   },
-  "packaging_head": "797e331688db8f489ee6993a08aaae6848ecaa92",
-  "policy_sha256": "7a105dbcbb3cc4014c3e34bd9cedb69f95f9ad123b73aebe187e434727d669ab",
+  "module_digests": {
+    "capacity": "b882ed21d8c840e5d222174354d1d64f65527ceda80945642f8affce099bdce2",
+    "isolation": "5f837f72aa7c9664123e4fb104c0995e18ca516a42ca8b3ca598dba0849d5edc",
+    "policy": "5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016",
+    "preflight": "47b459eeedfa5f32e0e435a36d67aca2855e4d89f39596a67ddbc5a4c8557df9",
+    "protocol": "43524a3baff99006fa617612cf97581edc124c606239017844a80b25af0cbe8e",
+    "renderer": "43d0cc0100443033b145355a0bcecb82e7d33c5711572c3f45372d20372f23ef",
+    "runner": "0a3d91786290cb8f95a2acc0bd25a9b4cf5bf36aa1103e73d484422e68b675f5"
+  },
+  "packaging_head": "93ceb4b0007e9bf4149cb98e129a3ff62c05272c",
+  "policy_sha256": "5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016",
   "protocol_version": "M5-T20-DIAGNOSTIC",
   "quota_policy": {
     "min_free_percent": 10,

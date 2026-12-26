@@ -99,33 +99,137 @@ def check_replica_policy(original_roots, replica_roots, original_invalid_proof, 
     return errors
 
 
+BOOL_CRITERIA = (
+    "public_gates_green", "verification_review_complete", "delivery_manifests_valid",
+    "accounting_verified", "budget_respected", "teardown_ok",
+    "independent_diagnostic_evaluation",
+)
+INT_CRITERIA = (
+    "slots_completed", "unknown_unresolved", "incidents_unresolved",
+    "pending_intents", "critical_regressions",
+)
+REQUIRED_CRITERIA = set(BOOL_CRITERIA) | set(INT_CRITERIA)
+ALLOWED_CRITERIA = REQUIRED_CRITERIA | {"replica_count", "diagnostic_score_transferred_to_t21"}
+
+
+def _is_int(v):
+    return type(v) is int
+
+
+def _is_bool(v):
+    return type(v) is bool
+
+
 def diagnostic_success(criteria):
-    """Evaluate the frozen T20 diagnostic pass-to-T21 criteria (no score transfer)."""
-    required = {
-        "slots_completed": 5,
-        "public_gates_green": True,
-        "verification_review_complete": True,
-        "delivery_manifests_valid": True,
-        "unknown_unresolved": 0,
-        "incidents_unresolved": 0,
-        "pending_intents": 0,
-        "accounting_verified": True,
-        "budget_respected": True,
-        "teardown_ok": True,
-        "independent_diagnostic_evaluation": True,
-        "critical_regressions": 0,
-    }
+    """Strictly validate frozen T20 diagnostic criteria (no bool('false') coercion)."""
     errors = []
-    for key, want in required.items():
-        got = criteria.get(key)
-        if isinstance(want, bool):
-            if bool(got) != want:
-                errors.append(f"{key}={got!r}, want {want}")
-        else:
-            if got != want:
-                errors.append(f"{key}={got!r}, want {want}")
-    if criteria.get("replica_count", 0) > REPLICA_MAX_PER_CAMPAIGN:
-        errors.append("replica count exceeds ADR 0050 limit")
-    if criteria.get("diagnostic_score_transferred_to_t21", False):
+    if not isinstance(criteria, dict):
+        return ["criteria must be an object"]
+    for key in criteria:
+        if key not in ALLOWED_CRITERIA:
+            errors.append(f"unknown criteria field {key!r}")
+    for key in sorted(REQUIRED_CRITERIA):
+        if key not in criteria:
+            errors.append(f"missing criteria field {key!r}")
+    for key in BOOL_CRITERIA:
+        if key in criteria and not _is_bool(criteria[key]):
+            errors.append(f"{key} must be JSON boolean, got {type(criteria[key]).__name__}")
+    for key in INT_CRITERIA:
+        if key in criteria:
+            v = criteria[key]
+            if not _is_int(v):
+                errors.append(f"{key} must be JSON integer, got {type(v).__name__}")
+            elif v < 0:
+                errors.append(f"{key} must be non-negative")
+    if "replica_count" in criteria:
+        v = criteria["replica_count"]
+        if not _is_int(v) or v < 0 or v > REPLICA_MAX_PER_CAMPAIGN:
+            errors.append("replica_count must be integer 0..2")
+    if "diagnostic_score_transferred_to_t21" in criteria and not _is_bool(criteria["diagnostic_score_transferred_to_t21"]):
+        errors.append("diagnostic_score_transferred_to_t21 must be JSON boolean")
+    if errors:
+        return errors
+    if criteria["slots_completed"] != 5:
+        errors.append("slots_completed must be 5")
+    for key in ("unknown_unresolved", "incidents_unresolved", "pending_intents", "critical_regressions"):
+        if criteria[key] != 0:
+            errors.append(f"{key} must be 0")
+    for key in BOOL_CRITERIA:
+        if criteria[key] is not True:
+            errors.append(f"{key} must be true")
+    if criteria.get("diagnostic_score_transferred_to_t21", False) is not False:
         errors.append("T20 diagnostic results cannot transfer to T21 score")
     return errors
+
+
+def derive_diagnostic_criteria(evidence):
+    """Derive diagnostic criteria only from strict observed evidence rows.
+    Returns (criteria, errors); any missing/incompatible evidence fails closed."""
+    errors = []
+    if not isinstance(evidence, dict):
+        return {}, ["evidence must be object"]
+    required = {"slots", "public_gates", "verification_reviews", "delivery_manifests",
+                "unknown_calls", "open_incidents", "pending_intents", "accounting_verified",
+                "budget_respected", "teardown_ok", "evaluator_completed",
+                "evaluator_critical_regressions", "replica_count", "score_transferred_to_t21"}
+    for key in sorted(required):
+        if key not in evidence:
+            errors.append(f"missing evidence field {key!r}")
+    if errors:
+        return {}, errors
+    slots = evidence["slots"]
+    if not isinstance(slots, list):
+        errors.append("slots evidence must list")
+        slots = []
+    completed = 0
+    seen = []
+    for row in slots:
+        if not isinstance(row, dict) or not isinstance(row.get("slot"), int) or not isinstance(row.get("project"), str) or not isinstance(row.get("status"), str):
+            errors.append("invalid slot evidence row")
+            continue
+        seen.append((row["slot"], row["project"]))
+        if row["status"] == "completed":
+            completed += 1
+    if len(seen) != 5 or seen != [(i + 1, f"P{i + 1}") for i in range(5)]:
+        errors.append("slot evidence must cover P1..P5 exactly once")
+    gates = evidence["public_gates"]
+    gates_ok = isinstance(gates, list) and len(gates) == 5 and all(type(g) is bool for g in gates) and all(gates)
+    if not gates_ok:
+        errors.append("public gate evidence incomplete or failing")
+    def _yes(v):
+        return type(v) is bool and v
+    vr = evidence["verification_reviews"]
+    vr_ok = isinstance(vr, list) and len(vr) == 5 and all(isinstance(x, dict) and _yes(x.get("verification_passed")) and _yes(x.get("review_approved")) for x in vr)
+    if not vr_ok:
+        errors.append("verification/review evidence incomplete")
+    dm = evidence["delivery_manifests"]
+    dm_ok = isinstance(dm, list) and len(dm) == 5 and all(isinstance(x, dict) and isinstance(x.get("sha256"), str) and len(x["sha256"]) == 64 and _yes(x.get("binding_valid")) for x in dm)
+    if not dm_ok:
+        errors.append("delivery manifest evidence incomplete/invalid")
+    for key in ("unknown_calls", "open_incidents", "pending_intents", "evaluator_critical_regressions", "replica_count"):
+        if not _is_int(evidence[key]) or evidence[key] < 0:
+            errors.append(f"{key} must be non-negative integer")
+    for key in ("accounting_verified", "budget_respected", "teardown_ok", "evaluator_completed"):
+        if not _is_bool(evidence[key]):
+            errors.append(f"{key} must be JSON boolean")
+    if not _is_bool(evidence["score_transferred_to_t21"]):
+        errors.append("score_transferred_to_t21 must be JSON boolean")
+    if errors:
+        return {}, errors
+    criteria = {
+        "slots_completed": completed,
+        "public_gates_green": gates_ok,
+        "verification_review_complete": vr_ok,
+        "delivery_manifests_valid": dm_ok,
+        "unknown_unresolved": evidence["unknown_calls"],
+        "incidents_unresolved": evidence["open_incidents"],
+        "pending_intents": evidence["pending_intents"],
+        "accounting_verified": evidence["accounting_verified"],
+        "budget_respected": evidence["budget_respected"],
+        "teardown_ok": evidence["teardown_ok"],
+        "independent_diagnostic_evaluation": evidence["evaluator_completed"],
+        "critical_regressions": evidence["evaluator_critical_regressions"],
+        "replica_count": evidence["replica_count"],
+        "diagnostic_score_transferred_to_t21": evidence["score_transferred_to_t21"],
+    }
+    return criteria, diagnostic_success(criteria)

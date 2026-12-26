@@ -16,3 +16,25 @@ campaign initialization or slot execution. Suggested record contents:
 
 Runner `run_t20_diagnostic.py` refuses live execution without an APPROVED
 owner GO record; live mode is not implemented beyond this guard until owner GO.
+
+## Structured GO format (DRAFT values not approved)
+
+The live runner accepts only a strict JSON object with exactly these fields
+(no duplicate keys, no unknown fields, strict types; all digests computed from
+actual frozen files): `schema_version`, `status` (`"APPROVED"`), `campaign_id`
+(`"m5-t20-diagnostic"`), `candidate_commit` (full `93ceb4b...`), `protocol_version`
+(`"M5-T20-DIAGNOSTIC"`), `package_manifest_sha256`, `protocol_sha256`,
+`runner_sha256`, `policy_sha256`, `run_order_sha256`,
+`configs_manifest_sha256`, `slots` (5 objects), `global_cap_usd` (5.0),
+`per_run_cap_usd` (1.0), `deadline_hours` (5), `quota_policy`
+(`require_provider_quota`:true, `ttl_seconds`:900, `min_free_percent`:10),
+`owner`, `decision_date` (`YYYY-MM-DD`).
+
+Example structure (digests/slots must come from the final freeze, NOT copied
+from this draft; this file is NOT a GO):
+```json
+{"schema_version":1,"status":"DRAFT","campaign_id":"m5-t20-diagnostic"}
+```
+The owner must issue a separate approved JSON record referencing the final
+package manifest/runner/policy/protocol/order/configs digests. No real GO was
+created or approved in this work.

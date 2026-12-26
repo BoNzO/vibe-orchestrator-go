@@ -4,7 +4,7 @@ No provider call, probe, VM launch or live campaign mutation."""
 import argparse, csv, hashlib, json, os, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import arm_c_preflight, baseline_preflight, t20_policy
+import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity
 import run_t20_diagnostic as runner
 
 REPO = Path(__file__).resolve().parents[2]
@@ -80,11 +80,16 @@ def offline_preflight(package):
             errors.append(f"persistent input digest drift {name}")
         else:
             evidence[f"input_{name}"] = want
-    # disk capacity and isolation from historical campaigns
-    free = shutil.disk_usage(BASE if BASE.exists() else HOME).free
+    # disk capacity policy (hardlink-aware limits frozen in t20_capacity) and isolation
+    target = BASE if BASE.exists() else HOME
+    ok_cap, free = t20_capacity.check_preflight(target)
     evidence["free_bytes"] = free
-    if free < 2 * (1 << 30):
-        errors.append("insufficient disk capacity (<2 GiB free)")
+    evidence["capacity_policy"] = t20_capacity.policy_snapshot()
+    evidence["offline_min_free_bytes"] = t20_capacity.OFFLINE_MIN_FREE_BYTES
+    if not ok_cap:
+        errors.append(f"insufficient disk for preflight: free={free} < {t20_capacity.PREFLIGHT_MIN_FREE_BYTES}")
+    if manifest.get("capacity_policy") != t20_capacity.policy_snapshot():
+        errors.append("package capacity policy mismatch")
     evidence["historical_roots_present"] = (BASE / "m5-measured-r69-qualification").exists()
     evidence["independent_db_required"] = not (p / "state.db").exists()
     if evidence["independent_db_required"] is False:

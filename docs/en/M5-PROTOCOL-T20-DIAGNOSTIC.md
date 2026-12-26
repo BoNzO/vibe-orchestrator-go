@@ -2,7 +2,7 @@
 
 Status: **PREPARED — separate owner GO required; no live action authorized.**
 Campaign ID: `m5-t20-diagnostic`. Protocol version: `M5-T20-DIAGNOSTIC`.
-Candidate code commit: `797e331` (product tree frozen; only packaging/docs/
+Candidate code commit: `93ceb4b` (product tree frozen; only packaging/docs/
 scripts/tests packaging files added afterward, verified by preflight).
 
 ## Scope
@@ -95,3 +95,43 @@ diagnostic artifact evaluation completed; zero critical regressions. T20
 results are diagnostic only. Passing T20 permits requesting a separate T21
 owner GO and fresh T21 protocol/freeze, not automatic T21 start or score
 transfer.
+
+## Operational runner and owner GO (A11 completion)
+
+The live path `scripts/m5/run_t20_diagnostic.py --execute --owner-go-record <json> --root <new persistent root> --package <package>`
+uses `LiveDependencies` and the same `execute_campaign` control flow exercised
+hermetically by fake dependencies. The live CLI has no synthetic/test switch.
+
+Owner GO is structured JSON (no ambiguous text): required keys
+`schema_version`(1), `status`("APPROVED"), `campaign_id`, complete
+`candidate_commit`, `protocol_version`, `package_manifest_sha256`,
+`protocol_sha256`, `runner_sha256`, `policy_sha256`, `run_order_sha256`,
+`configs_manifest_sha256`, `slots` (exact 5 entries with slot/project/
+repetition/arm), `global_cap_usd`(5.0), `per_run_cap_usd`(1.0),
+`deadline_hours`(5), `quota_policy` (`require_provider_quota`:true,
+`ttl_seconds`:900, `min_free_percent`:10), `owner`, `decision_date`
+(YYYY-MM-DD). Duplicate keys, unknown/missing keys, wrong types, bool-as-int,
+wrong digests (computed from actual files), altered configs/runner/policy,
+wrong slots/budget/deadline/campaign are rejected before probe/init/VM.
+`docs/en/M5-OWNER-DECISION-T20-GO.md` remains DRAFT; tests use synthetic GO
+only in temporary fixtures.
+
+Runner live flow: validate package/GO/digests/commit/binaries -> capacity
+preflight -> historical isolation ADR 0050/0051 -> pre-init read-only quota
+probe via `m5-quota-probe` (production gateway classifier) -> fresh root/new
+DB/order -> campaign init with mandatory quota policy and `--min-free-bytes`
+slot floor -> per slot: capacity floor, fresh quota probe, isolation recheck,
+independent fixture/VM creation (`vibe-m5t20-sXX`), `vibe m5 run --arm C`,
+teardown verified, accounting/incident/pending stop checks -> evidence
+manifest -> independent diagnostic artifact evaluation -> strict criteria
+verdict. A failed delivery/teardown/quota/unknown/incident/pending/capacity/
+isolation stops before the next slot; no automatic replica, replay, budget
+increase or reservation release. Evidence: `evidence-manifest.json(.sha256)`,
+`runner-result.json`, per-slot logs, state DB.
+
+Capacity policy (`scripts/m5/t20_capacity.py`, hardlink-aware): offline prep
+floor 2 GiB; campaign preflight 24 GiB; per-slot floor 16 GiB; retained cap
+10 GiB; transient VM growth headroom 12 GiB; SQLite/system margin 2 GiB.
+Checks are applied before init and before every slot admission and passed to
+`m5 init --min-free-bytes` (16 GiB); insufficient capacity stops fail-closed
+and never deletes evidence.
