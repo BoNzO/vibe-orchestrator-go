@@ -6,7 +6,7 @@
     "vibe-phaseb-linux-arm64": "5329c73a68a7566016aacd879bf467f53518dcd78b90c53b7a50c9e6e9e77595"
   },
   "campaign_id": "m5-t20-diagnostic",
-  "candidate_commit": "93ceb4b",
+  "candidate_commit": "93ceb4b0007e9bf4149cb98e129a3ff62c05272c",
   "capacity_policy": {
     "max_retained_bytes": 10737418240,
     "offline_min_free_bytes": 2147483648,
@@ -35,11 +35,11 @@
     "isolation": "f547606a462a5c5861acc1de9fde5533748eb2d5c07c4477ee6fc363f0c00751",
     "policy": "5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016",
     "preflight": "47b459eeedfa5f32e0e435a36d67aca2855e4d89f39596a67ddbc5a4c8557df9",
-    "protocol": "898e421e32186536d4a2edc6dfd015cb7006c9419d268666245dacb51d108296",
+    "protocol": "2225b7b4634bc4d66de4b3aea87ed3b77be82f5452cd4db90f74d489084a9abc",
     "renderer": "43d0cc0100443033b145355a0bcecb82e7d33c5711572c3f45372d20372f23ef",
-    "runner": "f726ff374f666860e20f3cea101ec7ce7062b4c23d882843b1211d4f46efd0e8"
+    "runner": "743d6ce91b63c6be9cab0bcfa3c5e0c4cda03f5f900c637001d521cfda4186bc"
   },
-  "packaging_head": "ff30b302440cbff8145f7c7e42df931e5d12b3f7",
+  "packaging_head": "1ac932bad6d1c5f73175f70926774fe6fb11d56e",
   "policy_sha256": "5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016",
   "protocol_version": "M5-T20-DIAGNOSTIC",
   "quota_policy": {

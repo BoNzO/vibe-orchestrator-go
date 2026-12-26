@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Hermetic end-to-end tests for T20 runner execute path using fake dependencies."""
-import copy, hashlib, importlib.util, json, os, shutil, sys, tempfile
+import copy, hashlib, importlib.util, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 def sha(path):
@@ -67,11 +67,17 @@ def make_fixture(tmp):
     tmp=Path(tmp); repo=tmp/"repo"; pkg=tmp/"pkg"; inputs=tmp/"inputs"
     for d in [repo/"scripts/m5", repo/"docs/en", repo/"tests/benchmark/m5", repo/"verification-recipes", pkg/"configs", pkg/"build", inputs]:
         d.mkdir(parents=True, exist_ok=True)
-    for name in ["run_t20_diagnostic.py","t20_policy.py","t20_offline_preflight.py","t20_capacity.py","t20_isolation.py","render_t20_diagnostic_configs.py"]:
+    for name in ["run_t20_diagnostic.py","t20_policy.py","t20_offline_preflight.py","t20_capacity.py","t20_isolation.py","t20_evaluator.py","render_t20_diagnostic_configs.py"]:
         shutil.copy2(ROOT/"scripts/m5"/name, repo/"scripts/m5"/name)
     shutil.copy2(ROOT/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md", repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md")
     shutil.copy2(ROOT/"tests/benchmark/m5/run-order-t20-diagnostic-c.csv", repo/"tests/benchmark/m5/run-order-t20-diagnostic-c.csv")
     (repo/"verification-recipes/manifest.json").write_text(json.dumps({"recipes":[]}))
+    subprocess.run(["git","init","-q"],cwd=repo,check=True)
+    subprocess.run(["git","config","user.name","fixture"],cwd=repo,check=True)
+    subprocess.run(["git","config","user.email","fixture@example.invalid"],cwd=repo,check=True)
+    subprocess.run(["git","add","."],cwd=repo,check=True)
+    subprocess.run(["git","commit","-qm","fixture baseline"],cwd=repo,check=True)
+    fixture_candidate=subprocess.run(["git","-C",str(repo),"rev-parse","HEAD"],capture_output=True,text=True,check=True).stdout.strip()
     # persistent input files
     files={}
     for name in ["opencode","helper","golang.tar","opencode.tar"]:
@@ -100,11 +106,11 @@ def make_fixture(tmp):
     r.baseline_preflight.validate_project_configs=lambda *a, **k: []
     # capacity policy in temp policy module is same
     module_digests={}
-    paths={"runner":repo/"scripts/m5/run_t20_diagnostic.py","preflight":repo/"scripts/m5/t20_offline_preflight.py","policy":repo/"scripts/m5/t20_policy.py","capacity":repo/"scripts/m5/t20_capacity.py","isolation":repo/"scripts/m5/t20_isolation.py","renderer":repo/"scripts/m5/render_t20_diagnostic_configs.py","protocol":repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md"}
+    paths={"runner":repo/"scripts/m5/run_t20_diagnostic.py","preflight":repo/"scripts/m5/t20_offline_preflight.py","policy":repo/"scripts/m5/t20_policy.py","capacity":repo/"scripts/m5/t20_capacity.py","isolation":repo/"scripts/m5/t20_isolation.py","evaluator":repo/"scripts/m5/t20_evaluator.py","renderer":repo/"scripts/m5/render_t20_diagnostic_configs.py","protocol":repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md"}
     for k,v in paths.items(): module_digests[k]=sha(v)
     manifest={
         "schema_version":1,"campaign_id":"m5-t20-diagnostic","protocol_version":"M5-T20-DIAGNOSTIC",
-        "candidate_commit":"a"*40,"caps":{"global_usd":5.0,"per_run_usd":1.0,"deadline_hours":5.0},
+        "candidate_commit":fixture_candidate,"caps":{"global_usd":5.0,"per_run_usd":1.0,"deadline_hours":5.0},
         "quota_policy":{"require_provider_quota":True,"ttl_seconds":900,"min_free_percent":10},
         "replica_policy":{"max_per_slot":1,"max_per_campaign":2,"automatic":False},
         "binaries":{n:sha(pkg/"build"/n) for n in ["vibe","m5-quota-probe","vibe-phaseb-linux-arm64","vibe-m2-relay"]},

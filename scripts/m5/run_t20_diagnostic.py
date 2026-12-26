@@ -36,6 +36,23 @@ def sha(path):
             h.update(c)
     return h.hexdigest()
 
+def resolve_git_commit(repo, ref):
+    """Resolve a Git reference to exactly one full commit hash."""
+    if not isinstance(ref, str) or not ref.strip() or ref.startswith("-"):
+        raise RuntimeError(f"invalid Git commit reference: {ref!r}")
+    p = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"],
+                       capture_output=True, text=True)
+    combined = (p.stdout or "") + (p.stderr or "")
+    if p.returncode != 0 or "ambiguous" in combined.lower():
+        raise RuntimeError(f"commit {ref!r} does not resolve to a single commit: {combined.strip()[:200]}")
+    full = p.stdout.strip()
+    if not _hex(full, (40, 64)):
+        raise RuntimeError(f"commit {ref!r} resolved to non-canonical hash {full!r}")
+    t = subprocess.run(["git", "-C", str(repo), "cat-file", "-t", full], capture_output=True, text=True)
+    if t.returncode != 0 or t.stdout.strip() != "commit":
+        raise RuntimeError(f"reference {ref!r} is not a commit object")
+    return full
+
 def load_package(package):
     p = Path(package)
     manifest = json.loads((p / "package-manifest.json").read_text())
@@ -50,6 +67,16 @@ def load_package(package):
 def package_digest_checks(p, manifest, repo=REPO):
     errors = []
     repo = Path(repo)
+    cand = manifest.get("candidate_commit")
+    if not _hex(cand, (40, 64)):
+        errors.append("package candidate_commit must be a full 40/64 lowercase commit hash")
+    else:
+        try:
+            resolved = resolve_git_commit(repo, cand)
+            if resolved != cand:
+                errors.append("package candidate_commit is not the canonical full commit hash")
+        except Exception as exc:
+            errors.append(f"package candidate_commit invalid: {exc}")
     def exp(name, actual, want, errs):
         if actual != want:
             errs.append(f"{name} digest mismatch: {actual} != {want}")

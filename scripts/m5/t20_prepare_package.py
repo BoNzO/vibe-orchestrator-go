@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline T20 package builder: build binaries from the frozen product tree,
 render configs, write a sanitized package manifest. Never calls a provider."""
-import argparse, hashlib, json, os, shutil, subprocess, sys
+import argparse, hashlib, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import baseline_preflight, t20_policy
@@ -27,6 +27,23 @@ def sha(path):
             h.update(c)
     return h.hexdigest()
 
+def resolve_candidate_commit(repo, ref):
+    """Resolve a Git reference to one full verified commit hash."""
+    if not isinstance(ref, str) or not ref.strip() or ref.startswith("-"):
+        raise RuntimeError(f"invalid candidate commit reference: {ref!r}")
+    p = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"],
+                       capture_output=True, text=True)
+    combined = (p.stdout or "") + (p.stderr or "")
+    if p.returncode != 0 or "ambiguous" in combined.lower():
+        raise RuntimeError(f"candidate commit {ref!r} does not resolve to a single commit: {combined.strip()[:240]}")
+    full = p.stdout.strip()
+    if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", full) is None:
+        raise RuntimeError(f"candidate commit {ref!r} resolved to non-canonical hash {full!r}")
+    t = subprocess.run(["git", "-C", str(repo), "cat-file", "-t", full], capture_output=True, text=True)
+    if t.returncode != 0 or t.stdout.strip() != "commit":
+        raise RuntimeError(f"candidate reference {ref!r} is not a commit object")
+    return full
+
 def build_binaries(build_dir):
     BUILD = build_dir
     BUILD.mkdir(parents=True, exist_ok=True)
@@ -48,17 +65,18 @@ def main():
     package = Path(a.package_dir)
     build_dir = package / "build"
     configs_dir = package / "configs"
-    # Candidate/package-only check.
+    # Candidate/package-only check. Normalize to a full verified commit hash first.
+    candidate = resolve_candidate_commit(REPO, a.candidate_commit)
     head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-    anc = subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", a.candidate_commit, head])
+    anc = subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", candidate, head])
     if anc.returncode != 0:
-        raise RuntimeError(f"candidate {a.candidate_commit} is not an ancestor of HEAD {head}")
-    diff = subprocess.run(["git", "-C", str(REPO), "diff", "--name-only", a.candidate_commit, head], capture_output=True, text=True, check=True).stdout.splitlines()
+        raise RuntimeError(f"candidate {candidate} is not an ancestor of HEAD {head}")
+    diff = subprocess.run(["git", "-C", str(REPO), "diff", "--name-only", candidate, head], capture_output=True, text=True, check=True).stdout.splitlines()
     allowed_prefixes = ("docs/", "scripts/m5/", "tests/benchmark/m5/", "tests/m5_t20")
     bad = [p for p in diff if not p.startswith(allowed_prefixes)]
     if bad:
-        raise RuntimeError(f"product files changed after candidate {a.candidate_commit}: {bad}")
-    product_dirty = subprocess.run(["git", "-C", str(REPO), "diff", "--name-only", a.candidate_commit, "--", "internal", "cmd", "verification-recipes", "go.mod", "go.sum", "Makefile", "scripts/check"], capture_output=True, text=True, check=True).stdout.strip()
+        raise RuntimeError(f"product files changed after candidate {candidate}: {bad}")
+    product_dirty = subprocess.run(["git", "-C", str(REPO), "diff", "--name-only", candidate, "--", "internal", "cmd", "verification-recipes", "go.mod", "go.sum", "Makefile", "scripts/check"], capture_output=True, text=True, check=True).stdout.strip()
     if product_dirty:
         raise RuntimeError("product tree differs from candidate: " + product_dirty)
     if not BASE_CONFIGS.is_dir():
@@ -80,7 +98,7 @@ def main():
             raise RuntimeError(f"missing persistent input {name}: {path}")
     manifest = {
         "schema_version": 1, "campaign_id": t20_policy.CAMPAIGN, "protocol_version": t20_policy.PROTOCOL_VERSION,
-        "candidate_commit": a.candidate_commit, "packaging_head": head,
+        "candidate_commit": candidate, "packaging_head": head,
         "caps": {"global_usd": t20_policy.GLOBAL_CAP_USD, "per_run_usd": t20_policy.PER_RUN_CAP_USD, "deadline_hours": t20_policy.DEADLINE_HOURS},
         "quota_policy": {"require_provider_quota": True, "ttl_seconds": t20_policy.QUOTA_TTL_SECONDS, "min_free_percent": t20_policy.QUOTA_MIN_FREE_PERCENT},
         "replica_policy": {"max_per_slot": t20_policy.REPLICA_MAX_PER_SLOT, "max_per_campaign": t20_policy.REPLICA_MAX_PER_CAMPAIGN, "automatic": False},

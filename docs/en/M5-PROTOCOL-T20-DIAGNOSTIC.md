@@ -102,6 +102,14 @@ The live path `scripts/m5/run_t20_diagnostic.py --execute --owner-go-record <jso
 uses `LiveDependencies` and the same `execute_campaign` control flow exercised
 hermetically by fake dependencies. The live CLI has no synthetic/test switch.
 
+Package preparation resolves the candidate with
+`git rev-parse --verify <ref>^{commit}` and a commit-type check, and writes only
+the full verified 40/64-hex commit into the package manifest and freeze. The
+offline preflight and `--validate-only` reject abbreviated, missing, ambiguous
+or non-commit candidate references; owner GO keeps strict full-hash validation
+and exact manifest binding, so an abbreviated manifest can never pass preflight
+or match a future GO.
+
 Owner GO is structured JSON (no ambiguous text): required keys
 `schema_version`(1), `status`("APPROVED"), `campaign_id`, complete
 `candidate_commit`, `protocol_version`, `package_manifest_sha256`,

@@ -549,12 +549,88 @@ def test_evaluate_candidate_slot_bridge():
         if any(c["verdict"]!="fulfilled" for c in doc["criteria"] if c["id"]=="P1.01"): fails.append("bridge pass not reflected")
     return fails
 
+def _git_commit(repo, filename, content, message):
+    write(repo / filename, content)
+    subprocess.run(["git", "-C", str(repo), "add", filename], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", message], check=True)
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+def test_freeze_candidate_commit_and_go_compat():
+    fails = []
+    prep = load_mod("t20prep", ROOT/"scripts/m5/t20_prepare_package.py")
+    if not hasattr(prep, "resolve_candidate_commit"):
+        fails.append("prepare has no resolve_candidate_commit normalization")
+        return fails
+    full_real = "93ceb4b0007e9bf4149cb98e129a3ff62c05272c"
+    try:
+        if prep.resolve_candidate_commit(ROOT, "93ceb4b") != full_real:
+            fails.append("abbreviated 93ceb4b did not resolve to full commit")
+        if prep.resolve_candidate_commit(ROOT, full_real) != full_real:
+            fails.append("full commit did not resolve to itself")
+    except Exception as exc:
+        fails.append("actual repo commit resolution failed: " + str(exc))
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td); repo = tmp/"gitrepo"; repo.mkdir()
+        subprocess.run(["git","init","-q"],cwd=repo,check=True)
+        subprocess.run(["git","config","user.name","t"],cwd=repo,check=True)
+        subprocess.run(["git","config","user.email","t@e"],cwd=repo,check=True)
+        base = _git_commit(repo, "f", "v1\n", "base")
+        full = _git_commit(repo, "f", "v2\n", "next")
+        if prep.resolve_candidate_commit(repo, full[:7]) != full:
+            fails.append("temp abbreviated ref not resolved")
+        for bad in ("does-not-exist", full[:7]+"0"*40):
+            try:
+                prep.resolve_candidate_commit(repo, bad); fails.append("nonexistent ref accepted: "+bad)
+            except Exception:
+                pass
+        # ambiguous refname (branch+tag same name) must be rejected
+        subprocess.run(["git","-C",str(repo),"branch","amb"],check=True)
+        subprocess.run(["git","-C",str(repo),"tag","amb"],check=True)
+        try:
+            prep.resolve_candidate_commit(repo, "amb"); fails.append("ambiguous ref accepted")
+        except Exception:
+            pass
+        # non-commit object rejected
+        blob = subprocess.run(["git","-C",str(repo),"rev-parse","HEAD:f"],capture_output=True,text=True,check=True).stdout.strip()
+        try:
+            prep.resolve_candidate_commit(repo, blob); fails.append("blob accepted as commit")
+        except Exception:
+            pass
+        # Hermetic package manifest/validate_offline/GO checks
+        h = load_mod("herm_compat", ROOT/"tests/m5_t20_runner_hermetic.py")
+        r, temp_repo, pkg, go_path, go, ftmp = h.make_fixture(tmp/"fx")
+        # full commit manifest valid
+        if r.validate_offline(pkg, repo=temp_repo):
+            fails.append("full commit manifest rejected by validate_offline: "+str(r.validate_offline(pkg, repo=temp_repo)))
+        mp = pkg/"package-manifest.json"; orig = mp.read_text(); m = json.loads(orig)
+        m_bad = dict(m); m_bad["candidate_commit"] = m["candidate_commit"][:7]
+        mp.write_text(json.dumps(m_bad, sort_keys=True)+"\n")
+        errs_bad = r.validate_offline(pkg, repo=temp_repo)
+        if not any("candidate_commit" in e for e in errs_bad):
+            fails.append("abbreviated manifest accepted by validate_offline: "+str(errs_bad))
+        mp.write_text(orig)
+        # GO full synthetic with real digests from fixture accepted
+        doc, errs = r.load_owner_go(go_path, pkg, repo=temp_repo)
+        if errs or doc.get("candidate_commit") != m["candidate_commit"]:
+            fails.append("synthetic full-commit GO rejected: "+str(errs))
+        # GO abbreviated rejected
+        g_short = dict(go); g_short["candidate_commit"] = m["candidate_commit"][:7]
+        gp_short = ftmp/"go-short.json"; gp_short.write_text(json.dumps(g_short, sort_keys=True)+"\n")
+        if not r.load_owner_go(gp_short, pkg, repo=temp_repo)[1]:
+            fails.append("abbreviated GO accepted")
+        # GO full different commit rejected
+        g_diff = dict(go); g_diff["candidate_commit"] = "b"*40
+        gp_diff = ftmp/"go-diff.json"; gp_diff.write_text(json.dumps(g_diff, sort_keys=True)+"\n")
+        if not r.load_owner_go(gp_diff, pkg, repo=temp_repo)[1]:
+            fails.append("different full commit GO accepted")
+    return fails
+
 if __name__=="__main__":
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval":
         sys.exit(fake_eval_handler(sys.argv[2:]))
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval-git":
         sys.exit(fake_eval_git_handler(sys.argv[2:]))
-    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()
+    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_freeze_candidate_commit_and_go_compat()
     if fails:
         print("FAILURES:"); [print(" -",f) for f in fails]; sys.exit(1)
     print("T20_OPERATIONAL_TESTS_OK")
