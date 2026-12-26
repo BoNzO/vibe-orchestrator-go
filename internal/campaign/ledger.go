@@ -193,6 +193,13 @@ func (l *Ledger) admitRun(ctx context.Context, campaignID string, slot int, runI
 		if c.status != "open" {
 			return ErrCampaignClosed
 		}
+		blocked, err := campaignBlocked(ctx, conn, campaignID)
+		if err != nil {
+			return err
+		}
+		if blocked {
+			return ErrDomainQuarantined
+		}
 		var earlierPending int
 		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM campaign_runs WHERE campaign_id=? AND slot<? AND status='pending'`, campaignID, slot).Scan(&earlierPending); err != nil {
 			return err
@@ -233,6 +240,11 @@ func (l *Ledger) admitRun(ctx context.Context, campaignID string, slot int, runI
 		if unknown != 0 {
 			return ErrCostUnknown
 		}
+		if pendingGateway, err := uncertainGatewayRequest(ctx, conn); err != nil {
+			return err
+		} else if pendingGateway {
+			return ErrCostUnknown
+		}
 		if committed >= c.globalCapUSD-1e-9 {
 			return ErrBudgetExhausted
 		}
@@ -269,6 +281,13 @@ func (l *Ledger) ReserveCall(ctx context.Context, campaignID, runID, callID, mod
 		if c.status != "open" {
 			return ErrCampaignClosed
 		}
+		blocked, err := campaignBlocked(ctx, conn, campaignID)
+		if err != nil {
+			return err
+		}
+		if blocked {
+			return ErrDomainQuarantined
+		}
 		var arm, status string
 		err = conn.QueryRowContext(ctx, `SELECT arm,status FROM campaign_runs WHERE campaign_id=? AND run_id=?`, campaignID, runID).Scan(&arm, &status)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -299,6 +318,11 @@ func (l *Ledger) ReserveCall(ctx context.Context, campaignID, runID, callID, mod
 			return err
 		}
 		if globalUnknown != 0 {
+			return ErrCostUnknown
+		}
+		if pendingGateway, err := uncertainGatewayRequest(ctx, conn); err != nil {
+			return err
+		} else if pendingGateway {
 			return ErrCostUnknown
 		}
 		if exceeds(runCommitted, boundUSD, c.perRunCapUSD) || exceeds(globalCommitted, boundUSD, c.globalCapUSD) {

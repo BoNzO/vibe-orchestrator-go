@@ -25,6 +25,11 @@ var (
 	ErrCallPending       = errors.New("campaign: call accounting incomplete")
 	ErrBudgetExhausted   = errors.New("campaign: budget exhausted")
 	ErrCostUnknown       = errors.New("campaign: unknown cost blocks admission")
+	ErrExecutionNotFound = errors.New("campaign: execution domain not found")
+	ErrExecutionExists   = errors.New("campaign: execution domain already exists")
+	ErrReplicaNotAllowed = errors.New("campaign: replica not admissible under bounded replacement")
+	ErrReplicaLimit      = errors.New("campaign: bounded replica limit reached")
+	ErrDomainQuarantined = errors.New("campaign: domain quarantine blocks admission")
 	ErrInvalid           = errors.New("campaign: invalid input")
 )
 
@@ -57,6 +62,43 @@ const (
 	ProvenanceEstimated Provenance = "estimated"
 	ProvenanceUnknown   Provenance = "unknown"
 )
+
+type ExecutionKind string
+
+const (
+	ExecutionOriginal ExecutionKind = "original"
+	ExecutionReplica  ExecutionKind = "replica"
+)
+
+type Execution struct {
+	CampaignID          string
+	ExecutionID         string
+	LogicalSlot         int
+	RunID               string
+	Kind                ExecutionKind
+	OriginalExecutionID string
+	Root                string
+	FixtureIdentity     string
+	CandidateDigest     string
+	ConfigDigest        string
+	Project             string
+	Repetition          int
+	Status              string
+	InvalidEvidence     string
+	CreatedAt           string
+}
+
+// ReplicaProof is the deterministic evidence required before an
+// infrastructure-invalid original may be replaced. Every condition is
+// mandatory; missing proof refuses the replica.
+type ReplicaProof struct {
+	NoProviderRequestSent bool
+	NoUncertainEffects    bool
+	NoProductiveWork      bool
+	NoUnknownCost         bool
+	ReservationReleased   bool
+	EvidenceDigest        string
+}
 
 type Config struct {
 	ID             string
