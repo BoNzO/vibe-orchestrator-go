@@ -139,9 +139,10 @@ reconciliation rule; live continuation stays suspended.
   persistent and verified against config/binaries.
 - Provider weekly window reset and `UsageStatus.HeadroomOK` with sufficient
   margin; point-in-time probe recorded before start and between slots.
-- Decide explicitly how R69 unresolved unknown is recorded/closed in the
-  historical ledger without altering it (new campaign cannot inherit it; no
-  fake reconciliation).
+- R69 governance is decided (owner decision + ADR 0051): preserved historical
+  exposure/unknown, excluded from qualification, no artificial reconciliation;
+  independent future campaign requires proven ADR 0050 isolation and separate
+  GO.
 - Fresh roots/fixtures/VM/journal, 5 USD global / 1 USD per-run caps,
   15 logical C-only slots mapping, deadline without reset, recovery and
   bounded replica limits (max 1/slot, 2/campaign) pre-registered.
@@ -162,7 +163,7 @@ T21 is 15 signed qualification slots; R69 remains preserved unknown.
 The consolidation deliverables are complete and green offline; release is
 **NO-GO**. Conditionally, the owner may authorize a single frozen live
 diagnostic P1–P5 run after the prerequisites above, especially quota reset/
-headroom and R69 handling. Do not proceed to T21/T22 until that live
+headroom; R69 remains historical exposure under ADR 0051. Do not proceed to T21/T22 until that live
 diagnostic succeeds, a fresh independent signed C-only qualification reaches
 ≥135/150 on the frozen candidate with zero critical/open/unknown/pending
 items, and all release gates pass.

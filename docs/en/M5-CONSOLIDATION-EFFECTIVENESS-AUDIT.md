@@ -53,8 +53,10 @@ were already real and retained.
    and all gates. Neither is authorized here.
 3. **R69 unknown:** preserved untouched (0.557056 USD reservation, pending
    intent). No production reconciliation exists; new campaign cannot inherit,
-   clear or infer it. Owner must decide how the historical stop is recorded
-   before any new live campaign; no reset is implied.
+   clear or infer it. Owner decision `M5-OWNER-DECISION-R69-GOVERNANCE.md` and
+   ADR 0051 now record R69 as permanently excluded historical exposure (not
+   blocking an independently isolated future campaign once ADR 0050 conditions
+   are demonstrated and separate GO granted).
 4. **Quota prerequisites:** T20 must use `--require-provider-quota` with a
    frozen TTL/min-free margin, verify weekly window reset and `HeadroomOK`,
    record `/v1/usage` evidence before admission; probes/spend remain forbidden
@@ -86,6 +88,6 @@ were already real and retained.
 ## Recommendation for T20
 
 **NOT READY** to start T20 now: consolidation audit is green offline but no
-live diagnostic/qualification exists, R69 unknown handling needs owner
-decision, quota policy/headroom must be frozen and verified after weekly reset,
+live diagnostic/qualification exists, R69 governance is recorded (ADR 0051),
+quota policy/headroom must be frozen and verified after weekly reset,
 and T20/T21/T22 require separate owner GO. Release is NO-GO.

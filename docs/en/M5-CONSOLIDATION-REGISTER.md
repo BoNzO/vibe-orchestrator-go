@@ -49,7 +49,9 @@ the required owner decision/ADR.
 - Consolidation F0–F4/F5 offline complete; final report:
   `docs/en/M5-CONSOLIDATION-FINAL-REPORT.md`.
 - No live qualification/provider spend authorized during consolidation; T20 is
-  BLOCKED awaiting owner GO, freeze, quota readiness and R69 handling.
+  BLOCKED awaiting owner GO, freeze, quota readiness. R69 governance decided:
+  preserved historical exposure/unknown, excluded from score; ADR 0051 allows
+  independent future campaign only with proven ADR 0050 isolation and separate GO.
 - ADR 0050 is ACCEPTED and T09–T11 are implemented under its binding
   conditions (bounded replacement proof, fail-closed accounting, explicit
   refusal classification, preserved quarantine, no per-run bypass).

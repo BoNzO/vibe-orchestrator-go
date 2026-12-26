@@ -59,20 +59,27 @@ Therefore:
    unless the owner obtains authoritative provider billing evidence and
    approves a deterministic rule. A new root, VM, journal or execution ID is
    not evidence of non-billing.
-4. **Historical strategy:** R69 is stopped with an unresolved unknown; the
-   campaign cannot reach GO LIVE under the zero-unknown rule. A future live
-   qualification must wait for the provider weekly window to reset, verify
-   `HeadroomOK` with sufficient margin, freeze the quota window and deadline,
-   and monitor the probe between slots; if another 429 arrives, the same
-   fail-closed stop applies.
+4. **Historical strategy:** R69 is stopped with an unresolved unknown and can
+   never reach a positive qualification or transfer its score; its 0.557056 USD
+   reservation remains a separate historical economic exposure. Per owner
+   decision `docs/en/M5-OWNER-DECISION-R69-GOVERNANCE.md` and ADR 0051, that
+   historical unknown does not permanently forbid an independent future
+   diagnostic campaign, provided all ADR 0050 isolation conditions are
+   demonstrated, a separate budget/campaign/DB/journal/VM is frozen and a
+   separate owner GO is granted. A future live diagnostic/qualification must
+   wait for the provider weekly window to reset, verify `HeadroomOK` with
+   sufficient margin, freeze the quota window/deadline and monitor evidence
+   before every slot/replica; a 429 still triggers the fail-closed stop.
 
 ## Recommendation captured for T19/T20
 
 T19 simulation includes low-headroom and quota-exhausted scenarios using
 `UsageStatus.HeadroomOK` and `ClassifyProviderRefusal`, with simulated
-provider dependencies only. T20 live work must not start while R69's unknown
-is unresolved or while the weekly quota window lacks adequate headroom;
-there is no invented reconciliation API and no automatic replay.
+provider dependencies only. T20 live work must not start without a separate owner GO and while the weekly
+quota window lacks adequate headroom; R69's historical unknown remains
+preserved and blocks only R69 qualification/score, not an independently isolated
+future campaign under ADR 0051. There is no invented reconciliation API and no
+automatic replay.
 
 ## A05 — Operational integration of HeadroomOK and quota decisions
 
