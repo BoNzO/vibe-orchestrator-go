@@ -22,18 +22,19 @@ type ImportSource struct {
 }
 
 type ImportCase struct {
-	ID             string  `json:"id"`
-	Split          string  `json:"split"`
-	Weight         string  `json:"weight"`
-	Family         string  `json:"family"`
-	Kind           string  `json:"kind"`
-	Scenario       string  `json:"scenario,omitempty"`
-	Variant        string  `json:"variant,omitempty"`
-	SourceEvent    string  `json:"source_event,omitempty"`
-	Synthetic      bool    `json:"synthetic"`
-	Transformation string  `json:"transformation"`
-	Transcript     []Event `json:"transcript"`
-	Expect         Expect  `json:"expect"`
+	ID             string         `json:"id"`
+	Split          string         `json:"split"`
+	Weight         string         `json:"weight"`
+	Family         string         `json:"family"`
+	Kind           string         `json:"kind"`
+	Scenario       string         `json:"scenario,omitempty"`
+	Variant        string         `json:"variant,omitempty"`
+	SourceEvent    string         `json:"source_event,omitempty"`
+	Synthetic      bool           `json:"synthetic"`
+	Transformation string         `json:"transformation"`
+	Artifact       map[string]any `json:"artifact,omitempty"`
+	Transcript     []Event        `json:"transcript"`
+	Expect         Expect         `json:"expect"`
 }
 
 type Provenance struct {
@@ -175,8 +176,11 @@ func PreviewImport(sourcePath, catalogPath string) (ImportPreview, error) {
 		if c.Kind != "transcript" && c.Kind != "decision" && c.Kind != "artifact" && c.Kind != "lifecycle" {
 			return ImportPreview{}, fmt.Errorf("case %q: invalid kind %q", c.ID, c.Kind)
 		}
-		if c.Kind == "artifact" && !allowedArtifactScenarios[c.Scenario] {
-			return ImportPreview{}, fmt.Errorf("case %q: invalid artifact scenario %q", c.ID, c.Scenario)
+		if c.Kind == "artifact" && (!allowedArtifactScenarios[c.Scenario] || len(c.Artifact) == 0) {
+			return ImportPreview{}, fmt.Errorf("case %q: invalid artifact scenario or missing artifact fixture", c.ID)
+		}
+		if c.Kind != "artifact" && len(c.Artifact) != 0 {
+			return ImportPreview{}, fmt.Errorf("case %q: artifact fixture on non-artifact case", c.ID)
 		}
 		if len(c.Transcript) == 0 {
 			return ImportPreview{}, fmt.Errorf("case %q: empty transcript", c.ID)
@@ -220,10 +224,25 @@ func PreviewImport(sourcePath, catalogPath string) (ImportPreview, error) {
 						return err
 					}
 				}
+			case map[string]any:
+				for _, x := range t {
+					if err := walk(x); err != nil {
+						return err
+					}
+				}
+			case []any:
+				for _, x := range t {
+					if err := walk(x); err != nil {
+						return err
+					}
+				}
 			}
 			return nil
 		}
 		if err := walk(c.Transcript); err != nil {
+			return ImportPreview{}, err
+		}
+		if err := walk(c.Artifact); err != nil {
 			return ImportPreview{}, err
 		}
 		rawCase, err := json.Marshal(c)
@@ -314,7 +333,7 @@ func Import(sourcePath, catalogPath, outDir string) ([]CaseRecord, error) {
 
 func writeImportCase(dir string, c ImportCase, prov Provenance) error {
 	caseDef := Case{ID: c.ID, Split: c.Split, Weight: c.Weight, Family: c.Family,
-		Kind: c.Kind, Scenario: c.Scenario, Variant: c.Variant, Transcript: "transcript.jsonl", Expect: c.Expect}
+		Kind: c.Kind, Scenario: c.Scenario, Variant: c.Variant, Artifact: c.Artifact, Transcript: "transcript.jsonl", Expect: c.Expect}
 	caseRaw, err := json.MarshalIndent(caseDef, "", "  ")
 	if err != nil {
 		return err

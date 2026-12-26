@@ -1,6 +1,6 @@
 {
   "corpus_version": "1",
-  "corpus_fingerprint": "5fdb662e30d16d8c699f80dbe8b958295b66b2a81dc0acc1559faba31bb3b2c9",
+  "corpus_fingerprint": "b513efba6f40fcdf009d0aa306c46183f831a46ac9121b3fea71550240730ff0",
   "ok": true,
   "provider_calls": 0,
   "total": 73,
@@ -31,6 +31,12 @@
     "critical": 30,
     "low": 13,
     "medium": 30
+  },
+  "evidence_classes": {
+    "L1_transcript_replay_diagnostic": 39,
+    "L2_policy_decision_replay_diagnostic": 10,
+    "L3_artifact_contract_fixture": 12,
+    "L3_executable_productive_component_fixture": 12
   },
   "failed_case_ids": null,
   "baseline_cases": 73,

@@ -6,6 +6,11 @@
   "kind": "artifact",
   "scenario": "path_resolution",
   "variant": "logical_name",
+  "artifact": {
+    "content": "date,amount,reference\n2024-01-01,1.00,REF-1\n",
+    "filename": "left.csv",
+    "mode": "logical_name"
+  },
   "transcript": "transcript.jsonl",
   "expect": {
     "verdict": "reject"

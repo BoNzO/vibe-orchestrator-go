@@ -45,15 +45,16 @@ type Expect struct {
 
 // Case is one dataset entry: a recorded transcript plus its assertions.
 type Case struct {
-	ID         string `json:"id"`
-	Split      string `json:"split"`
-	Weight     string `json:"weight"`
-	Family     string `json:"family,omitempty"`
-	Kind       string `json:"kind,omitempty"`
-	Scenario   string `json:"scenario,omitempty"`
-	Variant    string `json:"variant,omitempty"`
-	Transcript string `json:"transcript"`
-	Expect     Expect `json:"expect"`
+	ID         string         `json:"id"`
+	Split      string         `json:"split"`
+	Weight     string         `json:"weight"`
+	Family     string         `json:"family,omitempty"`
+	Kind       string         `json:"kind,omitempty"`
+	Scenario   string         `json:"scenario,omitempty"`
+	Variant    string         `json:"variant,omitempty"`
+	Artifact   map[string]any `json:"artifact,omitempty"`
+	Transcript string         `json:"transcript"`
+	Expect     Expect         `json:"expect"`
 }
 
 // Manifest pins the corpus version and every case checksum.

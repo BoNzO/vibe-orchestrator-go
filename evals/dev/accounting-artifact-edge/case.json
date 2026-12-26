@@ -6,6 +6,18 @@
   "kind": "artifact",
   "scenario": "accounting",
   "variant": "single_settlement",
+  "artifact": {
+    "snapshot_charges_usd": 0.2,
+    "snapshot_expected_usd": 0.2,
+    "snapshot_reservation_usd": 0,
+    "snapshot_unknown": 0,
+    "steps": [
+      "admit",
+      "reserve",
+      "observe",
+      "observe_again"
+    ]
+  },
   "transcript": "transcript.jsonl",
   "expect": {
     "verdict": "accept"

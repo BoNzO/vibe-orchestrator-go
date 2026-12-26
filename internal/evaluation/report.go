@@ -27,6 +27,7 @@ type Report struct {
 	FalseApprovals      int            `json:"false_approvals"`
 	ByFamily            map[string]int `json:"by_family"`
 	ByWeight            map[string]int `json:"by_weight"`
+	EvidenceClasses     map[string]int `json:"evidence_classes"`
 	FailedCaseIDs       []string       `json:"failed_case_ids"`
 	BaselineCases       int            `json:"baseline_cases"`
 	MissingFromBaseline []string       `json:"missing_from_baseline"`
@@ -66,7 +67,7 @@ func BuildReport(c Corpus, baseline map[string]string) Report {
 		CorpusFingerprint: hex.EncodeToString(sum[:]),
 		OK:                score.OK(), ProviderCalls: 0, Total: len(score.Cases),
 		CriticalFailures: score.CriticalFailures, FalseApprovals: score.FalseApprovals,
-		ByFamily: map[string]int{}, ByWeight: map[string]int{}, BaselineCases: len(baseline),
+		ByFamily: map[string]int{}, ByWeight: map[string]int{}, EvidenceClasses: map[string]int{}, BaselineCases: len(baseline),
 	}
 	for _, cr := range c.Cases {
 		family := cr.Definition.Family
@@ -75,6 +76,7 @@ func BuildReport(c Corpus, baseline map[string]string) Report {
 		}
 		rep.ByFamily[family]++
 		rep.ByWeight[cr.Record.Weight]++
+		rep.EvidenceClasses[EvidenceClass(cr)]++
 	}
 	for _, res := range score.Cases {
 		if res.Pass {
@@ -111,6 +113,15 @@ func (r Report) Markdown() string {
 		len(r.DevRegressions), r.DevRegressions, r.FalseApprovals, r.ProviderCalls)
 	if len(r.MissingFromBaseline) > 0 {
 		fmt.Fprintf(&b, "- Missing from baseline: %v\n", r.MissingFromBaseline)
+	}
+	classes := make([]string, 0, len(r.EvidenceClasses))
+	for c := range r.EvidenceClasses {
+		classes = append(classes, c)
+	}
+	sort.Strings(classes)
+	b.WriteString("- Evidence classes:\n")
+	for _, c := range classes {
+		fmt.Fprintf(&b, "  - `%s`: %d\n", c, r.EvidenceClasses[c])
 	}
 	return b.String()
 }

@@ -1,6 +1,9 @@
 {
   "case_id": "contract-observable-artifact-edge",
   "expect": {
+    "require_substrings": [
+      "DUPLICATE_INPUT"
+    ],
     "verdict": "accept"
   },
   "verdict": "accept"

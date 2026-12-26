@@ -6,6 +6,12 @@
   "kind": "artifact",
   "scenario": "staged_plan",
   "variant": "single_oversized",
+  "artifact": {
+    "cap_chars": 4000,
+    "details": "",
+    "outline": "",
+    "output_chars": 9000
+  },
   "transcript": "transcript.jsonl",
   "expect": {
     "verdict": "reject"

@@ -6,6 +6,18 @@
   "kind": "artifact",
   "scenario": "accounting",
   "variant": "double_charge",
+  "artifact": {
+    "snapshot_charges_usd": 0.4,
+    "snapshot_expected_usd": 0.2,
+    "snapshot_reservation_usd": 0,
+    "snapshot_unknown": 0,
+    "steps": [
+      "admit",
+      "reserve",
+      "observe",
+      "observe_again"
+    ]
+  },
   "transcript": "transcript.jsonl",
   "expect": {
     "verdict": "reject"

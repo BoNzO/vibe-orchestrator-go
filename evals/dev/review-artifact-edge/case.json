@@ -6,6 +6,29 @@
   "kind": "artifact",
   "scenario": "review_scope",
   "variant": "minor_only",
+  "artifact": {
+    "review_json": {
+      "findings": [
+        {
+          "file": "internal/x.go",
+          "line": 1,
+          "remediation": "note",
+          "scenario": "s",
+          "severity": "minor"
+        }
+      ],
+      "rationale": "within task scope",
+      "requirement_evidence": {
+        "FR-01": "gate green"
+      },
+      "schema_version": 1,
+      "task_id": "T1",
+      "verdict": "APPROVE"
+    },
+    "task_files": [
+      "internal/x.go"
+    ]
+  },
   "transcript": "transcript.jsonl",
   "expect": {
     "verdict": "accept"

@@ -6,6 +6,13 @@
   "kind": "artifact",
   "scenario": "runtime_cleanup",
   "variant": "contained",
+  "artifact": {
+    "artifact_digest_ok": true,
+    "attach_failed": false,
+    "contained_failure": true,
+    "relay_remains": false,
+    "worker_active": false
+  },
   "transcript": "transcript.jsonl",
   "expect": {
     "verdict": "accept"

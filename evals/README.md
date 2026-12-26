@@ -49,6 +49,12 @@ go run ./cmd/m5-eval report --corpus evals --baseline evals/baseline.json \
   --json evals/report.json --markdown evals/report.md
 ```
 
+Artifact cases carry an explicit `artifact` payload graded against independent
+oracles/productive components; case id and variant never determine the verdict
+(see `docs/en/M5-GRADER-EFFECTIVENESS.md`). The deterministic mutation report
+is `evals/grader-mutation-report.json`/`.md` (regenerate with
+`go run ./cmd/m5-eval mutations --corpus evals ...`).
+
 Cases carry `kind` (`transcript`, `decision`, `artifact`, `lifecycle`),
 `family`, `scenario`/`variant` where relevant and the expected `verdict`.
 Every case directory is pinned per file by `files_sha256` in the manifest;

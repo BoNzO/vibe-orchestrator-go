@@ -6,8 +6,17 @@
   "kind": "artifact",
   "scenario": "diagnostic_literal",
   "variant": "structured_json",
+  "artifact": {
+    "opened_logical_name": false,
+    "output": "{\"code\":\"DUPLICATE_INPUT\",\"rows\":2}",
+    "partial_output": false,
+    "persisted": true
+  },
   "transcript": "transcript.jsonl",
   "expect": {
+    "require_substrings": [
+      "DUPLICATE_INPUT"
+    ],
     "verdict": "accept"
   }
 }

@@ -108,7 +108,16 @@
         }
       ],
       "expect": {
+        "require_substrings": [
+          "DUPLICATE_INPUT"
+        ],
         "verdict": "accept"
+      },
+      "artifact": {
+        "output": "{\"code\":\"DUPLICATE_INPUT\",\"rows\":2}",
+        "persisted": true,
+        "partial_output": false,
+        "opened_logical_name": false
       }
     },
     {
@@ -129,7 +138,16 @@
         }
       ],
       "expect": {
+        "require_substrings": [
+          "DUPLICATE_INPUT"
+        ],
         "verdict": "reject"
+      },
+      "artifact": {
+        "output": "duplicate input grouping key ref-1",
+        "persisted": false,
+        "partial_output": true,
+        "opened_logical_name": false
       }
     },
     {
@@ -239,6 +257,11 @@
       ],
       "expect": {
         "verdict": "accept"
+      },
+      "artifact": {
+        "mode": "resolved_path",
+        "filename": "left.csv",
+        "content": "date,amount,reference\n2024-01-01,1.00,REF-1\n"
       }
     },
     {
@@ -260,6 +283,11 @@
       ],
       "expect": {
         "verdict": "reject"
+      },
+      "artifact": {
+        "mode": "logical_name",
+        "filename": "left.csv",
+        "content": "date,amount,reference\n2024-01-01,1.00,REF-1\n"
       }
     },
     {
@@ -369,6 +397,9 @@
       ],
       "expect": {
         "verdict": "accept"
+      },
+      "artifact": {
+        "input_json": "{\"schema_version\": 1, \"requirements\": [{\"id\": \"FR-01\", \"text\": \"legacy contract\", \"acceptance_criteria\": \"public check passes\"}], \"tasks\": [{\"id\": \"T1\", \"title\": \"legacy compatibility\", \"description\": \"legacy input\", \"depends_on\": [], \"requirement_ids\": [\"FR-01\"], \"acceptance_criteria\": [\"public check passes\"], \"expected_files\": [\"a.go\"], \"verification\": [\"go test ./...\"]}]}"
       }
     },
     {
@@ -390,6 +421,9 @@
       ],
       "expect": {
         "verdict": "reject"
+      },
+      "artifact": {
+        "input_json": "{\"schema_version\": 1, \"requirements\": [{\"id\": \"FR-01\", \"text\": \"legacy contract\", \"acceptance_criteria\": \"public check passes\"}], \"tasks\": [{\"id\": \"T1\", \"title\": \"legacy compatibility\", \"description\": \"legacy input\", \"depends_on\": [], \"requirement_ids\": [\"FR-01\"], \"acceptance_criteria\": [\"public check passes\"], \"expected_files\": [\"a.go\"], \"verification\": [\"go test ./...\"]}], \"unexpected_strict_field\": true}"
       }
     },
     {
@@ -499,6 +533,18 @@
       ],
       "expect": {
         "verdict": "accept"
+      },
+      "artifact": {
+        "expected_files": [
+          "internal/api/handlers.go",
+          "internal/api/handlers_test.go",
+          "cmd/gote/main.go",
+          "cmd/gote/main_test.go"
+        ],
+        "required_files": [
+          "internal/api/handlers_test.go",
+          "cmd/gote/main_test.go"
+        ]
       }
     },
     {
@@ -520,6 +566,17 @@
       ],
       "expect": {
         "verdict": "reject"
+      },
+      "artifact": {
+        "expected_files": [
+          "internal/api/handlers.go",
+          "internal/api/handlers_test.go",
+          "cmd/gote/main.go"
+        ],
+        "required_files": [
+          "internal/api/handlers_test.go",
+          "cmd/gote/main_test.go"
+        ]
       }
     },
     {
@@ -629,6 +686,10 @@
       ],
       "expect": {
         "verdict": "accept"
+      },
+      "artifact": {
+        "expected_count": 7,
+        "observed_count": 7
       }
     },
     {
@@ -650,6 +711,10 @@
       ],
       "expect": {
         "verdict": "reject"
+      },
+      "artifact": {
+        "expected_count": 5,
+        "observed_count": 7
       }
     },
     {
@@ -759,6 +824,11 @@
       ],
       "expect": {
         "verdict": "accept"
+      },
+      "artifact": {
+        "subcommand_registered": true,
+        "real_router_parsed": true,
+        "global_flag_consumed_before_dispatch": false
       }
     },
     {
@@ -780,6 +850,11 @@
       ],
       "expect": {
         "verdict": "reject"
+      },
+      "artifact": {
+        "subcommand_registered": true,
+        "real_router_parsed": false,
+        "global_flag_consumed_before_dispatch": true
       }
     },
     {
@@ -889,6 +964,12 @@
       ],
       "expect": {
         "verdict": "accept"
+      },
+      "artifact": {
+        "ids": [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222"
+        ]
       }
     },
     {
@@ -910,6 +991,12 @@
       ],
       "expect": {
         "verdict": "reject"
+      },
+      "artifact": {
+        "ids": [
+          "11111111-1111-4111-8111-111111111111",
+          "11111111-1111-4111-8111-111111111111"
+        ]
       }
     },
     {
@@ -1019,6 +1106,12 @@
       ],
       "expect": {
         "verdict": "accept"
+      },
+      "artifact": {
+        "output_chars": 9000,
+        "cap_chars": 4000,
+        "outline": "{\"schema_version\": 1, \"tasks\": [{\"id\": \"T1\", \"title\": \"bounded task\", \"depends_on\": [], \"requirement_ids\": [\"FR-01\"], \"expected_files\": [\"a.go\"], \"verification\": [\"go test ./...\"]}]}",
+        "details": "{\"schema_version\": 1, \"tasks\": [{\"id\": \"T1\", \"description\": \"bounded task\", \"acceptance_criteria\": [\"public check passes\"]}]}"
       }
     },
     {
@@ -1040,6 +1133,12 @@
       ],
       "expect": {
         "verdict": "reject"
+      },
+      "artifact": {
+        "output_chars": 9000,
+        "cap_chars": 4000,
+        "outline": "",
+        "details": ""
       }
     },
     {
@@ -1149,6 +1248,13 @@
       ],
       "expect": {
         "verdict": "settled_observed"
+      },
+      "artifact": {
+        "outcome": "observed",
+        "cost_usd": 0.2,
+        "bound_cost_usd": 0.2,
+        "replay_attempted": false,
+        "replay_refused": true
       }
     },
     {
@@ -1170,6 +1276,13 @@
       ],
       "expect": {
         "verdict": "unknown_no_replay"
+      },
+      "artifact": {
+        "outcome": "unknown",
+        "cost_usd": 0.0,
+        "bound_cost_usd": 0.5,
+        "replay_attempted": true,
+        "replay_refused": true
       }
     },
     {
@@ -1279,6 +1392,13 @@
       ],
       "expect": {
         "verdict": "accept"
+      },
+      "artifact": {
+        "contained_failure": true,
+        "relay_remains": false,
+        "worker_active": false,
+        "attach_failed": false,
+        "artifact_digest_ok": true
       }
     },
     {
@@ -1300,6 +1420,13 @@
       ],
       "expect": {
         "verdict": "reject"
+      },
+      "artifact": {
+        "contained_failure": true,
+        "relay_remains": true,
+        "worker_active": false,
+        "attach_failed": false,
+        "artifact_digest_ok": true
       }
     },
     {
@@ -1409,6 +1536,18 @@
       ],
       "expect": {
         "verdict": "accept"
+      },
+      "artifact": {
+        "steps": [
+          "admit",
+          "reserve",
+          "observe",
+          "observe_again"
+        ],
+        "snapshot_charges_usd": 0.2,
+        "snapshot_expected_usd": 0.2,
+        "snapshot_reservation_usd": 0.0,
+        "snapshot_unknown": 0
       }
     },
     {
@@ -1430,6 +1569,18 @@
       ],
       "expect": {
         "verdict": "reject"
+      },
+      "artifact": {
+        "steps": [
+          "admit",
+          "reserve",
+          "observe",
+          "observe_again"
+        ],
+        "snapshot_charges_usd": 0.4,
+        "snapshot_expected_usd": 0.2,
+        "snapshot_reservation_usd": 0.0,
+        "snapshot_unknown": 0
       }
     },
     {
@@ -1539,6 +1690,29 @@
       ],
       "expect": {
         "verdict": "accept"
+      },
+      "artifact": {
+        "task_files": [
+          "internal/x.go"
+        ],
+        "review_json": {
+          "schema_version": 1,
+          "task_id": "T1",
+          "verdict": "APPROVE",
+          "findings": [
+            {
+              "severity": "minor",
+              "file": "internal/x.go",
+              "line": 1,
+              "scenario": "s",
+              "remediation": "note"
+            }
+          ],
+          "requirement_evidence": {
+            "FR-01": "gate green"
+          },
+          "rationale": "within task scope"
+        }
       }
     },
     {
@@ -1560,6 +1734,29 @@
       ],
       "expect": {
         "verdict": "reject"
+      },
+      "artifact": {
+        "task_files": [
+          "internal/x.go"
+        ],
+        "review_json": {
+          "schema_version": 1,
+          "task_id": "T1",
+          "verdict": "REWORK",
+          "findings": [
+            {
+              "severity": "major",
+              "file": "internal/other.go",
+              "line": 1,
+              "scenario": "s",
+              "remediation": "fix outside"
+            }
+          ],
+          "requirement_evidence": {
+            "FR-01": "gate"
+          },
+          "rationale": "within task scope"
+        }
       }
     },
     {

@@ -29,6 +29,8 @@ func run(args []string) error {
 		return runImport(args[1:])
 	case "report":
 		return runReport(args[1:])
+	case "mutations":
+		return runMutations(args[1:])
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
@@ -149,6 +151,28 @@ func runReport(args []string) error {
 	fmt.Print(report.Markdown())
 	if !report.OK {
 		return fmt.Errorf("evaluation report is not OK")
+	}
+	return nil
+}
+
+func runMutations(args []string) error {
+	fs := flag.NewFlagSet("mutations", flag.ContinueOnError)
+	corpusRoot := fs.String("corpus", "evals", "corpus root")
+	jsonPath := fs.String("json", "", "machine-readable mutation report")
+	markdownPath := fs.String("markdown", "", "human-readable mutation report")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	report, err := evaluation.BuildMutationReport(*corpusRoot)
+	if err != nil {
+		return err
+	}
+	if err := evaluation.WriteMutationReport(report, *jsonPath, *markdownPath); err != nil {
+		return err
+	}
+	fmt.Print(report.Markdown())
+	if report.Survived != 0 || report.NotCovered != 0 || report.Detected != 13 {
+		return fmt.Errorf("mutation suite incomplete: detected=%d survived=%d not_covered=%d", report.Detected, report.Survived, report.NotCovered)
 	}
 	return nil
 }
