@@ -27,22 +27,29 @@ func TestHermeticFifteenSlotSimulationAndFaultMatrix(t *testing.T) {
 	}
 	staged, reworks, repairs, recipes := 0, 0, 0, 0
 	for _, s := range res.Slots {
-		if s.Status != "completed" || !s.PlanApproved || s.ReviewVerdict != "APPROVE" || !s.Delivered || s.Calls != 1 || s.ExecutionID == "" || s.CostUSD != 0.05 {
-			t.Fatalf("slot not complete: %+v", s)
+		if s.Status != "completed" || !s.PlanApproved || s.ReviewVerdict != "APPROVE" || !s.Delivered || s.Calls != 1 || s.ExecutionID == "" || s.CostUSD != 0.05 || s.CandidateDigest == "" || s.OutputDigest == "" || s.CandidateDigest == s.OutputDigest || s.DeliveryDigest == "" {
+			t.Fatalf("slot not complete/bound: %+v", s)
 		}
 		if s.StagedPlan {
 			staged++
 		}
 		reworks += s.Reworks
 		repairs += s.RunScopeRepairs
+		if s.Slot == 4 {
+			if !s.RunScopeRepaired || s.RunScopeEvents < 4 || s.RunScopeRepairs != 1 {
+				t.Fatalf("slot 4 repair evidence missing: %+v", s)
+			}
+		} else if s.RunScopeRepairs != 0 || !s.RunScopeRepaired || s.RunScopeEvents == 0 {
+			t.Fatalf("non-repair slot unexpected repair state: %+v", s)
+		}
 		if s.RecipeApplied {
 			recipes++
 		}
 	}
-	if staged != 3 || reworks < 1 || repairs < 1 || recipes != 15 {
+	if staged != 3 || reworks < 1 || repairs != 1 || recipes != 15 {
 		t.Fatalf("coverage staged=%d reworks=%d repairs=%d recipes=%d", staged, reworks, repairs, recipes)
 	}
-	if res.Fidelity == "" || len(res.Limits) == 0 || res.NegativeControls != 8 {
+	if res.Fidelity == "" || len(res.Limits) == 0 || res.NegativeControls != 16 {
 		t.Fatalf("fidelity/negative controls: %+v", res)
 	}
 	wantFaults := []string{
@@ -54,11 +61,20 @@ func TestHermeticFifteenSlotSimulationAndFaultMatrix(t *testing.T) {
 		"cap_concurrency_disk_rollback",
 		"eligible_and_unauthorized_replicas",
 		"manifest_verdict_coherent",
+		"quota_headroom_admission_and_replica",
 		"negative_missing_candidate",
-		"negative_binding_tamper",
+		"negative_altered_candidate",
+		"negative_altered_output",
+		"negative_missing_output",
+		"negative_binding_mismatch",
 		"negative_review_rework",
+		"negative_approval_without_evidence",
+		"negative_plan_decision_rejected",
+		"negative_repair_failed",
+		"negative_repair_missing",
 		"negative_failed_verification",
 		"negative_unknown_cost_completion",
+		"negative_failed_delivery_not_completed",
 		"negative_unresolved_incident",
 		"negative_wrong_recipe",
 		"negative_real_failure_no_go",

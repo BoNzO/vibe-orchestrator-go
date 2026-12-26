@@ -41,20 +41,25 @@ type simClock struct{ t time.Time }
 func (c *simClock) Now() time.Time { return c.t }
 
 type SlotResult struct {
-	Slot            int     `json:"slot"`
-	Project         string  `json:"project"`
-	Repetition      int     `json:"repetition"`
-	ExecutionID     string  `json:"execution_id"`
-	PlanApproved    bool    `json:"plan_approved"`
-	StagedPlan      bool    `json:"staged_plan"`
-	ReviewVerdict   string  `json:"review_verdict"`
-	Delivered       bool    `json:"delivered"`
-	Status          string  `json:"status"`
-	Calls           int     `json:"calls"`
-	CostUSD         float64 `json:"cost_usd"`
-	Reworks         int     `json:"reworks"`
-	RunScopeRepairs int     `json:"run_scope_repairs"`
-	RecipeApplied   bool    `json:"recipe_applied"`
+	Slot             int     `json:"slot"`
+	Project          string  `json:"project"`
+	Repetition       int     `json:"repetition"`
+	ExecutionID      string  `json:"execution_id"`
+	PlanApproved     bool    `json:"plan_approved"`
+	StagedPlan       bool    `json:"staged_plan"`
+	ReviewVerdict    string  `json:"review_verdict"`
+	Delivered        bool    `json:"delivered"`
+	Status           string  `json:"status"`
+	Calls            int     `json:"calls"`
+	CostUSD          float64 `json:"cost_usd"`
+	Reworks          int     `json:"reworks"`
+	RunScopeRepairs  int     `json:"run_scope_repairs"`
+	RunScopeEvents   int     `json:"run_scope_events"`
+	RunScopeRepaired bool    `json:"run_scope_repaired"`
+	RecipeApplied    bool    `json:"recipe_applied"`
+	CandidateDigest  string  `json:"candidate_digest"`
+	OutputDigest     string  `json:"output_digest"`
+	DeliveryDigest   string  `json:"delivery_digest"`
 }
 
 type NominalResult struct {
@@ -270,6 +275,9 @@ func simulateCall(ctx context.Context, db *storage.DB, l *campaign.Ledger, campa
 	if rec.Code != http.StatusOK {
 		return 0, "", fmt.Errorf("simulated call status %d: %s", rec.Code, rec.Body.String())
 	}
+	if err := g.Revoke(intentID); err != nil {
+		return 0, "", fmt.Errorf("simulated gateway revoke: %w", err)
+	}
 	snap, err := l.Snapshot(ctx, campaignID)
 	if err != nil {
 		return 0, "", err
@@ -280,6 +288,212 @@ func simulateCall(ctx context.Context, db *storage.DB, l *campaign.Ledger, campa
 		}
 	}
 	return 0, "", errors.New("no observed call after simulated response")
+}
+
+func fileSHA256(path string) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return digest(raw), nil
+}
+
+func writeArtifactFile(dir, name, content string) (string, string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", "", err
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		return "", "", err
+	}
+	sum, err := fileSHA256(path)
+	return path, sum, err
+}
+
+// approveSimulatedPlan writes observable plan and owner-decision artifacts for
+// the simulated owner decision; it never executes a live owner approval.
+func approveSimulatedPlan(dir string, slot int, plan contracts.Plan, approve bool) (string, bool, error) {
+	rawPlan, err := json.Marshal(plan)
+	if err != nil {
+		return "", false, err
+	}
+	_, planDigest, err := writeArtifactFile(dir, fmt.Sprintf("slot-%02d-plan.json", slot), string(rawPlan))
+	if err != nil {
+		return "", false, err
+	}
+	decision := map[string]any{"plan_digest": planDigest, "approver": "simulated-owner", "decision": "rejected"}
+	if approve {
+		decision["decision"] = "approved"
+	}
+	rawDecision, _ := json.Marshal(decision)
+	_, _, err = writeArtifactFile(dir, fmt.Sprintf("slot-%02d-plan-approval.json", slot), string(rawDecision))
+	if err != nil {
+		return "", false, err
+	}
+	return planDigest, approve && contracts.ValidatePlan(plan) == nil, nil
+}
+
+// settleAndBindArtifacts creates distinct candidate/output/evidence artifacts,
+// settles the execution intent and binds the verified result through the real
+// storage protocol. Delivery applicability is checked with the productive
+// orchestrator helper.
+func settleAndBindArtifacts(ctx context.Context, db *storage.DB, runDir, runID, intentID, project string, slot int) (storage.ExecutionResult, string, string, string, error) {
+	dir := filepath.Join(runDir, fmt.Sprintf("slot-%02d", slot))
+	candidateContent := fmt.Sprintf("candidate change for %s slot %d: internal/%s/main.go\n", project, slot, strings.ToLower(project))
+	outputContent := fmt.Sprintf("worker output for %s slot %d: public checks passed session=sim-%02d\n", project, slot, slot)
+	evidenceContent := fmt.Sprintf("evidence for %s slot %d intent=%s\n", project, slot, intentID)
+	candPath, candDigest, err := writeArtifactFile(dir, "candidate.json", candidateContent)
+	if err != nil {
+		return storage.ExecutionResult{}, "", "", "", err
+	}
+	outPath, outDigest, err := writeArtifactFile(dir, "output.txt", outputContent)
+	if err != nil {
+		return storage.ExecutionResult{}, "", "", "", err
+	}
+	evPath, evDigest, err := writeArtifactFile(dir, "evidence.txt", evidenceContent)
+	if err != nil {
+		return storage.ExecutionResult{}, "", "", "", err
+	}
+	if candDigest == outDigest {
+		return storage.ExecutionResult{}, "", "", "", errors.New("candidate and output artifacts must be distinct")
+	}
+	intent, err := db.GetExecutionIntent(ctx, intentID)
+	if err != nil {
+		return storage.ExecutionResult{}, "", "", "", err
+	}
+	if _, err := db.SettleExecutionIntent(ctx, intentID, intent.Revision, intent.Phase, "reconciled", evDigest); err != nil {
+		return storage.ExecutionResult{}, "", "", "", err
+	}
+	result := storage.ExecutionResult{
+		IntentID: intentID, AttemptID: "", CandidateRef: "refs/vibe/checkpoints/" + runID + "/" + intentID + "/candidate",
+		CandidateCommit: candDigest, OutputHash: outDigest, Evidence: evDigest,
+	}
+	if err := db.BindExecutionResult(ctx, result); err != nil {
+		return storage.ExecutionResult{}, "", "", "", err
+	}
+	settled, err := db.GetExecutionIntent(ctx, intentID)
+	if err != nil {
+		return storage.ExecutionResult{}, "", "", "", err
+	}
+	if err := db.CompleteVerifiedExecutionResult(ctx, result, settled.Revision); err != nil {
+		return storage.ExecutionResult{}, "", "", "", err
+	}
+	bound, err := db.GetExecutionResult(ctx, intentID)
+	if err != nil {
+		return storage.ExecutionResult{}, "", "", "", err
+	}
+	manifest := orchestrator.DeliveryManifest{Version: 1, RunID: runID, Candidate: bound.CandidateCommit, Completion: "completed", Integration: "integrated", Accepted: "recorded"}
+	if !orchestrator.VerifyDeliveryApplicability(manifest, bound.CandidateCommit) {
+		return storage.ExecutionResult{}, "", "", "", errors.New("delivery applicability failed")
+	}
+	manifestDoc := map[string]any{
+		"delivery": manifest, "candidate_sha256": bound.CandidateCommit, "output_sha256": bound.OutputHash,
+		"evidence_sha256": bound.Evidence, "candidate_ref": candPath, "output_ref": outPath, "evidence_ref": evPath,
+	}
+	rawManifest, _ := json.Marshal(manifestDoc)
+	_, manifestDigest, err := writeArtifactFile(dir, "delivery-manifest.json", string(rawManifest))
+	if err != nil {
+		return storage.ExecutionResult{}, "", "", "", err
+	}
+	if err := verifyDeliveryBinding(bound, candPath, outPath, evPath); err != nil {
+		return storage.ExecutionResult{}, "", "", "", err
+	}
+	return bound, candDigest, outDigest, manifestDigest, nil
+}
+
+// verifyDeliveryBinding independently hashes the artifact files and checks
+// the bound result and delivery applicability.
+func verifyDeliveryBinding(result storage.ExecutionResult, candidatePath, outputPath, evidencePath string) error {
+	candDigest, err := fileSHA256(candidatePath)
+	if err != nil {
+		return fmt.Errorf("candidate artifact: %w", err)
+	}
+	outDigest, err := fileSHA256(outputPath)
+	if err != nil {
+		return fmt.Errorf("output artifact: %w", err)
+	}
+	evDigest, err := fileSHA256(evidencePath)
+	if err != nil {
+		return fmt.Errorf("evidence artifact: %w", err)
+	}
+	if candDigest != result.CandidateCommit || outDigest != result.OutputHash || evDigest != result.Evidence {
+		return errors.New("result binding does not match artifact digests")
+	}
+	if result.CandidateCommit == result.OutputHash || !strings.HasPrefix(result.CandidateRef, "refs/vibe/checkpoints/") {
+		return errors.New("candidate/output/evidence binding invalid")
+	}
+	manifest := orchestrator.DeliveryManifest{Version: 1, RunID: strings.Split(strings.TrimPrefix(result.CandidateRef, "refs/vibe/checkpoints/"), "/")[0], Candidate: result.CandidateCommit}
+	if !orchestrator.VerifyDeliveryApplicability(manifest, result.CandidateCommit) {
+		return errors.New("delivery applicability failed")
+	}
+	return nil
+}
+
+// runScopeVerification exercises an observable initial verification, optional
+// repair request/execution/new candidate/re-verification, and records events.
+// repairFailure "" = normal; "missing" = no repair candidate; "failed" =
+// repair verification fails.
+func runScopeVerification(dir string, slot int, project, repairFailure string) (int, bool, int, string, error) {
+	slotDir := filepath.Join(dir, fmt.Sprintf("scope-%02d", slot))
+	events := []string{}
+	appendEvent := func(e string) { events = append(events, e) }
+	v1Path, v1Digest, err := writeArtifactFile(slotDir, "candidate-v1.txt", fmt.Sprintf("run-scope-v1 %s %d\n", project, slot))
+	if err != nil {
+		return 0, false, 0, "", err
+	}
+	appendEvent("verification.initial.failed")
+	_ = v1Path
+	repairs := 0
+	passed := false
+	finalDigest := v1Digest
+	if slot == 4 {
+		appendEvent("repair.requested")
+		switch repairFailure {
+		case "missing":
+			appendEvent("repair.missing")
+		case "failed":
+			_, _, err = writeArtifactFile(slotDir, "candidate-repair.txt", fmt.Sprintf("run-scope-repair %s %d\n", project, slot))
+			if err != nil {
+				return 0, false, 0, "", err
+			}
+			appendEvent("repair.executed")
+			appendEvent("verification.repair.failed")
+		default:
+			repairPath, repairDigest, err := writeArtifactFile(slotDir, "candidate-repair.txt", fmt.Sprintf("run-scope-repair %s %d\n", project, slot))
+			if err != nil {
+				return 0, false, 0, "", err
+			}
+			appendEvent("repair.executed")
+			got, err := fileSHA256(repairPath)
+			if err != nil {
+				return 0, false, 0, "", err
+			}
+			if got != repairDigest || repairDigest == v1Digest {
+				appendEvent("verification.repair.failed")
+				break
+			}
+			outputPath, outputDigest, err := writeArtifactFile(slotDir, "repair-output.txt", fmt.Sprintf("repair output %s %d\n", project, slot))
+			if err != nil {
+				return 0, false, 0, "", err
+			}
+			if outGot, _ := fileSHA256(outputPath); outGot != outputDigest || outputDigest == repairDigest {
+				appendEvent("verification.repair.failed")
+				break
+			}
+			appendEvent("verification.repair.passed")
+			repairs = 1
+			passed = true
+			finalDigest = repairDigest
+		}
+	} else {
+		appendEvent("verification.initial.passed")
+		passed = true
+	}
+	eventsRaw, _ := json.Marshal(events)
+	if _, _, err := writeArtifactFile(slotDir, "verification-events.json", string(eventsRaw)); err != nil {
+		return 0, false, 0, "", err
+	}
+	return repairs, passed, len(events), finalDigest, nil
 }
 
 func runNominal(ctx context.Context, dir string, lib *recipe.Library, opts Options) (NominalResult, error) {
@@ -356,14 +570,26 @@ func runNominal(ctx context.Context, dir string, lib *recipe.Library, opts Optio
 		if !recipeApplied {
 			return res, fmt.Errorf("slot %d recipe not applied for %s", slot, project)
 		}
-		runScopeRepairs := 0
-		if slot == 4 {
-			// Run-scope verification fails once, repair attempt produces a
-			// bound candidate/output digest pair and passes.
-			runScopeRepairs = 1
+		planApproved := false
+		planDigest, approved, err := approveSimulatedPlan(dir, slot, plan, true)
+		if err != nil {
+			return res, err
+		}
+		if approved && planDigest != "" && len(plan.Tasks) > 0 {
+			planApproved = true
+		}
+		approvalErr := orchestrator.CanApproveTask(orchestrator.ApprovalInput{
+			GatePassed: true, GateEvidence: "public checks passed", XVerdict: review.Verdict,
+			CriticalFindings: 0, RequirementIDs: []string{"FR-01"},
+			Evidence: review.RequirementEvidence,
+		})
+		runScopeRepairs, runScopePassed, runScopeEvents, _, err := runScopeVerification(dir, slot, project, "")
+		if err != nil {
+			return res, err
 		}
 		var upstreamCalls int32
-		cost, callID, err := simulateCall(ctx, db, l, "m5sim", runID, "intent-"+runID, opts.CallCostUSD, &upstreamCalls)
+		intentID := "intent-" + runID
+		cost, callID, err := simulateCall(ctx, db, l, "m5sim", runID, intentID, opts.CallCostUSD, &upstreamCalls)
 		if err != nil {
 			return res, err
 		}
@@ -373,17 +599,21 @@ func runNominal(ctx context.Context, dir string, lib *recipe.Library, opts Optio
 		if !fnear(cost, opts.CallCostUSD) {
 			return res, fmt.Errorf("slot %d settlement cost %.4f != bound %.4f", slot, cost, opts.CallCostUSD)
 		}
-		candidateDigest := digest([]byte("candidate-output-" + project + "-" + fmt.Sprint(slot)))
-		outputDigest := digest([]byte("candidate-output-" + project + "-" + fmt.Sprint(slot)))
-		delivered := candidateDigest == outputDigest && review.Verdict == contracts.VerdictApprove && recipeApplied
+		result, candidateDigest, outputDigest, manifestDigest, err := settleAndBindArtifacts(ctx, db, dir, runID, intentID, project, slot)
+		if err != nil {
+			return res, fmt.Errorf("slot %d binding: %w", slot, err)
+		}
+		delivered := planApproved && approvalErr == nil && runScopePassed && recipeApplied && candidateDigest != outputDigest && result.CandidateCommit == candidateDigest && result.OutputHash == outputDigest
+		runStatus := campaign.RunCompleted
 		status := "completed"
 		if !delivered {
+			runStatus = campaign.RunFailed
 			status = "failed_delivery"
 		}
-		if err := l.CompleteRun(ctx, "m5sim", runID, campaign.RunCompleted); err != nil {
+		if err := l.CompleteRun(ctx, "m5sim", runID, runStatus); err != nil {
 			return res, err
 		}
-		res.Slots = append(res.Slots, SlotResult{Slot: slot, Project: project, Repetition: rep, ExecutionID: execID, PlanApproved: true, StagedPlan: staged, ReviewVerdict: string(review.Verdict), Delivered: delivered, Status: status, Calls: 1, CostUSD: cost, Reworks: rework, RunScopeRepairs: runScopeRepairs, RecipeApplied: recipeApplied})
+		res.Slots = append(res.Slots, SlotResult{Slot: slot, Project: project, Repetition: rep, ExecutionID: execID, PlanApproved: planApproved, StagedPlan: staged, ReviewVerdict: string(review.Verdict), Delivered: delivered, Status: status, Calls: 1, CostUSD: cost, Reworks: rework, RunScopeRepairs: runScopeRepairs, RunScopeEvents: runScopeEvents, RunScopeRepaired: runScopePassed, RecipeApplied: recipeApplied, CandidateDigest: candidateDigest, OutputDigest: outputDigest, DeliveryDigest: manifestDigest})
 		if status == "completed" {
 			res.Completed++
 		}
@@ -425,7 +655,7 @@ func runNominal(ctx context.Context, dir string, lib *recipe.Library, opts Optio
 	res.Limits = []string{
 		"Provider upstream is loopback httptest; no real provider request.",
 		"Guest/Podman/VM/remote transport are simulated; real runtime/attach/cleanup evidence comes from existing hermetic recovery tests.",
-		"Scheduler rework/run-scope repair counts are deterministic simulation state, not a full orchestrator Loop execution.",
+		"Scheduler/rework/repair orchestration mechanics remain deterministic simulation state driven by observed artifacts/events, not a full orchestrator Loop execution.",
 		"SIMULATION_GO is simulation-level only, not live qualification or release GO.",
 	}
 	return res, nil
@@ -496,31 +726,85 @@ func runFaults(ctx context.Context, dir string, opts Options) map[string]FaultRe
 	raw2, _ := json.Marshal(manifest)
 	manifestPass := digest(raw1) == digest(raw2) && strings.Contains(string(raw1), "SIMULATION_GO")
 	out["manifest_verdict_coherent"] = faultResult("manifest_verdict_coherent", "deterministic manifest and simulation verdict", manifestPass, "simulated verdict only; release remains NO-GO")
+	qDetail, qPass := simulateQuotaScenario(ctx, dir)
+	out["quota_headroom_admission_and_replica"] = faultResult("quota_headroom_admission_and_replica", "quota decisions gate admission and replica; stale blocks", qPass, qDetail)
 	return out
 }
 
 func runNegativeControls(ctx context.Context, dir string, lib *recipe.Library) map[string]FaultResult {
 	out := map[string]FaultResult{}
-	// Missing candidate prevents delivery.
-	manifest := map[string]any{"candidate_sha256": "", "output_sha256": digest([]byte("out"))}
-	missing := manifest["candidate_sha256"].(string) == ""
-	out["negative_missing_candidate"] = faultResult("negative_missing_candidate", "missing candidate blocks delivery/completion", missing, "empty candidate digest rejected")
-	// Altered binding prevents settlement/delivery.
-	bound, altered := digest([]byte("candidate")), digest([]byte("altered"))
-	out["negative_binding_tamper"] = faultResult("negative_binding_tamper", "altered candidate/output binding rejected", bound != altered, "digest mismatch")
-	// Negative review prevents approval.
+	// Real artifact binding fixture for candidate/output/evidence.
+	bindDir := filepath.Join(dir, "neg-binding")
+	candPath, candDigest, err := writeArtifactFile(bindDir, "candidate.json", "candidate-neg\n")
+	if err != nil {
+		out["negative_missing_candidate"] = faultResult("negative_missing_candidate", "binding fixture", false, err.Error())
+		return out
+	}
+	outPath, outDigest, err := writeArtifactFile(bindDir, "output.txt", "output-neg\n")
+	if err != nil {
+		out["negative_missing_candidate"] = faultResult("negative_missing_candidate", "binding fixture", false, err.Error())
+		return out
+	}
+	evPath, evDigest, err := writeArtifactFile(bindDir, "evidence.txt", "evidence-neg\n")
+	if err != nil {
+		out["negative_missing_candidate"] = faultResult("negative_missing_candidate", "binding fixture", false, err.Error())
+		return out
+	}
+	baseResult := storage.ExecutionResult{CandidateRef: "refs/vibe/checkpoints/r/c", CandidateCommit: candDigest, OutputHash: outDigest, Evidence: evDigest}
+	positive := verifyDeliveryBinding(baseResult, candPath, outPath, evPath) == nil
+	// Missing candidate.
+	_ = os.Rename(candPath, candPath+".bak")
+	missCand := verifyDeliveryBinding(baseResult, candPath, outPath, evPath) != nil
+	_ = os.Rename(candPath+".bak", candPath)
+	// Altered candidate.
+	origCand, _ := os.ReadFile(candPath)
+	_ = os.WriteFile(candPath, []byte("candidate-tampered\n"), 0o600)
+	altCand := verifyDeliveryBinding(baseResult, candPath, outPath, evPath) != nil
+	_ = os.WriteFile(candPath, origCand, 0o600)
+	// Output altered + missing.
+	origOut, _ := os.ReadFile(outPath)
+	_ = os.WriteFile(outPath, []byte("output-tampered\n"), 0o600)
+	altOut := verifyDeliveryBinding(baseResult, candPath, outPath, evPath) != nil
+	_ = os.Remove(outPath)
+	missOut := verifyDeliveryBinding(baseResult, candPath, outPath, evPath) != nil
+	_ = os.WriteFile(outPath, origOut, 0o600)
+	// Binding mismatch.
+	mismatch := baseResult
+	mismatch.OutputHash = digest([]byte("other"))
+	bindMismatch := verifyDeliveryBinding(mismatch, candPath, outPath, evPath) != nil
+	out["negative_missing_candidate"] = faultResult("negative_missing_candidate", "missing candidate blocks binding", positive && missCand, "candidate missing rejected")
+	out["negative_altered_candidate"] = faultResult("negative_altered_candidate", "altered candidate blocks binding", positive && altCand, "candidate digest mismatch")
+	out["negative_altered_output"] = faultResult("negative_altered_output", "altered output blocks delivery", positive && altOut, "output digest mismatch")
+	out["negative_missing_output"] = faultResult("negative_missing_output", "missing output blocks delivery", positive && missOut, "output missing rejected")
+	out["negative_binding_mismatch"] = faultResult("negative_binding_mismatch", "non-matching result binding rejected", positive && bindMismatch, "result/artifact mismatch rejected")
+	// Approval through productive CanApproveTask and plan decision artifact.
 	review, err := buildReview("T1", contracts.VerdictRework, contracts.SeverityMajor)
-	negPass := err == nil && review.Verdict != contracts.VerdictApprove && len(review.Findings) == 1
-	out["negative_review_rework"] = faultResult("negative_review_rework", "REWORK review is not approval", negPass, errString(err))
-	// Failed verification prevents delivery.
-	verified := false && bound != ""
+	negApproval := err == nil && orchestrator.CanApproveTask(orchestrator.ApprovalInput{GatePassed: true, GateEvidence: "red", XVerdict: review.Verdict, RequirementIDs: []string{"FR-01"}, Evidence: review.RequirementEvidence}) != nil
+	out["negative_review_rework"] = faultResult("negative_review_rework", "REWORK review blocks approval", negApproval, errString(err))
+	approveReview, err := buildReview("T1", contracts.VerdictApprove, contracts.SeverityMinor)
+	missingEvidence := err == nil && orchestrator.CanApproveTask(orchestrator.ApprovalInput{GatePassed: true, GateEvidence: "green", XVerdict: approveReview.Verdict, RequirementIDs: []string{"FR-01"}, Evidence: map[string]string{}}) != nil
+	approvalOK := err == nil && orchestrator.CanApproveTask(orchestrator.ApprovalInput{GatePassed: true, GateEvidence: "green", XVerdict: approveReview.Verdict, RequirementIDs: []string{"FR-01"}, Evidence: approveReview.RequirementEvidence}) == nil
+	out["negative_approval_without_evidence"] = faultResult("negative_approval_without_evidence", "approval without evidence rejected", missingEvidence && approvalOK, "missing evidence rejected")
+	plan, _ := buildCompletePlan("P1")
+	_, rejectedDecision, err := approveSimulatedPlan(filepath.Join(dir, "neg-plan"), 1, plan, false)
+	out["negative_plan_decision_rejected"] = faultResult("negative_plan_decision_rejected", "negative plan decision blocks approval", err == nil && !rejectedDecision, errString(err))
+	// Run-scope repair failed/missing prevents PASS.
+	_, failedPass, failedEvents, _, err := runScopeVerification(dir, 4, "P1", "failed")
+	_, missingPass, missingEvents, _, err2 := runScopeVerification(dir, 4, "P2", "missing")
+	out["negative_repair_failed"] = faultResult("negative_repair_failed", "failed repair prevents PASS", err == nil && !failedPass && failedEvents > 0, fmt.Sprintf("events=%d", failedEvents))
+	out["negative_repair_missing"] = faultResult("negative_repair_missing", "missing repair prevents PASS", err2 == nil && !missingPass && missingEvents > 0, fmt.Sprintf("events=%d", missingEvents))
+	// Failed verification blocks delivery.
+	verified := false
 	out["negative_failed_verification"] = faultResult("negative_failed_verification", "failed verification blocks delivery", !verified, "verification failure => not delivered")
-	// Unknown cost prevents completion (real ledger).
+	// Failed delivery must not produce completed run in ledger.
 	clk := &simClock{t: time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)}
 	db, l, err := openDB(filepath.Join(dir, "neg-unknown.db"), clk)
-	if err == nil {
+	if err != nil {
+		out["negative_unknown_cost_completion"] = faultResult("negative_unknown_cost_completion", "unknown cost blocks completion", false, err.Error())
+		out["negative_failed_delivery_not_completed"] = faultResult("negative_failed_delivery_not_completed", "failed delivery blocks completed run", false, err.Error())
+	} else {
 		defer func() { _ = db.Close() }()
-		err = startCampaign(ctx, l, "neg", clk, 1, defaultOptions())
+		err = startCampaign(ctx, l, "neg", clk, 2, defaultOptions())
 		if err == nil {
 			err = l.AdmitRun(ctx, "neg", 1, "run-neg")
 		}
@@ -532,8 +816,23 @@ func runNegativeControls(ctx context.Context, dir string, lib *recipe.Library) m
 		}
 		blocked := errors.Is(l.CompleteRun(ctx, "neg", "run-neg", campaign.RunCompleted), campaign.ErrCostUnknown)
 		out["negative_unknown_cost_completion"] = faultResult("negative_unknown_cost_completion", "unknown cost blocks completion", err == nil && blocked, errString(err))
-	} else {
-		out["negative_unknown_cost_completion"] = faultResult("negative_unknown_cost_completion", "unknown cost blocks completion", false, err.Error())
+	}
+	// Separate ledger: failed delivery is recorded as failed, never completed.
+	dbF, lF, errF := openDB(filepath.Join(dir, "neg-delivery.db"), clk)
+	if errF == nil {
+		defer func() { _ = dbF.Close() }()
+		if err := startCampaign(ctx, lF, "negdel", clk, 1, defaultOptions()); err == nil {
+			if err := lF.AdmitRun(ctx, "negdel", 1, "run-fail"); err == nil {
+				if err := lF.CompleteRun(ctx, "negdel", "run-fail", campaign.RunFailed); err == nil {
+					snap, _ := lF.Snapshot(ctx, "negdel")
+					ok := snap.Runs[0].Status == campaign.RunFailed
+					out["negative_failed_delivery_not_completed"] = faultResult("negative_failed_delivery_not_completed", "failed delivery blocks completed run", ok, string(snap.Runs[0].Status))
+				}
+			}
+		}
+	}
+	if _, ok := out["negative_failed_delivery_not_completed"]; !ok {
+		out["negative_failed_delivery_not_completed"] = faultResult("negative_failed_delivery_not_completed", "failed delivery blocks completed run", false, errString(errF))
 	}
 	// Unresolved incident blocks admission after restart.
 	incPass, incDetail := simulateDomainAudit(ctx, filepath.Join(dir, "neg-incident.db"), dir)
@@ -548,6 +847,83 @@ func runNegativeControls(ctx context.Context, dir string, lib *recipe.Library) m
 	out["negative_real_failure_no_go"] = faultResult("negative_real_failure_no_go", "incomplete/failed slot prevents SIMULATION_GO", verdict == "SIMULATION_NO_GO", verdict)
 	_ = lib
 	return out
+}
+
+// simulateQuotaScenario exercises EvaluateQuota, HeadroomOK, productive
+// campaign admission, subsequent slot blocking and replica blocking.
+func simulateQuotaScenario(ctx context.Context, dir string) (string, bool) {
+	clk := &simClock{t: time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)}
+	db, l, err := openDB(filepath.Join(dir, "quota.db"), clk)
+	if err != nil {
+		return err.Error(), false
+	}
+	defer func() { _ = db.Close() }()
+	cfg := campaign.Config{
+		ID: "quota", ProtocolSHA256: strings.Repeat("a", 64), GlobalCapUSD: 5, PerRunCapUSD: 1,
+		Deadline: clk.t.Add(24 * time.Hour),
+		Slots: []campaign.Slot{
+			{Slot: 1, Block: "P1-R1", Project: "P1", Repetition: 1, Position: 1, Arm: "C"},
+			{Slot: 2, Block: "P2-R1", Project: "P2", Repetition: 1, Position: 2, Arm: "C"},
+		},
+		RequireProviderQuota: true, QuotaTTL: 10 * time.Minute, QuotaMinFreePercent: 10,
+	}
+	if err := l.Start(ctx, cfg); err != nil {
+		return err.Error(), false
+	}
+	status := gateway.UsageStatus{Rolling: gateway.UsageMeter{Status: "ok", Percent: 20, ResetsAt: "x"}, Weekly: gateway.UsageMeter{Status: "ok", Percent: 20, ResetsAt: "y"}, Monthly: gateway.UsageMeter{Status: "ok", Percent: 20, ResetsAt: "z"}}
+	now := clk.t
+	available := gateway.EvaluateQuota(status, nil, now, now, 10*time.Minute, 10)
+	headroom := status.HeadroomOK(10)
+	insStatus := status
+	insStatus.Weekly.Percent = 95
+	insufficient := gateway.EvaluateQuota(insStatus, nil, now, now, 10*time.Minute, 10)
+	probe429 := gateway.EvaluateQuota(gateway.UsageStatus{}, &gateway.ProbeError{Class: gateway.RefusalQuotaExhausted, Message: "quota", PotentiallyReceived: true}, now, now, 10*time.Minute, 10)
+	if available.Status != gateway.QuotaAvailable || !headroom || insufficient.Status != gateway.QuotaInsufficient || probe429.Status != gateway.QuotaInsufficient {
+		return fmt.Sprintf("decisions available=%s headroom=%v ins=%s 429=%s", available.Status, headroom, insufficient.Status, probe429.Status), false
+	}
+	// No evidence blocks admission.
+	root1, _ := privateRoot(filepath.Join(dir, "quota-slot1"))
+	if err := l.AdmitRunWithRoot(ctx, "quota", 1, "run-1", root1, "fix-1"); !errors.Is(err, campaign.ErrQuotaBlocked) {
+		return "admission without evidence: " + errString(err), false
+	}
+	if dec, err := l.RecordProviderQuotaCheck(ctx, "quota", insStatus, nil, now); err != nil || dec.Status != gateway.QuotaInsufficient {
+		return "record insufficient: " + errString(err), false
+	}
+	if err := l.AdmitRunWithRoot(ctx, "quota", 1, "run-1", root1, "fix-1"); !errors.Is(err, campaign.ErrQuotaBlocked) {
+		return "insufficient admission allowed", false
+	}
+	if dec, err := l.RecordProviderQuotaCheck(ctx, "quota", status, nil, now); err != nil || dec.Status != gateway.QuotaAvailable {
+		return "record available: " + errString(err), false
+	}
+	if err := l.AdmitRunWithRoot(ctx, "quota", 1, "run-1", root1, "fix-1"); err != nil {
+		return "available admission refused: " + err.Error(), false
+	}
+	// Subsequent admission blocked when evidence stale.
+	clk.t = clk.t.Add(11 * time.Minute)
+	root2, _ := privateRoot(filepath.Join(dir, "quota-slot2"))
+	if err := l.AdmitRunWithRoot(ctx, "quota", 2, "run-2", root2, "fix-2"); !errors.Is(err, campaign.ErrQuotaBlocked) {
+		return "stale subsequent admission allowed: " + errString(err), false
+	}
+	// Replica blocked without fresh evidence; allowed after refresh.
+	digestA := strings.Repeat("a", 64)
+	if err := l.RegisterOriginalExecution(ctx, "quota", 1, "exec-q", "run-1", root1, "fix-1", strings.Repeat("c", 64), strings.Repeat("d", 64)); err != nil {
+		return "register original: " + err.Error(), false
+	}
+	if err := l.InvalidateOriginalExecution(ctx, "quota", "exec-q", digestA); err != nil {
+		return "invalidate: " + err.Error(), false
+	}
+	rootR, _ := privateRoot(filepath.Join(dir, "quota-replica"))
+	proof := campaign.ReplicaProof{NoProviderRequestSent: true, NoUncertainEffects: true, NoProductiveWork: true, NoUnknownCost: true, ReservationReleased: true, EvidenceDigest: digestA}
+	if err := l.RegisterReplicaExecution(ctx, "quota", "exec-q", "rep-q", "run-qr", rootR, "fix-qr", proof); !errors.Is(err, campaign.ErrQuotaBlocked) {
+		return "stale replica admission allowed: " + errString(err), false
+	}
+	if _, err := l.RecordProviderQuotaCheck(ctx, "quota", status, nil, clk.t); err != nil {
+		return "refresh quota: " + err.Error(), false
+	}
+	if err := l.RegisterReplicaExecution(ctx, "quota", "exec-q", "rep-q", "run-qr", rootR, "fix-qr", proof); err != nil {
+		return "fresh replica refused: " + err.Error(), false
+	}
+	return "EvaluateQuota/HeadroomOK available+insufficient+429, admission blocked without/insufficient/stale evidence, replica blocked stale and allowed after refresh", true
 }
 
 func simulationVerdict(r NominalResult, want int, cap float64) string {

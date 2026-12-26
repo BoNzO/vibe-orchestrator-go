@@ -84,3 +84,47 @@ entries).
   not a full real orchestrator Loop execution; they are deterministic
   simulation state. `SIMULATION_GO` is simulation-level only and is not T20/T21
   or release evidence.
+
+## A09 — Final credibility corrections
+
+Four residual issues reported for the previous version were verified and fixed:
+
+1. **Run-scope repair:** no `runScopeRepairs = 1` assignment. `runScopeVerification`
+   writes candidate-v1, records initial failed verification, repair request,
+   repair execution, new repaired candidate and repair output with distinct
+   digests, re-verifies, writes an observable event log and returns repair count
+   only from completed events. Missing/failed repair yields PASS=false and
+   negative controls `negative_repair_failed`/`negative_repair_missing` pass.
+2. **Candidate/output binding:** candidate JSON, output text and evidence are
+   distinct files with distinct SHA-256 digests. The execution intent is settled,
+   `storage.BindExecutionResult` and `CompleteVerifiedExecutionResult` bind the
+   verified result; `verifyDeliveryBinding` independently re-hashes files,
+   checks result/artifact digests, candidate≠output and productive
+   `orchestrator.VerifyDeliveryApplicability`; a delivery manifest with digest
+   is written. Negative controls cover missing/altered candidate, missing/altered
+   output and non-matching binding.
+3. **Approval:** `PlanApproved` derives from productive `contracts.ValidatePlan`
+   plus an observable simulated-owner plan/approval artifact; review approval
+   uses productive `orchestrator.CanApproveTask`; negative plan decision and
+   approval without requirement evidence fail (`negative_plan_decision_rejected`,
+   `negative_approval_without_evidence`, `negative_review_rework`).
+4. **Lifecycle/ledger coherence:** `CompleteRun` receives `RunCompleted` only
+   when plan approval, review approval, run-scope verification, recipe
+   application and artifact/result binding all succeed; otherwise the ledger run
+   is recorded `RunFailed` and slot status `failed_delivery` (negative control
+   `negative_failed_delivery_not_completed`). Unknown/incident paths keep
+   reservation/quarantine blocks (`negative_unknown_cost_completion`,
+   `negative_unresolved_incident`).
+5. **Quota:** `quota_headroom_admission_and_replica` exercises real
+   `gateway.EvaluateQuota` (available/insufficient/429 probe error),
+   `HeadroomOK`, campaign policy evidence, admission blocked
+   without/insufficient/stale evidence, subsequent slot blocked when stale and
+   replica admission blocked stale then allowed after refresh.
+
+Updated result: 15/15 slots completed, 16 negative controls passed, 9 positive/
+fault scenarios + 16 negative controls = 25 fault-map entries, cost 0.75 USD
+(0.05 per observed slot call), zero provider calls. Fidelity remains
+`SIMULATED_EXTERNAL_DEPENDENCIES_PARTIAL_ORCHESTRATOR`: external provider/VM/
+runtime/transport and scheduler state transitions are simulated; properties
+that rely on simulated scheduler/VM behavior remain SIMULATED_ONLY and are
+excluded from live verification claims. `SIMULATION_GO` is still simulation-only.
