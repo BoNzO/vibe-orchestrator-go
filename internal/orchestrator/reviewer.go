@@ -37,6 +37,7 @@ const (
 // in verifying state, the workspace for context, and the two reviewer
 // identities (optional independent R, mandatory supervisor X).
 type ReviewRequest struct {
+	Project         string
 	RunID           string
 	TaskID          string
 	AttemptID       string
@@ -378,7 +379,10 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		}
 	}
 	if req.ReviewerEnabled && !rDone {
-		rPrompt := BuildReviewPrompt(task, scope, gateSummary, schemaRef, req.TaskID)
+		rPrompt, perr := BuildReviewPromptProject(req.Project, task, scope, gateSummary, schemaRef, req.TaskID)
+		if perr != nil {
+			return failReview(ctx, db, req, "reviewer recipe: "+logging.Redact(perr.Error()))
+		}
 		if _, err := runReview(req.ReviewerAgent, req.ReviewerModel, req.ReviewerAgent, rPrompt); err != nil {
 			_ = RecordFailureClass(ctx, db, req.RunID, req.TaskID, req.AttemptID, err)
 			return failReview(ctx, db, req, "reviewer run failed: "+logging.Redact(err.Error()))
@@ -402,7 +406,10 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		xReview = *persistedX
 		log.Info("review reused", map[string]any{"run": req.RunID, "task": req.TaskID, "by": req.SupervisorAgent})
 	} else {
-		xPrompt := BuildSupervisorPrompt(task, scope, gateSummary, prior, schemaRef, req.TaskID)
+		xPrompt, xerr := BuildSupervisorPromptProject(req.Project, task, scope, gateSummary, prior, schemaRef, req.TaskID)
+		if xerr != nil {
+			return failReview(ctx, db, req, "supervisor recipe: "+logging.Redact(xerr.Error()))
+		}
 		var err error
 		xReview, err = runReview(req.SupervisorAgent, req.SupervisorModel, req.SupervisorAgent, xPrompt)
 		if err != nil {

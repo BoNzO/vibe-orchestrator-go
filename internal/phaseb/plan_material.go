@@ -18,6 +18,7 @@ import (
 // It is append-only audit data; it is not the run configuration fingerprint.
 type planMaterial struct {
 	RunID            string `json:"run_id"`
+	Project          string `json:"project,omitempty"`
 	PlanVersionID    string `json:"plan_version_id"`
 	Version          int    `json:"version"`
 	Deterministic    bool   `json:"deterministic"`
@@ -38,7 +39,7 @@ func recordPlanMaterial(ctx context.Context, db *storage.DB, cfg Config, planned
 		return "", errors.New("phaseb: plan material needs a durable store")
 	}
 	m := planMaterial{
-		RunID: cfg.RunID, PlanVersionID: planned.PlanVersionID, Version: planned.Version,
+		RunID: cfg.RunID, Project: cfg.projectName(), PlanVersionID: planned.PlanVersionID, Version: planned.Version,
 		Deterministic: cfg.Plan != nil, PRDSHA256: contracts.SnapshotHash(cfg.PRD),
 	}
 	if !m.Deterministic {
@@ -81,6 +82,9 @@ func verifyPlanMaterial(ctx context.Context, db *storage.DB, cfg Config, runPlan
 	var recorded planMaterial
 	if err := json.Unmarshal([]byte(payload), &recorded); err != nil {
 		return fmt.Errorf("phaseb: plan material corrupt: %w", err)
+	}
+	if recorded.Project != cfg.projectName() {
+		return fmt.Errorf("phaseb: recipe project changed after approval")
 	}
 	if recorded.PlanVersionID != runPlanVersion {
 		return fmt.Errorf("phaseb: approved plan version changed")

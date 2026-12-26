@@ -55,6 +55,7 @@ type AgentRunner interface {
 // resolved to an absolute path; a relative SchemaRef resolves against
 // WorkspaceRoot so the agent always receives usable paths.
 type PlanRequest struct {
+	Project string
 	// DeterministicPlan supplies owner-provided offline input, never an agent verdict.
 	// It always requires the existing explicit plan approval.
 	DeterministicPlan *contracts.Plan
@@ -286,6 +287,7 @@ type planningParams struct {
 	// forceApproval is set for replans: a revised plan after a failure
 	// is a scope change and always needs an explicit human decision.
 	forceApproval bool
+	project       string
 	corrID        string
 	log           *logging.Logger
 	promptName    string
@@ -366,7 +368,11 @@ func runPlanningOnce(ctx context.Context, db *storage.DB, runner AgentRunner, p 
 		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, redactErr(err))
 	}
 	snapshotPath := filepath.Join(p.runDir, "prd.md")
-	promptContent := []byte(BuildPlannerPrompt(snapshotPath, stagedSchema, p.reqIDs, p.promptNote))
+	promptText, err := BuildPlannerPromptProject(p.project, snapshotPath, stagedSchema, p.reqIDs, p.promptNote)
+	if err != nil {
+		return PlanResult{}, fmt.Errorf("orchestrator: planner recipe: %w", err)
+	}
+	promptContent := []byte(promptText)
 	outcome, promptHash, err := runPlannerPrompt(ctx, db, runner, p, p.promptName, stagedSchema, promptContent)
 	if err != nil {
 		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, err.Error())
@@ -795,6 +801,7 @@ func LatestPlan(ctx context.Context, db *storage.DB, runID string) (contracts.Pl
 // unchanged (same snapshot hash): a changed PRD is scope change, and
 // scope change is a new run, never a silent replan.
 type ReplanRequest struct {
+	Project        string
 	RunID          string
 	PRDMarkdown    string
 	RunDir         string

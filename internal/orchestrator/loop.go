@@ -18,6 +18,9 @@ import (
 // against the workspace; schemas are the agent-readable files the CLI
 // materializes from the embedded contracts.
 type LoopConfig struct {
+	// Project selects the applicable versioned recipe for productive prompts.
+	// Empty or generic projects receive go-general only.
+	Project            string
 	Offline            *OfflineExecution
 	RunID              string
 	RunDir             string
@@ -346,7 +349,7 @@ func loopStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner A
 			GateTimeout: cfg.TimeoutGate, MaxOutputBytes: cfg.MaxOutputBytes,
 			Env: cfg.Env, GateCommand: cfg.GateCommand,
 			MaxAttempts: cfg.MaxAttempts, PromptVariant: cfg.PromptVariant,
-			CorrelationID: cfg.CorrelationID, Log: log,
+			Project: cfg.Project, CorrelationID: cfg.CorrelationID, Log: log,
 		})
 		if err != nil {
 			return false, err
@@ -472,7 +475,7 @@ func loopStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner A
 		GateTimeout: cfg.TimeoutGate, MaxOutputBytes: cfg.MaxOutputBytes,
 		Env: cfg.Env, GateCommand: cfg.GateCommand,
 		MaxAttempts: cfg.MaxAttempts, PromptVariant: cfg.PromptVariant,
-		CorrelationID: cfg.CorrelationID, Log: log,
+		Project: cfg.Project, CorrelationID: cfg.CorrelationID, Log: log,
 	})
 	if err != nil {
 		if errors.Is(err, ErrSkipPending) {
@@ -512,6 +515,7 @@ func reviewStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner
 		CLIVersion: cfg.CLIVersion, SchemaRef: cfg.SchemaReview,
 		Timeout: cfg.TimeoutReview, MaxOutputBytes: cfg.MaxOutputBytes,
 		Env: cfg.Env, MaxAttempts: cfg.MaxAttempts, CorrelationID: cfg.CorrelationID,
+		Project: cfg.Project,
 	})
 	if err != nil {
 		return false, err

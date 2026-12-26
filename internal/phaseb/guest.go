@@ -200,6 +200,7 @@ func (s stdioTransport) SetWriteDeadline(t time.Time) error {
 // side.
 func guestLoopConfig(c Config) orchestrator.LoopConfig {
 	return orchestrator.LoopConfig{
+		Project:            c.projectName(),
 		RunID:              c.RunID,
 		RunDir:             c.runDir(),
 		WorkspaceRoot:      c.Root,

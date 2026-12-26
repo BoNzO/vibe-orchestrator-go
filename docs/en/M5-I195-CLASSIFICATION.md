@@ -77,3 +77,41 @@ Role isolation, project isolation (P1 prompt has no P2/P3 markers),
 deterministic composition, new-recipe-without-global-change and invalid-input
 refusal are pinned by `internal/recipe/recipe_test.go` and
 `TestRecipePromptBeforeAfterSizesAndPreservation`.
+
+## A04 — Production integration of recipes
+
+`internal/recipe` is now wired into every productive prompt path through the
+embedded, checksum-verified recipe library (`verification-recipes/embed.go`,
+`recipe.Default`):
+
+- planner complete/staged (outline and detail) prompts;
+- developer standard/concise and offline developer prompts with rework/repair
+  feedback and mapped requirements preserved;
+- reviewer and supervisor prompts;
+- local loop, offline hardened execution, Phase B host and guest loop configs
+  (`Project` propagated through `LoopConfig`, `PlanRequest`, `ReplanRequest`,
+  `TaskAttemptRequest`, `ReviewRequest`, controller protocol payloads, Phase B
+  config/env `VIBE_PROJECT`, plan-material binding and `m5 run` slot
+  environment).
+
+`ExtendPrompt` applies `go-general` plus the exact project recipe once, keeps
+the existing global contract/requirements/scope/feedback, rejects unknown roles
+or missing M5 recipes, fails closed on oversized context, is idempotent on a
+prompt already carrying the same recipe marker, and records recipe ids,
+versions, checksums and prompt digest in the marker plus `RecipeMeta`. Generic
+projects outside M5 receive `go-general` only. The global I195 prompt stays
+intact; only additive project-specific contract reminders live in recipes.
+
+Measured productive prompt sizes (chars) with the same representative task:
+
+| Project | Planner before→after | Developer before→after | Reviewer before→after | Supervisor before→after |
+|---|---:|---:|---:|---:|
+| P1 | 3764→4589 | 4274→5187 | 2644→3446 | 2678→3480 |
+| P2 | 3764→4593 | 4274→5165 | 2644→3472 | 2678→3506 |
+| P3 | 3764→4578 | 4274→5169 | 2644→3429 | 2678→3463 |
+| P4 | 3764→4549 | 4274→5145 | 2644→3438 | 2678→3472 |
+| P5 | 3764→4572 | 4274→5179 | 2644→3439 | 2678→3473 |
+
+Increases (+225..+925 chars) are the project-specific public contract
+reminders/checks required for recipe isolation; every prompt stays within the
+6000-char recipe budget and no duplicate global I195 text is added.

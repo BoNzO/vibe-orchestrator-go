@@ -74,7 +74,7 @@ func (j *RemoteLoopJournal) ExpireApproval(ctx context.Context, approvalID, acto
 func (j *RemoteLoopJournal) BeginTaskAttempt(ctx context.Context, req orchestrator.TaskAttemptRequest) (orchestrator.AttemptStart, error) {
 	var out orchestrator.AttemptStart
 	err := j.call(ctx, methodBeginAttempt, beginAttemptPayload{
-		RunID: req.RunID, TaskID: req.TaskID, RunDir: req.RunDir, WorkspaceRoot: req.WorkspaceRoot,
+		Project: req.Project, RunID: req.RunID, TaskID: req.TaskID, RunDir: req.RunDir, WorkspaceRoot: req.WorkspaceRoot,
 		WorkDir: req.WorkDir, Agent: req.Agent, Model: req.Model, Executable: req.Executable,
 		CLIVersion: req.CLIVersion, SchemaRef: req.SchemaRef, Timeout: req.Timeout,
 		GateTimeout: req.GateTimeout, MaxOutputBytes: req.MaxOutputBytes, Env: req.Env,
@@ -162,7 +162,7 @@ func (j *RemoteLoopJournal) ApplyRunVerifying(ctx context.Context, runID, actor,
 func (j *RemoteLoopJournal) Plan(ctx context.Context, req orchestrator.PlanRequest) (orchestrator.PlanResult, error) {
 	var out orchestrator.PlanResult
 	err := j.call(ctx, methodPlan, planPayload{
-		RunID: req.RunID, PRDMarkdown: req.PRDMarkdown,
+		Project: req.Project, RunID: req.RunID, PRDMarkdown: req.PRDMarkdown,
 		DeterministicPlan: req.DeterministicPlan, CorrelationID: req.CorrelationID,
 	}, &out)
 	return out, err

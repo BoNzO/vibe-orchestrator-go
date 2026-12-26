@@ -80,6 +80,7 @@ type expireApprovalPayload struct{ ApprovalID, Actor, Reason string }
 // orchestrator.TaskAttemptRequest. Log is intentionally excluded: a logger is
 // a host process resource, never guest input.
 type beginAttemptPayload struct {
+	Project        string
 	RunID          string
 	TaskID         string
 	RunDir         string
@@ -140,6 +141,7 @@ type finishAbortPayload = struct {
 // planPayload carries only guest-owned deterministic planning data. Host paths,
 // commands, agents, runtimes and schemas are supplied by the host callback.
 type planPayload struct {
+	Project           string
 	RunID             string
 	PRDMarkdown       string
 	DeterministicPlan *contracts.Plan

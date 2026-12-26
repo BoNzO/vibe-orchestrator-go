@@ -197,6 +197,7 @@ func (c *command) cmdM5Run(args []string) int {
 		"VIBE_M5_RUN_ID="+runID,
 		"VIBE_M5_SLOT="+strconv.Itoa(slot),
 		"VIBE_M5_ARM="+target.Arm,
+		"VIBE_PROJECT="+target.Project,
 	)
 	if dryRun {
 		env = append(env, "VIBE_M5_DRY_RUN=1")

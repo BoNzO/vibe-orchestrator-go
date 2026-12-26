@@ -41,6 +41,7 @@ const (
 // prompts and artifacts; WorkDir is the code workspace under test (a git
 // repository). Both resolve to absolute paths.
 type TaskAttemptRequest struct {
+	Project        string
 	RunID          string
 	TaskID         string
 	RunDir         string
@@ -309,7 +310,11 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	if plan, _, _, planErr := LatestPlan(ctx, db, req.RunID); planErr == nil {
 		requirements = plan.Requirements
 	}
-	promptContent := []byte(BuildTaskPromptFeedbackWithRequirements(task, requirements, schemaRef, req.PromptVariant, feedback[req.TaskID]))
+	promptText, err := BuildTaskPromptFeedbackWithRequirementsProject(req.Project, task, requirements, schemaRef, req.PromptVariant, feedback[req.TaskID])
+	if err != nil {
+		return TaskAttemptResult{}, fmt.Errorf("orchestrator: developer recipe: %w", err)
+	}
+	promptContent := []byte(promptText)
 	promptPath, promptHash, err := opencode.WritePromptFile(runDir, fmt.Sprintf("prompts/task-%s-%d.md", req.TaskID, n), promptContent)
 	if err != nil {
 		return fail("prompt write failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})

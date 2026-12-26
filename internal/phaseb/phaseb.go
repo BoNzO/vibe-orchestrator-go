@@ -46,6 +46,7 @@ const GuestFenceRoot = "/fence"
 
 // Config is a private experimental fixture configuration.
 type Config struct {
+	Project           string   `json:"project,omitempty"`
 	JournalRef        string   `json:"journal_ref,omitempty"`
 	DomainRef         string   `json:"domain_ref,omitempty"`
 	GuestMode         bool     `json:"guest_mode,omitempty"`
@@ -118,6 +119,13 @@ type Config struct {
 	Agent                string                `json:"agent"`
 	Model                string                `json:"model"`
 	Message              string                `json:"message"`
+}
+
+func (c Config) projectName() string {
+	if c.Project != "" {
+		return c.Project
+	}
+	return os.Getenv("VIBE_PROJECT")
 }
 
 func (c Config) architectModel() string {
@@ -652,7 +660,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
-	loop := orchestrator.LoopConfig{RunID: c.RunID, RunDir: c.runDir(), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.architectModel(), DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: c.ReviewerAgent != "", ReviewerAgent: c.ReviewerAgent, ReviewerModel: c.ReviewerModel, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: c.attemptTimeout(), TimeoutGate: time.Minute, TimeoutReview: c.attemptTimeout(), TimeoutPlan: c.attemptTimeout(), MaxOutputBytes: 8 << 20, MaxAttempts: max(1, c.MaxAttempts), MaxReplans: c.MaxReplans, MaxWallSeconds: c.MaxWallSeconds, MaxInputTokens: c.MaxInputTokens, MaxOutputTokens: c.MaxOutputTokens, MaxCostUSD: c.MaxCostUSD, RecoveryReserveUSD: c.RecoveryReserveUSD, PromptVariant: c.PromptVariant, CorrelationID: "phaseb", Offline: offlineExec}
+	loop := orchestrator.LoopConfig{Project: c.projectName(), RunID: c.RunID, RunDir: c.runDir(), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.architectModel(), DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: c.ReviewerAgent != "", ReviewerAgent: c.ReviewerAgent, ReviewerModel: c.ReviewerModel, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: c.attemptTimeout(), TimeoutGate: time.Minute, TimeoutReview: c.attemptTimeout(), TimeoutPlan: c.attemptTimeout(), MaxOutputBytes: 8 << 20, MaxAttempts: max(1, c.MaxAttempts), MaxReplans: c.MaxReplans, MaxWallSeconds: c.MaxWallSeconds, MaxInputTokens: c.MaxInputTokens, MaxOutputTokens: c.MaxOutputTokens, MaxCostUSD: c.MaxCostUSD, RecoveryReserveUSD: c.RecoveryReserveUSD, PromptVariant: c.PromptVariant, CorrelationID: "phaseb", Offline: offlineExec}
 
 	verifier, err := offline.NewProductVerifier(db, c.Proofs, c.Stages, c.Root)
 	if err != nil {
@@ -726,7 +734,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		Clock: clock.System{},
 		PlanRequest: func(runID string) (orchestrator.PlanRequest, bool) {
 			return orchestrator.PlanRequest{
-				RunID: runID, PRDMarkdown: c.PRD, RunDir: c.runDir(),
+				Project: c.projectName(), RunID: runID, PRDMarkdown: c.PRD, RunDir: c.runDir(),
 				WorkspaceRoot: c.Root, DeterministicPlan: c.Plan, Hardened: true,
 				OfflineScope: &orchestrator.OfflineScope{Workspace: c.Source, Baseline: c.Baseline},
 				MaxAttempts:  1, CorrelationID: "phaseb", RequireApproval: true,

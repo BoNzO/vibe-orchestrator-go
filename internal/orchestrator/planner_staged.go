@@ -119,7 +119,11 @@ func runStagedPlanning(ctx context.Context, db *storage.DB, runner AgentRunner, 
 	if err != nil {
 		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, redactErr(err))
 	}
-	outlinePrompt := []byte(BuildPlanOutlinePrompt(snapshotPath, outlineSchema, p.reqIDs, p.promptNote))
+	outlineText, err := BuildPlanOutlinePromptProject(p.project, snapshotPath, outlineSchema, p.reqIDs, p.promptNote)
+	if err != nil {
+		return PlanResult{}, fmt.Errorf("orchestrator: planner recipe: %w", err)
+	}
+	outlinePrompt := []byte(outlineText)
 	outcome, promptHash, err := runStagedStage(ctx, db, runner, p, "prompts/plan.outline.md", outlineSchema, outlinePrompt)
 	if err != nil {
 		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, err.Error())
@@ -161,7 +165,11 @@ func runStagedPlanning(ctx context.Context, db *storage.DB, runner AgentRunner, 
 			ids = append(ids, task.ID)
 		}
 		promptName := fmt.Sprintf("prompts/plan.tasks-%d.md", chunk+1)
-		content := []byte(BuildPlanDetailsPrompt(snapshotPath, detailsSchema, outlinePath, ids, p.promptNote))
+		detailsText, err := BuildPlanDetailsPromptProject(p.project, snapshotPath, detailsSchema, outlinePath, ids, p.promptNote)
+		if err != nil {
+			return PlanResult{}, fmt.Errorf("orchestrator: planner recipe: %w", err)
+		}
+		content := []byte(detailsText)
 		var decoded contracts.PlanTaskDetails
 		var stageHash string
 		for attempt := 0; attempt <= planStageRetries; attempt++ {

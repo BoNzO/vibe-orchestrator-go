@@ -72,6 +72,14 @@ func executionScope(ctx context.Context, journal LoopJournal, cfg LoopConfig) (O
 }
 
 func buildOfflineTaskPrompt(task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages ...string) string {
+	return buildOfflineTaskPromptBase(task, requirements, feedback, baseMessages...)
+}
+
+func buildOfflineTaskPromptProject(project string, task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages ...string) (string, error) {
+	return appendRecipePrompt(buildOfflineTaskPromptBase(task, requirements, feedback, baseMessages...), "developer", project)
+}
+
+func buildOfflineTaskPromptBase(task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages ...string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are Developer Y. Implement only task %s: %s.\n", task.ID, task.Title)
 	if task.Description != "" {
@@ -203,11 +211,15 @@ func executeOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 		}
 	}
 	invocation := cfg.Offline.Invocation
-	invocation.Message = buildOfflineTaskPrompt(contracts.PlanTask{
+	promptText, err := buildOfflineTaskPromptProject(cfg.Project, contracts.PlanTask{
 		ID: stored.ID, Title: stored.Title, Description: stored.Description,
 		RequirementIDs: stored.RequirementIDs, AcceptanceCriteria: stored.AcceptanceCriteria,
 		ExpectedFiles: stored.ExpectedFiles, Verification: stored.Verification,
 	}, snap.Plan.Requirements, snap.TaskFeedback[stored.ID], cfg.Offline.Invocation.Message)
+	if err != nil {
+		return zero, fmt.Errorf("orchestrator: offline recipe: %w", err)
+	}
+	invocation.Message = promptText
 	_, result, err := cfg.Offline.Pipeline.Execute(ctx, admission.Request{IntentID: intentID, RunID: cfg.RunID, AttemptID: start.AttemptID, Workspace: executionWorkspace, Baseline: executionBase}, invocation, changes, start.AttemptID)
 	if err != nil {
 		if podmanruntime.IsContainedFailure(err) {

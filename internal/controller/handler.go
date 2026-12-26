@@ -111,7 +111,7 @@ func (h *HostLoopCommandHandler) HandleLoopCommand(ctx context.Context, method s
 			return nil, err
 		}
 		return h.journal.BeginTaskAttempt(ctx, orchestrator.TaskAttemptRequest{
-			RunID: req.RunID, TaskID: req.TaskID, RunDir: req.RunDir,
+			Project: req.Project, RunID: req.RunID, TaskID: req.TaskID, RunDir: req.RunDir,
 			WorkspaceRoot: req.WorkspaceRoot, WorkDir: req.WorkDir, Agent: req.Agent,
 			Model: req.Model, Executable: req.Executable, CLIVersion: req.CLIVersion,
 			SchemaRef: req.SchemaRef, Timeout: req.Timeout, GateTimeout: req.GateTimeout,
@@ -250,6 +250,9 @@ func (h *HostLoopCommandHandler) HandleLoopCommand(ctx context.Context, method s
 func (h *HostLoopCommandHandler) plan(ctx context.Context, req planPayload) (orchestrator.PlanResult, error) {
 	planReq := h.planRequest(req.RunID)
 	planReq.RunID = req.RunID
+	if req.Project != "" {
+		planReq.Project = req.Project
+	}
 	if req.PRDMarkdown != "" {
 		planReq.PRDMarkdown = req.PRDMarkdown
 	}
@@ -279,7 +282,7 @@ func (h *HostLoopCommandHandler) approvePlan(ctx context.Context, req approvePla
 func (h *HostLoopCommandHandler) review(ctx context.Context, req reviewPayload) (orchestrator.ReviewOutcome, error) {
 	cfg := h.loopConfig(req.RunID)
 	reviewReq := orchestrator.ReviewRequest{
-		RunID: cfg.RunID, TaskID: req.TaskID, AttemptID: req.AttemptID,
+		Project: cfg.Project, RunID: cfg.RunID, TaskID: req.TaskID, AttemptID: req.AttemptID,
 		RunDir: cfg.RunDir, WorkspaceRoot: cfg.WorkspaceRoot, WorkDir: cfg.WorkDir,
 		ReviewerAgent: cfg.ReviewerAgent, ReviewerModel: cfg.ReviewerModel,
 		ReviewerEnabled: cfg.ReviewerEnabled, SupervisorAgent: cfg.ArchitectAgent,

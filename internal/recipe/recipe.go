@@ -9,10 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	verificationrecipes "github.com/BoNzO/vibe-boilerplate-go/verification-recipes"
 )
 
 var (
@@ -84,8 +87,8 @@ func fileDigest(raw []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func readStrict(path string, v any) ([]byte, error) {
-	raw, err := os.ReadFile(path)
+func readStrictFS(fsys fs.FS, name string, v any) ([]byte, error) {
+	raw, err := fs.ReadFile(fsys, name)
 	if err != nil {
 		return nil, err
 	}
@@ -116,8 +119,23 @@ func Load(root string) (*Library, error) {
 	if root == "" {
 		return nil, ErrInvalid
 	}
+	lib, err := loadFS(os.DirFS(root), ".")
+	if lib != nil {
+		lib.Root = root
+	}
+	return lib, err
+}
+
+// Default loads the embedded, checksum-verified recipe library. Productive
+// prompt composition uses this sealed copy, so working directory or a tampered
+// external file cannot silently change prompts.
+func Default() (*Library, error) {
+	return loadFS(verificationrecipes.FS, ".")
+}
+
+func loadFS(fsys fs.FS, base string) (*Library, error) {
 	var schema Schema
-	if _, err := readStrict(filepath.Join(root, "schema.json"), &schema); err != nil {
+	if _, err := readStrictFS(fsys, filepath.ToSlash(filepath.Join(base, "schema.json")), &schema); err != nil {
 		return nil, fmt.Errorf("%w: schema: %v", ErrInvalid, err)
 	}
 	if schema.SchemaVersion != 1 || schema.BaselineCurrent == "" || schema.MaxContextBudgetChars <= 0 || len(schema.Roles) == 0 || len(schema.AllowedChecks) == 0 {
@@ -132,7 +150,7 @@ func Load(root string) (*Library, error) {
 		}
 	}
 	var manifest Manifest
-	if _, err := readStrict(filepath.Join(root, "manifest.json"), &manifest); err != nil {
+	if _, err := readStrictFS(fsys, filepath.ToSlash(filepath.Join(base, "manifest.json")), &manifest); err != nil {
 		return nil, fmt.Errorf("%w: manifest: %v", ErrInvalid, err)
 	}
 	if manifest.SchemaVersion != 1 || manifest.Baseline == "" || len(manifest.Recipes) == 0 {
@@ -145,7 +163,7 @@ func Load(root string) (*Library, error) {
 	for _, r := range schema.Roles {
 		allowedRoles[r] = true
 	}
-	lib := &Library{Root: root, Schema: schema, Manifest: manifest, recipes: map[string]Recipe{}}
+	lib := &Library{Root: base, Schema: schema, Manifest: manifest, recipes: map[string]Recipe{}}
 	for _, entry := range manifest.Recipes {
 		if entry.ID == "" || entry.Version == "" || entry.Project == "" || !safeRelativePath(entry.Path) || len(entry.SHA256) != 64 {
 			return nil, ErrInvalid
@@ -153,9 +171,9 @@ func Load(root string) (*Library, error) {
 		if _, dup := lib.recipes[entry.ID]; dup {
 			return nil, ErrInvalid
 		}
-		path := filepath.Join(root, filepath.FromSlash(entry.Path))
+		path := filepath.ToSlash(filepath.Join(base, entry.Path))
 		var r Recipe
-		raw, err := readStrict(path, &r)
+		raw, err := readStrictFS(fsys, path, &r)
 		if err != nil {
 			return nil, fmt.Errorf("%w: recipe %s: %v", ErrInvalid, entry.ID, err)
 		}
