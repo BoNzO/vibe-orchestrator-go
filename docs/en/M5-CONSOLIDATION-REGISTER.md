@@ -22,7 +22,7 @@ the required owner decision/ADR.
 |---|---|---|---|---|---|---|
 | T01 | Catalogo R56–R69 | P0 | Storico | DONE | commit `e70d456`; `docs/en/M5-FAILURE-CATALOG.md`, `evals/failures/catalog.json`; test `tests/evals/failures_catalog_test.go` | 29 causal-chain events, 14 campaigns; R1–R55 out of v1 scope; attempt-level details folded into slot chains |
 | T02 | Tassonomia e fingerprint | P0 | T01 | DONE | commit `e70d456`; catalog `families`/`taxonomy`/`gaps`; doc matrix | 12 families counted by primary family, recurrences after fix flagged; 8 explicit gaps |
-| T03 | Importatore sanificato | P0 | T02 | DONE | commit (F1); `internal/evaluation/importer.go`, `cmd/m5-eval`, `evals/failures/import-source.json` | 70 sanitized synthetic cases imported from 12 families/catalog events; preview/schema/digest; rejects secrets, protected paths, absolute paths, unknown fields, duplicates and existing destinations; source read-only |
+| T03 | Importatore sanificato | P0 | T02 | DONE | commit `2190867`; `internal/evaluation/importer.go`, `cmd/m5-eval`, `evals/failures/import-source.json` | 70 sanitized synthetic cases imported from 12 families/catalog events; preview/schema/digest; rejects secrets, protected paths, absolute paths, unknown fields, duplicates and existing destinations; source read-only |
 | T04 | Grader comportamentale | P0 | T02 | DONE | `internal/evaluation/corpus.go`, `graders.go`; tests `TestFailureImporter*`, `TestReportDetects*` | transcript, orchestrator decision, artifact-fixture and lifecycle grader; positive/negative/edge cases; per-file sha256 checks |
 | T05 | Grader degli artefatti | P0 | T04 | DONE | `tests/evals/failure_corpus_test.go`; `evals/baseline.json` | baseline covers all 73 cases, held-out regression and false-approval detection; baseline never auto-updated |
 | T06 | Corpus positivo e negativo | P0 | T03–T05 | DONE | `evals/failures/import-source.json` (`synthetic=true`, provenance) | 70 new cases across 12 families: 36 transcript, 24 artifact, 5 decision, 5 lifecycle; 56 dev / 17 heldout incl. legacy |
@@ -46,11 +46,14 @@ the required owner decision/ADR.
 
 ## Current consolidation constraints
 
-- No live qualification during consolidation; no provider spend from F0–F4.
-- F2 policy changes (slot isolation, replicas, explicit-refusal settlement) need
-  the T08 ADR and owner decision before implementation; until then current
-  fail-closed rules stay in force.
-- T18 is optional and does not block T19–T22.
+- Consolidation F0–F4/F5 offline complete; final report:
+  `docs/en/M5-CONSOLIDATION-FINAL-REPORT.md`.
+- No live qualification/provider spend authorized during consolidation; T20 is
+  BLOCKED awaiting owner GO, freeze, quota readiness and R69 handling.
+- ADR 0050 is ACCEPTED and T09–T11 are implemented under its binding
+  conditions (bounded replacement proof, fail-closed accounting, explicit
+  refusal classification, preserved quarantine, no per-run bypass).
+- T18 is optional and deferred; it does not block T19–T22.
 - New generalization generation/review experiments need separate explicit
   budget; none authorized here.
 - Every code/behaviour change requires red test first, minimal fix, positive
@@ -58,6 +61,7 @@ the required owner decision/ADR.
   `GOTOOLCHAIN=go1.27.5`.
 - Preserve all historical roots and protected evaluator inputs; never mix
   protected rubric/results with agent-visible data.
+- Release remains NO-GO until fresh signed C-only >=135/150 and all gates.
 
 ## F0 report (T01–T02)
 
@@ -81,6 +85,6 @@ the required owner decision/ADR.
 - Next executable task: T03 sanitized importer (depends T02), then T04/T05 and
   T06/T07; F1/F2 design/F3 analysis can proceed in parallel after F0, with F2
   policy changes blocked on T08 owner-approved ADR.
-- T08 follow-up: ADR 0050 is drafted as PROPOSED; owner decision is required
-  before T09/T10/T11 policy changes. No live qualification or provider spend
-  was started during F0/T08 drafting.
+- T08 follow-up: ADR 0050 was ratified by owner decision on 2026-12-26
+  (`docs/en/M5-OWNER-DECISION-ADR0050.md`); T09–T11 implemented offline.
+  No live qualification or provider spend was started during consolidation.
