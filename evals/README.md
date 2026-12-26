@@ -25,6 +25,15 @@ Case rules (from the Anthropic FDE lifecycle, adopted literally):
 - held-out cases are checked before a release: a held-out regression is a
   blocker, while a dev-only failure is tuning input.
 
+## Failure catalog
+
+`failures/catalog.json` is the sanitized F0 inventory of documented R56–R69
+failures (taxonomy, evidence digests, fixes/gaps); it is validated by
+`tests/evals/failures_catalog_test.go` and documented in
+`docs/en/M5-FAILURE-CATALOG.md`. It is a development artifact, not a
+qualification score, and contains no protected rubric, private verdict or
+credential.
+
 ## Changing the corpus
 
 1. add or edit a case under `dev/` or `heldout/`;
