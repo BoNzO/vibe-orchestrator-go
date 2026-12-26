@@ -65,8 +65,9 @@ the required owner decision/ADR.
 - Evidence: 13 result docs R56–R69 plus R65 interrupted progress/state and R69
   root report/policy/state digests are pinned in `catalog.json`.
 - Inventory: 29 failure events across 12 families; 14 campaigns; 45 executed
-  slots (23 completed, 22 failed), 15 pending/unstarted slots among final/target
-  packages; 3,612 provider calls (3,605 observed, 7 unknown = 0.194%).
+  slots (23 completed, 22 failed), 60 pending/unstarted slots summed across
+  campaign packages; 3,612 provider calls (3,605 observed, 7 unknown =
+  0.194%).
 - Recurrences after fix: R58→R68 compatibility split store validation;
   R60→R68 nonexistent CLI subcommand; R60→R62 DeepSeek length exhaustion.
 - Key open gaps: transport resets/timeouts/reconciliation, explicit 429
