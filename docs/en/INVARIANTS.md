@@ -239,6 +239,8 @@ renegotiated explicitly (ADR) before the code changes.
 
 | I208 | recovery | The hermetic 15-slot simulation derives plan/review/prompt/recipe/settlement evidence from productive decoders, validators, recipe builders and the specific observed ledger call (not cumulative or synthetic booleans), exercises rework and run-scope repair states, enforces eight explicit negative controls (missing candidate, altered binding, negative review, failed verification, unknown-cost completion, unresolved incident, wrong recipe, real failure prevents SIMULATION_GO), and declares its partial-orchestrator/simulated-dependency fidelity limits instead of treating simulation success as live or release evidence. | `internal/m5sim/sim.go`, `internal/m5sim/sim_test.go`, `docs/en/M5-T19-SIMULATION.md` | `TestHermeticFifteenSlotSimulationAndFaultMatrix` |
 
+| I209 | gate | Generalization verdicts are invariant to renamed case ids/domains/structures, diagnostic literals, directory layouts, CLI commands, entity/file/fixture names, review-scope paths and changed contract order; generic projects outside the M5 benchmark compose only go-general with their own paths/literals/CLI names and no P1–P5 markers; documentation classifies composition/replay/artifact/orchestrator/generative evidence separately and leaves generative generalization explicitly undemonstrated. | `internal/generalization/name_invariance_test.go`, `internal/recipe/extend.go`, `docs/en/M5-GENERALIZATION.md` | `TestGeneralizationNamePathLiteralAndOrderInvariance`, `TestGenericProjectRecipeNotTiedToBenchmarkNames` |
+
 ## How to use this list
 
 - A review finding is **actionable** only if it names the invariant it

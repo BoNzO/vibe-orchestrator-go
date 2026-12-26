@@ -58,3 +58,30 @@ Limits (explicit, not waived):
   this dataset.
 - Sample is small (15 cases); no release requirement on generalization is
   added or changed here.
+
+## A07 — Name/path/layout invariance and classification limits
+
+The frozen v1 dataset remains 15 cases; its families/domains are semantic, not
+P1–P5 project labels. `TestGeneralizationNamePathLiteralAndOrderInvariance`
+renames case ids/domains/structures, replaces diagnostic literals, moves
+directories (`internal/`→`packages/newlayout/`, `cmd/`→`tools/cli/`), renames
+CLI commands/entities/fixture ids/file names, renames review scope paths and
+reverses contract order; verdicts stay identical. A generic project
+(`ledger-service`) receives only `go-general` and preserves its own paths,
+literal and CLI name without P1–P5 recipe markers.
+
+Classification of what is actually demonstrated:
+
+1. instruction composition correctness — shown hermetically (recipes/tests);
+2. transcript replay correctness — shown at L1 diagnostic replay;
+3. artifact contract correctness — shown at L3 with executable oracles;
+4. orchestrator decision behavior — partially shown via productive validators
+   and isolated suites; full 15-slot real orchestrator loop is not exercised;
+5. generative generalization of the model — **not demonstrated** (no model/
+   provider generation occurred; requires a separately authorized live
+   experiment with independent evaluator and budget).
+
+v1 cases were authored offline during consolidation, not by an independent
+human curator, and were not used to tune the product recipes. If any family is
+later used for product correction, it must be moved to dev and replaced by new
+independent variants before being used again for verification.

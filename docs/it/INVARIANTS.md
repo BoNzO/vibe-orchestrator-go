@@ -240,6 +240,8 @@ codice.
 
 | I208 | recovery | La simulazione ermetica a 15 slot deriva evidenza piano/review/prompt/ricetta/settlement da decoder, validatori, recipe builder produttivi e dalla specifica chiamata ledger osservata (non cumulativa o booleani sintetici), esercita stati di rework e run-scope repair, impone otto controlli negativi espliciti (candidato mancante, binding alterato, review negativa, verifica fallita, completion con costo unknown, incidente non risolto, ricetta errata, fallimento reale impedisce SIMULATION_GO), e dichiara i limiti di fedeltà partial-orchestrator/dipendenze simulate invece di trattare il successo della simulazione come evidenza live o release. | `internal/m5sim/sim.go`, `internal/m5sim/sim_test.go`, `docs/en/M5-T19-SIMULATION.md` | `TestHermeticFifteenSlotSimulationAndFaultMatrix` |
 
+| I209 | gate | I verdetti di generalizzazione sono invarianti a id/domini/strutture rinominati, letterali diagnostici, layout directory, comandi CLI, nomi entità/file/fixture, path di review-scope e ordine contratto cambiato; progetti generici fuori benchmark M5 compongono solo go-general con i propri path/letterali/CLI e senza marker P1–P5; la documentazione classifica separatamente composizione/replay/artefatti/orchestratore/generazione e lascia la generalizzazione generativa esplicitamente non dimostrata. | `internal/generalization/name_invariance_test.go`, `internal/recipe/extend.go`, `docs/en/M5-GENERALIZATION.md` | `TestGeneralizationNamePathLiteralAndOrderInvariance`, `TestGenericProjectRecipeNotTiedToBenchmarkNames` |
+
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante
