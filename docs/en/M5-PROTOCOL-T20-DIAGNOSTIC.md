@@ -142,10 +142,16 @@ slot; no automatic replica, replay, budget increase or reservation release.
 Evidence verification uses real artifacts: review/verification evidence reads
 the run's active SQLite plan/tasks/final attempts/reviews/reviewers/rationale/
 verification/candidate bindings and ignores REWORK only on superseded attempts
-whose final attempt is validly approved; delivery manifests are checked against
-the production schema/version/run/candidate/config fingerprint/criteria digest/
-integrated head/attempts/intents output+result effects/verification manifest
-hashes/DB candidate artifact/result applicability; diagnostic evaluation calls
+whose final attempt is validly approved. Each approved task's task-scope
+verification manifest and durable execution result must bind that task's own
+candidate and baseline; consecutive approved tasks must form an integrated
+baseline->candidate chain ending in the integrated head commit/base/task/
+attempt/manifest matching the expected final candidate, with every candidate
+present and ancestral in the workspace repository. Delivery manifests are
+checked against the production schema/version/run/final candidate/config
+fingerprint/criteria digest/integrated head/attempts/intents output+result
+effects bound to the run with result candidates in the integrated ancestry/
+verification manifest hashes/DB candidate artifact/result applicability; diagnostic evaluation calls
 the external sealed evaluator bridge and verifies five signed diagnostic_only
 results bound to campaign/run/slot/project/repetition/completed state/candidate/
 artifact/output/result/raw hashes, complete rubric coverage and zero critical

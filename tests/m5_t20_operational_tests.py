@@ -242,24 +242,32 @@ def test_isolation_sequence():
             if not e: fails.append(f"pre_slot negative {name} accepted")
     return fails
 
-def setup_review_db(t, candidate):
+def setup_review_db(t):
+    repo=t/"review-repo"; repo.mkdir()
+    subprocess.run(["git","init","-q"],cwd=repo,check=True)
+    subprocess.run(["git","config","user.name","t"],cwd=repo,check=True); subprocess.run(["git","config","user.email","t@e"],cwd=repo,check=True)
+    base=_git_commit(repo,"base.txt","base\n","base")
+    candidate=_git_commit(repo,"candidate.txt","candidate\n","candidate")
     db=t/"rev.db"; con=make_min_db(db); con.row_factory=sqlite3.Row
     run="t20-s01-p1-r1-c"
     con.execute("insert into runs values(?,?,?,?,?,?,?,?)",(run,"completed","h","p","pv1","owner","now","now"))
     con.execute("insert into campaign_runs values(?,?,?,?,?,?,?)",("m5-t20-diagnostic",1,"P1",1,"C","completed",run))
     con.execute("insert into tasks(id,run_id,plan_version_id,seq,title,description,status,requirement_ids,expected_files,verification,acceptance_criteria,attempt_count,created_at,updated_at) values('t1',?,'pv1',1,'t','d','approved','[]','[]','[]','[]',1,'now','now')",(run,))
     con.execute("insert into attempts values('att1',?,'t1',1,'succeeded',1,'','','',0,'oh','now','now')",(run,))
-    con.execute("insert into verification_manifests values('vm1',?,'t1','att1',?,'passed',?,'now','task','')",(run,candidate,json.dumps({"manifest_hash":"a"*64})))
+    mdoc={"id":"vm1","schema_version":2,"run_id":run,"task_id":"t1","attempt_id":"att1","scope":"task","status":"passed","candidate_commit":candidate,"baseline_commit":base,"manifest_hash":"a"*64}
+    con.execute("insert into verification_manifests values('vm1',?,'t1','att1',?,'passed',?,'now','task','')",(run,candidate,json.dumps(mdoc,sort_keys=True)))
+    con.execute("insert into execution_intents(id,run_id,workspace,phase,revision,checkpoint_ref,checkpoint_commit,outcome,evidence,created_at,updated_at) values('i1',?,?,'settled',1,'','','completed',?,'now','now')",(run,str(repo),"c"*64))
     con.execute("insert into execution_results values('i1','att1','ref',?,?,?,'now')",(candidate,"b"*64,"c"*64))
+    con.execute("insert into run_integrated_heads values(?,?,?,?,?,?,?,?)",(run,candidate,base,str(repo),"t1","att1","vm1","now"))
     con.execute("insert into reviews values('r1',?,'t1','att1','plan','APPROVE','[]','ok','{}','now')",(run,))
     con.execute("insert into reviews values('r2',?,'t1','att1','build','APPROVE','[]','ok','{}','now')",(run,))
-    con.commit(); return con, run
+    con.commit(); return con, run, candidate
 
 def test_reviews_and_delivery():
     fails=[]; r=load_mod("t20r2", ROOT/"scripts/m5/run_t20_diagnostic.py")
     with tempfile.TemporaryDirectory() as td:
-        t=Path(td); cand="a"*40
-        con,run=setup_review_db(t,cand)
+        t=Path(td)
+        con,run,cand=setup_review_db(t)
         rows,errs=r.collect_reviews_and_verification(con,run,"P1",cand,{"plan","build"})
         if errs: fails.append("reviews valid failed "+str(errs))
         # run completed without review
@@ -427,10 +435,11 @@ def test_live_dependencies_integration():
                     c.execute("insert into reviews(id,run_id,task_id,attempt_id,reviewer,verdict,findings_json,rationale,requirement_evidence_json,created_at) values(?,?,?,?,?,?,?,?,?,?)",(f"rev-{run_id}-{ridx}",run_id,tid,aid,rev,"APPROVE","[]","approved","{}","now"))
                 mjson=json.dumps({"manifest_hash":"7"*64,"results":[{"id":proj.lower()+"-go-test","passed":True}]})
                 c.execute("insert into verification_manifests(id,run_id,task_id,attempt_id,candidate_commit,status,manifest_json,created_at,scope,admission_id) values(?,?,?,?,?,?,?,?,?,?)",(vid,run_id,tid,aid,cand,"passed",mjson,"now","run",""))
-                c.execute("insert into verification_manifests(id,run_id,task_id,attempt_id,candidate_commit,status,manifest_json,created_at,scope,admission_id) values(?,?,?,?,?,?,?,?,?,?)",("vt-"+run_id,run_id,tid,aid,cand,"passed",json.dumps({"manifest_hash":"6"*64}),"now","task",""))
+                vt_json=json.dumps({"id":"vt-"+run_id,"schema_version":2,"run_id":run_id,"task_id":tid,"attempt_id":aid,"scope":"task","status":"passed","candidate_commit":cand,"baseline_commit":bcommit_map[proj],"manifest_hash":"6"*64},sort_keys=True)
+                c.execute("insert into verification_manifests(id,run_id,task_id,attempt_id,candidate_commit,status,manifest_json,created_at,scope,admission_id) values(?,?,?,?,?,?,?,?,?,?)",("vt-"+run_id,run_id,tid,aid,cand,"passed",vt_json,"now","task",""))
                 c.execute("insert into execution_intents(id,run_id,workspace,phase,revision,checkpoint_ref,checkpoint_commit,outcome,evidence,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?)",(iid,run_id,str(fixture/"run/execution-repo"),"settled",2,"","","reconciled",evid,"now","now"))
                 c.execute("insert into execution_results(intent_id,attempt_id,candidate_ref,candidate_commit,output_hash,evidence,created_at) values(?,?,?,?,?,?,?)",(iid,aid,"refs/vibe/checkpoints/"+run_id+"/"+iid,cand,out_h,evid,"now"))
-                c.execute("insert into run_integrated_heads(run_id,head_commit,base_commit,workspace,task_id,attempt_id,manifest_id,updated_at) values(?,?,?,?,?,?,?,?)",(run_id,cand,bcommit_map[proj],str(fixture/"source"),tid,aid,vid,"now"))
+                c.execute("insert into run_integrated_heads(run_id,head_commit,base_commit,workspace,task_id,attempt_id,manifest_id,updated_at) values(?,?,?,?,?,?,?,?)",(run_id,cand,bcommit_map[proj],str(fixture/"source"),tid,aid,"vt-"+run_id,"now"))
                 c.execute("insert into campaign_calls(campaign_id,run_id,call_id,arm,model,state,reserved_cost_usd,cost_usd,cost_provenance,input_tokens,output_tokens,allowance_usd,billing_source,created_at,updated_at) values('m5-t20-diagnostic',?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(run_id,"call-"+run_id,"C","deepseek","observed",0.1,0.05,"measured",10,5,0.03,"go","now","now"))
                 c.execute("insert into run_configs(run_id,fingerprint,created_at) values(?,?,'now')",(run_id,"5"*64))
                 crit_digest=hashlib.sha256(f"pv-{run_id}|{tid}|".encode()).hexdigest()
@@ -549,11 +558,218 @@ def test_evaluate_candidate_slot_bridge():
         if any(c["verdict"]!="fulfilled" for c in doc["criteria"] if c["id"]=="P1.01"): fails.append("bridge pass not reflected")
     return fails
 
+
+
+def apply_production_migrations(db_path):
+    root_migrations = ROOT / "internal/storage/migrations"
+    con = sqlite3.connect(db_path)
+    for f in sorted(root_migrations.glob("*.sql")):
+        txt = f.read_text()
+        if "-- migrate: split" in txt:
+            stmts, cur = [], []
+            for line in txt.split("\n"):
+                if line.strip() == "-- migrate: split":
+                    if "".join(cur).strip():
+                        stmts.append("".join(cur).strip())
+                    cur = []
+                else:
+                    cur.append(line + "\n")
+            if "".join(cur).strip():
+                stmts.append("".join(cur).strip())
+            for stmt in stmts:
+                con.execute(stmt)
+        else:
+            con.executescript(txt)
+    con.commit()
+    con.close()
+
 def _git_commit(repo, filename, content, message):
     write(repo / filename, content)
     subprocess.run(["git", "-C", str(repo), "add", filename], check=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-qm", message], check=True)
     return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+def build_multitask_fixture(tmp):
+    tmp = Path(tmp)
+    tmp.mkdir(parents=True, exist_ok=True)
+    db_path = tmp / "state.db"
+    apply_production_migrations(db_path)
+    repo = tmp / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "fixture"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "fixture@example.invalid"], cwd=repo, check=True)
+    base0 = _git_commit(repo, "base.txt", "base\n", "base")
+    A = _git_commit(repo, "a.txt", "task one\n", "task one")
+    B = _git_commit(repo, "b.txt", "task two\n", "task two")
+    C = _git_commit(repo, "c.txt", "task three\n", "task three")
+    con = sqlite3.connect(db_path)
+    con.row_factory = sqlite3.Row
+    run_id = "run-mt"
+    pv = "pv-mt"
+    now = "2026-12-26T00:00:00Z"
+    ac = {"t1": ["c1"], "t2": ["c2"], "t3": ["c3"]}
+    con.execute("insert into campaigns(id,protocol_sha256,global_cap_usd,per_run_cap_usd,deadline_at,status,created_at) values(?,?,?,?,?,?,?)",
+                ("m5-t20-diagnostic", "1"*64, 5.0, 1.0, "2030-01-01T00:00:00Z", "open", now))
+    con.execute("insert into campaign_runs(campaign_id,slot,block,project,repetition,position,arm,run_id,status,started_at,stopped_at) values(?,?,?,?,?,?,?,?,?,?,?)",
+                ("m5-t20-diagnostic", 1, "P1-R1", "P1", 1, 1, "C", run_id, "completed", now, now))
+    con.execute("insert into runs(id,status,prd_hash,prd_snapshot_path,plan_version_id,engine_owner,created_at,updated_at,hardened) values(?,?,?,?,?,?,?,?,?)",
+                (run_id, "completed", "h", "p", pv, "owner", now, now, 1))
+    con.execute("insert into plan_versions(id,run_id,version,plan_json,created_at) values(?,?,?,?,?)", (pv, run_id, 1, "{}", now))
+    con.execute("insert into run_configs(run_id,fingerprint,created_at) values(?,?,?)", (run_id, "f"*64, now))
+    task_rows = [("t1", 0, "approved", 1), ("t2", 1, "approved", 2), ("t3", 2, "approved", 1)]
+    for tid, seq, status, attempts in task_rows:
+        con.execute("insert into tasks(id,run_id,plan_version_id,seq,title,description,status,requirement_ids,expected_files,verification,acceptance_criteria,attempt_count,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (tid, run_id, pv, seq, tid, "d", status, "[]", "[]", "[]", json.dumps(ac[tid]), attempts, now, now))
+    attempt_rows = [
+        ("att1", run_id, "t1", 1, "succeeded"),
+        ("att2-old", run_id, "t2", 1, "failed"),
+        ("att2", run_id, "t2", 2, "succeeded"),
+        ("att3", run_id, "t3", 1, "succeeded"),
+    ]
+    for aid, rid, tid, n, status in attempt_rows:
+        con.execute("insert into attempts(id,run_id,task_id,n,status,lease_token,session_id,prompt_hash,cli_version,exit_code,output_hash,started_at,ended_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (aid, rid, tid, n, status, 1, "", "", "", 0 if status == "succeeded" else 1, "out-"+aid, now, now))
+    review_rows = []
+    for tid, aid, verdict, rationale in [
+        ("t1", "att1", "APPROVE", "ok"),
+        ("t2", "att2-old", "REWORK", "fix requested"),
+        ("t2", "att2", "APPROVE", "ok"),
+        ("t3", "att3", "APPROVE", "ok"),
+    ]:
+        for reviewer in ("plan", "build"):
+            rid = f"rev-{tid}-{aid}-{reviewer}"
+            review_rows.append(rid)
+            con.execute("insert into reviews(id,run_id,task_id,attempt_id,reviewer,verdict,findings_json,rationale,requirement_evidence_json,created_at) values(?,?,?,?,?,?,?,?,?,?)",
+                        (rid, run_id, tid, aid, reviewer, verdict, "[]", rationale, "{}", now))
+    commits = {"t1": A, "t2": B, "t3": C}
+    bases = {"t1": base0, "t2": A, "t3": B}
+    attempts = {"t1": "att1", "t2": "att2", "t3": "att3"}
+    manifest_hashes = {}
+    for tid in ("t1", "t2", "t3"):
+        vid = "vm-" + tid
+        mh = hashlib.sha256(vid.encode()).hexdigest()
+        manifest_hashes[tid] = mh
+        mdoc = {
+            "schema_version": 2, "id": vid, "scope": "task", "run_id": run_id,
+            "task_id": tid, "attempt_id": attempts[tid], "candidate_commit": commits[tid],
+            "baseline_commit": bases[tid], "status": "passed", "manifest_hash": mh,
+        }
+        con.execute("insert into verification_manifests(id,run_id,task_id,attempt_id,candidate_commit,status,scope,admission_id,manifest_json,created_at) values(?,?,?,?,?,?,?,?,?,?)",
+                    (vid, run_id, tid, attempts[tid], commits[tid], "passed", "task", "", json.dumps(mdoc, sort_keys=True), now))
+    intent_ids = {}
+    for idx, tid in enumerate(("t1", "t2", "t3"), start=1):
+        iid = "intent-" + tid
+        intent_ids[tid] = iid
+        evid = hashlib.sha256(("ev-" + tid).encode()).hexdigest()
+        output_hash = hashlib.sha256(("out-" + tid).encode()).hexdigest()
+        con.execute("insert into execution_intents(id,run_id,workspace,phase,revision,checkpoint_ref,checkpoint_commit,outcome,evidence,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?)",
+                    (iid, run_id, str(repo), "settled", 1, "refs/vibe/checkpoints/"+run_id+"/"+iid, bases[tid], "completed", evid, now, now))
+        con.execute("insert into execution_results(intent_id,attempt_id,candidate_ref,candidate_commit,output_hash,evidence,created_at) values(?,?,?,?,?,?,?)",
+                    (iid, attempts[tid], "refs/vibe/checkpoints/"+run_id+"/"+iid, commits[tid], output_hash, evid, now))
+    con.execute("insert into run_integrated_heads(run_id,head_commit,base_commit,workspace,task_id,attempt_id,manifest_id,updated_at) values(?,?,?,?,?,?,?,?)",
+                (run_id, C, B, str(repo), "t3", "att3", "vm-t3", now))
+    con.commit()
+    con.close()
+    lines = []
+    for tid in ("t1", "t2", "t3"):
+        lines.append(pv + "|" + tid + "|" + ";".join(sorted(ac[tid])))
+    lines.sort()
+    criteria_digest = hashlib.sha256("\n".join(lines).encode()).hexdigest()
+    intents_doc = []
+    con = sqlite3.connect(db_path); con.row_factory = sqlite3.Row
+    for tid in ("t1", "t2", "t3"):
+        r = con.execute("select r.intent_id,i.outcome,r.output_hash,r.evidence from execution_results r join execution_intents i on i.id=r.intent_id where r.intent_id=?", (intent_ids[tid],)).fetchone()
+        intents_doc.append({"id": r["intent_id"], "outcome": r["outcome"], "output_hash": r["output_hash"], "evidence": r["evidence"], "requests": 1, "cost_usd": 0.05, "cost_unknown": False})
+    con.close()
+    delivery = {
+        "version": 1, "run_id": run_id, "built_at": now, "baseline": base0, "candidate": C,
+        "completion": "completed", "integration": "integrated", "accepted": "not_recorded",
+        "attempts": 4, "config_fingerprint": "f"*64, "criteria_digest": criteria_digest,
+        "intents": intents_doc,
+        "verification": [{"id": "vm-"+tid, "status": "passed", "manifest_hash": manifest_hashes[tid]} for tid in ("t1", "t2", "t3")],
+        "decisions": [],
+    }
+    run_dir = tmp / "run" / "run-mt"; run_dir.mkdir(parents=True)
+    dm_path = run_dir / "delivery-manifest.json"
+    write(dm_path, json.dumps(delivery, indent=2, sort_keys=True) + "\n")
+    return {"db": db_path, "repo": repo, "commits": {"A": A, "B": B, "C": C, "base": base0}, "delivery": dm_path, "run_id": run_id}
+
+def test_multitask_review_verification_contract():
+    fails = []
+    r = load_mod("t20r_mt", ROOT/"scripts/m5/run_t20_diagnostic.py")
+    with tempfile.TemporaryDirectory() as td:
+        t = Path(td)
+        fx = build_multitask_fixture(t / "base")
+        def collect(db_path, expected):
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True); con.row_factory = sqlite3.Row
+            try:
+                return r.collect_reviews_and_verification(con, fx["run_id"], "P1", expected, {"plan", "build"})
+            finally:
+                con.close()
+        rows, errs = collect(fx["db"], fx["commits"]["C"])
+        if errs: fails.append("valid multi-task chain rejected: " + str(errs))
+        got_candidates = [row.get("candidate_commit") for row in rows]
+        if got_candidates != [fx["commits"]["A"], fx["commits"]["B"], fx["commits"]["C"]]:
+            fails.append("multi-task candidates not per-task: " + str(got_candidates))
+        # delivery final with production schema passes
+        con = sqlite3.connect(f"file:{fx['db']}?mode=ro", uri=True); con.row_factory = sqlite3.Row
+        ok, derrs = r.verify_delivery_manifest_file(fx["delivery"], con, fx["run_id"], 1, "P1", t, candidate_repo=fx["repo"], expected_candidate=fx["commits"]["C"])
+        con.close()
+        if not ok: fails.append("multi-task delivery final rejected: " + str(derrs))
+        # delivery not applicable (expected different candidate)
+        con = sqlite3.connect(f"file:{fx['db']}?mode=ro", uri=True); con.row_factory = sqlite3.Row
+        ok_bad, _ = r.verify_delivery_manifest_file(fx["delivery"], con, fx["run_id"], 1, "P1", t, candidate_repo=fx["repo"], expected_candidate=fx["commits"]["A"])
+        con.close()
+        if ok_bad: fails.append("delivery applicable to different expected candidate")
+        def variant(name, mutations=None, expected=None):
+            vp = t / median_tmp_name(name)
+            vp.mkdir(exist_ok=True)
+            db = vp / "state.db"; shutil.copy2(fx["db"], db)
+            con = sqlite3.connect(db); con.row_factory = sqlite3.Row
+            if mutations: mutations(con)
+            con.commit(); con.close()
+            rows_v, errs_v = collect(db, expected if expected is not None else fx["commits"]["C"])
+            return rows_v, errs_v
+        # foreign candidate in task 2 breaks chain (even if column+json changed together)
+        def foreign(c):
+            c.execute("update verification_manifests set candidate_commit=? where id='vm-t2'", ("d"*40,))
+            c.execute("update execution_results set candidate_commit=? where intent_id='intent-t2'", ("d"*40,))
+            doc = json.loads(c.execute("select manifest_json from verification_manifests where id='vm-t2'").fetchone()[0])
+            doc["candidate_commit"] = "d"*40
+            c.execute("update verification_manifests set manifest_json=? where id='vm-t2'", (json.dumps(doc, sort_keys=True),))
+        if not variant("foreign_chain", foreign)[1]: fails.append("foreign candidate accepted")
+        def wrong_review_attempt(c):
+            c.execute("update reviews set attempt_id='att2' where task_id='t1'")
+        if not variant("review_wrong_attempt", wrong_review_attempt)[1]: fails.append("review on wrong attempt accepted")
+        def altered_manifest(c):
+            doc = json.loads(c.execute("select manifest_json from verification_manifests where id='vm-t2'").fetchone()[0])
+            doc["candidate_commit"] = "d"*40
+            c.execute("update verification_manifests set manifest_json=? where id='vm-t2'", (json.dumps(doc, sort_keys=True),))
+        if not variant("altered_manifest_json", altered_manifest)[1]: fails.append("altered verification manifest accepted")
+        def altered_manifest_status(c):
+            doc = json.loads(c.execute("select manifest_json from verification_manifests where id='vm-t2'").fetchone()[0])
+            doc["status"] = "failed"
+            c.execute("update verification_manifests set manifest_json=? where id='vm-t2'", (json.dumps(doc, sort_keys=True),))
+        if not variant("altered_manifest_status", altered_manifest_status)[1]: fails.append("altered manifest status accepted")
+        def head_mismatch(c):
+            c.execute("update run_integrated_heads set head_commit=? where run_id=?", (fx["commits"]["A"], fx["run_id"]))
+        if not variant("head_mismatch", head_mismatch)[1]: fails.append("final candidate different from integrated head accepted")
+        def other_run_result(c):
+            c.execute("insert into runs(id,status,prd_hash,prd_snapshot_path,plan_version_id,engine_owner,created_at,updated_at,hardened) values('other-run','completed','h','p','pv-mt','owner','now','now',1)")
+            c.execute("update execution_intents set run_id='other-run' where id='intent-t1'")
+        if not variant("result_other_run", other_run_result)[1]: fails.append("result from another run accepted")
+        def delivery_head_mismatch(c):
+            c.execute("update run_integrated_heads set head_commit=? where run_id=?", (fx["commits"]["B"], fx["run_id"]))
+        vp = t / "delivery-head-mismatch"; vp.mkdir(); db = vp / "state.db"; shutil.copy2(fx["db"], db)
+        con = sqlite3.connect(db); con.execute("update run_integrated_heads set head_commit=? where run_id=?", (fx["commits"]["B"], fx["run_id"])); con.commit(); con.row_factory = sqlite3.Row
+        ok_dm, _ = r.verify_delivery_manifest_file(fx["delivery"], con, fx["run_id"], 1, "P1", t, candidate_repo=fx["repo"], expected_candidate=fx["commits"]["C"])
+        con.close()
+        if ok_dm: fails.append("delivery accepted with integrated head different from manifest candidate")
+    return fails
+
+def median_tmp_name(name):
+    return name
 
 def test_freeze_candidate_commit_and_go_compat():
     fails = []
@@ -630,7 +846,7 @@ if __name__=="__main__":
         sys.exit(fake_eval_handler(sys.argv[2:]))
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval-git":
         sys.exit(fake_eval_git_handler(sys.argv[2:]))
-    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_freeze_candidate_commit_and_go_compat()
+    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()
     if fails:
         print("FAILURES:"); [print(" -",f) for f in fails]; sys.exit(1)
     print("T20_OPERATIONAL_TESTS_OK")

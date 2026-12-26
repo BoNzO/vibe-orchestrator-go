@@ -425,6 +425,7 @@ def verify_delivery_manifest_file(manifest_path, con, run_id, slot, project, fix
         except sqlite3.Error as exc:
             errors.append(f"delivery criteria query failed: {exc}")
         intents = m["intents"]
+        result_candidates = []
         if not isinstance(intents, list) or not intents:
             errors.append("delivery manifest intents missing")
         else:
@@ -436,12 +437,14 @@ def verify_delivery_manifest_file(manifest_path, con, run_id, slot, project, fix
                 if di is None or di["outcome"] != it.get("outcome") or di["evidence"] != it.get("evidence"):
                     errors.append(f"delivery intent {it['id']} not bound to DB")
                 if it.get("outcome") != "aborted":
-                    r = con.execute("select candidate_commit,output_hash,evidence from execution_results where intent_id=?", (it["id"],)).fetchone()
+                    r = con.execute("select r.candidate_commit,r.output_hash,r.evidence,i.run_id from execution_results r join execution_intents i on i.id=r.intent_id where r.intent_id=?", (it["id"],)).fetchone()
                     if r is None:
                         errors.append(f"delivery intent {it['id']} result missing")
                     else:
-                        if r["candidate_commit"] != cand or r["output_hash"] != it.get("output_hash") or r["evidence"] != it.get("evidence"):
+                        if r["run_id"] != run_id or not _hex(r["candidate_commit"], (40, 64)) or r["output_hash"] != it.get("output_hash") or r["evidence"] != it.get("evidence"):
                             errors.append(f"delivery intent {it['id']} result binding mismatch")
+                        else:
+                            result_candidates.append(r["candidate_commit"])
         verifs = m["verification"]
         if not isinstance(verifs, list) or not verifs:
             errors.append("delivery verification evidence missing")
@@ -473,6 +476,11 @@ def verify_delivery_manifest_file(manifest_path, con, run_id, slot, project, fix
             p = subprocess.run(["git", "-C", str(repo_path), "cat-file", "-e", cand + "^{commit}"], capture_output=True, timeout=30)
             if p.returncode != 0:
                 errors.append("candidate commit missing from artifact repository")
+            for rc in result_candidates:
+                if subprocess.run(["git", "-C", str(repo_path), "cat-file", "-e", rc + "^{commit}"], capture_output=True, timeout=30).returncode != 0:
+                    errors.append("delivery result candidate missing from artifact repository")
+                elif subprocess.run(["git", "-C", str(repo_path), "merge-base", "--is-ancestor", rc, cand], capture_output=True, timeout=30).returncode != 0:
+                    errors.append("delivery result candidate is not in the integrated candidate ancestry")
             if baseline_preflight.BASELINE_SPECS.get(project, {}).get("commit") == cand:
                 errors.append("delivery candidate is baseline fallback")
         except Exception as exc:
@@ -480,20 +488,33 @@ def verify_delivery_manifest_file(manifest_path, con, run_id, slot, project, fix
     return (not errors), errors
 
 def collect_reviews_and_verification(con, run_id, project, expected_candidate, expected_reviewers):
-    """Strict SQLite evidence extraction for active plan tasks/reviews/candidate."""
+    """Strict SQLite evidence extraction for the active plan and integrated task chain."""
     errors = []
     review_rows = []
     if not isinstance(expected_reviewers, (set, list, tuple)) or not expected_reviewers:
         return review_rows, ["expected reviewer configuration missing"]
+    if not _hex(expected_candidate, (40, 64)):
+        return review_rows, ["expected final candidate must be full 40/64 commit hash"]
     row = con.execute("select plan_version_id,status from runs where id=?", (run_id,)).fetchone()
     if row is None:
         return review_rows, ["run row missing"]
     plan_version = row["plan_version_id"]
     if row["status"] != "completed" or not plan_version:
         errors.append("run not completed or active plan missing")
+    head = con.execute("select head_commit,base_commit,workspace,task_id,attempt_id,manifest_id from run_integrated_heads where run_id=?", (run_id,)).fetchone()
+    if head is None:
+        errors.append("integrated head missing")
+    else:
+        if not _hex(head["head_commit"], (40, 64)):
+            errors.append("integrated head commit invalid")
+        if head["head_commit"] != expected_candidate:
+            errors.append("integrated head differs from expected final candidate")
+        if not isinstance(head["workspace"], str) or not head["workspace"]:
+            errors.append("integrated head workspace missing")
     tasks = list(con.execute("select id,status from tasks where run_id=? and plan_version_id=? order by seq", (run_id, plan_version)))
     if not tasks:
         errors.append("active plan has no tasks")
+    chain = []
     for t in tasks:
         task_id = t["id"]
         if t["status"] == "skipped":
@@ -510,13 +531,12 @@ def collect_reviews_and_verification(con, run_id, project, expected_candidate, e
             continue
         final = attempts[0]
         if final["status"] != "succeeded":
-            # latest attempt may be unknown contained abort? final approved attempt can be earlier succeeded only if no later productive? require latest succeeded
             errors.append(f"task {task_id} final attempt not succeeded: {final['status']}")
         reviews = list(con.execute("select id,run_id,task_id,attempt_id,reviewer,verdict,findings_json,requirement_evidence_json,rationale from reviews where attempt_id=? order by rowid", (final["id"],)))
         local = {}
         for r in reviews:
-            if r["run_id"] != run_id or r["task_id"] != task_id:
-                errors.append(f"review {r['id']} not bound to task/run")
+            if r["run_id"] != run_id or r["task_id"] != task_id or r["attempt_id"] != final["id"]:
+                errors.append(f"review {r['id']} not bound to task/run/final attempt")
                 continue
             local.setdefault(r["reviewer"], []).append(dict(r))
         for rev in expected_reviewers:
@@ -528,31 +548,92 @@ def collect_reviews_and_verification(con, run_id, project, expected_candidate, e
                 errors.append(f"task {task_id} reviewer {rev} final verdict not APPROVE")
             if not any(e["verdict"] == "APPROVE" and e.get("rationale") for e in entries):
                 errors.append(f"task {task_id} reviewer {rev} approval rationale missing")
-        # Any review on final attempt with non-APPROVE verdict blocks final approval.
         if any(r["verdict"] != "APPROVE" for r in reviews):
             errors.append(f"task {task_id} final attempt has negative review")
-        # Candidate binding via verification manifest and/or execution result for final attempt.
-        vm_rows = list(con.execute("select candidate_commit,status,manifest_json from verification_manifests where run_id=? and task_id=? and attempt_id=? order by created_at desc", (run_id, task_id, final["id"])))
+        vm_rows = list(con.execute("select id,candidate_commit,status,scope,manifest_json from verification_manifests where run_id=? and task_id=? and attempt_id=? and scope='task' order by created_at desc", (run_id, task_id, final["id"])))
+        task_candidate = ""
+        task_baseline = ""
+        task_manifest_id = ""
         if not vm_rows:
             errors.append(f"task {task_id} final attempt verification manifest missing")
+        elif len(vm_rows) != 1:
+            errors.append(f"task {task_id} final attempt has duplicate task verification manifests")
         else:
             vm = vm_rows[0]
-            if vm["candidate_commit"] != expected_candidate:
-                errors.append(f"task {task_id} verification bound to different candidate")
+            task_manifest_id = vm["id"]
+            task_candidate = vm["candidate_commit"]
             if vm["status"] != "passed":
                 errors.append(f"task {task_id} final verification not passed")
-        res_rows = list(con.execute("select r.candidate_commit,r.output_hash from execution_results r where r.attempt_id=?", (final["id"],)))
-        if res_rows:
-            if not any(r["candidate_commit"] == expected_candidate for r in res_rows):
-                errors.append(f"task {task_id} final result bound to different candidate")
+            if not _hex(task_candidate, (40, 64)):
+                errors.append(f"task {task_id} verification candidate is not a full commit hash")
+            try:
+                mdoc = json.loads(vm["manifest_json"])
+            except Exception as exc:
+                mdoc = None
+                errors.append(f"task {task_id} verification manifest JSON invalid: {exc}")
+            if not isinstance(mdoc, dict):
+                errors.append(f"task {task_id} verification manifest not an object")
+            else:
+                if mdoc.get("id") != vm["id"] or mdoc.get("run_id") != run_id or mdoc.get("task_id") != task_id or mdoc.get("attempt_id") != final["id"]:
+                    errors.append(f"task {task_id} verification manifest identity mismatch")
+                if mdoc.get("scope") != "task" or mdoc.get("status") != "passed":
+                    errors.append(f"task {task_id} verification manifest scope/status invalid")
+                if mdoc.get("candidate_commit") != task_candidate:
+                    errors.append(f"task {task_id} verification manifest candidate column/JSON mismatch")
+                task_baseline = mdoc.get("baseline_commit")
+                if not _hex(task_baseline, (40, 64)):
+                    errors.append(f"task {task_id} verification manifest baseline commit invalid")
+                if not _hex(mdoc.get("manifest_hash"), (64,)):
+                    errors.append(f"task {task_id} verification manifest hash invalid")
+        res_rows = list(con.execute("select r.intent_id,r.candidate_commit,r.output_hash,r.evidence,i.run_id,i.outcome from execution_results r join execution_intents i on i.id=r.intent_id where r.attempt_id=?", (final["id"],)))
+        if not res_rows:
+            errors.append(f"task {task_id} final attempt durable result missing")
         else:
-            # candidate may be bound via verification manifest only for synthetic/deterministic plan; require one binding
-            if not vm_rows:
-                errors.append(f"task {task_id} candidate binding missing")
-        review_rows.append({"task_id": task_id, "attempt_id": final["id"], "candidate_commit": expected_candidate,
+            for r in res_rows:
+                if r["run_id"] != run_id:
+                    errors.append(f"task {task_id} final result belongs to another run")
+                if r["outcome"] not in ("completed", "reconciled"):
+                    errors.append(f"task {task_id} final result outcome invalid: {r['outcome']}")
+                if not _hex(r["candidate_commit"], (40, 64)):
+                    errors.append(f"task {task_id} final result candidate invalid")
+                elif task_candidate and r["candidate_commit"] != task_candidate:
+                    errors.append(f"task {task_id} final result does not match task verification candidate")
+        if task_candidate:
+            chain.append({"task_id": task_id, "attempt_id": final["id"], "manifest_id": task_manifest_id,
+                          "candidate_commit": task_candidate, "baseline_commit": task_baseline})
+        review_rows.append({"task_id": task_id, "attempt_id": final["id"], "candidate_commit": task_candidate,
+                            "baseline_commit": task_baseline, "manifest_id": task_manifest_id,
                             "reviewers": {rev: [e["verdict"] for e in local.get(rev, [])] for rev in expected_reviewers},
                             "ok": not errors})
-    # previous attempts with REWORK are ignored when final attempt approved; ensure final approval only.
+    if not chain:
+        errors.append("no approved task with a verified candidate")
+    previous = None
+    for item in chain:
+        if previous is not None and item["baseline_commit"] != previous["candidate_commit"]:
+            errors.append(f"task {item['task_id']} baseline is not the previous integrated candidate")
+        previous = item
+    if head is not None and chain:
+        last = chain[-1]
+        if head["head_commit"] != last["candidate_commit"] or head["base_commit"] != last["baseline_commit"]:
+            errors.append("integrated head does not match final approved task candidate/base")
+        if head["task_id"] != last["task_id"] or head["attempt_id"] != last["attempt_id"] or head["manifest_id"] != last["manifest_id"]:
+            errors.append("integrated head does not reference final approved task attempt/manifest")
+        if last["candidate_commit"] != expected_candidate:
+            errors.append("final approved task candidate differs from expected final candidate")
+    workspace = head["workspace"] if head is not None else ""
+    repo_path = Path(workspace) if isinstance(workspace, str) and workspace else None
+    if repo_path is None or not repo_path.is_dir():
+        errors.append("integrated workspace repository missing")
+    elif chain:
+        final_candidate = chain[-1]["candidate_commit"]
+        if subprocess.run(["git", "-C", str(repo_path), "cat-file", "-e", final_candidate + "^{commit}"], capture_output=True, timeout=30).returncode != 0:
+            errors.append("final integrated candidate commit missing from workspace repository")
+        for item in chain:
+            c = item["candidate_commit"]
+            if subprocess.run(["git", "-C", str(repo_path), "cat-file", "-e", c + "^{commit}"], capture_output=True, timeout=30).returncode != 0:
+                errors.append(f"task {item['task_id']} candidate commit missing from workspace repository")
+            elif subprocess.run(["git", "-C", str(repo_path), "merge-base", "--is-ancestor", c, final_candidate], capture_output=True, timeout=30).returncode != 0:
+                errors.append(f"task {item['task_id']} candidate is not in the integrated candidate ancestry")
     return review_rows, errors
 
 class Dependencies:
