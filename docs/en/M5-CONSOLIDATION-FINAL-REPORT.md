@@ -18,7 +18,7 @@ spend, deploy, publication or A/B was executed. **Release remains NO-GO.**
 | T12–T15 recipes | DONE | `8f50189` | `docs/en/M5-I195-CLASSIFICATION.md`, `verification-recipes/`, `internal/recipe`, prompt size test |
 | T16–T17 generalization | DONE (hermetic) | `eca878f` | `evals/generalization/`, `internal/generalization`, `cmd/m5-generalization`, `docs/en/M5-GENERALIZATION.md` |
 | T18 shadow reviewer | DEFERRED (optional) | — | Optional, no real model spend; deterministic decisions unchanged; does not block T19–T22 |
-| T19 15-slot simulation | DONE | `02bc308` | `internal/m5sim`, `docs/en/M5-T19-SIMULATION.md` |
+| T19 15-slot simulation | PARTIALLY_VERIFIED / SIMULATED_ONLY (audit A03) | `02bc308` | `internal/m5sim`, `docs/en/M5-T19-SIMULATION.md` |
 | T20 live P1–P5 | BLOCKED | — | Not authorized during consolidation; requires owner decision, freeze, quota readiness |
 | T21 signed qualification | TODO | — | Requires T20 PASS and fresh signed >=135/150 |
 | T22 release/rollout | TODO | — | Requires T21 PASS and all release gates; release NO-GO |
@@ -93,7 +93,7 @@ recipe prompts, plan validation (3 staged fallbacks), review approval,
 simulated provider call through real durable gateway, settlement, completion.
 Counts: 15 executions, 15 calls, 0 unknown/expected/quarantine/incidents,
 simulated cost 0.75 USD under 5/1 caps, coherent DB/manifest,
-`SIMULATION_GO` for simulation only. All 8 isolated fault scenarios A–H pass
+`SIMULATION_GO` means only the hermetic simulation contract passed (partial-orchestrator fidelity; not live/qualification/release evidence). All 8 isolated fault scenarios A–H pass
 (staged planner, incomplete scope/rework exhaustion, positive
 review/repair/binding/delivery, stream reset/timeout/attach/restart,
 cross-domain/tamper/cleanup quarantine, near-cap/concurrency/disk/rollback,
@@ -146,9 +146,19 @@ reconciliation rule; live continuation stays suspended.
   15 logical C-only slots mapping, deadline without reset, recovery and
   bounded replica limits (max 1/slot, 2/campaign) pre-registered.
 
+## Audit A08 corrections
+
+See `docs/en/M5-CONSOLIDATION-EFFECTIVENESS-AUDIT.md` for the verified matrix,
+real defects fixed, residual limits and resolved contradictions. Key updates:
+artifact graders are input-driven; recipes are integrated in productive
+prompts; HeadroomOK/quota evidence gates admission when policy is frozen;
+production reconciliation is unavailable/fail-closed (simulated authority only
+in tests); T19 is PARTIALLY_VERIFIED/SIMULATED_ONLY; T20 is 5 diagnostic slots,
+T21 is 15 signed qualification slots; R69 remains preserved unknown.
+
 ## 10. Recommendation for T20 and release
 
-**T20 now: NO-GO for live execution without a new explicit owner decision.**
+**T20 now: NOT READY / NO-GO for live execution without a new explicit owner decision.** T20 diagnostic = 5 slots P1–P5 once; T21 qualification = 15 slots P1–P5 ×3.
 The consolidation deliverables are complete and green offline; release is
 **NO-GO**. Conditionally, the owner may authorize a single frozen live
 diagnostic P1–P5 run after the prerequisites above, especially quota reset/
