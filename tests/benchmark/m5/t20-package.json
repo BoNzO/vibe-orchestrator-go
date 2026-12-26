@@ -34,11 +34,11 @@
     "isolation": "5f837f72aa7c9664123e4fb104c0995e18ca516a42ca8b3ca598dba0849d5edc",
     "policy": "5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016",
     "preflight": "47b459eeedfa5f32e0e435a36d67aca2855e4d89f39596a67ddbc5a4c8557df9",
-    "protocol": "43524a3baff99006fa617612cf97581edc124c606239017844a80b25af0cbe8e",
+    "protocol": "1ed7289a79a192d0390bbdffbc873cd5b7ea6cbe823b096e950747318411d0ca",
     "renderer": "43d0cc0100443033b145355a0bcecb82e7d33c5711572c3f45372d20372f23ef",
     "runner": "0a3d91786290cb8f95a2acc0bd25a9b4cf5bf36aa1103e73d484422e68b675f5"
   },
-  "packaging_head": "93ceb4b0007e9bf4149cb98e129a3ff62c05272c",
+  "packaging_head": "4805ab446d8bbd49ff5bab1731ae21f7e8d05453",
   "policy_sha256": "5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016",
   "protocol_version": "M5-T20-DIAGNOSTIC",
   "quota_policy": {

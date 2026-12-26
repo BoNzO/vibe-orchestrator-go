@@ -18,8 +18,8 @@ before any probe/live execution.** Historical R69 package/evidence is untouched.
 | Rendered configs manifest | SHA-256 `ea892a535bacb2373cd9abee31ab6e2ef4dbb17792753ff6ebe8edccc537ae05` |
 | Rendered configs manifest.sha256 | SHA-256 `28bd54de9378818a4076e1f1864833a90db192aadeda664321b28026a86a66ab` |
 | Recipe manifest | SHA-256 `729174de293761a1d7e384629ee568909a191029102e50041263d570b2a7e741` |
-| Package manifest SHA-256 | `fd56674bfda157ada71fa4ea609f464cb311543ea51bb58d3e56c9d7af834b79` |
-| Protocol SHA-256 | `43524a3baff99006fa617612cf97581edc124c606239017844a80b25af0cbe8e` |
+| Package manifest SHA-256 | `07fe0d9229386169a6a31fb10d24a8c45f35c55a1891005b8b1debfa71a36f4a` |
+| Protocol SHA-256 | `1ed7289a79a192d0390bbdffbc873cd5b7ea6cbe823b096e950747318411d0ca` |
 | Persistent opencode | SHA-256 `7b63b34fafabded7d9231f6a9032755d0cdeaf8b9d2b70df8e25535471469eea` (historical persistent input, verified) |
 | Helper | SHA-256 `8b1bbf684da3178a5292108d0315d2ec7b8fd09e70441af6768663c65cbc1049` |
 | Images golang / opencode | `f045696c93430bbcebc8728a958be316b66f3bc03bb56d64aa5c55b402327d56` / `67afa984eff1a6efc8485a6bcc65b468d511db87d363ea1eccfca6183f1313a1` |
@@ -33,6 +33,7 @@ before any probe/live execution.** Historical R69 package/evidence is untouched.
 Package files are prepared offline; live preflight and probe will be rerun only
 after owner GO and provider quota window reset (see protocol).
 
+
 ## Executable module digests (frozen)
 
 | Module | SHA-256 |
@@ -41,8 +42,6 @@ after owner GO and provider quota window reset (see protocol).
 | isolation | `5f837f72aa7c9664123e4fb104c0995e18ca516a42ca8b3ca598dba0849d5edc` |
 | policy | `5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016` |
 | preflight | `47b459eeedfa5f32e0e435a36d67aca2855e4d89f39596a67ddbc5a4c8557df9` |
-| protocol | `43524a3baff99006fa617612cf97581edc124c606239017844a80b25af0cbe8e` |
+| protocol | `1ed7289a79a192d0390bbdffbc873cd5b7ea6cbe823b096e950747318411d0ca` |
 | renderer | `43d0cc0100443033b145355a0bcecb82e7d33c5711572c3f45372d20372f23ef` |
 | runner | `0a3d91786290cb8f95a2acc0bd25a9b4cf5bf36aa1103e73d484422e68b675f5` |
-
-Capacity policy: offline min `2147483648` bytes; campaign preflight min `25769803776` bytes; per-slot floor `17179869184` bytes; retained cap `10737418240` bytes; transient VM headroom `12884901888`; SQLite/system margin `2147483648`.
