@@ -189,6 +189,9 @@ func (l *Ledger) RegisterReplicaExecution(ctx context.Context, campaignID, origi
 		if blocked {
 			return ErrDomainQuarantined
 		}
+		if err := requireProviderQuota(ctx, conn, campaignID, l.db.Now()); err != nil {
+			return err
+		}
 		orig, err := scanExecution(conn.QueryRowContext(ctx, `SELECT `+executionColumns+` FROM campaign_executions WHERE campaign_id=? AND execution_id=?`, campaignID, originalExecutionID))
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrExecutionNotFound

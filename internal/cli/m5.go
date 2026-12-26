@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/campaign"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/gateway"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/phaseb"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
@@ -54,7 +56,9 @@ func (c *command) cmdM5Init(args []string) int {
 	var dbPath, campaignID, protocol, runOrder string
 	var globalCap, runCap float64
 	var minFreeBytes uint64
-	var timeout time.Duration
+	var requireQuota bool
+	var quotaTTL, timeout time.Duration
+	var quotaMinFree int
 	fs, ok := c.parseFlags("m5 init", "", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&dbPath, "db", "", "campaign SQLite state path (required)")
 		fs.StringVar(&campaignID, "campaign", "", "campaign id (required)")
@@ -63,6 +67,9 @@ func (c *command) cmdM5Init(args []string) int {
 		fs.Float64Var(&globalCap, "global-cap", 10.70, "campaign ceiling in USD")
 		fs.Float64Var(&runCap, "run-cap", 3.21, "per-run ceiling in USD")
 		fs.Uint64Var(&minFreeBytes, "min-free-bytes", 0, "minimum free bytes required at start and before each slot admission (0 disables)")
+		fs.BoolVar(&requireQuota, "require-provider-quota", false, "require fresh provider quota headroom evidence before every slot/replica admission")
+		fs.DurationVar(&quotaTTL, "provider-quota-ttl", 15*time.Minute, "maximum age of provider quota evidence")
+		fs.IntVar(&quotaMinFree, "provider-quota-min-free", 10, "minimum free percentage required in every provider usage window")
 		fs.DurationVar(&timeout, "timeout", time.Hour, "campaign timeout")
 	})
 	if !ok {
@@ -94,6 +101,7 @@ func (c *command) cmdM5Init(args []string) int {
 	cfg := campaign.Config{
 		ID: campaignID, ProtocolSHA256: protocol, GlobalCapUSD: globalCap, PerRunCapUSD: runCap,
 		Deadline: db.Now().Add(timeout), Slots: slots, MinFreeBytes: minFreeBytes,
+		RequireProviderQuota: requireQuota, QuotaTTL: quotaTTL, QuotaMinFreePercent: quotaMinFree,
 	}
 	if err := ledger.Start(context.Background(), cfg); err != nil {
 		return c.fail("%v", err)
@@ -177,6 +185,25 @@ func (c *command) cmdM5Run(args []string) int {
 		cRoot, cFixtureIdentity, cRegistrationErr = m5ArmCRegistration(phasebConfig)
 	}
 	if !dryRun {
+		if arm == "C" {
+			required, qerr := ledger.ProviderQuotaRequired(ctx, campaignID)
+			if qerr != nil {
+				return c.fail("provider quota policy: %v", qerr)
+			}
+			if required {
+				if phasebConfig == "" {
+					return c.fail("m5 arm C: provider quota required but no phaseb config supplied")
+				}
+				cfg, lerr := phaseb.Load(phasebConfig)
+				if lerr != nil {
+					return c.fail("provider quota config: %v", lerr)
+				}
+				decision, perr := phaseb.ProbeProviderQuota(ctx, cfg, ledger, campaignID)
+				if perr != nil || decision.Status != gateway.QuotaAvailable {
+					return c.fail("m5 arm C: provider quota unavailable: status=%s reason=%s err=%v", decision.Status, decision.Reason, perr)
+				}
+			}
+		}
 		var admitErr error
 		if arm == "C" && cRegistrationErr == nil {
 			admitErr = ledger.AdmitRunWithRoot(ctx, campaignID, slot, runID, cRoot, cFixtureIdentity)

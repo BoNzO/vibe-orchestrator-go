@@ -66,6 +66,12 @@ func (l *Ledger) Start(ctx context.Context, cfg Config) error {
 				return err
 			}
 		}
+		if cfg.RequireProviderQuota {
+			if _, err := conn.ExecContext(ctx, `INSERT INTO campaign_provider_quota_policy(campaign_id,ttl_seconds,min_free_percent) VALUES(?,?,?)`,
+				cfg.ID, int64(cfg.QuotaTTL/time.Second), cfg.QuotaMinFreePercent); err != nil {
+				return err
+			}
+		}
 		for _, slot := range cfg.Slots {
 			if _, err := conn.ExecContext(ctx, `INSERT INTO campaign_runs(campaign_id,slot,block,project,repetition,position,arm,status) VALUES(?,?,?,?,?,?,?,'pending')`,
 				cfg.ID, slot.Slot, slot.Block, slot.Project, slot.Repetition, slot.Position, slot.Arm); err != nil {
@@ -205,6 +211,9 @@ func (l *Ledger) admitRun(ctx context.Context, campaignID string, slot int, runI
 		}
 		if blocked {
 			return ErrDomainQuarantined
+		}
+		if err := requireProviderQuota(ctx, conn, campaignID, l.db.Now()); err != nil {
+			return err
 		}
 		var earlierPending int
 		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM campaign_runs WHERE campaign_id=? AND slot<? AND status='pending'`, campaignID, slot).Scan(&earlierPending); err != nil {

@@ -1259,39 +1259,46 @@ func (s UsageStatus) Ready() bool {
 func (g *Gateway) ProbeUsage(ctx context.Context) (UsageStatus, error) {
 	var status UsageStatus
 	if g == nil || g.client == nil || g.upstream == nil || len(g.secret) == 0 {
-		return status, errors.New("gateway: usage probe unavailable")
+		return status, newProbeError(RefusalUnknown, "gateway: usage probe unavailable", false)
 	}
 	u := *g.upstream
 	u.Path = strings.TrimSuffix(u.Path, "/") + "/v1/usage"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return status, errors.New("gateway: usage probe request invalid")
+		return status, newProbeError(RefusalUnknown, "gateway: usage probe request invalid", false)
 	}
 	req.Header.Set("Authorization", "Bearer "+string(g.secret))
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "vibe-orchestrator-m0/0.1")
 	resp, err := g.client.Do(req)
 	if err != nil || resp == nil {
-		return status, errors.New("gateway: usage probe unavailable")
+		class := ClassifyTransportFailure(err).Class
+		return status, newProbeError(class, quotaProbeMessage(class), true)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
-		return status, errors.New("gateway: usage probe refused")
+		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		class := ClassifyProviderRefusal(resp.StatusCode, detail).Class
+		msg := "gateway: usage probe refused"
+		if class == RefusalAuthentication || class == RefusalAuthorization {
+			msg = quotaProbeMessage(class)
+		}
+		return status, newProbeError(class, msg, true)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10+1))
 	if err != nil || len(raw) > 64<<10 {
-		return status, errors.New("gateway: usage probe invalid")
+		return status, newProbeError(RefusalUnknown, "gateway: usage probe invalid", true)
 	}
 	var payload struct {
 		Usage UsageStatus `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		return status, errors.New("gateway: usage probe invalid")
+		return status, newProbeError(RefusalUnknown, "gateway: usage probe invalid", true)
 	}
 	status = payload.Usage
 	for _, m := range []UsageMeter{status.Rolling, status.Weekly, status.Monthly} {
 		if (m.Status != "ok" && m.Status != "rate-limited") || m.Percent < 0 || m.Percent > 100 || m.ResetsAt == "" {
-			return UsageStatus{}, errors.New("gateway: usage probe invalid")
+			return UsageStatus{}, newProbeError(RefusalUnknown, "gateway: usage probe invalid", true)
 		}
 	}
 	return status, nil

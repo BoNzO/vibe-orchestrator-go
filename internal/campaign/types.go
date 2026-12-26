@@ -33,6 +33,7 @@ var (
 	ErrReplicaNotAllowed          = errors.New("campaign: replica not admissible under bounded replacement")
 	ErrReplicaLimit               = errors.New("campaign: bounded replica limit reached")
 	ErrDomainQuarantined          = errors.New("campaign: domain quarantine blocks admission")
+	ErrQuotaBlocked               = errors.New("campaign: provider quota evidence blocks admission")
 	ErrInvalid                    = errors.New("campaign: invalid input")
 )
 
@@ -104,13 +105,16 @@ type ReplicaProof struct {
 }
 
 type Config struct {
-	ID             string
-	ProtocolSHA256 string
-	GlobalCapUSD   float64
-	PerRunCapUSD   float64
-	Deadline       time.Time
-	Slots          []Slot
-	MinFreeBytes   uint64
+	ID                   string
+	ProtocolSHA256       string
+	GlobalCapUSD         float64
+	PerRunCapUSD         float64
+	Deadline             time.Time
+	Slots                []Slot
+	MinFreeBytes         uint64
+	RequireProviderQuota bool
+	QuotaTTL             time.Duration
+	QuotaMinFreePercent  int
 }
 
 type Slot struct {
@@ -243,6 +247,9 @@ func validateConfig(cfg Config) error {
 	if !validID(cfg.ID) || !validDigest(cfg.ProtocolSHA256) || !finitePositive(cfg.GlobalCapUSD) ||
 		!finitePositive(cfg.PerRunCapUSD) || cfg.PerRunCapUSD > cfg.GlobalCapUSD ||
 		cfg.Deadline.IsZero() || validateSlots(cfg.Slots) != nil {
+		return ErrInvalid
+	}
+	if cfg.RequireProviderQuota && (cfg.QuotaTTL <= 0 || cfg.QuotaMinFreePercent < 0 || cfg.QuotaMinFreePercent > 100) {
 		return ErrInvalid
 	}
 	return nil

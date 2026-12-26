@@ -73,3 +73,28 @@ T19 simulation includes low-headroom and quota-exhausted scenarios using
 provider dependencies only. T20 live work must not start while R69's unknown
 is unresolved or while the weekly quota window lacks adequate headroom;
 there is no invented reconciliation API and no automatic replay.
+
+## A05 — Operational integration of HeadroomOK and quota decisions
+
+HeadroomOK is no longer test-only:
+
+- `gateway.EvaluateQuota` evaluates a point-in-time `/v1/usage` probe into an
+  explicit decision (`quota_available`, `quota_insufficient`, `quota_unknown`,
+  `quota_stale`, `rate_limited`, `auth_failed`, `timeout`,
+  `connection_reset`, `refused_before_send`, `potentially_received`) while
+  keeping monetary caps, per-run caps and reservations separate.
+- `ProbeUsage` returns classified `ProbeError` values (quota vs rate vs auth vs
+  timeout vs reset vs invalid response); a probe never sends an inference
+  request.
+- Campaign migrations 0029 add immutable quota policy/evidence tables.
+  `m5 init --require-provider-quota --provider-quota-ttl --provider-quota-min-free`
+  freezes the policy; `Ledger.RecordProviderQuotaCheck` records the decision
+  and `AdmitRunWithRoot` / `RegisterReplicaExecution` fail closed with
+  `ErrQuotaBlocked` when evidence is missing, insufficient, unknown or stale.
+- `m5 run --arm C` probes and records provider quota before admission when the
+  campaign policy requires it; `phaseb.ProbeProviderQuota` uses the existing
+  read-only `/v1/usage` endpoint and zeroes the credential after use.
+  `phaseb.providerPreflight` checks `HeadroomOK(10)` and refuses before any
+  inference send.
+- The evidence remains a point-in-time preflight, not a certified quota
+  reservation; no provider reconciliation API is invented.

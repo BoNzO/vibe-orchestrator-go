@@ -220,10 +220,44 @@ var newRealWorkerLauncher = func(rt *podmanruntime.Runtime, journal podmanruntim
 
 var providerPreflight = func(ctx context.Context, g *gateway.Gateway) error {
 	status, err := g.ProbeUsage(ctx)
-	if err != nil || !status.Ready() {
-		return errors.New("phaseb: provider usage preflight refused the run")
+	if err != nil {
+		return fmt.Errorf("phaseb: provider usage preflight refused the run: %w", err)
+	}
+	now := time.Now().UTC()
+	decision := gateway.EvaluateQuota(status, nil, now, now, time.Minute, gateway.DefaultQuotaMinFreePercent)
+	if decision.Status != gateway.QuotaAvailable || !status.HeadroomOK(gateway.DefaultQuotaMinFreePercent) {
+		return fmt.Errorf("phaseb: provider usage preflight refused the run: status=%s reason=%s", decision.Status, decision.Reason)
 	}
 	return nil
+}
+
+var newProviderQuotaGateway = func(key []byte) (*gateway.Gateway, error) {
+	return gateway.New("https://opencode.ai/inference/go", key, nil)
+}
+
+// ProbeProviderQuota performs the free read-only provider usage probe and
+// records the explicit decision in the campaign ledger before slot/replica
+// admission. It never sends a prompt and is called only in real-provider mode.
+func ProbeProviderQuota(ctx context.Context, cfg Config, ledger *campaign.Ledger, campaignID string) (gateway.QuotaDecision, error) {
+	if !cfg.realProvider() {
+		return gateway.QuotaDecision{}, errors.New("phaseb: provider quota probe requires real provider mode")
+	}
+	key, err := readProviderKeyFile(cfg.ProviderKeyFile)
+	if err != nil {
+		return gateway.QuotaDecision{}, fmt.Errorf("phaseb: provider credential: %w", err)
+	}
+	defer func() {
+		for i := range key {
+			key[i] = 0
+		}
+	}()
+	gw, err := newProviderQuotaGateway(key)
+	if err != nil {
+		return gateway.QuotaDecision{}, err
+	}
+	defer gw.Close()
+	status, probeErr := gw.ProbeUsage(ctx)
+	return ledger.RecordProviderQuotaCheck(ctx, campaignID, status, probeErr, time.Now().UTC())
 }
 
 // newReviewerRunner builds the isolated read-only reviewer (R). It is only used
