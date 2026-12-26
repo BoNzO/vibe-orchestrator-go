@@ -136,7 +136,13 @@ func (l *Ledger) EnforceDeadline(ctx context.Context, campaignID string) (bool, 
 func committedUsage(ctx context.Context, conn storage.Conn, where string, args ...any) (float64, int, error) {
 	query := `SELECT COALESCE(SUM(CASE WHEN state='observed' AND cost_usd IS NOT NULL THEN cost_usd ELSE reserved_cost_usd END),0),
 		COALESCE(SUM(CASE WHEN state='unknown' OR (state='observed' AND cost_usd IS NULL) THEN 1 ELSE 0 END),0)
-		FROM campaign_calls WHERE ` + where
+		FROM (
+			SELECT campaign_id,run_id,state,cost_usd,reserved_cost_usd FROM campaign_calls
+			UNION ALL
+			SELECT e.campaign_id,e.run_id,c.state,c.cost_usd,c.reserved_cost_usd
+			FROM campaign_execution_calls c JOIN campaign_executions e
+			ON e.campaign_id=c.campaign_id AND e.execution_id=c.execution_id
+		) WHERE ` + where
 	var committed float64
 	var unknown int
 	if err := conn.QueryRowContext(ctx, query, args...).Scan(&committed, &unknown); err != nil {
@@ -357,6 +363,9 @@ func (l *Ledger) ObserveCall(ctx context.Context, campaignID, runID, callID stri
 		if current == string(CallObserved) {
 			return ErrCallObserved
 		}
+		if current == string(CallUnknown) {
+			return ErrCallReconciliationRequired
+		}
 		var costValue any
 		if cost != nil {
 			costValue = *cost
@@ -410,6 +419,35 @@ func (l *Ledger) CompleteRun(ctx context.Context, campaignID, runID string, stat
 		}
 		if pending != 0 {
 			return ErrCallPending
+		}
+		if status == RunCompleted {
+			committed, unknown, err := committedUsage(ctx, conn, `campaign_id=? AND run_id=?`, campaignID, runID)
+			if err != nil {
+				return err
+			}
+			_ = committed
+			if unknown != 0 {
+				return ErrCostUnknown
+			}
+			// Replica execution calls for the same logical slot must also be
+			// settled before completion: no false completion with unknown cost.
+			var slotPending, slotUnknown int
+			err = conn.QueryRowContext(ctx, `SELECT
+				COALESCE(SUM(CASE WHEN c.state='expected' THEN 1 ELSE 0 END),0),
+				COALESCE(SUM(CASE WHEN c.state='unknown' OR (c.state='observed' AND c.cost_usd IS NULL) THEN 1 ELSE 0 END),0)
+				FROM campaign_execution_calls c JOIN campaign_executions e
+				  ON e.campaign_id=c.campaign_id AND e.execution_id=c.execution_id
+				WHERE e.campaign_id=? AND e.logical_slot=(SELECT slot FROM campaign_runs WHERE campaign_id=? AND run_id=?)`,
+				campaignID, campaignID, runID).Scan(&slotPending, &slotUnknown)
+			if err != nil {
+				return err
+			}
+			if slotPending != 0 {
+				return ErrCallPending
+			}
+			if slotUnknown != 0 {
+				return ErrCostUnknown
+			}
 		}
 		_, err = conn.ExecContext(ctx, `UPDATE campaign_runs SET status=?,stopped_at=? WHERE campaign_id=? AND run_id=?`, string(status), formatTime(l.db.Now()), campaignID, runID)
 		return err

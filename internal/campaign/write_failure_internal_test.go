@@ -57,8 +57,15 @@ func TestCampaignObserveWriteFailurePreservesExpectedReservation(t *testing.T) {
 	if snap.Usage.Unknown != 1 || snap.Usage.Expected != 0 || snap.Usage.ReservedUSD != 0.25 || snap.Calls[0].ReservedUSD != 0.25 {
 		t.Fatalf("unknown observation lost reservation: %+v calls=%+v", snap.Usage, snap.Calls)
 	}
+	if err := l.CompleteRun(ctx, "m5", "run-a", RunCompleted); !errors.Is(err, ErrCostUnknown) {
+		t.Fatalf("unknown call lost blocking state: %v", err)
+	}
+	reconciled := 0.1
+	if err := l.ReconcileCall(ctx, "m5", "run-a", "call-1", Usage{CostUSD: &reconciled, Provenance: ProvenanceMeasured, BillingSource: "go"}, strings.Repeat("b", 64)); err != nil {
+		t.Fatal(err)
+	}
 	if err := l.CompleteRun(ctx, "m5", "run-a", RunCompleted); err != nil {
-		t.Fatalf("complete after resolution: %v", err)
+		t.Fatalf("complete after authoritative reconciliation: %v", err)
 	}
 }
 

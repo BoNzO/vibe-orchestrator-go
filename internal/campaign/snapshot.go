@@ -97,6 +97,35 @@ func (l *Ledger) Snapshot(ctx context.Context, campaignID string) (Snapshot, err
 		if err := callRows.Close(); err != nil {
 			return err
 		}
+		// Physical replica execution calls are part of the same global budget,
+		// never a separate unaccounted pool.
+		execRows, err := conn.QueryContext(ctx, `SELECT state,reserved_cost_usd,cost_usd,cost_provenance,input_tokens,output_tokens,allowance_usd FROM campaign_execution_calls WHERE campaign_id=?`, campaignID)
+		if err != nil {
+			return err
+		}
+		for execRows.Next() {
+			var call Call
+			var state, provenance string
+			var cost sql.NullFloat64
+			if err := execRows.Scan(&state, &call.ReservedUSD, &cost, &provenance, &call.InputTokens, &call.OutputTokens, &call.AllowanceUSD); err != nil {
+				_ = execRows.Close()
+				return err
+			}
+			call.State = CallState(state)
+			call.Provenance = Provenance(provenance)
+			if cost.Valid {
+				v := cost.Float64
+				call.CostUSD = &v
+			}
+			recordUsage(&snap.Usage, call)
+		}
+		if err := execRows.Err(); err != nil {
+			_ = execRows.Close()
+			return err
+		}
+		if err := execRows.Close(); err != nil {
+			return err
+		}
 		return nil
 	})
 	if err != nil {

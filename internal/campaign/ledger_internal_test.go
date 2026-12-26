@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -178,6 +179,19 @@ func TestCampaignPerCallAccountingAndCaps(t *testing.T) {
 	if snap.Usage.Unknown != 1 || snap.Usage.Observed != 1 || snap.Usage.CostUSD != 1.5 || snap.Usage.ReservedUSD != 1.21 || snap.Usage.Provenance != ProvenanceUnknown {
 		t.Fatalf("campaign usage: %+v", snap.Usage)
 	}
+	if err := l.CompleteRun(ctx, "m5", "run-a", RunCompleted); !errors.Is(err, ErrCostUnknown) {
+		t.Fatalf("unknown call allowed completion: %v", err)
+	}
+	if err := l.ObserveCall(ctx, "m5", "run-a", "call-2", Usage{CostUSD: func() *float64 { v := 0.5; return &v }(), BillingSource: "go"}); !errors.Is(err, ErrCallReconciliationRequired) {
+		t.Fatalf("unknown inferred observed without evidence: %v", err)
+	}
+	reconciled := 0.5
+	if err := l.ReconcileCall(ctx, "m5", "run-a", "call-2", Usage{CostUSD: &reconciled, Provenance: ProvenanceMeasured, BillingSource: "go"}, strings.Repeat("f", 64)); err != nil {
+		t.Fatalf("authoritative reconciliation refused: %v", err)
+	}
+	if err := l.ReconcileCall(ctx, "m5", "run-a", "call-2", Usage{CostUSD: &reconciled, Provenance: ProvenanceMeasured, BillingSource: "go"}, strings.Repeat("f", 64)); !errors.Is(err, ErrCallObserved) {
+		t.Fatalf("double settlement accepted: %v", err)
+	}
 	if err := l.CompleteRun(ctx, "m5", "run-a", RunCompleted); err != nil {
 		t.Fatal(err)
 	}
@@ -217,6 +231,16 @@ func TestCampaignObserveValidationAndCompletePending(t *testing.T) {
 		}
 	}
 	if err := l.ObserveCall(ctx, "m5", "run-a", "call-1", Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.CompleteRun(ctx, "m5", "run-a", RunCompleted); !errors.Is(err, ErrCostUnknown) {
+		t.Fatalf("unknown call allowed completion: %v", err)
+	}
+	if err := l.ReconcileCall(ctx, "m5", "run-a", "call-1", Usage{}, strings.Repeat("a", 64)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("reconciliation without cost accepted: %v", err)
+	}
+	zero := 0.0
+	if err := l.ReconcileCall(ctx, "m5", "run-a", "call-1", Usage{CostUSD: &zero, Provenance: ProvenanceMeasured, BillingSource: "go"}, strings.Repeat("a", 64)); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.CompleteRun(ctx, "m5", "run-a", RunCompleted); err != nil {

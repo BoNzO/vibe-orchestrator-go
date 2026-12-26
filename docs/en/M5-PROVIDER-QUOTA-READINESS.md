@@ -1,0 +1,75 @@
+# M5 provider quota readiness analysis (T10 / Q01)
+
+Last updated: 2026-12-26. Scope: offline analysis of the OpenCode Go weekly
+quota observed in R69 and the existing gateway/ledger code. No provider call,
+probe request or credentialed API was executed for this analysis.
+
+## Evidence available in the repository
+
+- R69 (`docs/en/M5-R69-QUALIFICATION-RESULT.md`) stopped slot 2 after the
+  review request `intent_1j1amwj7f9sadfv04wcg` returned HTTP 429
+  `GoUsageLimitError` for the weekly Go plan quota (reset reported in about
+  3 days). The call was recorded unknown, its reservation (0.557056 USD) and
+  pending intent stayed open, attach failed and no incident row was created.
+- `internal/gateway/gateway.go` (`ProbeUsage`) reads `/v1/usage` with the
+  provider credential. It parses `rolling`, `weekly` and `monthly` meters
+  (`status`, `percent`, `resetsAt`). `UsageStatus.Ready` requires every meter
+  to be `ok` with `percent < 100`.
+- The additive diagnostic classifier in `internal/gateway/refusal.go`
+  separates `provider_quota_exhausted` from `rate_limit`, authentication,
+  authorization, model unavailability, timeout, connection reset, relay
+  error, incomplete response and missing usage. It is diagnostic only:
+  every refusal stays `billable_uncertain=true` and `replay_allowed=false`.
+- The campaign ledger keeps the reservation on unknown, refuses blind replay,
+  blocks completion on unknown and allows `unknown -> observed` only through
+  `ReconcileCall`/`ReconcileExecutionCall` with a single-use 64-hex
+  authoritative evidence digest and measured cost.
+
+## Concepts that must remain distinct
+
+| Concept | Owner | Meaning | Not equivalent to |
+|---|---|---|---|
+| Global monetary cap | campaign ledger (`global_cap_usd`) | maximum observed + reserved USD across all physical executions/replicas | provider plan quota |
+| Per-run cap | campaign ledger (`per_run_cap_usd`) | maximum observed + reserved USD for one run | provider request allowance |
+| Reservation | campaign ledger (`campaign_calls`, `campaign_execution_calls`) | conservative exposure before send, retained on unknown | observed cost |
+| Observed cost | ledger after final usage | measured provider cost settled once | estimated or allowance |
+| Plan quota | provider `/v1/usage` weekly/rolling/monthly meters | included Go plan window consumption and reset time | USD cap; extra credit could still be billable |
+| Rate limit | provider HTTP 429 without quota marker | short-term request throttling | exhausted weekly quota |
+| Token/output limits | gateway `Limits` (`MaxOutputTokens`, token caps) | per-request/run token bounds | monetary budget |
+| Deadline | campaign `deadline_at` | absolute campaign wall deadline, never reset by replicas | quota reset time |
+
+## Observability limit
+
+The provider exposes a point-in-time usage meter; the repository documents
+no atomic quota reservation or reconciliation API. The meter can say that a
+window is close to or at 100% before a call, but it cannot reserve remaining
+quota for concurrent calls or prove that a failed request was not billed.
+Therefore:
+
+1. **Preflight (real profile only):** call `ProbeUsage` before starting live
+   work; require `UsageStatus.HeadroomOK(minFreePercent)` with a conservative
+   margin derived from the historical per-slot call share (not from a new
+   provider API). Today R69 reached 429 despite the USD ledger having
+   headroom, so a point-in-time `Ready` at start is not sufficient for a
+   long qualification.
+2. **During the run:** a 429 must be classified (`provider_quota_exhausted`
+   vs `rate_limit`) and recorded as unknown with its reservation; admission
+   and completion stay blocked. No automatic wait/retry/replay is allowed.
+3. **Reconciliation gap:** zero-cost reconciliation remains unavailable
+   unless the owner obtains authoritative provider billing evidence and
+   approves a deterministic rule. A new root, VM, journal or execution ID is
+   not evidence of non-billing.
+4. **Historical strategy:** R69 is stopped with an unresolved unknown; the
+   campaign cannot reach GO LIVE under the zero-unknown rule. A future live
+   qualification must wait for the provider weekly window to reset, verify
+   `HeadroomOK` with sufficient margin, freeze the quota window and deadline,
+   and monitor the probe between slots; if another 429 arrives, the same
+   fail-closed stop applies.
+
+## Recommendation captured for T19/T20
+
+T19 simulation includes low-headroom and quota-exhausted scenarios using
+`UsageStatus.HeadroomOK` and `ClassifyProviderRefusal`, with simulated
+provider dependencies only. T20 live work must not start while R69's unknown
+is unresolved or while the weekly quota window lacks adequate headroom;
+there is no invented reconciliation API and no automatic replay.

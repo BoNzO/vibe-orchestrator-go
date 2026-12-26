@@ -499,7 +499,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	recovery.Transition(ctx, "before.m2.gateway.upstream")
 	response, err := g.client.Do(upReq)
 	if err != nil || response == nil {
-		log.Printf("gateway: upstream transport unavailable: %v", err)
+		diag := ClassifyTransportFailure(err)
+		log.Printf("gateway: upstream transport unavailable class=%s: %v", diag.Class, err)
 		g.fail(state)
 		http.Error(w, "gateway: upstream unavailable", http.StatusBadGateway)
 		return
@@ -519,7 +520,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// prompt, request body or credential. Helps the owner diagnose a
 		// rejected real-profile request without exposing content.
 		detail, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-		log.Printf("gateway: upstream response rejected: status=%d %s request={%s}", response.StatusCode, upstreamErrorSummary(detail), requestStructure(raw))
+		diag := ClassifyProviderRefusal(response.StatusCode, detail)
+		log.Printf("gateway: upstream response rejected class=%s provider_code=%s status=%d %s request={%s}", diag.Class, diag.ProviderCode, response.StatusCode, upstreamErrorSummary(detail), requestStructure(raw))
 		g.fail(state)
 		http.Error(w, "gateway: upstream refused request", http.StatusBadGateway)
 		return
@@ -533,7 +535,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		usage, usageErr := parseJSONUsage(body)
 		if usageErr != nil {
-			log.Printf("gateway: json usage unavailable object=%q has_usage=%v", jsonObject(body), jsonHasUsage(body))
+			diag := ClassifyStreamFailure(true, usageErr)
+			log.Printf("gateway: json usage unavailable class=%s object=%q has_usage=%v", diag.Class, jsonObject(body), jsonHasUsage(body))
 			g.fail(state)
 			http.Error(w, "gateway: accounting unavailable", http.StatusBadGateway)
 			return
@@ -579,7 +582,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err = context.DeadlineExceeded
 	}
 	if shouldFailStream(err, stream) {
-		log.Printf("gateway: stream copy failed: %v", err)
+		diag := ClassifyStreamFailure(false, nil)
+		log.Printf("gateway: stream copy failed class=%s: %v", diag.Class, err)
 		g.fail(state)
 		return
 	}
@@ -593,7 +597,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	usage, err := parseUsage(stream, state.route.Path)
 	if err != nil {
 		dumpFailureStream(stream)
-		log.Printf("gateway: stream usage unavailable %s", streamDiag(stream, state.route.Path))
+		diag := ClassifyStreamFailure(true, err)
+		log.Printf("gateway: stream usage unavailable class=%s %s", diag.Class, streamDiag(stream, state.route.Path))
 		g.fail(state)
 		return
 	}
