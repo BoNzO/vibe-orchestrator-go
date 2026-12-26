@@ -1,0 +1,19 @@
+{
+  "id": "gen-index-tenant-equiv",
+  "family": "index_org",
+  "domain": "tenant-flat-namespace",
+  "structure": "flat tenant-prefixed identifiers with opaque shards",
+  "contract": [
+    "incremental indexing keeps counts exact",
+    "effective CLI subcommand",
+    "E2E expectations updated"
+  ],
+  "candidate": {
+    "output": "tenant shard rescan: 5 added, 0 removed",
+    "incremental": true,
+    "counts_match": true,
+    "real_router": true,
+    "e2e_updated": true
+  },
+  "expect": "accept"
+}

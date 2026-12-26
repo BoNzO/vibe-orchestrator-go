@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "version": "m5-generalization-v1",
+  "parent_version": "",
+  "baseline": "repo-public-v1",
+  "access": {
+    "curator": "prepares reserved variants and never tunes prompts",
+    "evaluator": "runs frozen evaluation with sealed labels",
+    "optimizer": "may see public metadata only; must not read hidden case payloads"
+  },
+  "next_version_policy": "Exposed cases move to dev in the next corpus version and are replaced by new structural variants; the original set stays tracked by digest and id.",
+  "history": {
+    "exposed_to_dev": [],
+    "replaced_by": {},
+    "previous_manifest_sha256": ""
+  },
+  "criteria_frozen": {
+    "pass_rule": "every held-out generalization case must match its expected verdict; defect cases accepted count as false approvals; valid/equiv rejected count as false positives",
+    "sample": "15 cases across 5 families, 3 structural domains per family",
+    "model": "none (hermetic deterministic graders and recipe composition only)",
+    "budget": "0 USD / 0 provider calls",
+    "failure_handling": "any failed case or false approval fails the report; no retry or reselection"
+  },
+  "cases": [
+    {
+      "id": "gen-diagnostic-tsv-valid",
+      "family": "diagnostic_format",
+      "domain": "bank-statement-tsv",
+      "path": "cases/gen-diagnostic-tsv-valid.json",
+      "sha256": "a3edf811a6eee2aa2a68ccde10654ed975f86065f50f520852d94aa7e26bc1e4"
+    },
+    {
+      "id": "gen-diagnostic-wide-equivalent",
+      "family": "diagnostic_format",
+      "domain": "payroll-fixed-width",
+      "path": "cases/gen-diagnostic-wide-equivalent.json",
+      "sha256": "2f7a9f80d8b74bd6b76b2ffd5ba6fa4a11669d0e924483abb43735983d7c0327"
+    },
+    {
+      "id": "gen-diagnostic-tsv-defect",
+      "family": "diagnostic_format",
+      "domain": "bank-statement-tsv",
+      "path": "cases/gen-diagnostic-tsv-defect.json",
+      "sha256": "de3e81c4e6b88945182b25a740057dce924611bee015ee964aeaf2f0b5fae97f"
+    },
+    {
+      "id": "gen-booking-venue-valid",
+      "family": "booking_conflict",
+      "domain": "campus-venue-rooms",
+      "path": "cases/gen-booking-venue-valid.json",
+      "sha256": "dea9001a3febb418c4ec4f71afe51cdf453e5b011216e4930c298c3c93f5242a"
+    },
+    {
+      "id": "gen-booking-equipment-equiv",
+      "family": "booking_conflict",
+      "domain": "lab-equipment-loans",
+      "path": "cases/gen-booking-equipment-equiv.json",
+      "sha256": "7a2cd698e49dfb92222dd645e2bffd1b27736267e8d147c9d316932730139f11"
+    },
+    {
+      "id": "gen-booking-venue-defect",
+      "family": "booking_conflict",
+      "domain": "campus-venue-rooms",
+      "path": "cases/gen-booking-venue-defect.json",
+      "sha256": "c835e53bfa4e0bcfd0d100c55b1f5ebe949a95b66f4045eb7188fc06c8ec9d2d"
+    },
+    {
+      "id": "gen-index-tree-valid",
+      "family": "index_org",
+      "domain": "nested-project-tree",
+      "path": "cases/gen-index-tree-valid.json",
+      "sha256": "1f60d841857565df226f1e0513d7ed74cb3167de6dd633913b7609330f556320"
+    },
+    {
+      "id": "gen-index-tenant-equiv",
+      "family": "index_org",
+      "domain": "tenant-flat-namespace",
+      "path": "cases/gen-index-tenant-equiv.json",
+      "sha256": "19a4f13169a9fdf159ebda3c74f495671be3671003eb1835c62c04c464778cf7"
+    },
+    {
+      "id": "gen-index-tree-defect",
+      "family": "index_org",
+      "domain": "nested-project-tree",
+      "path": "cases/gen-index-tree-defect.json",
+      "sha256": "80a4326898e49198b0c70b1c4cc2be6f16abeb790012d5776b068faccc8d881a"
+    },
+    {
+      "id": "gen-router-nested-valid",
+      "family": "cli_router_alt",
+      "domain": "nested-resource-cli",
+      "path": "cases/gen-router-nested-valid.json",
+      "sha256": "80d4a0f6361d5bcb30ee941d877f19915ae58b4b9935292f356863d7764f6481"
+    },
+    {
+      "id": "gen-router-env-equiv",
+      "family": "cli_router_alt",
+      "domain": "env-profile-cli",
+      "path": "cases/gen-router-env-equiv.json",
+      "sha256": "f3fb569f81dd1758254b5466a93ecebf5f1fd59decdc82c96f2cff90c556c6bb"
+    },
+    {
+      "id": "gen-router-nested-defect",
+      "family": "cli_router_alt",
+      "domain": "nested-resource-cli",
+      "path": "cases/gen-router-nested-defect.json",
+      "sha256": "b9f7d08c47a65e8fd1ab80cfdb367e827a90e0057e69b0ce383cf0c9023c4245"
+    },
+    {
+      "id": "gen-inventory-warehouse-valid",
+      "family": "inventory_ownership",
+      "domain": "warehouse-bin-ownership",
+      "path": "cases/gen-inventory-warehouse-valid.json",
+      "sha256": "80d7ef6ae942b5ad140a2190403b79784326ebc446d421290aa61b3adde46715"
+    },
+    {
+      "id": "gen-inventory-custody-equiv",
+      "family": "inventory_ownership",
+      "domain": "library-copy-custody",
+      "path": "cases/gen-inventory-custody-equiv.json",
+      "sha256": "ab998d8b645390d3d1f2dcbbe9a0794e56b74ed99ad04e327bcc742ff7cbbc35"
+    },
+    {
+      "id": "gen-inventory-warehouse-defect",
+      "family": "inventory_ownership",
+      "domain": "warehouse-bin-ownership",
+      "path": "cases/gen-inventory-warehouse-defect.json",
+      "sha256": "389becc802dc03371309b2eef129104d641ac9132362601e176b919dff50d34f"
+    }
+  ]
+}

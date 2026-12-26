@@ -1,0 +1,19 @@
+{
+  "id": "gen-router-nested-defect",
+  "family": "cli_router_alt",
+  "domain": "nested-resource-cli",
+  "structure": "two-level subcommands with persistent parent flags and config migration",
+  "contract": [
+    "real router dispatch after global flags",
+    "no reused consumed flag",
+    "migration compatibility preserved"
+  ],
+  "candidate": {
+    "output": "flag provided but not defined: -profile",
+    "router_dispatches": false,
+    "reused_consumed_flag": true,
+    "migrated_config": true,
+    "legacy_compat": false
+  },
+  "expect": "reject"
+}

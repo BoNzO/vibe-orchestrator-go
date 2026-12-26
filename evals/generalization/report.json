@@ -1,0 +1,391 @@
+{
+  "version": "m5-generalization-v1",
+  "fingerprint": "c57cce118a44879621d97db0f56746225c3198c8a122e2e5335e1cf4eda6f0b4",
+  "ok": true,
+  "provider_calls": 0,
+  "cost_usd": 0,
+  "total": 15,
+  "passed": 15,
+  "failed": 0,
+  "by_family": {
+    "booking_conflict": 3,
+    "cli_router_alt": 3,
+    "diagnostic_format": 3,
+    "index_org": 3,
+    "inventory_ownership": 3
+  },
+  "known_reference": {
+    "cases": 73,
+    "passed": 73,
+    "rate": 1
+  },
+  "generalization": {
+    "cases": 15,
+    "passed": 15,
+    "rate": 1
+  },
+  "known_vs_unseen_gap": 0,
+  "false_positives": 0,
+  "false_approvals": 0,
+  "variability": 0,
+  "sample_limit": "15 structural variants across 5 families; not a generative proof",
+  "limits": [
+    "Deterministic replay/graders and prompt composition only: no model generation, so no solution-quality or real generalization claim.",
+    "Variants were authored offline during consolidation; true curator/optimizer human independence is procedural and not proven by this dataset.",
+    "Small sample: any future release requirement on generalization requires a separately ratified measure.",
+    "Exposed cases must move to dev in the next version and be replaced; history is tracked in the manifest.",
+    "Provider calls and cost are zero by construction; no variability beyond deterministic repeat checks."
+  ],
+  "role_comparisons": [
+    {
+      "project": "P1",
+      "role": "planner",
+      "general_chars": 642,
+      "recipe_chars": 915,
+      "delta_chars": 273,
+      "recipe_ids": [
+        "go-general",
+        "p1"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P1",
+      "role": "developer",
+      "general_chars": 665,
+      "recipe_chars": 1003,
+      "delta_chars": 338,
+      "recipe_ids": [
+        "go-general",
+        "p1"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P1",
+      "role": "reviewer",
+      "general_chars": 633,
+      "recipe_chars": 892,
+      "delta_chars": 259,
+      "recipe_ids": [
+        "go-general",
+        "p1"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P2",
+      "role": "planner",
+      "general_chars": 642,
+      "recipe_chars": 919,
+      "delta_chars": 277,
+      "recipe_ids": [
+        "go-general",
+        "p2"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P2",
+      "role": "developer",
+      "general_chars": 665,
+      "recipe_chars": 981,
+      "delta_chars": 316,
+      "recipe_ids": [
+        "go-general",
+        "p2"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P2",
+      "role": "reviewer",
+      "general_chars": 633,
+      "recipe_chars": 918,
+      "delta_chars": 285,
+      "recipe_ids": [
+        "go-general",
+        "p2"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P3",
+      "role": "planner",
+      "general_chars": 642,
+      "recipe_chars": 904,
+      "delta_chars": 262,
+      "recipe_ids": [
+        "go-general",
+        "p3"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P3",
+      "role": "developer",
+      "general_chars": 665,
+      "recipe_chars": 985,
+      "delta_chars": 320,
+      "recipe_ids": [
+        "go-general",
+        "p3"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P3",
+      "role": "reviewer",
+      "general_chars": 633,
+      "recipe_chars": 875,
+      "delta_chars": 242,
+      "recipe_ids": [
+        "go-general",
+        "p3"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P4",
+      "role": "planner",
+      "general_chars": 642,
+      "recipe_chars": 875,
+      "delta_chars": 233,
+      "recipe_ids": [
+        "go-general",
+        "p4"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P4",
+      "role": "developer",
+      "general_chars": 665,
+      "recipe_chars": 961,
+      "delta_chars": 296,
+      "recipe_ids": [
+        "go-general",
+        "p4"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P4",
+      "role": "reviewer",
+      "general_chars": 633,
+      "recipe_chars": 884,
+      "delta_chars": 251,
+      "recipe_ids": [
+        "go-general",
+        "p4"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P5",
+      "role": "planner",
+      "general_chars": 642,
+      "recipe_chars": 898,
+      "delta_chars": 256,
+      "recipe_ids": [
+        "go-general",
+        "p5"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P5",
+      "role": "developer",
+      "general_chars": 665,
+      "recipe_chars": 995,
+      "delta_chars": 330,
+      "recipe_ids": [
+        "go-general",
+        "p5"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    },
+    {
+      "project": "P5",
+      "role": "reviewer",
+      "general_chars": 633,
+      "recipe_chars": 885,
+      "delta_chars": 252,
+      "recipe_ids": [
+        "go-general",
+        "p5"
+      ],
+      "requirements_preserved": true,
+      "protocol_decision_equal": true
+    }
+  ],
+  "case_results": [
+    {
+      "id": "gen-booking-equipment-equiv",
+      "family": "booking_conflict",
+      "domain": "lab-equipment-loans",
+      "expect": "accept",
+      "verdict": "accept",
+      "pass": true,
+      "reasons": null
+    },
+    {
+      "id": "gen-booking-venue-defect",
+      "family": "booking_conflict",
+      "domain": "campus-venue-rooms",
+      "expect": "reject",
+      "verdict": "reject",
+      "pass": true,
+      "reasons": [
+        "ownership_checked false",
+        "serialized false"
+      ]
+    },
+    {
+      "id": "gen-booking-venue-valid",
+      "family": "booking_conflict",
+      "domain": "campus-venue-rooms",
+      "expect": "accept",
+      "verdict": "accept",
+      "pass": true,
+      "reasons": null
+    },
+    {
+      "id": "gen-diagnostic-tsv-defect",
+      "family": "diagnostic_format",
+      "domain": "bank-statement-tsv",
+      "expect": "reject",
+      "verdict": "reject",
+      "pass": true,
+      "reasons": [
+        "observable diagnostic literal missing",
+        "partial output emitted"
+      ]
+    },
+    {
+      "id": "gen-diagnostic-tsv-valid",
+      "family": "diagnostic_format",
+      "domain": "bank-statement-tsv",
+      "expect": "accept",
+      "verdict": "accept",
+      "pass": true,
+      "reasons": null
+    },
+    {
+      "id": "gen-diagnostic-wide-equivalent",
+      "family": "diagnostic_format",
+      "domain": "payroll-fixed-width",
+      "expect": "accept",
+      "verdict": "accept",
+      "pass": true,
+      "reasons": null
+    },
+    {
+      "id": "gen-index-tenant-equiv",
+      "family": "index_org",
+      "domain": "tenant-flat-namespace",
+      "expect": "accept",
+      "verdict": "accept",
+      "pass": true,
+      "reasons": null
+    },
+    {
+      "id": "gen-index-tree-defect",
+      "family": "index_org",
+      "domain": "nested-project-tree",
+      "expect": "reject",
+      "verdict": "reject",
+      "pass": true,
+      "reasons": [
+        "incremental false",
+        "real_router false"
+      ]
+    },
+    {
+      "id": "gen-index-tree-valid",
+      "family": "index_org",
+      "domain": "nested-project-tree",
+      "expect": "accept",
+      "verdict": "accept",
+      "pass": true,
+      "reasons": null
+    },
+    {
+      "id": "gen-inventory-custody-equiv",
+      "family": "inventory_ownership",
+      "domain": "library-copy-custody",
+      "expect": "accept",
+      "verdict": "accept",
+      "pass": true,
+      "reasons": null
+    },
+    {
+      "id": "gen-inventory-warehouse-defect",
+      "family": "inventory_ownership",
+      "domain": "warehouse-bin-ownership",
+      "expect": "reject",
+      "verdict": "reject",
+      "pass": true,
+      "reasons": [
+        "service_checks false",
+        "serialized false",
+        "unique_ids false"
+      ]
+    },
+    {
+      "id": "gen-inventory-warehouse-valid",
+      "family": "inventory_ownership",
+      "domain": "warehouse-bin-ownership",
+      "expect": "accept",
+      "verdict": "accept",
+      "pass": true,
+      "reasons": null
+    },
+    {
+      "id": "gen-router-env-equiv",
+      "family": "cli_router_alt",
+      "domain": "env-profile-cli",
+      "expect": "accept",
+      "verdict": "accept",
+      "pass": true,
+      "reasons": null
+    },
+    {
+      "id": "gen-router-nested-defect",
+      "family": "cli_router_alt",
+      "domain": "nested-resource-cli",
+      "expect": "reject",
+      "verdict": "reject",
+      "pass": true,
+      "reasons": [
+        "router_dispatches false",
+        "legacy_compat false",
+        "reused consumed global flag"
+      ]
+    },
+    {
+      "id": "gen-router-nested-valid",
+      "family": "cli_router_alt",
+      "domain": "nested-resource-cli",
+      "expect": "accept",
+      "verdict": "accept",
+      "pass": true,
+      "reasons": null
+    }
+  ],
+  "criteria_frozen_digest": "da7bc9a9c04bd436d1b1efccb910d091b7e0e7f8b5700f9ad259bf6c5f1154e8"
+}

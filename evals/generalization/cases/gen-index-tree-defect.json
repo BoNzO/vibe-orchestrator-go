@@ -1,0 +1,19 @@
+{
+  "id": "gen-index-tree-defect",
+  "family": "index_org",
+  "domain": "nested-project-tree",
+  "structure": "hierarchical org/project/task folders with incremental rescan",
+  "contract": [
+    "incremental indexing keeps counts exact",
+    "effective CLI subcommand",
+    "E2E expectations updated"
+  ],
+  "candidate": {
+    "output": "indexed 12 items",
+    "incremental": false,
+    "counts_match": true,
+    "real_router": false,
+    "e2e_updated": true
+  },
+  "expect": "reject"
+}

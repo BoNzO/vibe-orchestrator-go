@@ -1,0 +1,21 @@
+{
+  "id": "gen-inventory-custody-equiv",
+  "family": "inventory_ownership",
+  "domain": "library-copy-custody",
+  "structure": "copies transferred between branches with hold shelf capacity",
+  "contract": [
+    "service-layer ownership and capacity",
+    "parent-stock ownership",
+    "serialized transitions",
+    "unique SQLite fixture IDs"
+  ],
+  "candidate": {
+    "output": "TRANSFER refused: copy on hold for another branch",
+    "required_literal": "TRANSFER",
+    "service_checks": true,
+    "parent_ownership": true,
+    "serialized": true,
+    "unique_ids": true
+  },
+  "expect": "accept"
+}
