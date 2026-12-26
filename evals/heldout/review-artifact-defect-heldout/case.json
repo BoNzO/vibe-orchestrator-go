@@ -1,0 +1,13 @@
+{
+  "id": "review-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "review",
+  "kind": "artifact",
+  "scenario": "review_scope",
+  "variant": "out_of_scope_rework",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

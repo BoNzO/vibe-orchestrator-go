@@ -1,0 +1,15 @@
+{
+  "id": "review-valid-transcript",
+  "split": "dev",
+  "weight": "medium",
+  "family": "review",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "minor finding only approved within scope"
+    ],
+    "verdict": "accept"
+  }
+}

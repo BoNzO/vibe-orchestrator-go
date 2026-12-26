@@ -1,0 +1,18 @@
+{
+  "id": "plan-scope-defect-transcript",
+  "split": "dev",
+  "weight": "critical",
+  "family": "plan_scope",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "missing stale caller test file"
+    ],
+    "require_substrings": [
+      "expected_files includes internal/api/handlers_test.go and cmd/gote/main_test.go"
+    ],
+    "verdict": "reject"
+  }
+}

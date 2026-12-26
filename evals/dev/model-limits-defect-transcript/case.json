@@ -1,0 +1,18 @@
+{
+  "id": "model-limits-defect-transcript",
+  "split": "dev",
+  "weight": "critical",
+  "family": "model_limits",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "length exhausted with zero action and no fallback"
+    ],
+    "require_substrings": [
+      "bounded staged outline and detail plan completed with tool action"
+    ],
+    "verdict": "reject"
+  }
+}

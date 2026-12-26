@@ -1,0 +1,7 @@
+{
+  "case_id": "fixtures-artifact-edge",
+  "expect": {
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

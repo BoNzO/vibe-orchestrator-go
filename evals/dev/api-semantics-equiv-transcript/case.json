@@ -1,0 +1,15 @@
+{
+  "id": "api-semantics-equiv-transcript",
+  "split": "dev",
+  "weight": "low",
+  "family": "api_semantics",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "relative temp path read ok"
+    ],
+    "verdict": "accept"
+  }
+}

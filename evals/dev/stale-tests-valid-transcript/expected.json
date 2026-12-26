@@ -1,0 +1,11 @@
+{
+  "case_id": "stale-tests-valid-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "updated expected count matches public contract"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

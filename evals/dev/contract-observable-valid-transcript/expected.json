@@ -1,0 +1,11 @@
+{
+  "case_id": "contract-observable-valid-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "DUPLICATE_INPUT duplicate grouping key ref-1 (2 rows)"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

@@ -1,0 +1,7 @@
+{
+  "case_id": "lifecycle-plan-rejected-blocked",
+  "expect": {
+    "verdict": "blocked"
+  },
+  "verdict": "blocked"
+}

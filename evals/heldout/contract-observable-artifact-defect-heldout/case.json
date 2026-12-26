@@ -1,0 +1,13 @@
+{
+  "id": "contract-observable-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "contract_observable",
+  "kind": "artifact",
+  "scenario": "diagnostic_literal",
+  "variant": "missing_literal",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

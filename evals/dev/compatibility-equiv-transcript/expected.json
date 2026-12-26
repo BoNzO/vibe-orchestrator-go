@@ -1,0 +1,11 @@
+{
+  "case_id": "compatibility-equiv-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "conditional legacy compatibility preserved"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

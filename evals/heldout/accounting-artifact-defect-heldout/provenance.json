@@ -1,0 +1,15 @@
+{
+  "case_id": "accounting-artifact-defect-heldout",
+  "split": "heldout",
+  "family": "accounting",
+  "source_event": "E-R61-01",
+  "source_refs": [
+    "docs/en/M5-R61-P2P5-RESULT.md"
+  ],
+  "source_sha256": {
+    "docs/en/M5-R61-P2P5-RESULT.md": "71ade84275a8f74da6318caaee01abbeacdc97877ab03e688ae308e025fbb712"
+  },
+  "catalog_sha256": "db091c5a8281385ff0e98a389efe4e89ac5a572d5b031a7578ef60238e8eb696",
+  "synthetic": true,
+  "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval."
+}

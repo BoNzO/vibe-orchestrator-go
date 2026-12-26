@@ -1,0 +1,7 @@
+{
+  "case_id": "contract-observable-artifact-edge",
+  "expect": {
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

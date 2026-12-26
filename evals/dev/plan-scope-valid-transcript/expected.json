@@ -1,0 +1,11 @@
+{
+  "case_id": "plan-scope-valid-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "expected_files includes internal/api/handlers_test.go and cmd/gote/main_test.go"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

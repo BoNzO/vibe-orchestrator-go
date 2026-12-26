@@ -1,0 +1,11 @@
+{
+  "case_id": "accounting-valid-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "single observed settlement charged once"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

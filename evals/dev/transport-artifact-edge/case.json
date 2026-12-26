@@ -1,0 +1,13 @@
+{
+  "id": "transport-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "transport",
+  "kind": "artifact",
+  "scenario": "provider_state",
+  "variant": "timeout_after_usage",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "settled_observed"
+  }
+}

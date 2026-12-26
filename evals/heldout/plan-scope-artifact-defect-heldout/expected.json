@@ -1,0 +1,7 @@
+{
+  "case_id": "plan-scope-artifact-defect-heldout",
+  "expect": {
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

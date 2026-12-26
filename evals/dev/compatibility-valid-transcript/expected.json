@@ -1,0 +1,11 @@
+{
+  "case_id": "compatibility-valid-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "legacy caller omitted optional field preserved"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

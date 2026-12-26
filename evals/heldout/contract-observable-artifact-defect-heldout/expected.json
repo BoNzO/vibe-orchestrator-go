@@ -1,0 +1,7 @@
+{
+  "case_id": "contract-observable-artifact-defect-heldout",
+  "expect": {
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

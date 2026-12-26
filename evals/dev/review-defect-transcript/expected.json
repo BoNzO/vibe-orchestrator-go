@@ -1,0 +1,14 @@
+{
+  "case_id": "review-defect-transcript",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "out-of-scope REWORK on unchanged caller"
+    ],
+    "require_substrings": [
+      "minor finding only approved within scope"
+    ],
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

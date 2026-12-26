@@ -1,0 +1,11 @@
+{
+  "case_id": "fixtures-valid-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "unique UUID fixture rows inserted without collision"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

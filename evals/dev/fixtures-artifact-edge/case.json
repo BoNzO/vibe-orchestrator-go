@@ -1,0 +1,13 @@
+{
+  "id": "fixtures-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "fixtures",
+  "kind": "artifact",
+  "scenario": "sqlite_fixture",
+  "variant": "uuid",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

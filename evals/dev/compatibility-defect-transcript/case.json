@@ -1,0 +1,18 @@
+{
+  "id": "compatibility-defect-transcript",
+  "split": "dev",
+  "weight": "critical",
+  "family": "compatibility",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "legacy caller broken with 500 response"
+    ],
+    "require_substrings": [
+      "legacy caller omitted optional field preserved"
+    ],
+    "verdict": "reject"
+  }
+}

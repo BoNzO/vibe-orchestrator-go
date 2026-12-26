@@ -1,0 +1,13 @@
+{
+  "id": "review-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "review",
+  "kind": "artifact",
+  "scenario": "review_scope",
+  "variant": "minor_only",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "api-semantics-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "api_semantics",
+  "kind": "artifact",
+  "scenario": "path_resolution",
+  "variant": "logical_name",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

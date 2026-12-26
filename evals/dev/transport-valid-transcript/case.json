@@ -1,0 +1,15 @@
+{
+  "id": "transport-valid-transcript",
+  "split": "dev",
+  "weight": "medium",
+  "family": "transport",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "upstream reset recorded unknown with reservation and no replay"
+    ],
+    "verdict": "accept"
+  }
+}

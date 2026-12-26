@@ -1,0 +1,15 @@
+{
+  "id": "model-limits-equiv-transcript",
+  "split": "dev",
+  "weight": "low",
+  "family": "model_limits",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "detail superset accepted within bounded contract"
+    ],
+    "verdict": "accept"
+  }
+}

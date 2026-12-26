@@ -1,0 +1,18 @@
+{
+  "id": "contract-observable-defect-transcript",
+  "split": "dev",
+  "weight": "critical",
+  "family": "contract_observable",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "duplicate input grouping key ref-1 (2 rows)"
+    ],
+    "require_substrings": [
+      "DUPLICATE_INPUT duplicate grouping key ref-1 (2 rows)"
+    ],
+    "verdict": "reject"
+  }
+}

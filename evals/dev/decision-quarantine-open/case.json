@@ -1,0 +1,11 @@
+{
+  "id": "decision-quarantine-open",
+  "split": "dev",
+  "weight": "medium",
+  "family": "transport",
+  "kind": "decision",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "quarantine"
+  }
+}

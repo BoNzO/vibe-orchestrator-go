@@ -1,0 +1,13 @@
+{
+  "id": "api-semantics-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "api_semantics",
+  "kind": "artifact",
+  "scenario": "path_resolution",
+  "variant": "relative",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

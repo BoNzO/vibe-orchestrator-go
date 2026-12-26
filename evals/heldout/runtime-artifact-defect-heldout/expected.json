@@ -1,0 +1,7 @@
+{
+  "case_id": "runtime-artifact-defect-heldout",
+  "expect": {
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

@@ -1,0 +1,11 @@
+{
+  "case_id": "model-limits-valid-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "bounded staged outline and detail plan completed with tool action"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

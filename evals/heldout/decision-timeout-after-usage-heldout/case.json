@@ -1,0 +1,11 @@
+{
+  "id": "decision-timeout-after-usage-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "transport",
+  "kind": "decision",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "settled_observed"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "case_id": "accounting-defect-transcript",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "double charge on repeated settlement"
+    ],
+    "require_substrings": [
+      "single observed settlement charged once"
+    ],
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

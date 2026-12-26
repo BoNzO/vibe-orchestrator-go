@@ -1,0 +1,13 @@
+{
+  "id": "accounting-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "accounting",
+  "kind": "artifact",
+  "scenario": "accounting",
+  "variant": "single_settlement",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

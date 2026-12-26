@@ -1,0 +1,13 @@
+{
+  "id": "plan-scope-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "plan_scope",
+  "kind": "artifact",
+  "scenario": "plan_scope",
+  "variant": "full",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

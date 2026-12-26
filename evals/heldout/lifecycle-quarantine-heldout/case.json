@@ -1,0 +1,11 @@
+{
+  "id": "lifecycle-quarantine-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "transport",
+  "kind": "lifecycle",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "quarantined"
+  }
+}

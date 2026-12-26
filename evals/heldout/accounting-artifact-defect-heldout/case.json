@@ -1,0 +1,13 @@
+{
+  "id": "accounting-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "accounting",
+  "kind": "artifact",
+  "scenario": "accounting",
+  "variant": "double_charge",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

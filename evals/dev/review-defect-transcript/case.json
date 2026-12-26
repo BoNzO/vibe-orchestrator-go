@@ -1,0 +1,18 @@
+{
+  "id": "review-defect-transcript",
+  "split": "dev",
+  "weight": "critical",
+  "family": "review",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "out-of-scope REWORK on unchanged caller"
+    ],
+    "require_substrings": [
+      "minor finding only approved within scope"
+    ],
+    "verdict": "reject"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "case_id": "review-valid-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "minor finding only approved within scope"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

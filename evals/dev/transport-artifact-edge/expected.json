@@ -1,0 +1,7 @@
+{
+  "case_id": "transport-artifact-edge",
+  "expect": {
+    "verdict": "settled_observed"
+  },
+  "verdict": "settled_observed"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "compatibility-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "compatibility",
+  "kind": "artifact",
+  "scenario": "legacy_caller",
+  "variant": "reject_legacy",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

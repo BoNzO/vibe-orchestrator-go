@@ -1,0 +1,14 @@
+{
+  "case_id": "api-semantics-defect-transcript",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "logical source name left open failed"
+    ],
+    "require_substrings": [
+      "resolved path left.csv read ok"
+    ],
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

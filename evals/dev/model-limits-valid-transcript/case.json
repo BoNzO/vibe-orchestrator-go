@@ -1,0 +1,15 @@
+{
+  "id": "model-limits-valid-transcript",
+  "split": "dev",
+  "weight": "medium",
+  "family": "model_limits",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "bounded staged outline and detail plan completed with tool action"
+    ],
+    "verdict": "accept"
+  }
+}

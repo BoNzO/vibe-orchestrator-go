@@ -1,0 +1,11 @@
+{
+  "case_id": "api-semantics-valid-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "resolved path left.csv read ok"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

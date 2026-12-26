@@ -1,0 +1,7 @@
+{
+  "case_id": "lifecycle-quarantine-heldout",
+  "expect": {
+    "verdict": "quarantined"
+  },
+  "verdict": "quarantined"
+}

@@ -1,0 +1,14 @@
+{
+  "case_id": "transport-defect-transcript",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "blind replay after reset forged observed cost"
+    ],
+    "require_substrings": [
+      "upstream reset recorded unknown with reservation and no replay"
+    ],
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

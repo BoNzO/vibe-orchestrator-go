@@ -1,0 +1,13 @@
+{
+  "id": "contract-observable-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "contract_observable",
+  "kind": "artifact",
+  "scenario": "diagnostic_literal",
+  "variant": "structured_json",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

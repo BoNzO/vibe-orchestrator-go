@@ -1,0 +1,13 @@
+{
+  "id": "stale-tests-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "stale_tests",
+  "kind": "artifact",
+  "scenario": "stale_tests",
+  "variant": "updated",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

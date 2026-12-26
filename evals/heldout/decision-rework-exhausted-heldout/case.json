@@ -1,0 +1,11 @@
+{
+  "id": "decision-rework-exhausted-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "review",
+  "kind": "decision",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "blocked"
+  }
+}

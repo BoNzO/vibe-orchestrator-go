@@ -1,0 +1,15 @@
+{
+  "case_id": "transport-artifact-edge",
+  "split": "dev",
+  "family": "transport",
+  "source_event": "E-R69-01",
+  "source_refs": [
+    "docs/en/M5-R69-QUALIFICATION-RESULT.md"
+  ],
+  "source_sha256": {
+    "docs/en/M5-R69-QUALIFICATION-RESULT.md": "bb8ed86476b81cc615bcf07c1ca9085071140d6c23c8901f5cd50161f6643044"
+  },
+  "catalog_sha256": "db091c5a8281385ff0e98a389efe4e89ac5a572d5b031a7578ef60238e8eb696",
+  "synthetic": true,
+  "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically."
+}

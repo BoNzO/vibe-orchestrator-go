@@ -1,0 +1,7 @@
+{
+  "case_id": "plan-scope-artifact-edge",
+  "expect": {
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

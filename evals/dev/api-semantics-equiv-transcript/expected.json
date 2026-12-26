@@ -1,0 +1,11 @@
+{
+  "case_id": "api-semantics-equiv-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "relative temp path read ok"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

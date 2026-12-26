@@ -1,0 +1,15 @@
+{
+  "id": "stale-tests-valid-transcript",
+  "split": "dev",
+  "weight": "medium",
+  "family": "stale_tests",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "updated expected count matches public contract"
+    ],
+    "verdict": "accept"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "id": "decision-approve-valid",
+  "split": "dev",
+  "weight": "medium",
+  "family": "review",
+  "kind": "decision",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "approve"
+  }
+}

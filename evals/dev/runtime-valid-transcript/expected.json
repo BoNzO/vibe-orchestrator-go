@@ -1,0 +1,11 @@
+{
+  "case_id": "runtime-valid-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "contained failure removed relay and observed identity"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

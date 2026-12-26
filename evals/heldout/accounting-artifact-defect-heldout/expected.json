@@ -1,0 +1,7 @@
+{
+  "case_id": "accounting-artifact-defect-heldout",
+  "expect": {
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

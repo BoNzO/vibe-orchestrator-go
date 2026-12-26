@@ -1,0 +1,13 @@
+{
+  "id": "model-limits-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "model_limits",
+  "kind": "artifact",
+  "scenario": "staged_plan",
+  "variant": "staged",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

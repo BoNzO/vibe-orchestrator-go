@@ -1,0 +1,7 @@
+{
+  "case_id": "model-limits-artifact-edge",
+  "expect": {
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

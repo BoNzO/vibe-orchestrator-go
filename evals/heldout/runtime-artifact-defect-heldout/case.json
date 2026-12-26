@@ -1,0 +1,13 @@
+{
+  "id": "runtime-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "runtime",
+  "kind": "artifact",
+  "scenario": "runtime_cleanup",
+  "variant": "residual_relay",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

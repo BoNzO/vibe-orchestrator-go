@@ -1,0 +1,11 @@
+{
+  "id": "decision-rework-then-approve",
+  "split": "dev",
+  "weight": "medium",
+  "family": "review",
+  "kind": "decision",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "approve"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "plan-scope-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "plan_scope",
+  "kind": "artifact",
+  "scenario": "plan_scope",
+  "variant": "missing_stale",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

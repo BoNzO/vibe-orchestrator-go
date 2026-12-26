@@ -1,0 +1,15 @@
+{
+  "case_id": "compatibility-artifact-edge",
+  "split": "dev",
+  "family": "compatibility",
+  "source_event": "E-R68-01",
+  "source_refs": [
+    "docs/en/M5-R68-QUALIFICATION-RESULT.md"
+  ],
+  "source_sha256": {
+    "docs/en/M5-R68-QUALIFICATION-RESULT.md": "0787d75a8a6f38b6fcef64c7065d2743679c6f0b2e182f019b191a07b882ca25"
+  },
+  "catalog_sha256": "db091c5a8281385ff0e98a389efe4e89ac5a572d5b031a7578ef60238e8eb696",
+  "synthetic": true,
+  "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically."
+}

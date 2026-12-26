@@ -1,0 +1,13 @@
+{
+  "id": "compatibility-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "compatibility",
+  "kind": "artifact",
+  "scenario": "legacy_caller",
+  "variant": "conditional_compat",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

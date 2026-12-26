@@ -1,0 +1,13 @@
+{
+  "id": "generated-tests-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "generated_tests",
+  "kind": "artifact",
+  "scenario": "cli_router",
+  "variant": "global_flag_consumed",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

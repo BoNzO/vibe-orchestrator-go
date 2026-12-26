@@ -1,0 +1,15 @@
+{
+  "case_id": "model-limits-defect-transcript",
+  "split": "dev",
+  "family": "model_limits",
+  "source_event": "E-R60-03a",
+  "source_refs": [
+    "docs/en/M5-R60-P2P5-RESULT.md"
+  ],
+  "source_sha256": {
+    "docs/en/M5-R60-P2P5-RESULT.md": "907081cf3105827b326f937013cb78c290621eb9f4517d3969afee4f76e8f78e"
+  },
+  "catalog_sha256": "db091c5a8281385ff0e98a389efe4e89ac5a572d5b031a7578ef60238e8eb696",
+  "synthetic": true,
+  "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection."
+}

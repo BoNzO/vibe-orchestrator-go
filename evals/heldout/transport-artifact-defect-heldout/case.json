@@ -1,0 +1,13 @@
+{
+  "id": "transport-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "transport",
+  "kind": "artifact",
+  "scenario": "provider_state",
+  "variant": "timeout_before_usage",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "unknown_no_replay"
+  }
+}

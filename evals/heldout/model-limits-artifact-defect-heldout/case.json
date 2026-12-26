@@ -1,0 +1,13 @@
+{
+  "id": "model-limits-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "model_limits",
+  "kind": "artifact",
+  "scenario": "staged_plan",
+  "variant": "single_oversized",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

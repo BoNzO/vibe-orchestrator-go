@@ -1,0 +1,11 @@
+{
+  "case_id": "runtime-equiv-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "attach failure with exited worker contained after proof"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}
