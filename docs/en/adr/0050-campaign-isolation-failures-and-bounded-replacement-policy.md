@@ -1,8 +1,10 @@
 # ADR 0050 — Campaign isolation, infrastructure failures and bounded replacement policy
 
-Status: **PROPOSED (2026-12-26) — owner decision required; no policy change is
-implemented by this ADR.** Until ratified, the current fail-closed rules and
-the zero-unknown qualification requirement remain in force.
+Status: **ACCEPTED (2026-12-26) — owner ratification recorded in
+`docs/en/M5-OWNER-DECISION-ADR0050.md` with binding conditions.** T09–T11
+offline implementation is authorized under those conditions; live diagnostic
+continuation and all live qualifications remain suspended during consolidation.
+The default fail-closed/zero-unknown rules remain in force.
 
 ## Context
 

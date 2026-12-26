@@ -1,8 +1,11 @@
 # ADR 0050 — Isolamento campagne, guasti infrastrutturali e politica di sostituzione limitata
 
-Status: **PROPOSTO (2026-12-26) — richiesta decisione owner; nessun cambio di
-policy è implementato da questo ADR.** Fino alla ratifica restano vigenti le
-regole fail-closed attuali e il requisito zero unknown per la qualificazione.
+Status: **ACCETTATO (2026-12-26) — ratifica owner registrata in
+`docs/en/M5-OWNER-DECISION-ADR0050.md` con condizioni vincolanti.**
+L'implementazione offline T09–T10 è autorizzata alle condizioni ivi riportate;
+la continuazione diagnostica live e tutte le qualificazioni live restano
+sospese durante il consolidamento. Restano vigenti le regole fail-closed/zero
+unknown di default.
 
 ## Contesto
 
