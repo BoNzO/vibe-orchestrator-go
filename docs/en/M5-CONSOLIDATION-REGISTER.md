@@ -20,14 +20,14 @@ the required owner decision/ADR.
 
 | ID | Deliverable | Priority | Depends on | Status | Commit / evidence | Next step / limits |
 |---|---|---|---|---|---|---|
-| T01 | Catalogo R56–R69 | P0 | Storico | DONE | `docs/en/M5-FAILURE-CATALOG.md`, `evals/failures/catalog.json`; test `tests/evals/failures_catalog_test.go` | 29 causal-chain events, 14 campaigns; R1–R55 out of v1 scope; attempt-level details folded into slot chains |
-| T02 | Tassonomia e fingerprint | P0 | T01 | DONE | catalog `families`/`taxonomy`/`gaps`; doc matrix | 12 families counted by primary family, recurrences after fix flagged; 8 explicit gaps |
+| T01 | Catalogo R56–R69 | P0 | Storico | DONE | commit `e70d456`; `docs/en/M5-FAILURE-CATALOG.md`, `evals/failures/catalog.json`; test `tests/evals/failures_catalog_test.go` | 29 causal-chain events, 14 campaigns; R1–R55 out of v1 scope; attempt-level details folded into slot chains |
+| T02 | Tassonomia e fingerprint | P0 | T01 | DONE | commit `e70d456`; catalog `families`/`taxonomy`/`gaps`; doc matrix | 12 families counted by primary family, recurrences after fix flagged; 8 explicit gaps |
 | T03 | Importatore sanificato | P0 | T02 | TODO | — | Import R56–R69 evidence as sanitized dev fixtures with preview, schema and deterministic output |
 | T04 | Grader comportamentale | P0 | T02 | TODO | — | Replay recorded transcripts/events through current approval/rework/block/quarantine logic |
 | T05 | Grader degli artefatti | P0 | T04 | TODO | — | Deterministic isolated fixture tests, path-vs-source negative case and bounded execution |
 | T06 | Corpus positivo e negativo | P0 | T03–T05 | TODO | — | 60–80 unique cases across planner/developer/reviewer/verification/recovery/gateway/lifecycle; no quota gaming |
 | T07 | Baseline e regressioni nel gate | P0 | T06 | TODO | — | Wire baseline comparison, drift/removal/heldout/critical checks into `scripts/check`; never auto-update baseline after red |
-| T08 | ADR recovery e repliche | P0 | T02 | TODO | — | Draft `Campaign isolation, infrastructure failures and bounded replacement policy`; owner decision required before policy changes (explicit 429/unknown, bounded replica) |
+| T08 | ADR recovery e repliche | P0 | T02 | DONE (draft, owner ratification pending) | `docs/en/adr/0050-campaign-isolation-failures-and-bounded-replacement-policy.md`, `docs/it/adr/0050-...md` (PROPOSED) | Owner decision required before T09/T10 changes; current fail-closed/zero-unknown rules stay in force |
 | T09 | Isolamento dei journal | P0 | T08 approvato | BLOCKED | — | Blocked on T08 owner approval; do not introduce new DBs before decision |
 | T10 | Accounting globale | P0 | T08 approvato, T09 | BLOCKED | — | Blocked on T08 approval; include R69 explicit 429 refusal/unknown behavior, cap/reservation invariants |
 | T11 | Fault injection multi-slot | P0 | T09–T10 | TODO | — | Hermetic faults: pre-send, post-reserve, pre-header, mid-stream, post-terminal, post-settlement, attach active/exited, disk/inventory/artifact tamper |
@@ -79,3 +79,6 @@ the required owner decision/ADR.
 - Next executable task: T03 sanitized importer (depends T02), then T04/T05 and
   T06/T07; F1/F2 design/F3 analysis can proceed in parallel after F0, with F2
   policy changes blocked on T08 owner-approved ADR.
+- T08 follow-up: ADR 0050 is drafted as PROPOSED; owner decision is required
+  before T09/T10/T11 policy changes. No live qualification or provider spend
+  was started during F0/T08 drafting.
