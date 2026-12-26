@@ -27,9 +27,18 @@ tentativi superati ignorato solo con tentativo finale approvato), delivery
 manifest verificati contro lo schema produttivo e binding DB/artefatto/effetti,
 inventario Podman/processi fail-closed e teardown verificato tramite inventario
 successivo valido senza VM. Suite ermetica operativa `tests/m5_t20_operational_tests.py`
-esercita le vere `LiveDependencies` simulando solo i confini esterni. Pacchetto
-congelato: candidato `93ceb4b`, packaging eseguibile `ff30b30`, preflight
-clean-tree PASS, digest policy effettivo invariato
-`5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016`,
-206 invarianti. GO resta DRAFT; nessuna azione live eseguita. Riferimento EN:
+esercita le vere `LiveDependencies` simulando solo i confini esterni. Compatibilità freeze: preparazione package normalizza il riferimento Git al
+commit completo verificato e rifiuta abbreviati/ambigui/non-commit; preflight
+offline e `--validate-only` rifiutano manifest con candidato abbreviato; GO
+richiede hash completo e binding esatto. Verifica multi-task: ogni task approvato
+lega manifesto task-scope e risultato durevole al proprio candidato, catena
+baseline->candidato consecutiva fino all'integrated head e al candidato finale
+atteso, commit presenti/antenati nel repository workspace; delivery legata a
+output/evidence DB e candidati nell'ascendenza integrata. Pacchetto congelato:
+candidato completo `93ceb4b0007e9bf4149cb98e129a3ff62c05272c`, packaging
+eseguibile `bf535f1`, package manifest `9f8583388afb7bb59e45f576b8e7ebb62db28b1b8c999dc05dc21dbc51ec5e71`,
+preflight clean-tree PASS, prova GO sintetica sul package definitivo
+`GO_SCHEMA_VALIDATION_PASS` con 21 mutazioni di binding rifiutate, digest policy
+effettivo invariato `5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016`,
+208 invarianti. GO resta DRAFT; nessuna azione live eseguita. Riferimento EN:
 `M5-T20-OFFLINE-PREFLIGHT-EVIDENCE.md` e `M5-FREEZE-T20-DIAGNOSTIC.md`.

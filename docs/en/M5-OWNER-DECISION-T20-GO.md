@@ -6,8 +6,8 @@ The owner must issue a new explicit GO message before any live T20 probe,
 campaign initialization or slot execution. Suggested record contents:
 
 - Approve campaign `m5-t20-diagnostic`, protocol `M5-T20-DIAGNOSTIC`, package
-  manifest digest `6438969ace8c5c29cc70a28758760b0f9fd7f296bb19b2a37f560d2d2a9add88`,
-  candidate commit `93ceb4b`.
+  manifest digest `9f8583388afb7bb59e45f576b8e7ebb62db28b1b8c999dc05dc21dbc51ec5e71`,
+  candidate commit `93ceb4b0007e9bf4149cb98e129a3ff62c05272c` (full).
 - Approve 5 C-only slots P1–P5 once, 5.00 USD global / 1.00 USD per-run caps,
   5-hour deadline, mandatory provider quota policy (TTL 15m, min-free 10%),
   ADR 0050 replica policy, R69 preservation/governance ADR 0051.
