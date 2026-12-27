@@ -2,7 +2,7 @@
 """Hermetic operational integration suite exercising real T20 LiveDependencies
 implementations with only external boundaries simulated (Podman/VM/provider/
 remote transport/external evaluator/signing keys in temp fixtures)."""
-import argparse, csv, hashlib, importlib.util, json, os, shutil, sqlite3, stat, subprocess, sys, tempfile, time
+import argparse, csv, hashlib, importlib.util, json, os, shutil, sqlite3, stat, subprocess, sys, tempfile, time, types
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts/m5"))
@@ -400,7 +400,15 @@ def test_live_dependencies_integration():
             if cmd[:3]==["podman","machine","init"]:
                 state["machines"].add(cmd[3]); return types.SimpleNamespace(returncode=0,stdout="",stderr="")
             if cmd[:3]==["podman","machine","rm"]:
-                state["machines"].discard(cmd[-1]); return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                name=cmd[-1]
+                if name not in state["machines"]:
+                    return types.SimpleNamespace(returncode=125,stdout="",stderr=f"Error: {name}: VM does not exist\n")
+                state["machines"].discard(name); return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+            if cmd[:3]==["podman","machine","inspect"]:
+                name=cmd[-1]
+                if name not in state["machines"]:
+                    return types.SimpleNamespace(returncode=125,stdout="",stderr=f"Error: {name}: VM does not exist\n")
+                return types.SimpleNamespace(returncode=0,stdout=json.dumps([{"Name":name,"Created":"2026-12-27T00:00:00Z"}]),stderr="")
             if cmd[:3]==["podman","machine","stop"] or cmd[:3]==["podman","machine","start"]:
                 return types.SimpleNamespace(returncode=0,stdout="",stderr="")
             if cmd[:3]==["podman","machine","init"]:
@@ -914,12 +922,290 @@ def test_probe_diagnostics_contract():
             fails.append(f"probe missing executable: {got}")
     return fails
 
+
+
+class FakePodman62:
+    """Observable Podman 6.2.0 machine contract for lifecycle tests."""
+    def __init__(self, machines=None):
+        self.machines = dict(machines or {})
+        self.commands = []
+        self.fail = set()
+        self.fail_list_mode = None
+        self.collision_on_init = False
+        self.partial_identity = False
+        self.keep_after_rm = False
+        self.collision_other_name = None
+    def _res(self, rc=0, stdout="", stderr=""):
+        return types.SimpleNamespace(returncode=rc, stdout=stdout, stderr=stderr)
+    def __call__(self, cmd, **kw):
+        import types
+        cmd=list(cmd); self.commands.append(cmd)
+        if cmd[:3]==["podman","machine","list"]:
+            if self.fail_list_mode=="unavailable":
+                return self._res(1,"","podman unavailable")
+            if self.fail_list_mode=="malformed":
+                return self._res(0,"not-json","")
+            if self.fail_list_mode=="empty":
+                return self._res(0,"","")
+            return self._res(0,json.dumps([{"Name":n,"Running":st=="running"} for n,st in sorted(self.machines.items())]),"")
+        if cmd[:3]==["podman","machine","init"]:
+            if "init" in self.fail:
+                return self._res(125,"",f"Error: {cmd[3]}: init failed")
+            if self.collision_on_init:
+                other=self.collision_other_name or cmd[3]
+                self.machines[other]="stopped"
+                return self._res(125,"",f"Error: {cmd[3]}: VM already exists")
+            if cmd[3] in self.machines:
+                return self._res(125,"",f"Error: {cmd[3]}: VM already exists")
+            self.machines[cmd[3]]="stopped"
+            return self._res(0,"{}")
+        if cmd[:3]==["podman","machine","inspect"]:
+            name=cmd[3]
+            if "inspect" in self.fail or self.partial_identity:
+                return self._res(125,"",f"Error: {name}: inspect failed")
+            if name not in self.machines:
+                return self._res(125,"",f"Error: {name}: VM does not exist")
+            return self._res(0,json.dumps([{"Name":name,"Created":"2026-12-27T00:00:00Z"}]),"")
+        if cmd[:3]==["podman","machine","start"]:
+            name=cmd[3]
+            if "start" in self.fail:
+                return self._res(125,"",f"Error: {name}: start failed")
+            if name not in self.machines:
+                return self._res(125,"",f"Error: {name}: VM does not exist")
+            self.machines[name]="running"; return self._res(0,"")
+        if cmd[:3]==["podman","machine","stop"]:
+            name=cmd[3]
+            if "stop" in self.fail:
+                return self._res(125,"",f"Error: {name}: stop failed")
+            if name not in self.machines:
+                return self._res(125,"",f"Error: {name}: VM does not exist")
+            self.machines[name]="stopped"; return self._res(0,"")
+        if cmd[:3]==["podman","machine","rm"]:
+            name=cmd[-1]
+            if name not in self.machines:
+                return self._res(125,"",f"Error: {name}: VM does not exist\n")
+            if "rm" in self.fail or self.keep_after_rm:
+                return self._res(125,"",f"Error: {name}: remove failed")
+            del self.machines[name]; return self._res(0,"")
+        if cmd[:3]==["podman","machine","ssh"]:
+            if "ssh" in self.fail:
+                return self._res(125,"","ssh failed")
+            return self._res(0,"","")
+        return self._res(0,"","")
+
+def test_vm_lifecycle_contract():
+    import types
+    fails=[]
+    vmmod=load_mod("t20_vm_lc", ROOT/"scripts/m5/t20_vm_lifecycle.py")
+    # 1. Podman 6.2.0 rm on absent VM returns 125.
+    fake=FakePodman62()
+    r=fake(["podman","machine","rm","-f","absent-vm"])
+    if r.returncode!=125 or "VM does not exist" not in r.stderr:
+        fails.append("podman 6.2 simulator rm absent contract wrong")
+    # 2. initially absent -> init allowed and command sequence.
+    fake=FakePodman62(); lease=vmmod.VMLease(fake,"slot-vm")
+    lease.precheck_absent(); lease.init(["--provider","libkrun"]); lease.start()
+    if not lease.states["vm_absent_before_init"] or not lease.states["vm_identity_verified"] or not lease.states["vm_started"]:
+        fails.append("absent->init lifecycle states wrong: "+str(lease.states))
+    init_idx=[i for i,c in enumerate(fake.commands) if c[:3]==["podman","machine","init"]]
+    if len(init_idx)!=1 or not any(c[:3]==["podman","machine","list"] for c in fake.commands[:init_idx[0]]):
+        fails.append("inventory not acquired before init: "+str(fake.commands))
+    if any(c[:3] in (["podman","machine","rm"],["podman","machine","stop"],["podman","machine","start"]) for c in fake.commands[:init_idx[0]]):
+        fails.append("destructive/pre-clean command before init: "+str(fake.commands))
+    states=lease.teardown()
+    if not states["teardown_verified"] or "slot-vm" in fake.machines:
+        fails.append("owned VM teardown failed: "+str(states)+" "+str(fake.machines))
+    teardown_cmds=[c[:3] for c in fake.commands[-3:]]
+    if teardown_cmds != [["podman","machine","stop"],["podman","machine","rm"],["podman","machine","list"]]:
+        fails.append("teardown sequence wrong: "+str(fake.commands[-4:]))
+    # 3/4. pre-existing stopped or active VM stops without removal.
+    for initial in ("stopped","running"):
+        fake=FakePodman62({"preexisting-vm":initial})
+        lease=vmmod.VMLease(fake,"preexisting-vm")
+        try:
+            lease.precheck_absent(); fails.append(f"preexisting {initial} VM not detected")
+        except vmmod.VMCollision:
+            pass
+        lease.teardown()
+        if any(c[:3] in (["podman","machine","rm"],["podman","machine","stop"],["podman","machine","init"]) for c in fake.commands):
+            fails.append(f"preexisting {initial} VM touched: "+str(fake.commands))
+        if fake.machines.get("preexisting-vm")!=initial:
+            fails.append(f"preexisting {initial} VM changed: "+str(fake.machines))
+    # 5/6. inventory unavailable or malformed stops before any VM action.
+    for mode in ("unavailable","malformed","empty"):
+        fake=FakePodman62(); fake.fail_list_mode=mode; lease=vmmod.VMLease(fake,"new-vm")
+        try:
+            lease.precheck_absent(); fails.append(f"inventory {mode} accepted")
+        except vmmod.VMError:
+            pass
+        lease.teardown()
+        if any(c[:3]!=["podman","machine","list"] for c in fake.commands):
+            fails.append(f"inventory {mode} executed non-list command: "+str(fake.commands))
+    # 7. collision during init -> preserve, no destructive teardown.
+    fake=FakePodman62(); fake.collision_on_init=True; fake.collision_other_name="new-vm"
+    lease=vmmod.VMLease(fake,"new-vm")
+    lease.precheck_absent()
+    try:
+        lease.init(["--provider","libkrun"]); fails.append("init collision not rejected")
+    except vmmod.VMCollision:
+        pass
+    st=lease.teardown()
+    if st["teardown_verified"] or "new-vm" not in fake.machines:
+        fails.append("init collision teardown wrong: "+str(st)+" "+str(fake.machines))
+    if any(c[:3] in (["podman","machine","rm"],["podman","machine","stop"]) for c in fake.commands):
+        fails.append("init collision executed destructive command: "+str(fake.commands))
+    # 8/9. success start; start failure still tears down owned VM.
+    fake=FakePodman62(); fake.fail.add("start"); lease=vmmod.VMLease(fake,"start-fail-vm")
+    lease.precheck_absent(); lease.init(["--provider","libkrun"])
+    try:
+        lease.start(); fails.append("start failure not reported")
+    except vmmod.VMError:
+        pass
+    st=lease.teardown()
+    if not st["teardown_verified"] or "start-fail-vm" in fake.machines:
+        fails.append("start failure cleanup wrong: "+str(st)+" "+str(fake.machines))
+    # 10. partial creation without certain identity -> preserve, no destructive.
+    fake=FakePodman62(); fake.partial_identity=True; lease=vmmod.VMLease(fake,"partial-vm")
+    lease.precheck_absent()
+    try:
+        lease.init(["--provider","libkrun"]); fails.append("unverified identity accepted")
+    except vmmod.VMError:
+        pass
+    st=lease.teardown()
+    if st["teardown_verified"] or "partial-vm" not in fake.machines:
+        fails.append("partial identity VM not preserved: "+str(st)+" "+str(fake.machines))
+    if any(c[:3] in (["podman","machine","rm"],["podman","machine","stop"]) for c in fake.commands):
+        fails.append("uncertain identity VM destroyed: "+str(fake.commands))
+    # 14. stop fails but own VM removed and final inventory verified.
+    fake=FakePodman62(); fake.fail.add("stop"); lease=vmmod.VMLease(fake,"stop-fail-vm")
+    lease.precheck_absent(); lease.init(["--provider","libkrun"]); lease.start(); st=lease.teardown()
+    if not st["teardown_verified"] or "stop-fail-vm" in fake.machines or lease.stop_exit==0:
+        fails.append("stop failure handling wrong: "+str(st)+" stop="+str(lease.stop_exit)+" machines="+str(fake.machines))
+    if not any(c[:3]==["podman","machine","rm"] for c in fake.commands):
+        fails.append("stop failure skipped rm")
+    # 15/16. removal failure / VM remains after teardown -> not verified, preserved.
+    for fail_kind in ("remove_fail","remains"):
+        fake=FakePodman62(); lease=vmmod.VMLease(fake,"rm-fail-vm")
+        if fail_kind=="remove_fail": fake.fail.add("rm")
+        else: fake.keep_after_rm=True
+        lease.precheck_absent(); lease.init(["--provider","libkrun"]); lease.start(); st=lease.teardown()
+        if st["teardown_verified"] or "rm-fail-vm" not in fake.machines:
+            fails.append(f"{fail_kind} teardown wrong: "+str(st)+" "+str(fake.machines))
+    # Final inventory unavailable -> teardown not verified.
+    fake=FakePodman62(); lease=vmmod.VMLease(fake,"inv-fail-vm")
+    lease.precheck_absent(); lease.init(["--provider","libkrun"]); lease.start()
+    # make only final list fail: count list calls and fail after rm
+    original=fake.__call__
+    state={"lists":0}
+    def wrapped(cmd, **kw):
+        if cmd[:3]==["podman","machine","list"]:
+            state["lists"]+=1
+            if state["lists"]>=1: return types.SimpleNamespace(returncode=1,stdout="",stderr="inventory down")
+        return original(cmd, **kw)
+    lease.runner=wrapped
+    st=lease.teardown()
+    if st["teardown_verified"]:
+        fails.append("final inventory unavailable accepted: "+str(st))
+    # 17/18. foreign VM unchanged; five consecutive independent VMs.
+    fake=FakePodman62({"foreign-historical-vm":"stopped"}); vm_names=[]
+    for slot in range(1,6):
+        name=f"vibe-m5t20-r2-s{slot:02d}"; vm_names.append(name)
+        lease=vmmod.VMLease(fake,name)
+        lease.precheck_absent(); lease.init(["--provider","libkrun"]); lease.start(); st=lease.teardown()
+        if not st["teardown_verified"] or name in fake.machines:
+            fails.append(f"slot {slot} VM lifecycle failed: {st} {fake.machines}")
+    if fake.machines.get("foreign-historical-vm")!="stopped":
+        fails.append("foreign VM changed during five-slot lifecycle: "+str(fake.machines))
+    for name in vm_names:
+        if not any(c[:3]==["podman","machine","init"] and c[3]==name for c in fake.commands):
+            fails.append("missing independent init for "+name)
+    return fails
+
+
+
+def test_run_slot_vm_failure_teardown_contract():
+    failures=[]
+    r=load_mod("t20r_slotfail", ROOT/"scripts/m5/run_t20_diagnostic.py")
+    old=dict(baselines=r.BASELINES_ROOT, commits=r.BASELINE_COMMITS, specs=r.baseline_preflight.BASELINE_SPECS,
+             images=r.IMAGES, helper=r.HELPER)
+    old_sleep=r.time.sleep
+    try:
+        r.time.sleep=lambda _x: None
+        for mode in ("ssh","image_load","controller_digest"):
+            with tempfile.TemporaryDirectory() as td:
+                tmp=Path(td)
+                base=tmp/"baseline-P1"; base.mkdir()
+                subprocess.run(["git","init","-q"],cwd=base,check=True)
+                subprocess.run(["git","config","user.name","t"],cwd=base,check=True); subprocess.run(["git","config","user.email","t@e"],cwd=base,check=True)
+                write(base/"go.mod","module p1\n")
+                subprocess.run(["git","add","go.mod"],cwd=base,check=True); subprocess.run(["git","commit","-qm","base"],cwd=base,check=True)
+                base_commit=subprocess.run(["git","-C",str(base),"rev-parse","HEAD"],capture_output=True,text=True,check=True).stdout.strip()
+                r.BASELINES_ROOT=tmp; r.BASELINE_COMMITS={"P1":base_commit}
+                r.baseline_preflight.BASELINE_SPECS={"P1":{"dir":"baseline-P1","commit":base_commit,"tree":"","files":{}}}
+                pkg=tmp/"pkg"; (pkg/"build").mkdir(parents=True); (pkg/"configs").mkdir()
+                write(pkg/"build/vibe-phaseb-linux-arm64","controller-bytes")
+                write(pkg/"build/vibe-m2-relay","relay-bytes")
+                write(pkg/"build/vibe","#!/bin/sh\nexit 0\n"); os.chmod(pkg/"build/vibe",0o755)
+                write(pkg/"configs/P1.json",json.dumps({"campaign_id":"m5-t20-diagnostic","project":"P1","provider_key_file":str(tmp/"provider.key")}))
+                images=tmp/"images"; images.mkdir(); (images/"opencode.tar").write_bytes(b"img1"); (images/"golang.tar").write_bytes(b"img2")
+                helper=tmp/"helper"; write(helper,"#!/bin/sh\nexit 0\n"); os.chmod(helper,0o755)
+                r.IMAGES=images; r.HELPER=helper
+                root=tmp/"root"; (root/"logs").mkdir(parents=True)
+                fake=FakePodman62({"foreign-historical-vm":"stopped"})
+                def runner(cmd, **kw):
+                    cmd=list(cmd)
+                    if cmd[:3]==["podman","machine","ssh"]:
+                        if "info" in cmd and "podman" in cmd:
+                            return types.SimpleNamespace(returncode=0 if mode!="ssh" else 1,stdout="",stderr="")
+                        if any(x=="load" for x in cmd):
+                            return types.SimpleNamespace(returncode=1 if mode=="image_load" else 0,stdout="",stderr="")
+                        if any(x=="sha256sum" for x in cmd):
+                            digest="0"*64 if mode=="controller_digest" else sha_file(pkg/"build/vibe-phaseb-linux-arm64")
+                            return types.SimpleNamespace(returncode=0,stdout=digest+"  remote\n",stderr="")
+                        return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                    if cmd and cmd[0]=="go" and len(cmd)>1 and cmd[1]=="mod":
+                        return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                    if cmd and str(cmd[0])==str(helper):
+                        return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                    if cmd and cmd[0] in ("git","cp","chmod") or (cmd and cmd[0]=="podman" and cmd[:3]==["podman","machine"] and cmd[2] not in ("list","init","inspect","start","stop","rm")):
+                        return subprocess.run(cmd, **kw)
+                    if cmd and str(cmd[0])==str(pkg/"build/vibe") and len(cmd)>2 and cmd[2]=="run":
+                        return types.SimpleNamespace(returncode=0,stdout="unexpected run\n",stderr="")
+                    return fake(cmd, **kw)
+                deps=r.LiveDependencies(ROOT); deps.run_external=runner
+                res=deps.run_slot(root,pkg,{"slot":1,"project":"P1","repetition":1,"arm":"C"},"t20-s01-p1-r1-c")
+                if res.get("ok") or res.get("exit")!=1:
+                    failures.append(f"{mode}: run_slot unexpectedly succeeded: {res}")
+                log=Path(res.get("log_path",""))
+                text=log.read_text(errors="replace") if log.is_file() else ""
+                expected={"ssh":"podman guest not ready","image_load":"image load failed","controller_digest":"guest controller digest mismatch"}[mode]
+                if expected not in text:
+                    failures.append(f"{mode}: missing error {expected!r} in log {text!r}")
+                if not res.get("teardown_ok"):
+                    failures.append(f"{mode}: own VM teardown not verified: {res}")
+                for vm in ("vibe-m5t20-s01","vibe-m5t20-r2-s01"):
+                    if vm in fake.machines:
+                        failures.append(f"{mode}: own VM {vm} remains: {fake.machines}")
+                if fake.machines.get("foreign-historical-vm")!="stopped":
+                    failures.append(f"{mode}: foreign VM changed: {fake.machines}")
+                if any(c[:3]==["podman","machine","rm"] and c[-1]!="vibe-m5t20-s01" and not c[-1].startswith("vibe-m5t20-r2-s01") for c in fake.commands):
+                    failures.append(f"{mode}: destructive rm targeted foreign VM: {fake.commands}")
+                # Sequence: list (precheck) -> init -> inspect -> start -> ... -> stop -> rm -> list (final).
+                pods=[c[:3] for c in fake.commands if c and c[0]=="podman" and c[:2]==["podman","machine"]]
+                if not pods or pods[0]!=["podman","machine","list"] or pods[-3:]!= [["podman","machine","stop"],["podman","machine","rm"],["podman","machine","list"]]:
+                    failures.append(f"{mode}: teardown/command sequence wrong: {pods}")
+    finally:
+        r.BASELINES_ROOT=old["baselines"]; r.BASELINE_COMMITS=old["commits"]
+        r.baseline_preflight.BASELINE_SPECS=old["specs"]; r.IMAGES=old["images"]; r.HELPER=old["helper"]
+        r.time.sleep=old_sleep
+    return failures
+
 if __name__=="__main__":
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval":
         sys.exit(fake_eval_handler(sys.argv[2:]))
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval-git":
         sys.exit(fake_eval_git_handler(sys.argv[2:]))
-    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()
+    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()+test_vm_lifecycle_contract()+test_run_slot_vm_failure_teardown_contract()
     if fails:
         print("FAILURES:"); [print(" -",f) for f in fails]; sys.exit(1)
     print("T20_OPERATIONAL_TESTS_OK")

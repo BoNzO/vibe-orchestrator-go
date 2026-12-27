@@ -64,6 +64,21 @@ historical contamination/global quarantine bypass, workspace/runtime integrity
 failure. A stop preserves all evidence/reservations; no replay/resume; runner
 refuses an existing campaign DB.
 
+## Podman VM lifecycle safety
+
+Before creating a slot VM, the runner acquires a valid Podman machine inventory,
+requires the target name to be absent, and stops fail-closed on any
+unavailable/malformed/ambiguous inventory or pre-existing/active VM collision
+without executing destructive pre-clean commands. `machine init` is attempted
+only after verified absence; ownership is confirmed by machine inspect identity
+before start. Stop/remove teardown is allowed only for a VM created and
+identity-verified by the current lease; pre-existing, collision-during-init,
+partial/unverified identity and otherwise uncertain VMs are preserved and
+reported as incidents. Teardown records stop/remove exits and requires a valid
+final inventory confirming absence. Podman 6.2.0 returns exit 125 for `machine
+rm` on an absent VM; that condition is never used to remove or ignore a
+pre-existing VM.
+
 ## ADR 0050 replica policy
 
 Max one replica per logical slot and two per campaign; eligible only for a

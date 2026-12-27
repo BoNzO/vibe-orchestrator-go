@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Shared Podman VM lifecycle guard for T20 runner and infrastructure rehearsal.
+
+Only a VM created and identity-verified by this lease may be stopped/removed.
+Pre-existing or uncertain-ownership VMs are always preserved and reported.
+"""
+import json, subprocess
+from pathlib import Path
+
+
+class VMError(RuntimeError):
+    def __init__(self, message, uncertain=False):
+        super().__init__(message)
+        self.uncertain = uncertain
+
+
+class VMCollision(VMError):
+    pass
+
+
+def _run_external(cmd, **kw):
+    kw.setdefault("capture_output", True)
+    kw.setdefault("text", True)
+    kw.setdefault("timeout", 120)
+    return subprocess.run(cmd, **kw)
+
+
+def podman_machine_inventory(runner=None):
+    runner = runner or _run_external
+    try:
+        p = runner(["podman", "machine", "list", "--format", "json"])
+    except FileNotFoundError:
+        return None, "podman command unavailable"
+    except subprocess.TimeoutExpired:
+        return None, "podman machine list timeout"
+    except Exception as exc:
+        return None, f"podman machine list error: {exc}"
+    if getattr(p, "returncode", 1) != 0:
+        return None, f"podman machine list exit {getattr(p, 'returncode', '?')}"
+    if not isinstance(getattr(p, "stdout", None), str) or not p.stdout.strip():
+        return None, "podman machine list empty output"
+    try:
+        data = json.loads(p.stdout)
+    except Exception as exc:
+        return None, f"podman machine list invalid JSON: {exc}"
+    if not isinstance(data, list):
+        return None, "podman machine inventory structure invalid"
+    for item in data:
+        if not isinstance(item, dict):
+            return None, "podman machine inventory entry invalid"
+        name = item.get("Name") if "Name" in item else item.get("name")
+        if not isinstance(name, str) or not name:
+            return None, "podman machine inventory entry missing name"
+    return data, ""
+
+
+def machine_names(machines):
+    return [(m.get("Name") if "Name" in m else m.get("name")) for m in machines]
+
+
+def verify_machine_teardown(runner, vm_name):
+    inv, err = podman_machine_inventory(runner)
+    if err or inv is None:
+        return False
+    return vm_name not in machine_names(inv)
+
+
+def podman_machine_inspect(runner, vm_name):
+    try:
+        p = runner(["podman", "machine", "inspect", vm_name])
+    except Exception as exc:
+        return None, f"podman machine inspect error: {exc}"
+    if getattr(p, "returncode", 1) != 0:
+        return None, f"podman machine inspect exit {getattr(p, 'returncode', '?')}"
+    try:
+        data = json.loads(getattr(p, "stdout", "") or "")
+    except Exception as exc:
+        return None, f"podman machine inspect invalid JSON: {exc}"
+    if isinstance(data, list):
+        if len(data) != 1:
+            return None, "podman machine inspect must identify one VM"
+        data = data[0]
+    if not isinstance(data, dict):
+        return None, "podman machine inspect structure invalid"
+    name = data.get("Name") if "Name" in data else data.get("name")
+    if not isinstance(name, str) or not name:
+        return None, "podman machine inspect missing name"
+    return data, ""
+
+
+class VMLease:
+    """Lifecycle state for one slot/rehearsal-owned Podman VM."""
+
+    def __init__(self, runner, vm_name):
+        self.runner = runner or _run_external
+        self.vm_name = vm_name
+        self.owned = False
+        self.uncertain = False
+        self.no_vm_created = False
+        self.stop_exit = None
+        self.rm_exit = None
+        self.teardown_error = ""
+        self.states = {
+            "inventory_verified": False,
+            "vm_absent_before_init": False,
+            "vm_creation_attempted": False,
+            "vm_creation_confirmed": False,
+            "vm_identity_verified": False,
+            "vm_started": False,
+            "teardown_required": False,
+            "teardown_verified": False,
+        }
+
+    def precheck_absent(self):
+        inv, err = podman_machine_inventory(self.runner)
+        if err or inv is None:
+            raise VMError(f"podman inventory unavailable: {err}")
+        self.states["inventory_verified"] = True
+        if self.vm_name in machine_names(inv):
+            raise VMCollision(f"VM name collision: {self.vm_name} already exists; preserved")
+        self.states["vm_absent_before_init"] = True
+
+    def init(self, extra_args):
+        if not self.states["vm_absent_before_init"]:
+            raise VMError("VM init refused without verified absence")
+        self.states["vm_creation_attempted"] = True
+        try:
+            r = self.runner(["podman", "machine", "init", self.vm_name, *extra_args])
+        except Exception as exc:
+            r = None
+            init_err = str(exc)
+        else:
+            init_err = f"exit {getattr(r, 'returncode', '?')}"
+        if r is None or getattr(r, "returncode", 1) != 0:
+            inv, err = podman_machine_inventory(self.runner)
+            if err or inv is None:
+                self.uncertain = True
+                raise VMError(f"VM init failed ({init_err}); inventory unavailable; ownership uncertain; preserved", uncertain=True)
+            if self.vm_name in machine_names(inv):
+                self.uncertain = True
+                raise VMCollision(f"VM init failed ({init_err}); VM exists with uncertain ownership; preserved", uncertain=True)
+            self.no_vm_created = True
+            raise VMError(f"VM init failed ({init_err}) before creation")
+        self.states["vm_creation_confirmed"] = True
+        obj, ierr = podman_machine_inspect(self.runner, self.vm_name)
+        if ierr or obj is None or (obj.get("Name") if "Name" in obj else obj.get("name")) != self.vm_name:
+            self.uncertain = True
+            raise VMError(f"VM identity not verified ({ierr or 'name mismatch'}); preserved", uncertain=True)
+        self.states["vm_identity_verified"] = True
+        self.owned = True
+        self.states["teardown_required"] = True
+
+    def start(self):
+        if not self.owned or not self.states["vm_identity_verified"]:
+            raise VMError("VM start refused without verified ownership")
+        r = self.runner(["podman", "machine", "start", self.vm_name])
+        if getattr(r, "returncode", 1) != 0:
+            raise VMError(f"podman machine start failed (exit {getattr(r, 'returncode', '?')})")
+        self.states["vm_started"] = True
+
+    def teardown(self):
+        if self.owned and self.states["teardown_required"]:
+            try:
+                stop = self.runner(["podman", "machine", "stop", self.vm_name])
+                self.stop_exit = getattr(stop, "returncode", None)
+            except Exception as exc:
+                self.stop_exit = -1
+                self.teardown_error = f"stop error: {exc}"
+            try:
+                rm = self.runner(["podman", "machine", "rm", "-f", self.vm_name])
+                self.rm_exit = getattr(rm, "returncode", None)
+            except Exception as exc:
+                self.rm_exit = -1
+                self.teardown_error = (self.teardown_error + "; " if self.teardown_error else "") + f"rm error: {exc}"
+            inv, err = podman_machine_inventory(self.runner)
+            if err or inv is None:
+                self.teardown_error = (self.teardown_error + "; " if self.teardown_error else "") + f"final inventory unavailable: {err}"
+                self.states["teardown_verified"] = False
+            else:
+                absent = self.vm_name not in machine_names(inv)
+                self.states["teardown_verified"] = absent
+                if not absent:
+                    self.teardown_error = (self.teardown_error + "; " if self.teardown_error else "") + "VM remains after teardown"
+        elif self.no_vm_created:
+            self.states["teardown_verified"] = verify_machine_teardown(self.runner, self.vm_name)
+        else:
+            # Pre-existing collision or uncertain ownership: never touch the VM.
+            if self.uncertain:
+                self.teardown_error = self.teardown_error or "VM ownership uncertain; preserved"
+            self.states["teardown_verified"] = False
+        return dict(self.states)

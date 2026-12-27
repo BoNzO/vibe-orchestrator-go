@@ -9,7 +9,7 @@ No provider call occurs in validate/preflight mode or during preparation.
 import argparse, csv, datetime, hashlib, json, os, re, shutil, sqlite3, subprocess, sys, time, traceback
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity, t20_isolation, t20_evaluator
+import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity, t20_isolation, t20_evaluator, t20_vm_lifecycle
 
 REPO = Path(__file__).resolve().parents[2]
 ORDER = REPO / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv"
@@ -123,6 +123,7 @@ def package_digest_checks(p, manifest, repo=REPO):
         "policy": repo / "scripts/m5/t20_policy.py",
         "capacity": repo / "scripts/m5/t20_capacity.py",
         "isolation": repo / "scripts/m5/t20_isolation.py",
+        "vm_lifecycle": repo / "scripts/m5/t20_vm_lifecycle.py",
         "evaluator": repo / "scripts/m5/t20_evaluator.py",
         "renderer": repo / "scripts/m5/render_t20_diagnostic_configs.py",
         "protocol": repo / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md",
@@ -291,41 +292,8 @@ def _run_external(cmd, **kw):
     kw.setdefault("timeout", 120)
     return subprocess.run(cmd, **kw)
 
-def podman_machine_inventory(runner=None):
-    runner = runner or _run_external
-    try:
-        p = runner(["podman", "machine", "list", "--format", "json"])
-    except FileNotFoundError:
-        return None, "podman command unavailable"
-    except subprocess.TimeoutExpired:
-        return None, "podman machine list timeout"
-    except Exception as exc:
-        return None, f"podman machine list error: {exc}"
-    if p.returncode != 0:
-        return None, f"podman machine list exit {p.returncode}"
-    if not isinstance(p.stdout, str) or not p.stdout.strip():
-        return None, "podman machine list empty output"
-    try:
-        data = json.loads(p.stdout)
-    except Exception as exc:
-        return None, f"podman machine list invalid JSON: {exc}"
-    if not isinstance(data, list):
-        return None, "podman machine inventory structure invalid"
-    for item in data:
-        if not isinstance(item, dict):
-            return None, "podman machine inventory entry invalid"
-        name = item.get("Name") if "Name" in item else item.get("name")
-        if not isinstance(name, str) or not name:
-            return None, "podman machine inventory entry missing name"
-    return data, ""
-
-def verify_machine_teardown(runner, vm_name):
-    """Teardown proof: a valid post-teardown inventory without the VM."""
-    inv, err = podman_machine_inventory(runner)
-    if err or inv is None:
-        return False
-    names = [(m.get("Name") if "Name" in m else m.get("name")) for m in inv]
-    return vm_name not in names
+podman_machine_inventory = t20_vm_lifecycle.podman_machine_inventory
+verify_machine_teardown = t20_vm_lifecycle.verify_machine_teardown
 
 def process_inventory(runner=None):
     runner = runner or _run_external
@@ -850,15 +818,17 @@ class LiveDependencies(Dependencies):
         cfg_path.write_text(json.dumps(cfg, indent=2, sort_keys=True) + "\n"); os.chmod(cfg_path, 0o600)
         log_path = root / "logs" / f"slot-{s['slot']:02d}.log"
         teardown_ok = False
+        lease = t20_vm_lifecycle.VMLease(self._ext, vm)
+        lifecycle = {}
         try:
             def must_cmd(cmd, **kw):
                 r = self._ext(cmd, **kw)
                 if getattr(r, "returncode", 1) != 0:
                     raise RuntimeError(f"command failed ({getattr(r,'returncode','?')}): {cmd[:3]}")
                 return r
-            must_cmd(["podman", "machine", "rm", "-f", vm])
-            must_cmd(["podman", "machine", "init", vm, "--provider", "libkrun", "--cpus", "2", "--memory", "4096", "--disk-size", "20", "-v", f"{fixture}:/fence"])
-            must_cmd(["podman", "machine", "start", vm])
+            lease.precheck_absent()
+            lease.init(["--provider", "libkrun", "--cpus", "2", "--memory", "4096", "--disk-size", "20", "-v", f"{fixture}:/fence"])
+            lease.start()
             for _ in range(60):
                 if self._ext(["podman", "machine", "ssh", vm, "--", "podman", "info"]).returncode == 0:
                     break
@@ -890,10 +860,11 @@ class LiveDependencies(Dependencies):
             rc = 1
         finally:
             try:
-                self._ext(["podman", "machine", "stop", vm])
-                self._ext(["podman", "machine", "rm", "-f", vm])
-                teardown_ok = verify_machine_teardown(self.run_external, vm)
-            except Exception:
+                lifecycle = lease.teardown()
+                teardown_ok = bool(lifecycle.get("teardown_verified"))
+            except Exception as exc:
+                lifecycle = dict(lease.states)
+                lifecycle["teardown_error"] = str(exc)
                 teardown_ok = False
         run_status = None
         candidate_commit = ""
@@ -922,7 +893,7 @@ class LiveDependencies(Dependencies):
                 con.close()
         except Exception:
             run_status = None
-        return {"ok": rc == 0 and run_status == "completed", "exit": rc, "run_status": run_status, "teardown_ok": teardown_ok, "log_path": str(log_path), "fixture": str(fixture), "candidate_commit": candidate_commit, "candidate_artifact_path": candidate_artifact_path, "candidate_source": "integrated_candidate" if candidate_commit else "", "output_sha256": output_sha, "result_sha256": result_sha}
+        return {"ok": rc == 0 and run_status == "completed", "exit": rc, "run_status": run_status, "teardown_ok": teardown_ok, "vm_lifecycle": lifecycle, "log_path": str(log_path), "fixture": str(fixture), "candidate_commit": candidate_commit, "candidate_artifact_path": candidate_artifact_path, "candidate_source": "integrated_candidate" if candidate_commit else "", "output_sha256": output_sha, "result_sha256": result_sha}
     def collect_evidence(self, root, package, slot_results):
         root, package = Path(root), Path(package)
         db = root / "state.db"
