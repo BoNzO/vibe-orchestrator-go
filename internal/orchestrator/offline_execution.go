@@ -75,8 +75,7 @@ func buildOfflineTaskPrompt(task contracts.PlanTask, requirements []contracts.Re
 }
 
 func buildOfflineTaskPromptProject(project string, task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages ...string) (string, error) {
-	a := buildDeveloperAssembler(task, requirements, feedback, baseMessages, "", "", true)
-	prompt, _, err := composeWithRecipe(project, "developer", a)
+	prompt, _, err := composeDeveloperWithBudget(project, task, requirements, feedback, baseMessages, "", "", true)
 	return prompt, err
 }
 

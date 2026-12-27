@@ -161,14 +161,15 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails bool) (orchestr
 		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-run-repair-2", map[string]string{"FR-01": "repair2"}),
 	}}
 	cfg := orchestrator.LoopConfig{
-		RunID: "run-repair", RunDir: runDir, WorkspaceRoot: repoRoot, WorkDir: source,
+		Project: "P1",
+		RunID:   "run-repair", RunDir: runDir, WorkspaceRoot: repoRoot, WorkDir: source,
 		Executable: "fake", CLIVersion: "9.9.9", ArchitectAgent: "architect", ArchitectModel: "m",
 		DeveloperAgent: "developer", DeveloperModel: "m", ReviewerEnabled: false,
 		Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: []string{"./scripts/check"},
 		SchemaReview:   filepath.Join(repoRoot, "internal/contracts/schema/review.schema.json"),
 		TimeoutAttempt: time.Minute, TimeoutGate: time.Minute, TimeoutReview: time.Minute, TimeoutPlan: time.Minute,
 		MaxOutputBytes: 1 << 20, MaxAttempts: 2, MaxReplans: 1, CorrelationID: "corr",
-		Offline: &orchestrator.OfflineExecution{Pipeline: pipeline, Invocation: opencode.RunConfig{Agent: "developer", Model: "synthetic", Message: "implement", Timeout: time.Minute}, Runtime: verifyRuntime, ProtectedRoot: protected, DependencyPaths: []string{"go.mod"}, Authority: auth, Guest: guest},
+		Offline: &orchestrator.OfflineExecution{Pipeline: pipeline, Invocation: opencode.RunConfig{Agent: "developer", Model: "synthetic", Message: "Project-level instructions: implement the authorized files within scope.\n", Timeout: time.Minute}, Runtime: verifyRuntime, ProtectedRoot: protected, DependencyPaths: []string{"go.mod"}, Authority: auth, Guest: guest},
 	}
 	out, err := orchestrator.Loop(ctx, db, review, cfg)
 	return out, db, launcher, err
@@ -195,6 +196,15 @@ func TestHardenedRunRepairShowsFindingAndCompletesAfterGreen(t *testing.T) {
 	}
 	if !strings.Contains(repair.Description, "Run-only protected public test files are intentionally absent") {
 		t.Fatalf("repair task description must explain intentionally absent run-only public tests: %s", repair.Description)
+	}
+	if got := strings.Count(launcher.messages[2], repair.Description); got != 1 {
+		t.Fatalf("repair prompt must include the repair description/finding exactly once, got %d:\n%s", got, launcher.messages[2])
+	}
+	if strings.Contains(launcher.messages[2], "repair_context") {
+		t.Fatalf("repair prompt must not carry a duplicate repair_context section:\n%s", launcher.messages[2])
+	}
+	if !strings.Contains(launcher.messages[2], "Project-level instructions: implement the authorized files within scope.") {
+		t.Fatalf("repair prompt lost project-level instructions")
 	}
 	union := strings.Join(repair.ExpectedFiles, ",")
 	for _, want := range []string{"a.txt", "b.txt", "scripts/check"} {

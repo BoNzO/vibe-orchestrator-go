@@ -448,9 +448,9 @@
     {
       "project": "P1",
       "scenario": "offline-repair",
-      "bytes": 9044,
-      "chars": 9042,
-      "estimated_tokens": 2261,
+      "bytes": 8640,
+      "chars": 8638,
+      "estimated_tokens": 2160,
       "budget_bytes": 10000,
       "within_budget": true,
       "sections": [
@@ -466,7 +466,7 @@
         {
           "name": "task_description",
           "required": true,
-          "provenance": "task.plan",
+          "provenance": "engine.repair-task",
           "original_bytes": 417,
           "included_bytes": 417,
           "original_chars": 417,
@@ -517,15 +517,6 @@
           "original_chars": 805,
           "included_chars": 0,
           "reduction_reason": "all_requirements_already_in_trusted_project_message"
-        },
-        {
-          "name": "repair_context",
-          "required": true,
-          "provenance": "engine.repair-task",
-          "original_bytes": 404,
-          "included_bytes": 404,
-          "original_chars": 404,
-          "included_chars": 404
         },
         {
           "name": "global_instructions",
@@ -1316,9 +1307,9 @@
     {
       "project": "P2",
       "scenario": "offline-repair",
-      "bytes": 10908,
-      "chars": 10908,
-      "estimated_tokens": 2727,
+      "bytes": 10507,
+      "chars": 10507,
+      "estimated_tokens": 2627,
       "budget_bytes": 12000,
       "within_budget": true,
       "sections": [
@@ -1334,7 +1325,7 @@
         {
           "name": "task_description",
           "required": true,
-          "provenance": "task.plan",
+          "provenance": "engine.repair-task",
           "original_bytes": 414,
           "included_bytes": 414,
           "original_chars": 414,
@@ -1384,15 +1375,6 @@
           "included_bytes": 1192,
           "original_chars": 1192,
           "included_chars": 1192
-        },
-        {
-          "name": "repair_context",
-          "required": true,
-          "provenance": "engine.repair-task",
-          "original_bytes": 401,
-          "included_bytes": 401,
-          "original_chars": 401,
-          "included_chars": 401
         },
         {
           "name": "global_instructions",
@@ -2183,9 +2165,9 @@
     {
       "project": "P3",
       "scenario": "offline-repair",
-      "bytes": 6751,
-      "chars": 6735,
-      "estimated_tokens": 1684,
+      "bytes": 6483,
+      "chars": 6475,
+      "estimated_tokens": 1619,
       "budget_bytes": 7600,
       "within_budget": true,
       "sections": [
@@ -2201,7 +2183,7 @@
         {
           "name": "task_description",
           "required": true,
-          "provenance": "task.plan",
+          "provenance": "engine.repair-task",
           "original_bytes": 281,
           "included_bytes": 281,
           "original_chars": 273,
@@ -2251,15 +2233,6 @@
           "included_bytes": 431,
           "original_chars": 431,
           "included_chars": 431
-        },
-        {
-          "name": "repair_context",
-          "required": true,
-          "provenance": "engine.repair-task",
-          "original_bytes": 268,
-          "included_bytes": 268,
-          "original_chars": 260,
-          "included_chars": 260
         },
         {
           "name": "global_instructions",
@@ -3050,9 +3023,9 @@
     {
       "project": "P4",
       "scenario": "offline-repair",
-      "bytes": 6742,
-      "chars": 6726,
-      "estimated_tokens": 1682,
+      "bytes": 6474,
+      "chars": 6466,
+      "estimated_tokens": 1617,
       "budget_bytes": 7600,
       "within_budget": true,
       "sections": [
@@ -3068,7 +3041,7 @@
         {
           "name": "task_description",
           "required": true,
-          "provenance": "task.plan",
+          "provenance": "engine.repair-task",
           "original_bytes": 281,
           "included_bytes": 281,
           "original_chars": 273,
@@ -3118,15 +3091,6 @@
           "included_bytes": 431,
           "original_chars": 431,
           "included_chars": 431
-        },
-        {
-          "name": "repair_context",
-          "required": true,
-          "provenance": "engine.repair-task",
-          "original_bytes": 268,
-          "included_bytes": 268,
-          "original_chars": 260,
-          "included_chars": 260
         },
         {
           "name": "global_instructions",
@@ -3917,9 +3881,9 @@
     {
       "project": "P5",
       "scenario": "offline-repair",
-      "bytes": 6836,
-      "chars": 6820,
-      "estimated_tokens": 1705,
+      "bytes": 6568,
+      "chars": 6560,
+      "estimated_tokens": 1640,
       "budget_bytes": 7700,
       "within_budget": true,
       "sections": [
@@ -3935,7 +3899,7 @@
         {
           "name": "task_description",
           "required": true,
-          "provenance": "task.plan",
+          "provenance": "engine.repair-task",
           "original_bytes": 281,
           "included_bytes": 281,
           "original_chars": 273,
@@ -3985,15 +3949,6 @@
           "included_bytes": 431,
           "original_chars": 431,
           "included_chars": 431
-        },
-        {
-          "name": "repair_context",
-          "required": true,
-          "provenance": "engine.repair-task",
-          "original_bytes": 268,
-          "included_bytes": 268,
-          "original_chars": 260,
-          "included_chars": 260
         },
         {
           "name": "global_instructions",
@@ -4757,9 +4712,9 @@
     {
       "project": "generic",
       "scenario": "offline-repair",
-      "bytes": 5432,
-      "chars": 5432,
-      "estimated_tokens": 1358,
+      "bytes": 5302,
+      "chars": 5302,
+      "estimated_tokens": 1326,
       "budget_bytes": 8000,
       "within_budget": true,
       "sections": [
@@ -4775,7 +4730,7 @@
         {
           "name": "task_description",
           "required": true,
-          "provenance": "task.plan",
+          "provenance": "engine.repair-task",
           "original_bytes": 143,
           "included_bytes": 143,
           "original_chars": 143,
@@ -4825,15 +4780,6 @@
           "included_bytes": 218,
           "original_chars": 218,
           "included_chars": 218
-        },
-        {
-          "name": "repair_context",
-          "required": true,
-          "provenance": "engine.repair-task",
-          "original_bytes": 130,
-          "included_bytes": 130,
-          "original_chars": 130,
-          "included_chars": 130
         },
         {
           "name": "global_instructions",

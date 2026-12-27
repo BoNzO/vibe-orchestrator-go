@@ -30,6 +30,7 @@ type RecipeMeta struct {
 	BaseChars         int                 `json:"base_chars"`
 	AppendedChars     int                 `json:"appended_chars"`
 	ContextChars      int                 `json:"context_chars"`
+	ContextRunes      int                 `json:"context_runes,omitempty"`
 	BudgetChars       int                 `json:"budget_chars"`
 	PromptDigest      string              `json:"prompt_digest"`
 	Checks            []CheckView         `json:"checks"`
@@ -105,6 +106,7 @@ func (l *Library) ExtendPrompt(base, role, project string) (string, RecipeMeta, 
 	// Idempotence: same recipe already present -> never duplicate.
 	if strings.Contains(base, meta.marker()) {
 		meta.ContextChars = len(base)
+		meta.ContextRunes = utf8.RuneCountInString(base)
 		meta.PromptDigest = digestString(base)
 		meta.Checks = l.checksFor(recipes)
 		return base, meta, nil
@@ -142,6 +144,7 @@ func (l *Library) ExtendPrompt(base, role, project string) (string, RecipeMeta, 
 	}
 	out := b.String()
 	meta.ContextChars = len(out)
+	meta.ContextRunes = utf8.RuneCountInString(out)
 	meta.AppendedChars = len(out) - len(base)
 	if len(out) > meta.BudgetChars {
 		return "", meta, ErrContextBudget

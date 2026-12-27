@@ -44,7 +44,8 @@ func BuildPlanDetailsPromptProject(project, prdPath, schemaRef, outlinePath stri
 // developer prompt for a project, preserving mapped requirements, rework
 // feedback and expected-file scope.
 func BuildTaskPromptFeedbackWithRequirementsProject(project string, task contracts.PlanTask, requirements []contracts.Requirement, schemaRef, variant string, feedback []TaskReviewFeedback) (string, error) {
-	return appendRecipePrompt(BuildTaskPromptFeedbackWithRequirements(task, requirements, schemaRef, variant, feedback), "developer", project)
+	out, _, err := composeDeveloperWithBudget(project, task, requirements, feedback, nil, schemaRef, variant, false)
+	return out, err
 }
 
 func BuildReviewPromptProject(project string, task contracts.PlanTask, scope []string, gateSummary, schemaRef, taskRef string) (string, error) {
