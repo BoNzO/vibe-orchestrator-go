@@ -101,6 +101,13 @@ func TestT20R6RepairPromptMatrix(t *testing.T) {
 					}
 				}
 			}
+			if tc.name == "repair-review-and-gate-feedback" {
+				for _, fact := range []string{"reviewer=plan", "REWORK", "Fix observable diagnostic and add router test.", "duplicate-input", "reviewer=gate", "go test failed", "TestX", "expected X got Y"} {
+					if !strings.Contains(out, fact) {
+						t.Errorf("%s missing %s", proj, fact)
+					}
+				}
+			}
 			margin := metrics.BudgetBytes - metrics.TotalBytes
 			t.Logf("MATRIX6 %s %s bytes=%d chars=%d budget=%d margin=%d sections=%d", proj, tc.name, metrics.TotalBytes, metrics.TotalChars, metrics.BudgetBytes, margin, len(metrics.Sections))
 			seen++

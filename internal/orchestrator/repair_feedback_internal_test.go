@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
@@ -68,4 +69,13 @@ func stripPassedPackageLines(s string) string {
 		kept = append(kept, line)
 	}
 	return strings.Join(kept, "\n")
+}
+
+func TestFindingUTF8HardLimit(t *testing.T) {
+	for _, s := range []string{"failure detail line\n", "日本語é\n", "💡abc\n"} {
+		got := boundRepairFinding(strings.Repeat(s, 150))
+		if len(got) > 512 || !utf8.ValidString(got) || !strings.Contains(got, "sha256=") {
+			t.Errorf("invalid finding length %d", len(got))
+		}
+	}
 }

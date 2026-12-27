@@ -4,7 +4,7 @@ Boilerplate Go per sviluppo assistito da AI con OpenCode.
 Default: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 test ermetici, docs bilingui (EN/IT).
 
-[English](README.md) · Ultimo aggiornamento: 2026-12-17
+[English](README.md) · Ultimo aggiornamento: 2026-12-27
 
 Il [corpus candidato M5](docs/en/grill/M5-CORPUS-REGISTER.md) ha cinque test pubblici sui gap delle baseline e un [protocollo owner](docs/en/M5-PROTOCOL.md) ([proposta storica](docs/en/grill/M5-PROTOCOL-PROPOSAL.md)) e il piano di controllo `vibe m5 init|run|report` con report Markdown; la valutazione protetta e l'approvazione del proprietario sono ancora da completare.
 
