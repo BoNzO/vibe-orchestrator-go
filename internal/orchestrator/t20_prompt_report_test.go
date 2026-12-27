@@ -41,7 +41,7 @@ func buildT20PromptReport(t *testing.T, fx t20PromptFixture) t20Report {
 		Fixture:       "internal/orchestrator/testdata/t20_r3_prompt_fixtures.json",
 		Unit:          "utf8_bytes",
 		TokenEstimate: "ceil(unicode_chars/4), conservative estimate only",
-		BudgetSource:  "verification-recipes/manifest.json",
+		BudgetSource:  "verification-recipes/manifest.json + developer feedback reserve",
 		Projects:      projects,
 	}
 	add := func(project, scenario, out string, budget int, sections []orchestrator.PromptSectionTelemetry) {
@@ -85,7 +85,7 @@ func buildT20PromptReport(t *testing.T, fx t20PromptFixture) t20Report {
 			if err != nil {
 				t.Fatalf("%s %s: %v", proj, m.name, err)
 			}
-			add(proj, m.name, out, budget, metrics.Sections)
+			add(proj, m.name, out, metrics.BudgetBytes, metrics.Sections)
 		}
 		plain := []struct {
 			name string

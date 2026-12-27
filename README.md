@@ -6,6 +6,8 @@ hermetic tests, bilingual docs (EN/IT).
 
 [Italiano](README.it.md) · Last updated: 2026-12-27
 
+Developer prompts reserve 8192 UTF-8 bytes for rework feedback separately from the project base. Paired reviews share common findings while retaining attribution and divergent evidence. (I231) Across 67 historical M5 and T20 journals through R8, 48 attempts had at least one REWORK. The combined reviewer fields measured 6225 bytes at p95 and 7075 at maximum. With structured framing the figures were 6518 and 7378 bytes. The reserve rounds that maximum up to the next KiB. Gate excerpts share this allowance. Oversized blocks stop before launch.
+
 Before journaling a candidate, the offline worker must supply all declared files and at least one scoped change. Only a verified abort permits bounded rework. Unsafe reads and ambiguous effects remain blocking. (I229)
 
 The [M5 candidate corpus](docs/en/grill/M5-CORPUS-REGISTER.md) has five public baseline gap tests and an [owner protocol](docs/en/M5-PROTOCOL.md) (historical [proposal](docs/en/grill/M5-PROTOCOL-PROPOSAL.md)) and the `vibe m5 init|run|report` campaign control plane with a Markdown report; protected evaluation and owner approval remain pending.
