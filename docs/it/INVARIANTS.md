@@ -280,6 +280,8 @@ codice.
 
 | I236 | gate | R10 usa una campagna indipendente (`m5-t20-diagnostic-r10`) e preserva R8, R9 e lo storico senza resume/replay; il candidato `8f9b0b911e8f22b3e1cb4b7b22ec4cc4ced850de` preserva le modifiche eleggibili del candidato precedente in tentativi di rework isolati con controlli di provenienza, settlement e perimetro, mantiene consultivo il feedback correttivo e preserva i contratti impliciti delle ricette; package congelato con slot C-only P1–P5, cap 5.00/1.00 USD, deadline 5h, quota TTL 900s/margine 10%, lock monouso e launcher launchd, nessun trasferimento diagnostica a T21. | `scripts/m5/t20_policy.py`, `scripts/m5/t20_prepare_package.py`, `scripts/m5/run_t20_diagnostic.py`, `docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R10.md`, `docs/en/M5-FREEZE-T20-DIAGNOSTIC-R10.md` | `TestM5T20PackageFrozenPolicyOrderAndDocs`, `TestR9ReworkPreservesPreviousCandidate` |
 
+| I237 | gate | R11 usa una campagna indipendente (`m5-t20-diagnostic-r11`) e preserva R8, R9, R10 e lo storico senza resume/replay; il candidato `61eabb5b2087a5c28f7dd246e0b9282f967bb027` fissa il task ID canonico nei prompt supervisor di review con un nome file neutro per le istruzioni guest e rifiuta target review di altro task; package congelato con slot C-only P1–P5, cap 5.00/1.00 USD, deadline 5h, quota TTL 900s/margine 10%, lock monouso e launcher launchd, nessun trasferimento diagnostica a T21. | `scripts/m5/t20_policy.py`, `scripts/m5/t20_prepare_package.py`, `scripts/m5/run_t20_diagnostic.py`, `docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R11.md`, `docs/en/M5-FREEZE-T20-DIAGNOSTIC-R11.md` | `TestM5T20PackageFrozenPolicyOrderAndDocs`, `TestR10SupervisorReviewPinsCanonicalTaskID` |
+
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante
