@@ -51,7 +51,7 @@ def offline_preflight(package):
         "recipes_embed": REPO / "verification-recipes/embed.go",
         "recipe_manifest": REPO / "verification-recipes/manifest.json",
         "run_order": REPO / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv",
-        "protocol": REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R7.md",
+        "protocol": REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R8.md",
         "launcher": REPO / "scripts/m5/t20_launcher.py",
     }
     for name, path in required_files.items():

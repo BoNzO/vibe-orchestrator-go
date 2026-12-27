@@ -270,6 +270,7 @@ renegotiated explicitly (ADR) before the code changes.
 | I227 | budget | Repair feedback compacts framing while retaining reviewer, verdict, rationale and findings. The 512-byte finding limit includes the UTF-8 ellipsis and digest marker. | `internal/orchestrator/prompt_budget.go`, `internal/orchestrator/hardened_execution.go` | `TestFindingUTF8HardLimit`, `TestT20R6RepairPromptMatrix` |
 | I228 | gate | R7 preserves review and gate findings. Offline baseline comparison is advisory only. Every failure stays blocked. Live latency risk remains open for production. | `scripts/m5/t20_flake.py`, `scripts/m5/t20_policy.py` | `TestT20BaselineFlakePolicy`, `TestM5T20PackageFrozenPolicyOrderAndDocs` |
 | I229 | recovery | Before journaling a candidate, the offline worker must supply all declared files and at least one scoped change. Only a verified abort permits bounded rework. Unsafe reads and ambiguous effects remain blocking. | `internal/workspace/candidate.go`, `internal/recovery/offline/pipeline.go` | `TestWorkerImportBeforeWriteBoundary`, `TestR7WorkerWithoutCandidateSettlesBeforeNextLaunch`, `TestOfflineContainedFailureReworksWithinBoundedAttempts` |
+| I230 | gate | R8 uses an independent campaign and preserves R7. Only a verified abort permits bounded rework after missing or unchanged worker output. No automatic campaign restart. | `scripts/m5/t20_policy.py`, `scripts/m5/run_t20_diagnostic.py` | `TestM5T20PackageFrozenPolicyOrderAndDocs`, `TestR7WorkerWithoutCandidateSettlesBeforeNextLaunch` |
 
 ## How to use this list
 

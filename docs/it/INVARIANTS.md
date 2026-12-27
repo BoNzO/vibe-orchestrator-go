@@ -271,6 +271,7 @@ codice.
 | I227 | budget | La riduzione del feedback conserva reviewer, verdetto, motivazione e rilievi. Il limite di 512 byte include ellissi UTF-8 e marcatore del digest. | `internal/orchestrator/prompt_budget.go`, `internal/orchestrator/hardened_execution.go` | `TestFindingUTF8HardLimit`, `TestT20R6RepairPromptMatrix` |
 | I228 | gate | R7 conserva i rilievi della review e del gate. Il confronto offline della baseline ha valore consultivo. Ogni fallimento resta bloccante. Il rischio di latenza in produzione resta aperto. | `scripts/m5/t20_flake.py`, `scripts/m5/t20_policy.py` | `TestT20BaselineFlakePolicy`, `TestM5T20PackageFrozenPolicyOrderAndDocs` |
 | I229 | recovery | Prima di registrare il candidato il worker deve fornire i file richiesti e almeno una modifica autorizzata. Solo un arresto verificato consente un nuovo tentativo entro i limiti. Letture non sicure ed effetti incerti restano bloccanti. | `internal/workspace/candidate.go`, `internal/recovery/offline/pipeline.go` | `TestWorkerImportBeforeWriteBoundary`, `TestR7WorkerWithoutCandidateSettlesBeforeNextLaunch`, `TestOfflineContainedFailureReworksWithinBoundedAttempts` |
+| I230 | gate | R8 usa una campagna indipendente e conserva R7. Solo un arresto verificato consente di riprovare entro i limiti dopo un output mancante o invariato. Nessun riavvio automatico della campagna. | `scripts/m5/t20_policy.py`, `scripts/m5/run_t20_diagnostic.py` | `TestM5T20PackageFrozenPolicyOrderAndDocs`, `TestR7WorkerWithoutCandidateSettlesBeforeNextLaunch` |
 
 ## Come si usa questa lista
 
