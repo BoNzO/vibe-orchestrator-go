@@ -140,3 +140,5 @@ Il bootstrap crea esclusivamente un journal nuovo. L’autorità conserva un tes
 Il percorso di recovery registra un abort con evidenza di preservazione verificata per i crash precoci e marca attempt unknown e task blocked; non inventa candidato né approvazione del task. Un prefisso durevole degli eventi audit nell’autorità privata rileva rollback di eventi SQLite confermati anche se l’inode è invariato. Gli eventi committati dopo l’ultimo sigillo durante un crash richiedono ancora discovery diretta degli effetti; il watermark da solo non ne prova la storia. Operazioni remote senza acknowledgment durevole restano in quarantena secondo ADR 0026.
 
 Un effetto candidato atteso in un abort verificato resta controllato nelle run successive. L’admission offline verifica receipt di abort, archivio di preservazione e assenza del ref Git atteso mentre inventaria tutti gli effetti conservati. Una nuova run può usare lo stesso dominio e workspace dopo l’abort verificato; una prova storica mancante o alterata la blocca.
+
+I prompt di review fissano il task ID canonico e usano un nome neutro nel guest (I235).

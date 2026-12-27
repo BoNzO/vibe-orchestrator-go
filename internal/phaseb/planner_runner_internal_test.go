@@ -481,10 +481,10 @@ func TestReviewStageExportsCandidateAndPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, "/workspace/.vibe-review/review.md") {
+	if !strings.Contains(got, "/workspace/.vibe-review/instructions.md") {
 		t.Fatalf("message not rewritten: %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(stage, ".vibe-review", "review.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(stage, ".vibe-review", "instructions.md")); err != nil {
 		t.Fatalf("prompt not staged: %v", err)
 	}
 	if !strings.Contains(got, "/workspace/.vibe-review/review.schema.json") || strings.Contains(got, schema) {

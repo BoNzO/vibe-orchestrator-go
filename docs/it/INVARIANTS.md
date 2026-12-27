@@ -288,3 +288,5 @@ codice.
 - Aggiungere un invariante richiede prima un test che fallisce, poi il
   codice.
 - Rimuovere un invariante richiede un ADR che lo dica.
+
+| I235 | gate | I prompt di review plan e build fissano il task ID esatto nelle istruzioni fidate. Il guest usa un nome file neutro e le risposte riferite a un altro task restano rifiutate. | `internal/orchestrator/reviewer.go`, `internal/phaseb/planner_runner.go` | `TestR10SupervisorReviewPinsCanonicalTaskID`, `TestReviewStageExportsCandidateAndPrompt` |

@@ -286,3 +286,5 @@ renegotiated explicitly (ADR) before the code changes.
   preference, and preferences do not reopen a closed round.
 - Adding an invariant requires a failing test first, then the code.
 - Removing an invariant requires an ADR that says so.
+
+| I235 | gate | Review plan and build prompts pin the exact task ID in the trusted instruction text. The guest sees a neutral instruction filename and review responses targeting a different task remain rejected. | `internal/orchestrator/reviewer.go`, `internal/phaseb/planner_runner.go` | `TestR10SupervisorReviewPinsCanonicalTaskID`, `TestReviewStageExportsCandidateAndPrompt` |

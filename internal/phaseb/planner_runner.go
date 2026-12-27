@@ -191,14 +191,20 @@ func reviewStageForCandidate(ctx context.Context, c Config, db *storage.DB, inte
 	if err := os.Mkdir(trusted, 0o700); err != nil {
 		return "", "", "", err
 	}
-	if err := copyTrusted(promptPath, filepath.Join(trusted, filepath.Base(promptPath))); err != nil {
+	// The guest receives a stable instruction filename. The host retains the
+	// attempt and reviewer identity in the original prompt path and journal.
+	guestPrompt := "instructions.md"
+	if filepath.Base(schemaPath) == guestPrompt {
+		return "", "", "", fmt.Errorf("review: schema collides with instruction path")
+	}
+	if err := copyTrusted(promptPath, filepath.Join(trusted, guestPrompt)); err != nil {
 		return "", "", "", err
 	}
 	if err := copyTrusted(schemaPath, filepath.Join(trusted, filepath.Base(schemaPath))); err != nil {
 		return "", "", "", err
 	}
 	rewritten := strings.ReplaceAll(message, schemaPath, "/workspace/.vibe-review/"+filepath.Base(schemaPath))
-	rewritten = strings.ReplaceAll(rewritten, filepath.Dir(promptPath), "/workspace/.vibe-review")
+	rewritten = strings.ReplaceAll(rewritten, promptPath, "/workspace/.vibe-review/"+guestPrompt)
 	return rewritten, cand.Ref, cand.Commit, nil
 }
 

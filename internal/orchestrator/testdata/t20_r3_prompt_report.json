@@ -889,18 +889,18 @@
     {
       "project": "P1",
       "scenario": "reviewer",
-      "bytes": 4702,
-      "chars": 4698,
-      "estimated_tokens": 1175,
+      "bytes": 4881,
+      "chars": 4877,
+      "estimated_tokens": 1220,
       "budget_bytes": 10000,
       "within_budget": true
     },
     {
       "project": "P1",
       "scenario": "supervisor",
-      "bytes": 4700,
-      "chars": 4696,
-      "estimated_tokens": 1174,
+      "bytes": 4862,
+      "chars": 4858,
+      "estimated_tokens": 1215,
       "budget_bytes": 10000,
       "within_budget": true
     },
@@ -1776,18 +1776,18 @@
     {
       "project": "P2",
       "scenario": "reviewer",
-      "bytes": 4916,
-      "chars": 4912,
-      "estimated_tokens": 1228,
+      "bytes": 5092,
+      "chars": 5088,
+      "estimated_tokens": 1272,
       "budget_bytes": 12000,
       "within_budget": true
     },
     {
       "project": "P2",
       "scenario": "supervisor",
-      "bytes": 4917,
-      "chars": 4913,
-      "estimated_tokens": 1229,
+      "bytes": 5076,
+      "chars": 5072,
+      "estimated_tokens": 1268,
       "budget_bytes": 12000,
       "within_budget": true
     },
@@ -2663,18 +2663,18 @@
     {
       "project": "P3",
       "scenario": "reviewer",
-      "bytes": 4108,
-      "chars": 4096,
-      "estimated_tokens": 1024,
+      "bytes": 4270,
+      "chars": 4258,
+      "estimated_tokens": 1065,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P3",
       "scenario": "supervisor",
-      "bytes": 4123,
-      "chars": 4111,
-      "estimated_tokens": 1028,
+      "bytes": 4268,
+      "chars": 4256,
+      "estimated_tokens": 1064,
       "budget_bytes": 7600,
       "within_budget": true
     },
@@ -3550,18 +3550,18 @@
     {
       "project": "P4",
       "scenario": "reviewer",
-      "bytes": 4117,
-      "chars": 4105,
-      "estimated_tokens": 1027,
+      "bytes": 4279,
+      "chars": 4267,
+      "estimated_tokens": 1067,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P4",
       "scenario": "supervisor",
-      "bytes": 4132,
-      "chars": 4120,
-      "estimated_tokens": 1030,
+      "bytes": 4277,
+      "chars": 4265,
+      "estimated_tokens": 1067,
       "budget_bytes": 7600,
       "within_budget": true
     },
@@ -4437,18 +4437,18 @@
     {
       "project": "P5",
       "scenario": "reviewer",
-      "bytes": 4118,
-      "chars": 4106,
-      "estimated_tokens": 1027,
+      "bytes": 4280,
+      "chars": 4268,
+      "estimated_tokens": 1067,
       "budget_bytes": 7700,
       "within_budget": true
     },
     {
       "project": "P5",
       "scenario": "supervisor",
-      "bytes": 4133,
-      "chars": 4121,
-      "estimated_tokens": 1031,
+      "bytes": 4278,
+      "chars": 4266,
+      "estimated_tokens": 1067,
       "budget_bytes": 7700,
       "within_budget": true
     },
@@ -5270,18 +5270,18 @@
     {
       "project": "generic",
       "scenario": "reviewer",
-      "bytes": 3576,
-      "chars": 3572,
-      "estimated_tokens": 893,
+      "bytes": 3743,
+      "chars": 3739,
+      "estimated_tokens": 935,
       "budget_bytes": 8000,
       "within_budget": true
     },
     {
       "project": "generic",
       "scenario": "supervisor",
-      "bytes": 3586,
-      "chars": 3582,
-      "estimated_tokens": 896,
+      "bytes": 3736,
+      "chars": 3732,
+      "estimated_tokens": 933,
       "budget_bytes": 8000,
       "within_budget": true
     }

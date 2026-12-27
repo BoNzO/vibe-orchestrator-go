@@ -140,3 +140,5 @@ Bootstrap exclusively creates a new journal. The authority retains a hard-link i
 The closure recovery path records a verified preservation abort for early crashes and marks the attempt unknown and task blocked; it never fabricates a candidate or task approval. A durable audit-event prefix in the private authority detects rollback of confirmed SQLite events even if the database inode is unchanged. Events committed after the last seal during a crash remain subject to direct effect discovery; the watermark alone does not prove their history. Remote operations without durable acknowledgment remain quarantined under ADR 0026.
 
 A verified aborted candidate expectation remains auditable across later runs. Offline admission checks the aborted receipt, preservation archive and the absence of its expected Git ref while inventorying all retained effects. A fresh run can use the same domain and workspace after a verified abort; missing or altered historical proof blocks it.
+
+Review prompts now pin the canonical task ID and use a neutral guest instruction filename (I235).

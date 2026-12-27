@@ -107,6 +107,7 @@ func BuildReviewPrompt(task contracts.PlanTask, scope []string, gateSummary, sch
 	b.WriteString("If there are no concrete issues, say so explicitly instead of inventing any.\n")
 	b.WriteString("In requirement_evidence, use each mapped requirement ID listed above as a key with non-empty evidence.\n")
 	b.WriteString("Answer with a single JSON document validating against " + schemaRef + ".\n")
+	fmt.Fprintf(&b, "Set \"task_id\" to %q. Copy this canonical ID exactly, including its suffix; the prompt filename, attempt number and reviewer role are not task IDs.\n", taskRef)
 	fmt.Fprintf(&b, "Set \"task_id\" to %q.\n", taskRef)
 	return b.String()
 }
@@ -135,6 +136,7 @@ func BuildSupervisorPrompt(task contracts.PlanTask, scope []string, gateSummary,
 	b.WriteString("Keep the JSON response compact: concise rationale, only concrete findings, no repeating code or specifications.\n")
 	b.WriteString("In requirement_evidence, use each mapped requirement ID listed above as a key with non-empty evidence.\n")
 	b.WriteString("Answer with a single JSON document validating against " + schemaRef + ".\n")
+	fmt.Fprintf(&b, "Set \"task_id\" to %q. Copy the canonical task ID exactly; never derive it from a prompt filename, attempt number or reviewer role.\n", taskRef)
 	return b.String()
 }
 
