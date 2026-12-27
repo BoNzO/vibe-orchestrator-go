@@ -40,7 +40,7 @@
     "runner": "03e4a3a02e619b994bfe2ee0e2e0ad931f10419c3ce67bc3e58c7ae73cd0194f",
     "vm_lifecycle": "e6b7c6df1186d49661a765d8fe1c3462e6389d5904ef32ff48b3642ff4523140"
   },
-  "packaging_head": "737cd8be996f1b4f2cad35890a9f07ed9dd25856",
+  "packaging_head": "9304140e6f1d951f7a5a15cdd218dcaa2c20090a",
   "policy_sha256": "04fc42239151bd5654c6f5a19d57c4aca0811ab6438327ce112570a32c8470ad",
   "protocol_version": "M5-T20-DIAGNOSTIC",
   "quota_policy": {

@@ -68,7 +68,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if pkg.Binaries["vibe-m2-relay"] != pkg.RelaySHA || len(pkg.RelaySHA) != 64 {
 		t.Fatalf("relay digest mismatch")
 	}
-	for _, name := range []string{"runner", "preflight", "policy", "capacity", "isolation", "evaluator", "renderer", "protocol"} {
+	for _, name := range []string{"runner", "preflight", "policy", "capacity", "isolation", "vm_lifecycle", "evaluator", "renderer", "protocol"} {
 		if len(pkg.Modules[name]) != 64 {
 			t.Fatalf("module digest missing for %s", name)
 		}
@@ -82,8 +82,16 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-QUOTA-CLIENT-FIX.md",
 		"docs/en/M5-OWNER-DECISION-T20-GO.md",
 		"docs/en/M5-OWNER-DECISION-T20-GO-QUOTA-CLIENT-FIX.md",
+		"docs/en/M5-T20-PRE-EXECUTION-VM-PREPARATION-FAILED.md",
+		"docs/en/M5-T20-PODMAN-REHEARSAL.md",
+		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R2.md",
+		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R2.md",
+		"docs/en/M5-OWNER-DECISION-T20-R2-GO.md",
 		"docs/it/M5-T20-DIAGNOSTIC-PACKAGE.md",
 		"docs/it/M5-T20-DIAGNOSTIC-QUOTA-CLIENT-FIX.md",
+		"docs/it/M5-T20-PRE-EXECUTION-VM-PREPARATION-FAILED.md",
+		"docs/it/M5-T20-PODMAN-REHEARSAL.md",
+		"docs/it/M5-T20-DIAGNOSTIC-R2.md",
 	} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
 			t.Fatalf("missing T20 doc %s", rel)
