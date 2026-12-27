@@ -34,6 +34,7 @@ type Runtime interface {
 // RuntimeRequest is one bounded check invocation.
 type RuntimeRequest struct {
 	Command        []string
+	CheckID        string
 	WorkDir        string
 	Env            []string
 	Timeout        time.Duration
@@ -183,7 +184,7 @@ func (r Runner) Run(ctx context.Context, req VerifyRequest) (Manifest, error) {
 			runCrashHook("runtime_inflight")
 		}
 		outcome, err := r.Runtime.Run(callCtx, RuntimeRequest{
-			Command: append([]string(nil), check.Command...), WorkDir: root,
+			Command: append([]string(nil), check.Command...), CheckID: check.ID, WorkDir: root,
 			Env: env, Timeout: timeout, MaxOutputBytes: maxOut, Binding: req.Admission.ID,
 		})
 		cancel()
