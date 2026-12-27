@@ -23,3 +23,13 @@ E2E repair ermetico positivo/esaurito coperto; gate verde (219 invarianti,
 coverage floor invariato); preflight/validate-only e GO sintetico registrati
 dopo freeze; nessun GO live; restano decisioni owner su policy flake baseline
 fuori scope e rischio residuo amplificazione verifier live.
+
+Preflight finale a HEAD pulito `cb074f1ab2f0283ad2191eeda92b58aad8694125`:
+`t20_offline_preflight.py --package ~/AIorchestrator/m5-t20-package-r6` **PASS**
+(zero errori; pin candidato/prodotto, package/protocollo/launcher/runner/policy/
+config/ricette/input/baseline/capacità/isolamento, nessun DB campagna; free bytes
+55948947456); `--validate-only` **PASS**; probe GO sintetico in fixture
+temporanea (non registrato) **GO_SCHEMA_VALIDATION_PASS**, candidato mutato
+rifiutato. Gate finale: GATE GREEN, 220 invarianti, coverage 79.7% (floor 79%).
+Stato readiness: **READY_FOR_OWNER_GO_T20_R6** con le due decisioni owner
+esplicite sopra richieste prima di qualsiasi GO live.
