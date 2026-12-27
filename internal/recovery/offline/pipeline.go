@@ -242,16 +242,25 @@ func (p *Pipeline) ExecuteSettled(ctx context.Context, req admission.Request, cf
 		if err != nil {
 			return opencode.Outcome{}, err
 		}
-		if err := p.journal.ExpectEffect(ctx, i.ID, "candidate", ref, i.CheckpointCommit); err != nil {
-			return opencode.Outcome{}, err
-		}
 		stage, err := workspace.Acquire(p.launcher.StagePath(i.ID))
 		if err != nil {
 			return opencode.Outcome{}, err
 		}
-		recovery.Transition(ctx, "before.candidate")
-		candidate, err = workspace.ImportCandidate(ctx, source, stage, i.RunID, "candidate-"+i.ID, i.CheckpointCommit, changes, p.limits)
-		err = errors.Join(err, stage.Release())
+		started := false
+		expect := func() error {
+			started = true
+			if err := p.journal.ExpectEffect(ctx, i.ID, "candidate", ref, i.CheckpointCommit); err != nil {
+				return err
+			}
+			recovery.Transition(ctx, "before.candidate")
+			return nil
+		}
+		candidate, err = workspace.ImportWorkerCandidate(ctx, source, stage, i.RunID, "candidate-"+i.ID, i.CheckpointCommit, changes, p.limits, expect)
+		releaseErr := stage.Release()
+		if !started && releaseErr == nil && ctx.Err() == nil && errors.Is(err, workspace.ErrNoWorkerCandidate) {
+			return out, podmanruntime.ContainedFailure(err)
+		}
+		err = errors.Join(err, releaseErr)
 		if err != nil {
 			return opencode.Outcome{}, err
 		}
@@ -272,7 +281,7 @@ func (p *Pipeline) ExecuteSettled(ctx context.Context, req admission.Request, cf
 	if err != nil {
 		if podmanruntime.IsContainedFailure(err) {
 			if recErr := p.recoverContained(ctx, req.IntentID); recErr != nil {
-				return opencode.Outcome{}, errors.Join(err, recErr)
+				return opencode.Outcome{}, fmt.Errorf("offline: cannot prove containment (%v): %w", err, recErr)
 			}
 		}
 		return opencode.Outcome{}, err
@@ -289,13 +298,19 @@ func (p *Pipeline) recoverContained(ctx context.Context, intentID string) error 
 	if err != nil {
 		return fmt.Errorf("offline: contained intent read: %w", err)
 	}
-	if i.Phase == "settled" {
-		return nil
+	if i.Phase != "settled" {
+		if err := recovery.Recover(ctx, p.control, abortJournal{journal: p.journal}, p.runtime, verifiedAbortResolver{p.resolver}); err != nil {
+			return fmt.Errorf("offline: contained failure preservation: %w", err)
+		}
 	}
-	if err := recovery.Recover(ctx, p.control, abortJournal{journal: p.journal}, p.runtime, verifiedAbortResolver{p.resolver}); err != nil {
-		return fmt.Errorf("offline: contained failure preservation: %w", err)
+	receipt, err := p.journal.ReadSettlement(ctx, intentID)
+	if err != nil {
+		return fmt.Errorf("offline: aborted receipt: %w", err)
 	}
-	return nil
+	if receipt.Intent.ID != intentID || receipt.Outcome != "aborted" {
+		return errors.New("offline: missing verified abort")
+	}
+	return p.resolver.VerifyAborted(ctx, receipt.Intent, receipt.Evidence)
 }
 
 // RecoverResult completes the durable result protocol after a controller crash

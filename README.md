@@ -6,6 +6,8 @@ hermetic tests, bilingual docs (EN/IT).
 
 [Italiano](README.it.md) · Last updated: 2026-12-27
 
+Before journaling a candidate, the offline worker must supply all declared files and at least one scoped change. Only a verified abort permits bounded rework. Unsafe reads and ambiguous effects remain blocking. (I229)
+
 The [M5 candidate corpus](docs/en/grill/M5-CORPUS-REGISTER.md) has five public baseline gap tests and an [owner protocol](docs/en/M5-PROTOCOL.md) (historical [proposal](docs/en/grill/M5-PROTOCOL-PROPOSAL.md)) and the `vibe m5 init|run|report` campaign control plane with a Markdown report; protected evaluation and owner approval remain pending.
 
 Agentic Phase B routes X through the configured planner model and Y through the developer model while preserving the reviewer/supervisor agent separation (I131).

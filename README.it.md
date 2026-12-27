@@ -6,6 +6,8 @@ test ermetici, docs bilingui (EN/IT).
 
 [English](README.md) · Ultimo aggiornamento: 2026-12-27
 
+Prima di registrare il candidato il worker deve fornire i file richiesti e almeno una modifica autorizzata. Solo un arresto verificato consente un nuovo tentativo entro i limiti. Letture non sicure ed effetti incerti restano bloccanti. (I229)
+
 Il [corpus candidato M5](docs/en/grill/M5-CORPUS-REGISTER.md) ha cinque test pubblici sui gap delle baseline e un [protocollo owner](docs/en/M5-PROTOCOL.md) ([proposta storica](docs/en/grill/M5-PROTOCOL-PROPOSAL.md)) e il piano di controllo `vibe m5 init|run|report` con report Markdown; la valutazione protetta e l'approvazione del proprietario sono ancora da completare.
 
 Phase B agentica usa il modello planner per X e quello developer per Y, conservando la separazione fra agente reviewer e supervisore (I131).

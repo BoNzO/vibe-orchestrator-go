@@ -228,6 +228,11 @@ func candidateGit(ctx context.Context, root, index string, input []byte, args ..
 	return strings.TrimSpace(string(out)), nil
 }
 
+var errAbsentStagePath = errors.New("missing stage path")
+
+// ErrNoWorkerCandidate indicates a deterministic omission before any candidate write.
+var ErrNoWorkerCandidate = errors.New("worker produced no importable candidate")
+
 // candidateRead assumes stopped workers and stable ancestry, verified by the
 // controller. It rejects links, special files and device boundaries. The leaf
 // is opened without following symlinks and checked again before reading.
@@ -244,6 +249,9 @@ func candidateRead(root, path string, limit int64) ([]byte, string, error) {
 	for i, part := range parts {
 		current = filepath.Join(current, part)
 		st, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, "", errors.Join(errAbsentStagePath, err)
+		}
 		if err != nil {
 			return nil, "", err
 		}
@@ -292,6 +300,64 @@ func candidateRead(root, path string, limit int64) ([]byte, string, error) {
 // the import intent before calling. On error preserve the agent tree and reconcile
 // any Git objects/ref; no blind retry after ambiguous effects.
 func ImportCandidate(ctx context.Context, source, agent *Lease, runID, checkpointID, base string, changes []CandidateChange, limits CandidateLimits) (Checkpoint, error) {
+	return importCandidate(ctx, source, agent, runID, checkpointID, base, changes, limits, nil)
+}
+
+// ImportWorkerCandidate checks the complete declared output under the same leases
+// as import. The journal callback must succeed before any Git write.
+func ImportWorkerCandidate(ctx context.Context, source, agent *Lease, runID, checkpointID, base string, changes []CandidateChange, limits CandidateLimits, expect func() error) (Checkpoint, error) {
+	if expect == nil {
+		return Checkpoint{}, errors.New("worker candidate journal required")
+	}
+	return importCandidate(ctx, source, agent, runID, checkpointID, base, changes, limits, expect)
+}
+
+// Check all paths even after an omission. Unsafe entries and IO failures take
+// precedence over a contained failure. Only explicit deletions authorize removal.
+func checkWorkerOutput(ctx context.Context, root, stage, index string, changes []CandidateChange, limits CandidateLimits, base map[string]candidateEntry) error {
+	var total int64
+	var missing string
+	changed := false
+	for _, ch := range changes {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if ch.Delete {
+			changed = true
+			continue
+		}
+		data, mode, err := candidateRead(stage, ch.Path, min(limits.MaxFileBytes, limits.MaxTotalBytes-total))
+		if errors.Is(err, errAbsentStagePath) {
+			if missing == "" {
+				missing = ch.Path
+			}
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("inspect %q: %w", ch.Path, err)
+		}
+		total += int64(len(data))
+		old, ok := base[ch.Path]
+		if changed || !ok || old.mode != mode {
+			changed = true
+			continue
+		}
+		oid, err := candidateGit(ctx, root, index, data, "hash-object", "--no-filters", "--stdin")
+		if err != nil {
+			return err
+		}
+		changed = oid != old.oid
+	}
+	if missing != "" {
+		return fmt.Errorf("%w: missing required path %q", ErrNoWorkerCandidate, missing)
+	}
+	if !changed {
+		return fmt.Errorf("%w: unchanged declared files", ErrNoWorkerCandidate)
+	}
+	return nil
+}
+
+func importCandidate(ctx context.Context, source, agent *Lease, runID, checkpointID, base string, changes []CandidateChange, limits CandidateLimits, expect func() error) (Checkpoint, error) {
 	root, err := gitRoot(ctx, source)
 	if err != nil {
 		return Checkpoint{}, err
@@ -341,6 +407,7 @@ func ImportCandidate(ctx context.Context, source, agent *Lease, runID, checkpoin
 	if err := ValidateCandidateChanges(changes); err != nil {
 		return Checkpoint{}, err
 	}
+	original := make(map[string]candidateEntry, len(changes))
 	for _, change := range changes {
 		if change.Delete {
 			if _, ok := entries[change.Path]; !ok {
@@ -348,6 +415,9 @@ func ImportCandidate(ctx context.Context, source, agent *Lease, runID, checkpoin
 			}
 			delete(entries, change.Path)
 		} else {
+			if old, ok := entries[change.Path]; ok {
+				original[change.Path] = old
+			}
 			entries[change.Path] = candidateEntry{}
 		}
 	}
@@ -361,6 +431,14 @@ func ImportCandidate(ctx context.Context, source, agent *Lease, runID, checkpoin
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 	index := filepath.Join(scratch, "index")
+	if expect != nil {
+		if err := checkWorkerOutput(ctx, root, agentRoot, index, changes, limits, original); err != nil {
+			return Checkpoint{}, err
+		}
+		if err := expect(); err != nil {
+			return Checkpoint{}, err
+		}
+	}
 	var total int64
 	for _, change := range changes {
 		if err := ctx.Err(); err != nil {

@@ -275,3 +275,41 @@ func TestCandidateAllowsParenthesizedAndBracketedPaths(t *testing.T) {
 		t.Fatalf("route path content: %q", got)
 	}
 }
+
+func TestWorkerImportBeforeWriteBoundary(t *testing.T) {
+	source, agent, base := candidateFixture(t)
+	ctx := context.Background()
+	calls := 0
+	journalErr := errors.New("journal unavailable")
+	record := func() error { calls++; return journalErr }
+	try := func(changes ...workspace.CandidateChange) error {
+		_, err := workspace.ImportWorkerCandidate(ctx, source, agent, "run", "worker", base, changes, candidateLimits(), record)
+		return err
+	}
+	tracked := workspace.CandidateChange{Path: "app.txt"}
+	if err := try(tracked); !errors.Is(err, workspace.ErrNoWorkerCandidate) || calls != 0 {
+		t.Fatalf("missing tracked path: %v", err)
+	}
+	if err := os.Symlink("app.txt", filepath.Join(agent.Root(), "unsafe")); err != nil {
+		t.Fatal(err)
+	}
+	if err := try(tracked, workspace.CandidateChange{Path: "unsafe"}); err == nil || errors.Is(err, workspace.ErrNoWorkerCandidate) || calls != 0 {
+		t.Fatalf("unsafe path masked by omission: %v", err)
+	}
+	wtWrite(t, filepath.Join(agent.Root(), "app.txt"), "baseline\n")
+	if err := try(tracked); !errors.Is(err, workspace.ErrNoWorkerCandidate) || calls != 0 {
+		t.Fatalf("unchanged: %v", err)
+	}
+	if err := os.Chmod(filepath.Join(agent.Root(), "app.txt"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := try(tracked); !errors.Is(err, journalErr) || calls != 1 {
+		t.Fatalf("mode-only change: %v", err)
+	}
+	if err := try(workspace.CandidateChange{Path: "app.txt", Delete: true}); !errors.Is(err, journalErr) || calls != 2 {
+		t.Fatalf("explicit deletion: %v", err)
+	}
+	if _, err := workspace.VerifyCheckpoint(ctx, source, "run", "worker", base); !errors.Is(err, workspace.ErrCheckpointConflict) {
+		t.Fatalf("unexpected checkpoint: %v", err)
+	}
+}

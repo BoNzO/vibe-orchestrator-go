@@ -31,6 +31,7 @@ type fixtureLauncher struct {
 	j               sqlitejournal.Journal
 	badOutcome      bool
 	containedIntent string
+	unchangedIntent string
 }
 
 func (l fixtureLauncher) StagePath(id string) string {
@@ -59,8 +60,10 @@ func (l fixtureLauncher) Launch(ctx context.Context, i recovery.Intent, lease *w
 	if err := l.j.ObserveEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
 		return opencode.Outcome{}, err
 	}
-	if err := os.WriteFile(filepath.Join(stage, "app.txt"), []byte(i.ID+"\n"), 0600); err != nil {
-		return opencode.Outcome{}, err
+	if i.ID != l.unchangedIntent {
+		if err := os.WriteFile(filepath.Join(stage, "app.txt"), []byte(i.ID+"\n"), 0600); err != nil {
+			return opencode.Outcome{}, err
+		}
 	}
 	name := "vibe-" + filepath.Base(stage)
 	if err := l.j.ExpectEffect(ctx, i.ID, "container", name, "fixture-image"); err != nil {
@@ -361,6 +364,16 @@ func TestQuiesceRequiresEmptyInventory(t *testing.T) {
 }
 
 func TestPipelineContainedInvalidStreamAbortsAndNextRunProceeds(t *testing.T) {
+	testContainedWorker(t, "stream")
+}
+
+func TestR7WorkerWithoutCandidateSettlesBeforeNextLaunch(t *testing.T) {
+	for _, mode := range []string{"missing", "unchanged", "partial"} {
+		t.Run(mode, func(t *testing.T) { testContainedWorker(t, mode) })
+	}
+}
+
+func testContainedWorker(t *testing.T, mode string) {
 	ctx := context.Background()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -399,13 +412,27 @@ func TestPipelineContainedInvalidStreamAbortsAndNextRunProceeds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	launcher := fixtureLauncher{root: stages, j: sqlitejournal.Journal{DB: db}, containedIntent: "first"}
-	p, err := offline.New(control, records, proofs, db, idleRuntime{}, launcher, workspace.CandidateLimits{MaxChanges: 1, MaxFileBytes: 1024, MaxTotalBytes: 1024})
+	launcher := fixtureLauncher{root: stages, j: sqlitejournal.Journal{DB: db}}
+	changes := []workspace.CandidateChange{{Path: "app.txt"}}
+	if mode == "stream" {
+		launcher.containedIntent = "first"
+	}
+	if mode == "missing" || mode == "unchanged" {
+		launcher.unchangedIntent = "first"
+	}
+	if mode == "missing" || mode == "partial" {
+		changes = append(changes, workspace.CandidateChange{Path: "internal/cli/reconcile_fail_on_duplicates_test.go"})
+	}
+	p, err := offline.New(control, records, proofs, db, idleRuntime{}, launcher, workspace.CandidateLimits{MaxChanges: 2, MaxFileBytes: 1024, MaxTotalBytes: 1024})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := p.Execute(ctx, admission.Request{IntentID: "first", RunID: "first", Workspace: source, Baseline: base}, opencode.RunConfig{}, []workspace.CandidateChange{{Path: "app.txt"}}, ""); err == nil || !podmanruntime.IsContainedFailure(err) {
+	if _, _, err := p.Execute(ctx, admission.Request{IntentID: "first", RunID: "first", Workspace: source, Baseline: base}, opencode.RunConfig{}, changes, ""); err == nil || !podmanruntime.IsContainedFailure(err) {
 		t.Fatalf("contained failure error: %v", err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM execution_effects WHERE intent_id='first' AND kind='candidate'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("candidate effects=%d err=%v", count, err)
 	}
 	first, err := db.GetExecutionIntent(ctx, "first")
 	if err != nil || first.Phase != "settled" || first.Outcome != "aborted" {
@@ -416,7 +443,11 @@ func TestPipelineContainedInvalidStreamAbortsAndNextRunProceeds(t *testing.T) {
 		t.Fatalf("contained failure left open incident: %+v %v", incidents, err)
 	}
 	raw, err := os.ReadFile(launcher.OutputPath("first"))
-	if err != nil || string(raw) != "diagnostic invalid event stream\n" {
+	want := "{\"type\":\"step_finish\",\"sessionID\":\"fixture\",\"part\":{\"reason\":\"stop\"}}\n"
+	if mode == "stream" {
+		want = "diagnostic invalid event stream\n"
+	}
+	if err != nil || string(raw) != want {
 		t.Fatalf("diagnostic output lost: %q %v", raw, err)
 	}
 	out, result, err := p.Execute(ctx, admission.Request{IntentID: "second", RunID: "second", Workspace: source, Baseline: base}, opencode.RunConfig{}, []workspace.CandidateChange{{Path: "app.txt"}}, "")
