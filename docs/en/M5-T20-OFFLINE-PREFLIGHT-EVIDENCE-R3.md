@@ -28,6 +28,15 @@ PASS remains the infrastructure evidence.
   leaves no running task/attempt/intent/claim/result or worker call.
 - `GOTOOLCHAIN=go1.27.5 make check`: GATE GREEN, 214 invariants, coverage floor
   79% maintained, no unexecuted production function.
-- Package R3 built offline from candidate; preflight/validate-only and
-  synthetic GO compatibility probe results recorded after freeze commit.
+- Package R3 built offline from candidate (`t20_prepare_package.py
+  --candidate-commit d953a792... --package-dir ~/AIorchestrator/m5-t20-package-r3`).
+- `t20_offline_preflight.py --package ~/AIorchestrator/m5-t20-package-r3`: **PASS**
+  (worktree clean, candidate/product pin, recipes/inputs/configs/baselines/capacity/
+  isolation evidence, no campaign DB in package; free bytes 67416137728).
+- `run_t20_diagnostic.py --validate-only --package ~/AIorchestrator/m5-t20-package-r3`:
+  **PASS** (`offline_checks: PASS`, zero errors).
+- Synthetic GO compatibility probe in temporary fixture only (not registered):
+  **GO_SCHEMA_VALIDATION_PASS**; mutated candidate and mutated policy bindings
+  rejected.
 - No live GO registered; `M5-OWNER-DECISION-T20-R3-GO.md` remains DRAFT.
+- Final prospective readiness: **READY_FOR_OWNER_GO_T20_R3**.
