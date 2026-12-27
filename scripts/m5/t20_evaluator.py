@@ -8,7 +8,7 @@ All evaluation is diagnostic_only and never transferred to T21 qualification.
 """
 import argparse, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
-CAMPAIGN = "m5-t20-diagnostic-r6"
+CAMPAIGN = "m5-t20-diagnostic-r7"
 PROTOCOL = "M5-T20-DIAGNOSTIC"
 EXPECTED_SLOTS = [(i, f"P{i}", 1, "C", f"P{i}-R1") for i in range(1, 6)]
 REQUIRED_RESULT_KEYS = {

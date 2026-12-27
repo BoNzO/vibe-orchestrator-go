@@ -31,7 +31,7 @@ def make_runner(log, results):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--package", default=str(Path.home() / "AIorchestrator/m5-t20-package-r6"))
+    ap.add_argument("--package", default=str(Path.home() / "AIorchestrator/m5-t20-package-r7-final"))
     ap.add_argument("--images-dir", default=str(Path.home() / "AIorchestrator/m5-runtime/images"))
     ap.add_argument("--report", default="")
     a = ap.parse_args()
