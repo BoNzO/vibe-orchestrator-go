@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[2]
 HOME = Path.home()
 BASE = HOME / "AIorchestrator"
 RUNTIME = BASE / "m5-runtime"
-PACKAGE = BASE / "m5-t20-package-r5"
+PACKAGE = BASE / "m5-t20-package-r6"
 BUILD = PACKAGE / "build"
 CONFIGS = PACKAGE / "configs"
 BASE_CONFIGS = RUNTIME / "measured-configs-r69-qualification"
@@ -59,7 +59,7 @@ def build_binaries(build_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--candidate-commit", default="02b8edb382300a6b337239d52fd0621ff5e9f8b5")
+    ap.add_argument("--candidate-commit", default="3bb826aabe7fc1d435116fcce1ed0ae340ee3892")
     ap.add_argument("--package-dir", default=str(PACKAGE))
     a = ap.parse_args()
     package = Path(a.package_dir)
@@ -118,7 +118,7 @@ def main():
             "evaluator": sha(Path(__file__).resolve().parent / "t20_evaluator.py"),
             "renderer": sha(Path(__file__).resolve().parent / "render_t20_diagnostic_configs.py"),
             "launcher": sha(Path(__file__).resolve().parent / "t20_launcher.py"),
-            "protocol": sha(REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R5.md"),
+            "protocol": sha(REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R6.md"),
         },
         "capacity_policy": __import__("t20_capacity").policy_snapshot(),
         "inputs": {name: sha(path) for name, path in expected_paths.items()},

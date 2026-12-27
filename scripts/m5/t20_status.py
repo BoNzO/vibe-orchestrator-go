@@ -79,7 +79,7 @@ def status(db_path, campaign, log_path=None):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", required=True)
-    ap.add_argument("--campaign", default="m5-t20-diagnostic-r5")
+    ap.add_argument("--campaign", default="m5-t20-diagnostic-r6")
     ap.add_argument("--log", default="")
     a = ap.parse_args()
     print(json.dumps(status(a.db, a.campaign, a.log), indent=2, sort_keys=True))
