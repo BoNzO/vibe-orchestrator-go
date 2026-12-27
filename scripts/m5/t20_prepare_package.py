@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[2]
 HOME = Path.home()
 BASE = HOME / "AIorchestrator"
 RUNTIME = BASE / "m5-runtime"
-PACKAGE = BASE / "m5-t20-package-r3"
+PACKAGE = BASE / "m5-t20-package-r4"
 BUILD = PACKAGE / "build"
 CONFIGS = PACKAGE / "configs"
 BASE_CONFIGS = RUNTIME / "measured-configs-r69-qualification"
@@ -117,7 +117,8 @@ def main():
             "subprocess": sha(Path(__file__).resolve().parent / "t20_subprocess.py"),
             "evaluator": sha(Path(__file__).resolve().parent / "t20_evaluator.py"),
             "renderer": sha(Path(__file__).resolve().parent / "render_t20_diagnostic_configs.py"),
-            "protocol": sha(REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R3.md"),
+            "launcher": sha(Path(__file__).resolve().parent / "t20_launcher.py"),
+            "protocol": sha(REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R4.md"),
         },
         "capacity_policy": __import__("t20_capacity").policy_snapshot(),
         "inputs": {name: sha(path) for name, path in expected_paths.items()},

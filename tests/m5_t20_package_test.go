@@ -48,7 +48,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if err := json.Unmarshal(manifestRaw, &pkg); err != nil {
 		t.Fatal(err)
 	}
-	if pkg.CampaignID != "m5-t20-diagnostic-r3" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "d953a792994a3dcd1a816f4cebcf2b3e8061e21d" || pkg.RunOrderSHA != orderSHA {
+	if pkg.CampaignID != "m5-t20-diagnostic-r4" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "d953a792994a3dcd1a816f4cebcf2b3e8061e21d" || pkg.RunOrderSHA != orderSHA {
 		t.Fatalf("T20 manifest core pin mismatch: %+v order=%s", pkg, orderSHA)
 	}
 	if pkg.Caps["global_usd"] != 5.0 || pkg.Caps["per_run_usd"] != 1.0 || pkg.Caps["deadline_hours"] != 5.0 {
@@ -68,7 +68,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if pkg.Binaries["vibe-m2-relay"] != pkg.RelaySHA || len(pkg.RelaySHA) != 64 {
 		t.Fatalf("relay digest mismatch")
 	}
-	for _, name := range []string{"runner", "preflight", "policy", "capacity", "isolation", "vm_lifecycle", "subprocess", "evaluator", "renderer", "protocol"} {
+	for _, name := range []string{"runner", "preflight", "policy", "capacity", "isolation", "vm_lifecycle", "subprocess", "evaluator", "renderer", "launcher", "protocol"} {
 		if len(pkg.Modules[name]) != 64 {
 			t.Fatalf("module digest missing for %s", name)
 		}
@@ -105,6 +105,17 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-FREEZE-T20-DIAGNOSTIC-R3.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R3.md",
 		"docs/it/M5-OWNER-DECISION-T20-R3-GO.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R4.md",
+		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R4.md",
+		"docs/en/M5-T20-DIAGNOSTIC-R4.md",
+		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R4.md",
+		"docs/en/M5-OWNER-DECISION-T20-R4-GO.md",
+		"docs/en/M5-T20-R4-REHEARSAL.md",
+		"docs/it/M5-FREEZE-T20-DIAGNOSTIC-R4.md",
+		"docs/it/M5-T20-DIAGNOSTIC-R4.md",
+		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R4.md",
+		"docs/it/M5-OWNER-DECISION-T20-R4-GO.md",
+		"docs/it/M5-T20-R4-REHEARSAL.md",
 	} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
 			t.Fatalf("missing T20 doc %s", rel)
