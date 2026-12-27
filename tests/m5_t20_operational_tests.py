@@ -353,7 +353,7 @@ def test_live_dependencies_integration():
         subprocess.run(["go","build","-o",str(pkg/"build/vibe"),"./cmd/vibe"],cwd=ROOT,env=env,check=True)
         # Fake quota probe executable outputs available decision.
         qp=pkg/"build/m5-quota-probe"
-        qp.write_text("#!/usr/bin/env python3\nimport json,sys,time\nprint(json.dumps({'decision':{'status':'quota_available','reason':'synthetic'},'observed_at':'2026-12-26T00:00:00Z','meters':{}}))\n"); qp.chmod(0o755)
+        qp.write_text("#!/usr/bin/env python3\nimport json\nstatus={'rolling':{'status':'ok','percent':10,'resetsAt':'r'},'weekly':{'status':'ok','percent':20,'resetsAt':'w'},'monthly':{'status':'ok','percent':30,'resetsAt':'m'}}\ndecision={'status':'quota_available','reason':'synthetic','observed_at':'2026-12-26T00:00:00Z','min_free_percent':10,'ttl_seconds':900,'provider_status':status,'potentially_received':False,'authoritative_available':True}\nprint(json.dumps({'schema_version':1,'decision':decision,'observed_at':'2026-12-26T00:00:00Z','meters':status}))\n"); qp.chmod(0o755)
         manifest=json.loads((pkg/"package-manifest.json").read_text())
         manifest["binaries"]["vibe"]=sha_file(pkg/"build/vibe"); manifest["binaries"]["m5-quota-probe"]=sha_file(qp)
         (pkg/"package-manifest.json").write_text(json.dumps(manifest,sort_keys=True)+"\n")
@@ -841,12 +841,85 @@ def test_freeze_candidate_commit_and_go_compat():
             fails.append("different full commit GO accepted")
     return fails
 
+
+
+def test_probe_diagnostics_contract():
+    import types
+    fails = []
+    r = load_mod("t20r_probe", ROOT/"scripts/m5/run_t20_diagnostic.py")
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td); pkg = tmp/"pkg"; (pkg/"configs").mkdir(parents=True); (pkg/"build").mkdir()
+        cfg = {"campaign_id":"m5-t20-diagnostic","project":"P1","max_cost_usd":1.0,"max_wall_seconds":18000,"provider_key_file":str(tmp/"provider.key")}
+        write(pkg/"configs/P1.json", json.dumps(cfg))
+        deps = r.LiveDependencies(ROOT)
+        def driver(result_item):
+            def fn(cmd, **kw):
+                if isinstance(result_item, BaseException):
+                    raise result_item
+                return result_item
+            return fn
+        def doc(rc, status, error_class="", decision_status=None, reason="probe reason", ttl=900, minfree=10, secret=""):
+            status_obj = {"rolling":{"status":"ok","percent":10,"resetsAt":"r"},"weekly":{"status":"ok","percent":20,"resetsAt":"w"},"monthly":{"status":"ok","percent":30,"resetsAt":"m"}}
+            decision = {"status":decision_status or status,"reason":reason,"min_free_percent":minfree,"ttl_seconds":ttl,"provider_status":status_obj,"potentially_received":False,"authoritative_available":status=="quota_available"}
+            out = {"schema_version":1,"decision":decision,"observed_at":"2026-12-26T00:00:00Z","meters":status_obj}
+            if error_class:
+                out["error_class"] = error_class
+            text = json.dumps(out) + (" " + secret if secret else "")
+            return types.SimpleNamespace(returncode=rc, stdout=text, stderr="")
+        cases = [
+            ("available", doc(0,"quota_available"), "quota_available", None),
+            ("insufficient", doc(3,"quota_insufficient",error_class="quota_insufficient",reason="free quota margin below required headroom"), "quota_insufficient", "quota_insufficient"),
+            ("client_init", doc(1,"quota_unknown",error_class="client_initialization_failed",reason="quota client initialization failed"), "quota_unknown", "client_initialization_failed"),
+            ("credential_unavailable", doc(1,"quota_unknown",error_class="credential_unavailable",reason="credential unavailable"), "quota_unknown", "credential_unavailable"),
+            ("credential_invalid", doc(1,"quota_unknown",error_class="credential_invalid",reason="credential must be a private regular file"), "quota_unknown", "credential_invalid"),
+            ("internal_error", doc(1,"quota_unknown",error_class="internal_error",reason="quota client unavailable"), "quota_unknown", "internal_error"),
+            ("transport", doc(3,"timeout",error_class="transport_failure",reason="gateway: usage probe timeout"), "timeout", "transport_failure"),
+            ("provider_refusal", doc(3,"auth_failed",error_class="provider_refusal",reason="gateway: usage probe authentication failed"), "auth_failed", "provider_refusal"),
+            ("invalid_provider_response", doc(3,"quota_unknown",error_class="invalid_provider_response",reason="gateway: usage probe invalid"), "quota_unknown", "invalid_provider_response"),
+        ]
+        for name, item, want_status, want_class in cases:
+            deps.run_external = driver(item)
+            got = deps.probe_quota("pre_init", pkg, tmp/"root")
+            if got.get("status") != want_status or got.get("probe_error_class") != want_class:
+                fails.append(f"probe {name}: got {got}")
+            if want_class and want_class not in got.get("reason", ""):
+                fails.append(f"probe {name}: reason lacks class {got}")
+        # Inconsistent exit/schema/decision combinations must be invalid_probe_output and never quota_insufficient.
+        bad = [
+            ("exit0_insufficient", doc(0,"quota_unknown",decision_status="quota_insufficient",reason="x")),
+            ("exit3_available", doc(3,"quota_available",error_class="provider_refusal")),
+            ("exit3_missing_class", doc(3,"quota_unknown")),
+            ("exit1_insufficient", doc(1,"quota_unknown",error_class="quota_insufficient",decision_status="quota_insufficient",reason="x")),
+            ("exit1_status_insufficient", doc(1,"quota_insufficient",error_class="client_initialization_failed",reason="x")),
+            ("policy_ttl_mismatch", doc(0,"quota_available",ttl=901)),
+            ("policy_minfree_mismatch", doc(0,"quota_available",minfree=11)),
+            ("bad_schema", types.SimpleNamespace(returncode=0,stdout=json.dumps({"decision":{"status":"quota_available"}}),stderr="")),
+            ("malformed_json_secret", types.SimpleNamespace(returncode=1,stdout="not-json SECRET-TOKEN-VALUE",stderr="SECRET-TOKEN-VALUE")),
+            ("exit2", doc(2,"quota_unknown",error_class="credential_unavailable",reason="x")),
+        ]
+        for name, item in bad:
+            deps.run_external = driver(item)
+            got = deps.probe_quota("pre_init", pkg, tmp/"root")
+            if got.get("status") != "quota_unknown" or got.get("probe_error_class") != "invalid_probe_output":
+                fails.append(f"probe inconsistent {name}: {got}")
+            if "SECRET-TOKEN-VALUE" in json.dumps(got):
+                fails.append(f"probe {name} leaked raw output")
+        deps.run_external = driver(subprocess.TimeoutExpired(["probe"], 60))
+        got = deps.probe_quota("pre_init", pkg, tmp/"root")
+        if got.get("status") != "quota_unknown" or got.get("probe_error_class") != "transport_failure":
+            fails.append(f"probe timeout: {got}")
+        deps.run_external = driver(FileNotFoundError("probe"))
+        got = deps.probe_quota("pre_init", pkg, tmp/"root")
+        if got.get("status") != "quota_unknown" or got.get("probe_error_class") != "client_initialization_failed":
+            fails.append(f"probe missing executable: {got}")
+    return fails
+
 if __name__=="__main__":
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval":
         sys.exit(fake_eval_handler(sys.argv[2:]))
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval-git":
         sys.exit(fake_eval_git_handler(sys.argv[2:]))
-    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()
+    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()
     if fails:
         print("FAILURES:"); [print(" -",f) for f in fails]; sys.exit(1)
     print("T20_OPERATIONAL_TESTS_OK")

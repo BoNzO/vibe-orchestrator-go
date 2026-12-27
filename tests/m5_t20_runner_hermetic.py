@@ -207,6 +207,7 @@ def test_all():
                 check(name+"_no_probe", len(fd.probes)==0, str(fd.probes))
             return res, fd
         op_case("quota_insufficient", lambda d: d.quota.append({"status":"quota_insufficient","reason":"margin"}), expect_slots=0)
+        op_case("quota_second_probe_insufficient", lambda d: d.quota.extend([{"status":"quota_available","reason":"ok"},{"status":"quota_insufficient","reason":"margin after init"}]), expect_slots=0)
         op_case("quota_stale", lambda d: d.quota.append({"status":"quota_stale","reason":"ttl"}), expect_slots=0)
         op_case("quota_429", lambda d: d.quota.append({"status":"quota_insufficient","reason":"HTTP 429 GoUsageLimitError"}), expect_slots=0)
         # unknown after slot1 stops before slot2

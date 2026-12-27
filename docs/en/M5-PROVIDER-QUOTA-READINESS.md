@@ -105,3 +105,32 @@ HeadroomOK is no longer test-only:
   inference send.
 - The evidence remains a point-in-time preflight, not a certified quota
   reservation; no provider reconciliation API is invented.
+
+
+## Read-only quota client and diagnostics (T20 quota-client fix)
+
+Provider quota consultation now uses one read-only client shared by
+`cmd/m5-quota-probe` and Phase B: `gateway.NewUsageClient` reuses the same
+upstream, credential, production transport, TLS, redirect, timeout and usage
+parsing/classification components as the inference gateway, but exposes only
+`ProbeUsage` (`GET /v1/usage`) and `Close`. It cannot authorize intents, serve
+inference requests, create grants or mutate campaign accounting. The inference
+constructor `gateway.New` remains fixture-only and still refuses production with
+a nil transport; durable-ledger requirements for inference are unchanged.
+
+Credentials are validated through the shared private canonical regular-file
+loader (`credential_unavailable` / `credential_invalid`) without exposing
+content. The command emits schema-versioned sanitized JSON for both decisions
+and pre-decision failures with classes including `client_initialization_failed`,
+`credential_unavailable`, `credential_invalid`, `transport_failure`,
+`provider_refusal`, `quota_insufficient`, `quota_unknown`,
+`invalid_provider_response`, `invalid_probe_output` and `internal_error`.
+Pre-init probes create no campaign database; post-init Phase B probes record
+the decision through the campaign ledger before admission. The runner validates
+exit-code/schema/decision consistency and keeps failures fail-closed.
+
+Hermetic tests drive the real Go command/constructor and Phase B path against
+loopback HTTP fixtures (no real provider calls), cover available/insufficient/
+week-exhausted/rolling-exhausted/month-exhausted/malformed/incomplete/401/403/
+429/timeout/connection-reset/credential failures and verify the full
+pre-init -> init -> Phase B -> `AdmitRunWithRoot` chain plus negative paths.

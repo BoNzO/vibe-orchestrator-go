@@ -672,20 +672,66 @@ class LiveDependencies(Dependencies):
     def probe_quota(self, phase, package, root, campaign=None):
         helper = Path(package) / "build/m5-quota-probe"
         cmd = [str(helper), "--provider-key-file", self._key_file(package), "--min-free-percent", str(t20_policy.QUOTA_MIN_FREE_PERCENT), "--ttl-seconds", str(t20_policy.QUOTA_TTL_SECONDS)]
+        def invalid(reason, exit_code=None):
+            result = {"status": "quota_unknown", "probe_error_class": "invalid_probe_output", "reason": reason}
+            if exit_code is not None:
+                result["exit"] = exit_code
+            return result
         try:
             p = self._ext(cmd, timeout=60)
-        except Exception as exc:
-            return {"status": "quota_unknown", "reason": f"probe process error: {exc}"}
+        except subprocess.TimeoutExpired:
+            return {"status": "quota_unknown", "probe_error_class": "transport_failure", "reason": "quota probe process timeout"}
+        except FileNotFoundError:
+            return {"status": "quota_unknown", "probe_error_class": "client_initialization_failed", "reason": "quota probe executable missing"}
+        except Exception:
+            return {"status": "quota_unknown", "probe_error_class": "internal_error", "reason": "quota probe process error"}
         try:
             out = json.loads(p.stdout)
         except Exception:
-            return {"status": "quota_unknown", "reason": "probe output invalid", "exit": p.returncode}
-        decision = out.get("decision") if isinstance(out, dict) else None
+            return invalid("quota probe output invalid", p.returncode)
+        if not isinstance(out, dict) or out.get("schema_version") != 1:
+            return invalid("quota probe output schema invalid", p.returncode)
+        decision = out.get("decision")
         if not isinstance(decision, dict):
-            return {"status": "quota_unknown", "reason": "probe decision missing", "exit": p.returncode}
-        decision["observed_at"] = out.get("observed_at")
+            return invalid("quota probe decision missing", p.returncode)
+        allowed_status = {"quota_available", "quota_insufficient", "quota_unknown", "quota_stale",
+                          "rate_limited", "auth_failed", "timeout", "connection_reset",
+                          "refused_before_send", "potentially_received"}
+        status = decision.get("status")
+        if status not in allowed_status or not isinstance(decision.get("reason"), str):
+            return invalid("quota probe decision schema invalid", p.returncode)
+        if decision.get("min_free_percent") != t20_policy.QUOTA_MIN_FREE_PERCENT or decision.get("ttl_seconds") != t20_policy.QUOTA_TTL_SECONDS:
+            return invalid("quota probe policy binding mismatch", p.returncode)
+        if type(decision.get("potentially_received")) is not bool or type(decision.get("authoritative_available")) is not bool:
+            return invalid("quota probe decision flags invalid", p.returncode)
+        if not isinstance(decision.get("provider_status"), dict) or not isinstance(out.get("meters"), dict):
+            return invalid("quota probe meters invalid", p.returncode)
+        observed_at = out.get("observed_at")
+        if not isinstance(observed_at, str) or not observed_at:
+            return invalid("quota probe observed_at missing", p.returncode)
+        error_class = out.get("error_class", "")
+        if not isinstance(error_class, str):
+            return invalid("quota probe error class invalid", p.returncode)
+        provider_classes = {"quota_insufficient", "provider_refusal", "transport_failure", "quota_unknown", "invalid_provider_response"}
+        fatal_classes = {"client_initialization_failed", "credential_unavailable", "credential_invalid", "internal_error"}
+        if p.returncode == 0:
+            if status != "quota_available" or error_class:
+                return invalid("quota probe exit/schema/decision mismatch", p.returncode)
+        elif p.returncode == 3:
+            if status == "quota_available" or error_class not in provider_classes:
+                return invalid("quota probe provider decision inconsistent", p.returncode)
+        elif p.returncode == 1:
+            if status != "quota_unknown" or error_class not in fatal_classes:
+                return invalid("quota probe fatal decision inconsistent", p.returncode)
+        else:
+            return invalid("quota probe exit code invalid", p.returncode)
+        decision = dict(decision)
+        decision["observed_at"] = observed_at
         decision["meters"] = out.get("meters")
         decision["exit"] = p.returncode
+        if error_class:
+            decision["probe_error_class"] = error_class
+            decision["reason"] = f"{error_class}: {decision.get('reason', '')}"
         return decision
     def historical_isolation(self, phase, root, package, slot=None):
         errors = []

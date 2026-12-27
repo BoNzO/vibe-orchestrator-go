@@ -1,6 +1,6 @@
 //go:build linux
 
-package phaseb
+package gateway
 
 import (
 	"os"

@@ -1,6 +1,6 @@
 //go:build windows
 
-package phaseb
+package gateway
 
 import "os"
 

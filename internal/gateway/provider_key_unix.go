@@ -1,6 +1,6 @@
 //go:build !windows && !linux
 
-package phaseb
+package gateway
 
 import (
 	"os"

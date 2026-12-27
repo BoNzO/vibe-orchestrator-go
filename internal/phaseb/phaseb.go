@@ -231,8 +231,8 @@ var providerPreflight = func(ctx context.Context, g *gateway.Gateway) error {
 	return nil
 }
 
-var newProviderQuotaGateway = func(key []byte) (*gateway.Gateway, error) {
-	return gateway.New("https://opencode.ai/inference/go", key, nil)
+var newProviderQuotaGateway = func(key []byte) (*gateway.UsageClient, error) {
+	return gateway.NewUsageClient(gateway.ProductionUsageUpstream, key, nil)
 }
 
 // ProbeProviderQuota performs the free read-only provider usage probe and
