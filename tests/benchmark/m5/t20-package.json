@@ -1,12 +1,12 @@
 {
   "binaries": {
-    "m5-quota-probe": "c4790ed60210453e777a56be3f0d9d97c9453c95928e9cc57fdda0dfb71812d1",
-    "vibe": "e734933c87d5e144c9087cbf3c2baedeac6620f51be1bb825fc460d4560b5bfe",
-    "vibe-m2-relay": "f78ad71d1f0caea9db09017b61a4fb191cf1c5ca8080125ebf4b9869f8bc4eda",
-    "vibe-phaseb-linux-arm64": "1376db2f5eed5540932a94f0bce1c8864466f03bc68a3e0e8759478e1929b0f5"
+    "m5-quota-probe": "b7666c24de2b5d455a81640dff942cb6b47d813cf57ba20c6f719557bc647ddb",
+    "vibe": "1ed1444771bada50c932dd56819c63f6e85ce760e9fe0508f7f9e4d37fd69f98",
+    "vibe-m2-relay": "ecebe1fb5e8298474357a838e9fe3fc974164cc8ef3cd9cd836759c136a43ab5",
+    "vibe-phaseb-linux-arm64": "52bdeb2d66835e80873e87590cc62b361e45a78ed7f4b054747179fd7994514f"
   },
-  "campaign_id": "m5-t20-diagnostic-r9",
-  "candidate_commit": "ad724b1d09436ba1a442e1cdaee69019c6381502",
+  "campaign_id": "m5-t20-diagnostic-r10",
+  "candidate_commit": "8f9b0b911e8f22b3e1cb4b7b22ec4cc4ced850de",
   "capacity_policy": {
     "max_retained_bytes": 10737418240,
     "offline_min_free_bytes": 2147483648,
@@ -20,8 +20,8 @@
     "global_usd": 5.0,
     "per_run_usd": 1.0
   },
-  "configs_manifest_sha256": "5df0151d255c353a6634a2a2070b8d276d98427acbb7865556a77b6f7a494dd8",
-  "configs_manifest_sha_file": "3f8e660d74d130ba900d27a9b5858263a5a0eee4057b87c719d707663bf2eb93",
+  "configs_manifest_sha256": "41d3a82dc78a6e327a68ba22b522602d29d0ff483e3c3560ddbbd2bb2952083a",
+  "configs_manifest_sha_file": "cdb5857e701edc4ecccd2b10e5efdf8606b7454bda0e71247ad2846885050c03",
   "inputs": {
     "helper": "8b1bbf684da3178a5292108d0315d2ec7b8fd09e70441af6768663c65cbc1049",
     "image_golang": "f045696c93430bbcebc8728a958be316b66f3bc03bb56d64aa5c55b402327d56",
@@ -31,27 +31,27 @@
   },
   "module_digests": {
     "capacity": "b882ed21d8c840e5d222174354d1d64f65527ceda80945642f8affce099bdce2",
-    "evaluator": "d122212c248214108436ebf490291a4b0fe520def99120bb1033445e7fabe752",
-    "isolation": "b367634356cc5728078457eb9271e8ebaf24954e7f62c5d02f01b754a2cd9ac5",
+    "evaluator": "aa6934cbf2feff3aca0373246239dcbc923e8ce087420b69fbd06e2134eb5d73",
+    "isolation": "807329d4481c47216bae55a61b346386e95cf49c7555a3705e089277b9375055",
     "launcher": "a1015d1fc46301a8bf07b0677c14d2642dfc887a9c4f68c6167539a7b138e3e3",
-    "policy": "b74b4a6aa7f1e8d88e2e98cb4889b51ddc0a447513f572d5d37bdb91b3c85308",
-    "preflight": "1798a67a8e494fca37949b6c13d2ead1736e37813eb5164ce80e71664e03d7b7",
-    "protocol": "93686ff2754958f2c63c9546f055e56bb29b6d59b1e4076e4a8a493856cdb3db",
+    "policy": "903d04c4286aafc52c4f0de057e614513c94a0b06059e3724017c5f051c548e2",
+    "preflight": "b95930d28d494e9c90edc0280d8e8d4131079c01c26614e20014b637f702824f",
+    "protocol": "6f60addb6c57bbcc4f7a89ef34d530f883769b244d37162baa86d03840b3a728",
     "renderer": "43d0cc0100443033b145355a0bcecb82e7d33c5711572c3f45372d20372f23ef",
-    "runner": "767cc9c2b0ffa3147e63c2531e480e7e731718e9c0236461ad1cf88a1f267351",
+    "runner": "e5b515e03c4ba5f1736d2aa0bc8ac1c421b7fce3692105e0770bf911ab0a5221",
     "subprocess": "00993beb331efabb36260621743b580a853b316ea9ac973ce20cde1a3d29dc48",
     "vm_lifecycle": "d3ba5dcbac93347cbdff6ad9b5607069a8b6c3586ae78b76822d9aa8ad40f2c5"
   },
-  "packaging_head": "ad724b1d09436ba1a442e1cdaee69019c6381502",
-  "policy_sha256": "b74b4a6aa7f1e8d88e2e98cb4889b51ddc0a447513f572d5d37bdb91b3c85308",
+  "packaging_head": "8f9b0b911e8f22b3e1cb4b7b22ec4cc4ced850de",
+  "policy_sha256": "903d04c4286aafc52c4f0de057e614513c94a0b06059e3724017c5f051c548e2",
   "protocol_version": "M5-T20-DIAGNOSTIC",
   "quota_policy": {
     "min_free_percent": 10,
     "require_provider_quota": true,
     "ttl_seconds": 900
   },
-  "recipe_manifest_sha256": "83c4ba7bca1d034726a66e7b28c2a08c217c394a4bf7e282048363ba44533f1c",
-  "relay_sha256": "f78ad71d1f0caea9db09017b61a4fb191cf1c5ca8080125ebf4b9869f8bc4eda",
+  "recipe_manifest_sha256": "86757e0f76d9946fb6a046f8a4028e72619b91026259338947cf6fc3c7fed87b",
+  "relay_sha256": "ecebe1fb5e8298474357a838e9fe3fc974164cc8ef3cd9cd836759c136a43ab5",
   "replica_policy": {
     "automatic": false,
     "max_per_campaign": 2,
