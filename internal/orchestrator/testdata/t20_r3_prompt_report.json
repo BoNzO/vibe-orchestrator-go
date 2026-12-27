@@ -1,0 +1,5169 @@
+{
+  "schema_version": 1,
+  "fixture": "internal/orchestrator/testdata/t20_r3_prompt_fixtures.json",
+  "unit": "utf8_bytes",
+  "token_estimate": "ceil(unicode_chars/4), conservative estimate only",
+  "budget_source": "verification-recipes/manifest.json",
+  "projects": [
+    "P1",
+    "P2",
+    "P3",
+    "P4",
+    "P5",
+    "generic"
+  ],
+  "entries": [
+    {
+      "project": "P1",
+      "scenario": "offline-initial",
+      "bytes": 8613,
+      "chars": 8611,
+      "estimated_tokens": 2153,
+      "budget_bytes": 10000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 172,
+          "included_bytes": 172,
+          "original_chars": 172,
+          "included_chars": 172
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 378,
+          "included_bytes": 378,
+          "original_chars": 378,
+          "included_chars": 378
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 407,
+          "included_bytes": 407,
+          "original_chars": 407,
+          "included_chars": 407
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 207,
+          "included_bytes": 207,
+          "original_chars": 207,
+          "included_chars": 207
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 805,
+          "included_bytes": 0,
+          "original_chars": 805,
+          "included_chars": 0,
+          "reduction_reason": "all_requirements_already_in_trusted_project_message"
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 2683,
+          "included_bytes": 2683,
+          "original_chars": 2681,
+          "included_chars": 2681
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p1",
+          "required": true,
+          "provenance": "verification-recipes/p1/recipe.json",
+          "original_bytes": 299,
+          "included_bytes": 299,
+          "original_chars": 299,
+          "included_chars": 299
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P1",
+      "scenario": "offline-rework",
+      "bytes": 9027,
+      "chars": 9025,
+      "estimated_tokens": 2257,
+      "budget_bytes": 10000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 172,
+          "included_bytes": 172,
+          "original_chars": 172,
+          "included_chars": 172
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 378,
+          "included_bytes": 378,
+          "original_chars": 378,
+          "included_chars": 378
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 407,
+          "included_bytes": 407,
+          "original_chars": 407,
+          "included_chars": 407
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 207,
+          "included_bytes": 207,
+          "original_chars": 207,
+          "included_chars": 207
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 805,
+          "included_bytes": 0,
+          "original_chars": 805,
+          "included_chars": 0,
+          "reduction_reason": "all_requirements_already_in_trusted_project_message"
+        },
+        {
+          "name": "review_feedback",
+          "required": true,
+          "provenance": "persisted.reviews",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 2683,
+          "included_bytes": 2683,
+          "original_chars": 2681,
+          "included_chars": 2681
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p1",
+          "required": true,
+          "provenance": "verification-recipes/p1/recipe.json",
+          "original_bytes": 299,
+          "included_bytes": 299,
+          "original_chars": 299,
+          "included_chars": 299
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P1",
+      "scenario": "offline-gate-failure",
+      "bytes": 8994,
+      "chars": 8992,
+      "estimated_tokens": 2248,
+      "budget_bytes": 10000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 172,
+          "included_bytes": 172,
+          "original_chars": 172,
+          "included_chars": 172
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 378,
+          "included_bytes": 378,
+          "original_chars": 378,
+          "included_chars": 378
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 407,
+          "included_bytes": 407,
+          "original_chars": 407,
+          "included_chars": 407
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 207,
+          "included_bytes": 207,
+          "original_chars": 207,
+          "included_chars": 207
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 805,
+          "included_bytes": 0,
+          "original_chars": 805,
+          "included_chars": 0,
+          "reduction_reason": "all_requirements_already_in_trusted_project_message"
+        },
+        {
+          "name": "gate_failure_feedback",
+          "required": true,
+          "provenance": "persisted.gate-results",
+          "original_bytes": 381,
+          "included_bytes": 381,
+          "original_chars": 381,
+          "included_chars": 381
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 2683,
+          "included_bytes": 2683,
+          "original_chars": 2681,
+          "included_chars": 2681
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p1",
+          "required": true,
+          "provenance": "verification-recipes/p1/recipe.json",
+          "original_bytes": 299,
+          "included_bytes": 299,
+          "original_chars": 299,
+          "included_chars": 299
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P1",
+      "scenario": "offline-repair",
+      "bytes": 9044,
+      "chars": 9042,
+      "estimated_tokens": 2261,
+      "budget_bytes": 10000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 160,
+          "included_bytes": 160,
+          "original_chars": 160,
+          "included_chars": 160
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 417,
+          "included_bytes": 417,
+          "original_chars": 417,
+          "included_chars": 417
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 407,
+          "included_bytes": 407,
+          "original_chars": 407,
+          "included_chars": 407
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 207,
+          "included_bytes": 207,
+          "original_chars": 207,
+          "included_chars": 207
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 805,
+          "included_bytes": 0,
+          "original_chars": 805,
+          "included_chars": 0,
+          "reduction_reason": "all_requirements_already_in_trusted_project_message"
+        },
+        {
+          "name": "repair_context",
+          "required": true,
+          "provenance": "engine.repair-task",
+          "original_bytes": 404,
+          "included_bytes": 404,
+          "original_chars": 404,
+          "included_chars": 404
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 2683,
+          "included_bytes": 2683,
+          "original_chars": 2681,
+          "included_chars": 2681
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p1",
+          "required": true,
+          "provenance": "verification-recipes/p1/recipe.json",
+          "original_bytes": 299,
+          "included_bytes": 299,
+          "original_chars": 299,
+          "included_chars": 299
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P1",
+      "scenario": "standard-initial",
+      "bytes": 6278,
+      "chars": 6278,
+      "estimated_tokens": 1570,
+      "budget_bytes": 10000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 172,
+          "included_bytes": 172,
+          "original_chars": 172,
+          "included_chars": 172
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 378,
+          "included_bytes": 378,
+          "original_chars": 378,
+          "included_chars": 378
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 407,
+          "included_bytes": 407,
+          "original_chars": 407,
+          "included_chars": 407
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 207,
+          "included_bytes": 207,
+          "original_chars": 207,
+          "included_chars": 207
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 805,
+          "included_bytes": 805,
+          "original_chars": 805,
+          "included_chars": 805
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/developer-closing",
+          "original_bytes": 155,
+          "included_bytes": 155,
+          "original_chars": 155,
+          "included_chars": 155
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p1",
+          "required": true,
+          "provenance": "verification-recipes/p1/recipe.json",
+          "original_bytes": 299,
+          "included_bytes": 299,
+          "original_chars": 299,
+          "included_chars": 299
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P1",
+      "scenario": "standard-rework",
+      "bytes": 6692,
+      "chars": 6692,
+      "estimated_tokens": 1673,
+      "budget_bytes": 10000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 172,
+          "included_bytes": 172,
+          "original_chars": 172,
+          "included_chars": 172
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 378,
+          "included_bytes": 378,
+          "original_chars": 378,
+          "included_chars": 378
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 407,
+          "included_bytes": 407,
+          "original_chars": 407,
+          "included_chars": 407
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 207,
+          "included_bytes": 207,
+          "original_chars": 207,
+          "included_chars": 207
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 805,
+          "included_bytes": 805,
+          "original_chars": 805,
+          "included_chars": 805
+        },
+        {
+          "name": "review_feedback",
+          "required": true,
+          "provenance": "persisted.reviews",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/developer-closing",
+          "original_bytes": 155,
+          "included_bytes": 155,
+          "original_chars": 155,
+          "included_chars": 155
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p1",
+          "required": true,
+          "provenance": "verification-recipes/p1/recipe.json",
+          "original_bytes": 299,
+          "included_bytes": 299,
+          "original_chars": 299,
+          "included_chars": 299
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P1",
+      "scenario": "planner",
+      "bytes": 4881,
+      "chars": 4879,
+      "estimated_tokens": 1220,
+      "budget_bytes": 10000,
+      "within_budget": true
+    },
+    {
+      "project": "P1",
+      "scenario": "planner-staged-outline",
+      "bytes": 5521,
+      "chars": 5519,
+      "estimated_tokens": 1380,
+      "budget_bytes": 10000,
+      "within_budget": true
+    },
+    {
+      "project": "P1",
+      "scenario": "planner-staged-details",
+      "bytes": 4584,
+      "chars": 4584,
+      "estimated_tokens": 1146,
+      "budget_bytes": 10000,
+      "within_budget": true
+    },
+    {
+      "project": "P1",
+      "scenario": "reviewer",
+      "bytes": 4567,
+      "chars": 4563,
+      "estimated_tokens": 1141,
+      "budget_bytes": 10000,
+      "within_budget": true
+    },
+    {
+      "project": "P1",
+      "scenario": "supervisor",
+      "bytes": 4565,
+      "chars": 4561,
+      "estimated_tokens": 1141,
+      "budget_bytes": 10000,
+      "within_budget": true
+    },
+    {
+      "project": "P2",
+      "scenario": "offline-initial",
+      "bytes": 10477,
+      "chars": 10477,
+      "estimated_tokens": 2620,
+      "budget_bytes": 12000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 308,
+          "included_bytes": 308,
+          "original_chars": 308,
+          "included_chars": 308
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 375,
+          "included_bytes": 375,
+          "original_chars": 375,
+          "included_chars": 375
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 529,
+          "included_bytes": 529,
+          "original_chars": 529,
+          "included_chars": 529
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 197,
+          "included_bytes": 197,
+          "original_chars": 197,
+          "included_chars": 197
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 1192,
+          "included_bytes": 1192,
+          "original_chars": 1192,
+          "included_chars": 1192
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 3132,
+          "included_bytes": 3132,
+          "original_chars": 3132,
+          "included_chars": 3132
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p2",
+          "required": true,
+          "provenance": "verification-recipes/p2/recipe.json",
+          "original_bytes": 276,
+          "included_bytes": 276,
+          "original_chars": 276,
+          "included_chars": 276
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        }
+      ]
+    },
+    {
+      "project": "P2",
+      "scenario": "offline-rework",
+      "bytes": 10891,
+      "chars": 10891,
+      "estimated_tokens": 2723,
+      "budget_bytes": 12000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 308,
+          "included_bytes": 308,
+          "original_chars": 308,
+          "included_chars": 308
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 375,
+          "included_bytes": 375,
+          "original_chars": 375,
+          "included_chars": 375
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 529,
+          "included_bytes": 529,
+          "original_chars": 529,
+          "included_chars": 529
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 197,
+          "included_bytes": 197,
+          "original_chars": 197,
+          "included_chars": 197
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 1192,
+          "included_bytes": 1192,
+          "original_chars": 1192,
+          "included_chars": 1192
+        },
+        {
+          "name": "review_feedback",
+          "required": true,
+          "provenance": "persisted.reviews",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 3132,
+          "included_bytes": 3132,
+          "original_chars": 3132,
+          "included_chars": 3132
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p2",
+          "required": true,
+          "provenance": "verification-recipes/p2/recipe.json",
+          "original_bytes": 276,
+          "included_bytes": 276,
+          "original_chars": 276,
+          "included_chars": 276
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        }
+      ]
+    },
+    {
+      "project": "P2",
+      "scenario": "offline-gate-failure",
+      "bytes": 10858,
+      "chars": 10858,
+      "estimated_tokens": 2715,
+      "budget_bytes": 12000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 308,
+          "included_bytes": 308,
+          "original_chars": 308,
+          "included_chars": 308
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 375,
+          "included_bytes": 375,
+          "original_chars": 375,
+          "included_chars": 375
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 529,
+          "included_bytes": 529,
+          "original_chars": 529,
+          "included_chars": 529
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 197,
+          "included_bytes": 197,
+          "original_chars": 197,
+          "included_chars": 197
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 1192,
+          "included_bytes": 1192,
+          "original_chars": 1192,
+          "included_chars": 1192
+        },
+        {
+          "name": "gate_failure_feedback",
+          "required": true,
+          "provenance": "persisted.gate-results",
+          "original_bytes": 381,
+          "included_bytes": 381,
+          "original_chars": 381,
+          "included_chars": 381
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 3132,
+          "included_bytes": 3132,
+          "original_chars": 3132,
+          "included_chars": 3132
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p2",
+          "required": true,
+          "provenance": "verification-recipes/p2/recipe.json",
+          "original_bytes": 276,
+          "included_bytes": 276,
+          "original_chars": 276,
+          "included_chars": 276
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        }
+      ]
+    },
+    {
+      "project": "P2",
+      "scenario": "offline-repair",
+      "bytes": 10908,
+      "chars": 10908,
+      "estimated_tokens": 2727,
+      "budget_bytes": 12000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 299,
+          "included_bytes": 299,
+          "original_chars": 299,
+          "included_chars": 299
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 529,
+          "included_bytes": 529,
+          "original_chars": 529,
+          "included_chars": 529
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 197,
+          "included_bytes": 197,
+          "original_chars": 197,
+          "included_chars": 197
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 1192,
+          "included_bytes": 1192,
+          "original_chars": 1192,
+          "included_chars": 1192
+        },
+        {
+          "name": "repair_context",
+          "required": true,
+          "provenance": "engine.repair-task",
+          "original_bytes": 401,
+          "included_bytes": 401,
+          "original_chars": 401,
+          "included_chars": 401
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 3132,
+          "included_bytes": 3132,
+          "original_chars": 3132,
+          "included_chars": 3132
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p2",
+          "required": true,
+          "provenance": "verification-recipes/p2/recipe.json",
+          "original_bytes": 276,
+          "included_bytes": 276,
+          "original_chars": 276,
+          "included_chars": 276
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        }
+      ]
+    },
+    {
+      "project": "P2",
+      "scenario": "standard-initial",
+      "bytes": 6888,
+      "chars": 6888,
+      "estimated_tokens": 1722,
+      "budget_bytes": 12000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 308,
+          "included_bytes": 308,
+          "original_chars": 308,
+          "included_chars": 308
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 375,
+          "included_bytes": 375,
+          "original_chars": 375,
+          "included_chars": 375
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 529,
+          "included_bytes": 529,
+          "original_chars": 529,
+          "included_chars": 529
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 197,
+          "included_bytes": 197,
+          "original_chars": 197,
+          "included_chars": 197
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 1192,
+          "included_bytes": 1192,
+          "original_chars": 1192,
+          "included_chars": 1192
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/developer-closing",
+          "original_bytes": 155,
+          "included_bytes": 155,
+          "original_chars": 155,
+          "included_chars": 155
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p2",
+          "required": true,
+          "provenance": "verification-recipes/p2/recipe.json",
+          "original_bytes": 276,
+          "included_bytes": 276,
+          "original_chars": 276,
+          "included_chars": 276
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        }
+      ]
+    },
+    {
+      "project": "P2",
+      "scenario": "standard-rework",
+      "bytes": 7302,
+      "chars": 7302,
+      "estimated_tokens": 1826,
+      "budget_bytes": 12000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 308,
+          "included_bytes": 308,
+          "original_chars": 308,
+          "included_chars": 308
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 375,
+          "included_bytes": 375,
+          "original_chars": 375,
+          "included_chars": 375
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 529,
+          "included_bytes": 529,
+          "original_chars": 529,
+          "included_chars": 529
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 197,
+          "included_bytes": 197,
+          "original_chars": 197,
+          "included_chars": 197
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 1192,
+          "included_bytes": 1192,
+          "original_chars": 1192,
+          "included_chars": 1192
+        },
+        {
+          "name": "review_feedback",
+          "required": true,
+          "provenance": "persisted.reviews",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/developer-closing",
+          "original_bytes": 155,
+          "included_bytes": 155,
+          "original_chars": 155,
+          "included_chars": 155
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p2",
+          "required": true,
+          "provenance": "verification-recipes/p2/recipe.json",
+          "original_bytes": 276,
+          "included_bytes": 276,
+          "original_chars": 276,
+          "included_chars": 276
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        }
+      ]
+    },
+    {
+      "project": "P2",
+      "scenario": "planner",
+      "bytes": 4885,
+      "chars": 4883,
+      "estimated_tokens": 1221,
+      "budget_bytes": 12000,
+      "within_budget": true
+    },
+    {
+      "project": "P2",
+      "scenario": "planner-staged-outline",
+      "bytes": 5525,
+      "chars": 5523,
+      "estimated_tokens": 1381,
+      "budget_bytes": 12000,
+      "within_budget": true
+    },
+    {
+      "project": "P2",
+      "scenario": "planner-staged-details",
+      "bytes": 4585,
+      "chars": 4585,
+      "estimated_tokens": 1147,
+      "budget_bytes": 12000,
+      "within_budget": true
+    },
+    {
+      "project": "P2",
+      "scenario": "reviewer",
+      "bytes": 4835,
+      "chars": 4831,
+      "estimated_tokens": 1208,
+      "budget_bytes": 12000,
+      "within_budget": true
+    },
+    {
+      "project": "P2",
+      "scenario": "supervisor",
+      "bytes": 4836,
+      "chars": 4832,
+      "estimated_tokens": 1208,
+      "budget_bytes": 12000,
+      "within_budget": true
+    },
+    {
+      "project": "P3",
+      "scenario": "offline-initial",
+      "bytes": 6439,
+      "chars": 6431,
+      "estimated_tokens": 1608,
+      "budget_bytes": 7600,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 600,
+          "included_bytes": 600,
+          "original_chars": 600,
+          "included_chars": 600
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p3",
+          "required": true,
+          "provenance": "verification-recipes/p3/recipe.json",
+          "original_bytes": 281,
+          "included_bytes": 281,
+          "original_chars": 281,
+          "included_chars": 281
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P3",
+      "scenario": "offline-rework",
+      "bytes": 6853,
+      "chars": 6845,
+      "estimated_tokens": 1712,
+      "budget_bytes": 7600,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "review_feedback",
+          "required": true,
+          "provenance": "persisted.reviews",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 600,
+          "included_bytes": 600,
+          "original_chars": 600,
+          "included_chars": 600
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p3",
+          "required": true,
+          "provenance": "verification-recipes/p3/recipe.json",
+          "original_bytes": 281,
+          "included_bytes": 281,
+          "original_chars": 281,
+          "included_chars": 281
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P3",
+      "scenario": "offline-gate-failure",
+      "bytes": 6820,
+      "chars": 6812,
+      "estimated_tokens": 1703,
+      "budget_bytes": 7600,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "gate_failure_feedback",
+          "required": true,
+          "provenance": "persisted.gate-results",
+          "original_bytes": 381,
+          "included_bytes": 381,
+          "original_chars": 381,
+          "included_chars": 381
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 600,
+          "included_bytes": 600,
+          "original_chars": 600,
+          "included_chars": 600
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p3",
+          "required": true,
+          "provenance": "verification-recipes/p3/recipe.json",
+          "original_bytes": 281,
+          "included_bytes": 281,
+          "original_chars": 281,
+          "included_chars": 281
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P3",
+      "scenario": "offline-repair",
+      "bytes": 6751,
+      "chars": 6735,
+      "estimated_tokens": 1684,
+      "budget_bytes": 7600,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 126,
+          "included_bytes": 126,
+          "original_chars": 126,
+          "included_chars": 126
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 281,
+          "included_bytes": 281,
+          "original_chars": 273,
+          "included_chars": 273
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "repair_context",
+          "required": true,
+          "provenance": "engine.repair-task",
+          "original_bytes": 268,
+          "included_bytes": 268,
+          "original_chars": 260,
+          "included_chars": 260
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 600,
+          "included_bytes": 600,
+          "original_chars": 600,
+          "included_chars": 600
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p3",
+          "required": true,
+          "provenance": "verification-recipes/p3/recipe.json",
+          "original_bytes": 281,
+          "included_bytes": 281,
+          "original_chars": 281,
+          "included_chars": 281
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P3",
+      "scenario": "standard-initial",
+      "bytes": 5382,
+      "chars": 5374,
+      "estimated_tokens": 1344,
+      "budget_bytes": 7600,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/developer-closing",
+          "original_bytes": 155,
+          "included_bytes": 155,
+          "original_chars": 155,
+          "included_chars": 155
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p3",
+          "required": true,
+          "provenance": "verification-recipes/p3/recipe.json",
+          "original_bytes": 281,
+          "included_bytes": 281,
+          "original_chars": 281,
+          "included_chars": 281
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P3",
+      "scenario": "standard-rework",
+      "bytes": 5796,
+      "chars": 5788,
+      "estimated_tokens": 1447,
+      "budget_bytes": 7600,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "review_feedback",
+          "required": true,
+          "provenance": "persisted.reviews",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/developer-closing",
+          "original_bytes": 155,
+          "included_bytes": 155,
+          "original_chars": 155,
+          "included_chars": 155
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p3",
+          "required": true,
+          "provenance": "verification-recipes/p3/recipe.json",
+          "original_bytes": 281,
+          "included_bytes": 281,
+          "original_chars": 281,
+          "included_chars": 281
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P3",
+      "scenario": "planner",
+      "bytes": 4870,
+      "chars": 4868,
+      "estimated_tokens": 1217,
+      "budget_bytes": 7600,
+      "within_budget": true
+    },
+    {
+      "project": "P3",
+      "scenario": "planner-staged-outline",
+      "bytes": 5510,
+      "chars": 5508,
+      "estimated_tokens": 1377,
+      "budget_bytes": 7600,
+      "within_budget": true
+    },
+    {
+      "project": "P3",
+      "scenario": "planner-staged-details",
+      "bytes": 4556,
+      "chars": 4556,
+      "estimated_tokens": 1139,
+      "budget_bytes": 7600,
+      "within_budget": true
+    },
+    {
+      "project": "P3",
+      "scenario": "reviewer",
+      "bytes": 4027,
+      "chars": 4015,
+      "estimated_tokens": 1004,
+      "budget_bytes": 7600,
+      "within_budget": true
+    },
+    {
+      "project": "P3",
+      "scenario": "supervisor",
+      "bytes": 4042,
+      "chars": 4030,
+      "estimated_tokens": 1008,
+      "budget_bytes": 7600,
+      "within_budget": true
+    },
+    {
+      "project": "P4",
+      "scenario": "offline-initial",
+      "bytes": 6430,
+      "chars": 6422,
+      "estimated_tokens": 1606,
+      "budget_bytes": 7600,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 615,
+          "included_bytes": 615,
+          "original_chars": 615,
+          "included_chars": 615
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p4",
+          "required": true,
+          "provenance": "verification-recipes/p4/recipe.json",
+          "original_bytes": 257,
+          "included_bytes": 257,
+          "original_chars": 257,
+          "included_chars": 257
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P4",
+      "scenario": "offline-rework",
+      "bytes": 6844,
+      "chars": 6836,
+      "estimated_tokens": 1709,
+      "budget_bytes": 7600,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "review_feedback",
+          "required": true,
+          "provenance": "persisted.reviews",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 615,
+          "included_bytes": 615,
+          "original_chars": 615,
+          "included_chars": 615
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p4",
+          "required": true,
+          "provenance": "verification-recipes/p4/recipe.json",
+          "original_bytes": 257,
+          "included_bytes": 257,
+          "original_chars": 257,
+          "included_chars": 257
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P4",
+      "scenario": "offline-gate-failure",
+      "bytes": 6811,
+      "chars": 6803,
+      "estimated_tokens": 1701,
+      "budget_bytes": 7600,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "gate_failure_feedback",
+          "required": true,
+          "provenance": "persisted.gate-results",
+          "original_bytes": 381,
+          "included_bytes": 381,
+          "original_chars": 381,
+          "included_chars": 381
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 615,
+          "included_bytes": 615,
+          "original_chars": 615,
+          "included_chars": 615
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p4",
+          "required": true,
+          "provenance": "verification-recipes/p4/recipe.json",
+          "original_bytes": 257,
+          "included_bytes": 257,
+          "original_chars": 257,
+          "included_chars": 257
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P4",
+      "scenario": "offline-repair",
+      "bytes": 6742,
+      "chars": 6726,
+      "estimated_tokens": 1682,
+      "budget_bytes": 7600,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 126,
+          "included_bytes": 126,
+          "original_chars": 126,
+          "included_chars": 126
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 281,
+          "included_bytes": 281,
+          "original_chars": 273,
+          "included_chars": 273
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "repair_context",
+          "required": true,
+          "provenance": "engine.repair-task",
+          "original_bytes": 268,
+          "included_bytes": 268,
+          "original_chars": 260,
+          "included_chars": 260
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 615,
+          "included_bytes": 615,
+          "original_chars": 615,
+          "included_chars": 615
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p4",
+          "required": true,
+          "provenance": "verification-recipes/p4/recipe.json",
+          "original_bytes": 257,
+          "included_bytes": 257,
+          "original_chars": 257,
+          "included_chars": 257
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P4",
+      "scenario": "standard-initial",
+      "bytes": 5358,
+      "chars": 5350,
+      "estimated_tokens": 1338,
+      "budget_bytes": 7600,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/developer-closing",
+          "original_bytes": 155,
+          "included_bytes": 155,
+          "original_chars": 155,
+          "included_chars": 155
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p4",
+          "required": true,
+          "provenance": "verification-recipes/p4/recipe.json",
+          "original_bytes": 257,
+          "included_bytes": 257,
+          "original_chars": 257,
+          "included_chars": 257
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P4",
+      "scenario": "standard-rework",
+      "bytes": 5772,
+      "chars": 5764,
+      "estimated_tokens": 1441,
+      "budget_bytes": 7600,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "review_feedback",
+          "required": true,
+          "provenance": "persisted.reviews",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/developer-closing",
+          "original_bytes": 155,
+          "included_bytes": 155,
+          "original_chars": 155,
+          "included_chars": 155
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p4",
+          "required": true,
+          "provenance": "verification-recipes/p4/recipe.json",
+          "original_bytes": 257,
+          "included_bytes": 257,
+          "original_chars": 257,
+          "included_chars": 257
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        }
+      ]
+    },
+    {
+      "project": "P4",
+      "scenario": "planner",
+      "bytes": 4841,
+      "chars": 4839,
+      "estimated_tokens": 1210,
+      "budget_bytes": 7600,
+      "within_budget": true
+    },
+    {
+      "project": "P4",
+      "scenario": "planner-staged-outline",
+      "bytes": 5481,
+      "chars": 5479,
+      "estimated_tokens": 1370,
+      "budget_bytes": 7600,
+      "within_budget": true
+    },
+    {
+      "project": "P4",
+      "scenario": "planner-staged-details",
+      "bytes": 4527,
+      "chars": 4527,
+      "estimated_tokens": 1132,
+      "budget_bytes": 7600,
+      "within_budget": true
+    },
+    {
+      "project": "P4",
+      "scenario": "reviewer",
+      "bytes": 4036,
+      "chars": 4024,
+      "estimated_tokens": 1006,
+      "budget_bytes": 7600,
+      "within_budget": true
+    },
+    {
+      "project": "P4",
+      "scenario": "supervisor",
+      "bytes": 4051,
+      "chars": 4039,
+      "estimated_tokens": 1010,
+      "budget_bytes": 7600,
+      "within_budget": true
+    },
+    {
+      "project": "P5",
+      "scenario": "offline-initial",
+      "bytes": 6524,
+      "chars": 6516,
+      "estimated_tokens": 1629,
+      "budget_bytes": 7700,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 675,
+          "included_bytes": 675,
+          "original_chars": 675,
+          "included_chars": 675
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p5",
+          "required": true,
+          "provenance": "verification-recipes/p5/recipe.json",
+          "original_bytes": 290,
+          "included_bytes": 290,
+          "original_chars": 290,
+          "included_chars": 290
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        }
+      ]
+    },
+    {
+      "project": "P5",
+      "scenario": "offline-rework",
+      "bytes": 6938,
+      "chars": 6930,
+      "estimated_tokens": 1733,
+      "budget_bytes": 7700,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "review_feedback",
+          "required": true,
+          "provenance": "persisted.reviews",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 675,
+          "included_bytes": 675,
+          "original_chars": 675,
+          "included_chars": 675
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p5",
+          "required": true,
+          "provenance": "verification-recipes/p5/recipe.json",
+          "original_bytes": 290,
+          "included_bytes": 290,
+          "original_chars": 290,
+          "included_chars": 290
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        }
+      ]
+    },
+    {
+      "project": "P5",
+      "scenario": "offline-gate-failure",
+      "bytes": 6905,
+      "chars": 6897,
+      "estimated_tokens": 1725,
+      "budget_bytes": 7700,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "gate_failure_feedback",
+          "required": true,
+          "provenance": "persisted.gate-results",
+          "original_bytes": 381,
+          "included_bytes": 381,
+          "original_chars": 381,
+          "included_chars": 381
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 675,
+          "included_bytes": 675,
+          "original_chars": 675,
+          "included_chars": 675
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p5",
+          "required": true,
+          "provenance": "verification-recipes/p5/recipe.json",
+          "original_bytes": 290,
+          "included_bytes": 290,
+          "original_chars": 290,
+          "included_chars": 290
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        }
+      ]
+    },
+    {
+      "project": "P5",
+      "scenario": "offline-repair",
+      "bytes": 6836,
+      "chars": 6820,
+      "estimated_tokens": 1705,
+      "budget_bytes": 7700,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 126,
+          "included_bytes": 126,
+          "original_chars": 126,
+          "included_chars": 126
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 281,
+          "included_bytes": 281,
+          "original_chars": 273,
+          "included_chars": 273
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "repair_context",
+          "required": true,
+          "provenance": "engine.repair-task",
+          "original_bytes": 268,
+          "included_bytes": 268,
+          "original_chars": 260,
+          "included_chars": 260
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 675,
+          "included_bytes": 675,
+          "original_chars": 675,
+          "included_chars": 675
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p5",
+          "required": true,
+          "provenance": "verification-recipes/p5/recipe.json",
+          "original_bytes": 290,
+          "included_bytes": 290,
+          "original_chars": 290,
+          "included_chars": 290
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        }
+      ]
+    },
+    {
+      "project": "P5",
+      "scenario": "standard-initial",
+      "bytes": 5392,
+      "chars": 5384,
+      "estimated_tokens": 1346,
+      "budget_bytes": 7700,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/developer-closing",
+          "original_bytes": 155,
+          "included_bytes": 155,
+          "original_chars": 155,
+          "included_chars": 155
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p5",
+          "required": true,
+          "provenance": "verification-recipes/p5/recipe.json",
+          "original_bytes": 290,
+          "included_bytes": 290,
+          "original_chars": 290,
+          "included_chars": 290
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        }
+      ]
+    },
+    {
+      "project": "P5",
+      "scenario": "standard-rework",
+      "bytes": 5806,
+      "chars": 5798,
+      "estimated_tokens": 1450,
+      "budget_bytes": 7700,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 242,
+          "included_bytes": 242,
+          "original_chars": 234,
+          "included_chars": 234
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 118,
+          "included_bytes": 118,
+          "original_chars": 118,
+          "included_chars": 118
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 48,
+          "included_bytes": 48,
+          "original_chars": 48,
+          "included_chars": 48
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 431,
+          "included_bytes": 431,
+          "original_chars": 431,
+          "included_chars": 431
+        },
+        {
+          "name": "review_feedback",
+          "required": true,
+          "provenance": "persisted.reviews",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/developer-closing",
+          "original_bytes": 155,
+          "included_bytes": 155,
+          "original_chars": 155,
+          "included_chars": 155
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_p5",
+          "required": true,
+          "provenance": "verification-recipes/p5/recipe.json",
+          "original_bytes": 290,
+          "included_bytes": 290,
+          "original_chars": 290,
+          "included_chars": 290
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        }
+      ]
+    },
+    {
+      "project": "P5",
+      "scenario": "planner",
+      "bytes": 4864,
+      "chars": 4862,
+      "estimated_tokens": 1216,
+      "budget_bytes": 7700,
+      "within_budget": true
+    },
+    {
+      "project": "P5",
+      "scenario": "planner-staged-outline",
+      "bytes": 5504,
+      "chars": 5502,
+      "estimated_tokens": 1376,
+      "budget_bytes": 7700,
+      "within_budget": true
+    },
+    {
+      "project": "P5",
+      "scenario": "planner-staged-details",
+      "bytes": 4550,
+      "chars": 4550,
+      "estimated_tokens": 1138,
+      "budget_bytes": 7700,
+      "within_budget": true
+    },
+    {
+      "project": "P5",
+      "scenario": "reviewer",
+      "bytes": 4037,
+      "chars": 4025,
+      "estimated_tokens": 1007,
+      "budget_bytes": 7700,
+      "within_budget": true
+    },
+    {
+      "project": "P5",
+      "scenario": "supervisor",
+      "bytes": 4052,
+      "chars": 4040,
+      "estimated_tokens": 1010,
+      "budget_bytes": 7700,
+      "within_budget": true
+    },
+    {
+      "project": "generic",
+      "scenario": "offline-initial",
+      "bytes": 5263,
+      "chars": 5263,
+      "estimated_tokens": 1316,
+      "budget_bytes": 8000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 90,
+          "included_bytes": 90,
+          "original_chars": 90,
+          "included_chars": 90
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 104,
+          "included_bytes": 104,
+          "original_chars": 104,
+          "included_chars": 104
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 62,
+          "included_bytes": 62,
+          "original_chars": 62,
+          "included_chars": 62
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 33,
+          "included_bytes": 33,
+          "original_chars": 33,
+          "included_chars": 33
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 218,
+          "included_bytes": 218,
+          "original_chars": 218,
+          "included_chars": 218
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 267,
+          "included_bytes": 267,
+          "original_chars": 267,
+          "included_chars": 267
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 126,
+          "included_bytes": 126,
+          "original_chars": 126,
+          "included_chars": 126
+        }
+      ]
+    },
+    {
+      "project": "generic",
+      "scenario": "offline-rework",
+      "bytes": 5677,
+      "chars": 5677,
+      "estimated_tokens": 1420,
+      "budget_bytes": 8000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 90,
+          "included_bytes": 90,
+          "original_chars": 90,
+          "included_chars": 90
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 104,
+          "included_bytes": 104,
+          "original_chars": 104,
+          "included_chars": 104
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 62,
+          "included_bytes": 62,
+          "original_chars": 62,
+          "included_chars": 62
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 33,
+          "included_bytes": 33,
+          "original_chars": 33,
+          "included_chars": 33
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 218,
+          "included_bytes": 218,
+          "original_chars": 218,
+          "included_chars": 218
+        },
+        {
+          "name": "review_feedback",
+          "required": true,
+          "provenance": "persisted.reviews",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 267,
+          "included_bytes": 267,
+          "original_chars": 267,
+          "included_chars": 267
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 126,
+          "included_bytes": 126,
+          "original_chars": 126,
+          "included_chars": 126
+        }
+      ]
+    },
+    {
+      "project": "generic",
+      "scenario": "offline-gate-failure",
+      "bytes": 5644,
+      "chars": 5644,
+      "estimated_tokens": 1411,
+      "budget_bytes": 8000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 90,
+          "included_bytes": 90,
+          "original_chars": 90,
+          "included_chars": 90
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 104,
+          "included_bytes": 104,
+          "original_chars": 104,
+          "included_chars": 104
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 62,
+          "included_bytes": 62,
+          "original_chars": 62,
+          "included_chars": 62
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 33,
+          "included_bytes": 33,
+          "original_chars": 33,
+          "included_chars": 33
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 218,
+          "included_bytes": 218,
+          "original_chars": 218,
+          "included_chars": 218
+        },
+        {
+          "name": "gate_failure_feedback",
+          "required": true,
+          "provenance": "persisted.gate-results",
+          "original_bytes": 381,
+          "included_bytes": 381,
+          "original_chars": 381,
+          "included_chars": 381
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 267,
+          "included_bytes": 267,
+          "original_chars": 267,
+          "included_chars": 267
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 126,
+          "included_bytes": 126,
+          "original_chars": 126,
+          "included_chars": 126
+        }
+      ]
+    },
+    {
+      "project": "generic",
+      "scenario": "offline-repair",
+      "bytes": 5432,
+      "chars": 5432,
+      "estimated_tokens": 1358,
+      "budget_bytes": 8000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 90,
+          "included_bytes": 90,
+          "original_chars": 90,
+          "included_chars": 90
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 143,
+          "included_bytes": 143,
+          "original_chars": 143,
+          "included_chars": 143
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 62,
+          "included_bytes": 62,
+          "original_chars": 62,
+          "included_chars": 62
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 33,
+          "included_bytes": 33,
+          "original_chars": 33,
+          "included_chars": 33
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 218,
+          "included_bytes": 218,
+          "original_chars": 218,
+          "included_chars": 218
+        },
+        {
+          "name": "repair_context",
+          "required": true,
+          "provenance": "engine.repair-task",
+          "original_bytes": 130,
+          "included_bytes": 130,
+          "original_chars": 130,
+          "included_chars": 130
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/offline-workflow",
+          "original_bytes": 509,
+          "included_bytes": 509,
+          "original_chars": 509,
+          "included_chars": 509
+        },
+        {
+          "name": "project_instructions",
+          "required": true,
+          "provenance": "run.config.message",
+          "original_bytes": 267,
+          "included_bytes": 267,
+          "original_chars": 267,
+          "included_chars": 267
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/offline-closing",
+          "original_bytes": 103,
+          "included_bytes": 103,
+          "original_chars": 103,
+          "included_chars": 103
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 126,
+          "included_bytes": 126,
+          "original_chars": 126,
+          "included_chars": 126
+        }
+      ]
+    },
+    {
+      "project": "generic",
+      "scenario": "standard-initial",
+      "bytes": 4539,
+      "chars": 4539,
+      "estimated_tokens": 1135,
+      "budget_bytes": 8000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 90,
+          "included_bytes": 90,
+          "original_chars": 90,
+          "included_chars": 90
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 104,
+          "included_bytes": 104,
+          "original_chars": 104,
+          "included_chars": 104
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 62,
+          "included_bytes": 62,
+          "original_chars": 62,
+          "included_chars": 62
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 33,
+          "included_bytes": 33,
+          "original_chars": 33,
+          "included_chars": 33
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 218,
+          "included_bytes": 218,
+          "original_chars": 218,
+          "included_chars": 218
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/developer-closing",
+          "original_bytes": 155,
+          "included_bytes": 155,
+          "original_chars": 155,
+          "included_chars": 155
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 126,
+          "included_bytes": 126,
+          "original_chars": 126,
+          "included_chars": 126
+        }
+      ]
+    },
+    {
+      "project": "generic",
+      "scenario": "standard-rework",
+      "bytes": 4953,
+      "chars": 4953,
+      "estimated_tokens": 1239,
+      "budget_bytes": 8000,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "role_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-role",
+          "original_bytes": 90,
+          "included_bytes": 90,
+          "original_chars": 90,
+          "included_chars": 90
+        },
+        {
+          "name": "task_description",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 104,
+          "included_bytes": 104,
+          "original_chars": 104,
+          "included_chars": 104
+        },
+        {
+          "name": "security_constraints",
+          "required": true,
+          "provenance": "orchestrator/security-contract",
+          "original_bytes": 380,
+          "included_bytes": 380,
+          "original_chars": 380,
+          "included_chars": 380
+        },
+        {
+          "name": "acceptance_criteria",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 62,
+          "included_bytes": 62,
+          "original_chars": 62,
+          "included_chars": 62
+        },
+        {
+          "name": "metadata",
+          "required": true,
+          "provenance": "task.plan",
+          "original_bytes": 121,
+          "included_bytes": 121,
+          "original_chars": 121,
+          "included_chars": 121
+        },
+        {
+          "name": "verification",
+          "required": true,
+          "provenance": "task.verification",
+          "original_bytes": 33,
+          "included_bytes": 33,
+          "original_chars": 33,
+          "included_chars": 33
+        },
+        {
+          "name": "prd_requirements",
+          "required": true,
+          "provenance": "plan.requirements",
+          "original_bytes": 218,
+          "included_bytes": 218,
+          "original_chars": 218,
+          "included_chars": 218
+        },
+        {
+          "name": "review_feedback",
+          "required": true,
+          "provenance": "persisted.reviews",
+          "original_bytes": 414,
+          "included_bytes": 414,
+          "original_chars": 414,
+          "included_chars": 414
+        },
+        {
+          "name": "global_instructions",
+          "required": true,
+          "provenance": "orchestrator/developer-core",
+          "original_bytes": 1672,
+          "included_bytes": 1672,
+          "original_chars": 1672,
+          "included_chars": 1672
+        },
+        {
+          "name": "metadata_and_framing",
+          "required": true,
+          "provenance": "orchestrator/developer-closing",
+          "original_bytes": 155,
+          "included_bytes": 155,
+          "original_chars": 155,
+          "included_chars": 155
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 1413,
+          "included_bytes": 1413,
+          "original_chars": 1413,
+          "included_chars": 1413
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 126,
+          "included_bytes": 126,
+          "original_chars": 126,
+          "included_chars": 126
+        }
+      ]
+    },
+    {
+      "project": "generic",
+      "scenario": "planner",
+      "bytes": 4596,
+      "chars": 4594,
+      "estimated_tokens": 1149,
+      "budget_bytes": 8000,
+      "within_budget": true
+    },
+    {
+      "project": "generic",
+      "scenario": "planner-staged-outline",
+      "bytes": 5236,
+      "chars": 5234,
+      "estimated_tokens": 1309,
+      "budget_bytes": 8000,
+      "within_budget": true
+    },
+    {
+      "project": "generic",
+      "scenario": "planner-staged-details",
+      "bytes": 4287,
+      "chars": 4287,
+      "estimated_tokens": 1072,
+      "budget_bytes": 8000,
+      "within_budget": true
+    },
+    {
+      "project": "generic",
+      "scenario": "reviewer",
+      "bytes": 3495,
+      "chars": 3491,
+      "estimated_tokens": 873,
+      "budget_bytes": 8000,
+      "within_budget": true
+    },
+    {
+      "project": "generic",
+      "scenario": "supervisor",
+      "bytes": 3505,
+      "chars": 3501,
+      "estimated_tokens": 876,
+      "budget_bytes": 8000,
+      "within_budget": true
+    }
+  ]
+}

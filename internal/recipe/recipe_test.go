@@ -117,7 +117,7 @@ func TestComposeStableOrderRoleAndProjectIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if comp.ContextChars != len(comp.Prompt) || comp.PromptDigest == "" || comp.ConfigDigest == "" || len(comp.RecipeIDs) != 2 || comp.RecipeVersions[1] != "1.0.0" || len(comp.RecipeDigests[1]) != 64 {
+	if comp.ContextChars != len(comp.Prompt) || comp.PromptDigest == "" || comp.ConfigDigest == "" || len(comp.RecipeIDs) != 2 || comp.RecipeVersions[1] != "1.1.0" || len(comp.RecipeDigests[1]) != 64 {
 		t.Fatalf("composition trace incomplete: %+v", comp)
 	}
 	if comp.FeedbackIncluded != 1 || comp.FeedbackTruncated != 0 || comp.ContextChars > comp.ContextBudgetChars {
@@ -202,7 +202,7 @@ func TestComposeTruncatesFeedbackAndBlocksMissingOrOversizedMandatory(t *testing
 	if _, err := lib.Compose(recipe.Request{Role: "developer", Project: "P1", GlobalContract: strings.Repeat("x", 20000), Requirements: []string{"R"}, Scope: []string{"a"}}); !errors.Is(err, recipe.ErrContextBudget) {
 		t.Fatal("oversized mandatory prompt not refused")
 	}
-	if _, err := lib.Compose(recipe.Request{Role: "developer", Project: "P1", GlobalContract: "G", Requirements: []string{strings.Repeat("r", 7000)}, Scope: []string{"a"}}); !errors.Is(err, recipe.ErrContextBudget) {
+	if _, err := lib.Compose(recipe.Request{Role: "developer", Project: "P1", GlobalContract: "G", Requirements: []string{strings.Repeat("r", 13000)}, Scope: []string{"a"}}); !errors.Is(err, recipe.ErrContextBudget) {
 		t.Fatal("oversized requirements truncated instead of refused")
 	}
 }
@@ -296,7 +296,7 @@ func TestAddingRecipeLeavesExistingPromptUnchanged(t *testing.T) {
 		"roles":                map[string]any{"planner": []string{"Plan P6."}, "developer": []string{"Implement P6."}, "reviewer": []string{"Review P6."}},
 		"checks":               []string{"go-build"},
 		"scope":                map[string]any{"task": []string{"P6 task files"}, "run": []string{"mandatory host gate"}},
-		"context_budget_chars": 6000,
+		"context_budget_chars": 6000, "context_budget_unit": "utf8_bytes",
 	}
 	raw, _ := json.MarshalIndent(newRecipe, "", "  ")
 	raw = append(raw, '\n')

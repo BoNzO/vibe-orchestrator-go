@@ -22,21 +22,21 @@
 
 | Project | Role | General chars | Recipe chars | Delta | Requirements | Decision |
 |---|---|---:|---:|---:|---|---|
-| P1 | planner | 642 | 915 | +273 | true | true |
-| P1 | developer | 665 | 1003 | +338 | true | true |
-| P1 | reviewer | 633 | 892 | +259 | true | true |
-| P2 | planner | 642 | 919 | +277 | true | true |
-| P2 | developer | 665 | 981 | +316 | true | true |
-| P2 | reviewer | 633 | 918 | +285 | true | true |
-| P3 | planner | 642 | 904 | +262 | true | true |
-| P3 | developer | 665 | 985 | +320 | true | true |
-| P3 | reviewer | 633 | 875 | +242 | true | true |
-| P4 | planner | 642 | 875 | +233 | true | true |
-| P4 | developer | 665 | 961 | +296 | true | true |
-| P4 | reviewer | 633 | 884 | +251 | true | true |
-| P5 | planner | 642 | 898 | +256 | true | true |
-| P5 | developer | 665 | 995 | +330 | true | true |
-| P5 | reviewer | 633 | 885 | +252 | true | true |
+| P1 | planner | 925 | 1198 | +273 | true | true |
+| P1 | developer | 1806 | 2144 | +338 | true | true |
+| P1 | reviewer | 796 | 1055 | +259 | true | true |
+| P2 | planner | 925 | 1202 | +277 | true | true |
+| P2 | developer | 1806 | 2122 | +316 | true | true |
+| P2 | reviewer | 796 | 1081 | +285 | true | true |
+| P3 | planner | 925 | 1187 | +262 | true | true |
+| P3 | developer | 1806 | 2126 | +320 | true | true |
+| P3 | reviewer | 796 | 1038 | +242 | true | true |
+| P4 | planner | 925 | 1158 | +233 | true | true |
+| P4 | developer | 1806 | 2102 | +296 | true | true |
+| P4 | reviewer | 796 | 1047 | +251 | true | true |
+| P5 | planner | 925 | 1181 | +256 | true | true |
+| P5 | developer | 1806 | 2136 | +330 | true | true |
+| P5 | reviewer | 796 | 1048 | +252 | true | true |
 
 ## Limits
 

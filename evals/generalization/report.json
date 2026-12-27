@@ -40,8 +40,8 @@
     {
       "project": "P1",
       "role": "planner",
-      "general_chars": 642,
-      "recipe_chars": 915,
+      "general_chars": 925,
+      "recipe_chars": 1198,
       "delta_chars": 273,
       "recipe_ids": [
         "go-general",
@@ -53,8 +53,8 @@
     {
       "project": "P1",
       "role": "developer",
-      "general_chars": 665,
-      "recipe_chars": 1003,
+      "general_chars": 1806,
+      "recipe_chars": 2144,
       "delta_chars": 338,
       "recipe_ids": [
         "go-general",
@@ -66,8 +66,8 @@
     {
       "project": "P1",
       "role": "reviewer",
-      "general_chars": 633,
-      "recipe_chars": 892,
+      "general_chars": 796,
+      "recipe_chars": 1055,
       "delta_chars": 259,
       "recipe_ids": [
         "go-general",
@@ -79,8 +79,8 @@
     {
       "project": "P2",
       "role": "planner",
-      "general_chars": 642,
-      "recipe_chars": 919,
+      "general_chars": 925,
+      "recipe_chars": 1202,
       "delta_chars": 277,
       "recipe_ids": [
         "go-general",
@@ -92,8 +92,8 @@
     {
       "project": "P2",
       "role": "developer",
-      "general_chars": 665,
-      "recipe_chars": 981,
+      "general_chars": 1806,
+      "recipe_chars": 2122,
       "delta_chars": 316,
       "recipe_ids": [
         "go-general",
@@ -105,8 +105,8 @@
     {
       "project": "P2",
       "role": "reviewer",
-      "general_chars": 633,
-      "recipe_chars": 918,
+      "general_chars": 796,
+      "recipe_chars": 1081,
       "delta_chars": 285,
       "recipe_ids": [
         "go-general",
@@ -118,8 +118,8 @@
     {
       "project": "P3",
       "role": "planner",
-      "general_chars": 642,
-      "recipe_chars": 904,
+      "general_chars": 925,
+      "recipe_chars": 1187,
       "delta_chars": 262,
       "recipe_ids": [
         "go-general",
@@ -131,8 +131,8 @@
     {
       "project": "P3",
       "role": "developer",
-      "general_chars": 665,
-      "recipe_chars": 985,
+      "general_chars": 1806,
+      "recipe_chars": 2126,
       "delta_chars": 320,
       "recipe_ids": [
         "go-general",
@@ -144,8 +144,8 @@
     {
       "project": "P3",
       "role": "reviewer",
-      "general_chars": 633,
-      "recipe_chars": 875,
+      "general_chars": 796,
+      "recipe_chars": 1038,
       "delta_chars": 242,
       "recipe_ids": [
         "go-general",
@@ -157,8 +157,8 @@
     {
       "project": "P4",
       "role": "planner",
-      "general_chars": 642,
-      "recipe_chars": 875,
+      "general_chars": 925,
+      "recipe_chars": 1158,
       "delta_chars": 233,
       "recipe_ids": [
         "go-general",
@@ -170,8 +170,8 @@
     {
       "project": "P4",
       "role": "developer",
-      "general_chars": 665,
-      "recipe_chars": 961,
+      "general_chars": 1806,
+      "recipe_chars": 2102,
       "delta_chars": 296,
       "recipe_ids": [
         "go-general",
@@ -183,8 +183,8 @@
     {
       "project": "P4",
       "role": "reviewer",
-      "general_chars": 633,
-      "recipe_chars": 884,
+      "general_chars": 796,
+      "recipe_chars": 1047,
       "delta_chars": 251,
       "recipe_ids": [
         "go-general",
@@ -196,8 +196,8 @@
     {
       "project": "P5",
       "role": "planner",
-      "general_chars": 642,
-      "recipe_chars": 898,
+      "general_chars": 925,
+      "recipe_chars": 1181,
       "delta_chars": 256,
       "recipe_ids": [
         "go-general",
@@ -209,8 +209,8 @@
     {
       "project": "P5",
       "role": "developer",
-      "general_chars": 665,
-      "recipe_chars": 995,
+      "general_chars": 1806,
+      "recipe_chars": 2136,
       "delta_chars": 330,
       "recipe_ids": [
         "go-general",
@@ -222,8 +222,8 @@
     {
       "project": "P5",
       "role": "reviewer",
-      "general_chars": 633,
-      "recipe_chars": 885,
+      "general_chars": 796,
+      "recipe_chars": 1048,
       "delta_chars": 252,
       "recipe_ids": [
         "go-general",

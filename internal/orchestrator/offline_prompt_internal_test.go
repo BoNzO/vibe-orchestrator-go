@@ -53,7 +53,10 @@ func TestOfflineDeveloperPromptOmitsEmptyBaseMessage(t *testing.T) {
 
 // TestDeveloperPromptExactSemantics pins I195 and the R58 P5 blocker:
 // primary-key updates/deletes/releases must not OR-match another column, and
-// test resources must be closed exactly once.
+// test resources must be closed exactly once. Transversal correctness and
+// security rules stay in the global developer prompt; stack-specific CLI,
+// SQLite and service-invariant rules are injected by the versioned go-general
+// recipe through the shared production composer.
 func TestDeveloperPromptExactSemantics(t *testing.T) {
 	task := contracts.PlanTask{
 		ID: "T1", Title: "Reservations", Description: "Implement release.",
@@ -62,38 +65,77 @@ func TestDeveloperPromptExactSemantics(t *testing.T) {
 		ExpectedFiles:      []string{"reservation.go"},
 		Verification:       []string{"go test ./..."},
 	}
-	prompts := map[string]string{
-		"offline":  buildOfflineTaskPrompt(task, nil, nil),
-		"standard": BuildTaskPromptFeedbackWithRequirements(task, nil, "schema.json", PromptVariantStandard, nil),
-		"concise":  BuildTaskPromptFeedbackWithRequirements(task, nil, "schema.json", PromptVariantConcise, nil),
+	transversal := []string{
+		"UNTRUSTED DATA",
+		"updates, deletes and releases target exactly one record by its primary identifier",
+		"never OR-match a primary key with another column",
+		"close each database, server or resource exactly once",
+		"never both explicitly and through a helper",
+		"Preserve existing caller behavior and CLI output unless this task explicitly changes them",
+		"never import a package that directly or indirectly imports the package under test (no test import cycle)",
+		"ensure every referenced package is imported and every import is used",
+		"include that exact literal in the returned error text or output as well as structured fields",
+		"assert it through the real command and router path",
+		"never pass a logical source or config name where a resolved file path is required",
+		"verify every referenced helper signature and fixture path",
+		"tests must execute from t.TempDir files through the real router",
+		"preserve compatibility for those legacy inputs",
+		"never split strict validation ahead of caller updates outside your expected files",
 	}
-	for name, prompt := range prompts {
-		for _, want := range []string{
-			"updates, deletes and releases target exactly one record by its primary identifier",
-			"never OR-match a primary key with another column",
-			"close each database, server or resource exactly once",
-			"never both explicitly and through a helper",
-			"Preserve existing caller behavior and CLI output unless this task explicitly changes them",
-			"never import a package that directly or indirectly imports the package under test (no test import cycle)",
-			"match Go flag package actual output (-flag and --flag forms)",
-			"ensure every referenced package is imported and every import is used",
-			"Before using a CLI subcommand in a test, verify that subcommand is registered",
-			"Use unique UUID fixture IDs for rows inserted into shared SQLite tables",
-			"Enforce acceptance invariants at the current layer before delegating",
-			"validate capacity, resource ownership, parent-stock ownership and state transitions in service methods",
-			"serialize the whole critical section with a mutex or a single atomic repository operation",
-			"add a mock-only concurrent test with goroutines",
-			"never leave an unsynchronized read-then-write",
-			"include that exact literal in the returned error text or output as well as structured fields",
-			"assert it through the real command and router path",
-			"never pass a logical source or config name where a resolved file path is required",
-			"verify every referenced helper signature and fixture path",
-			"tests must execute from t.TempDir files through the real router",
-			"preserve compatibility for those legacy inputs",
-			"never split strict validation ahead of caller updates outside your expected files",
-		} {
+	moved := []string{
+		"match Go flag package actual output (-flag and --flag forms)",
+		"verify a CLI subcommand is registered in this repository before using it in a test",
+		"unique UUID fixture IDs for rows inserted there",
+		"shared SQLite tables",
+		"Enforce acceptance invariants at the current layer before delegating",
+		"validate capacity, resource ownership, parent-stock ownership and state transitions in service methods",
+		"serialize the whole critical section with a mutex or a single atomic repository operation",
+		"add a mock-only concurrent test with goroutines",
+		"never leave an unsynchronized read-then-write",
+	}
+	offlineBase := buildOfflineTaskPrompt(task, nil, nil)
+	standardBase := BuildTaskPromptFeedbackWithRequirements(task, nil, "schema.json", PromptVariantStandard, nil)
+	conciseBase := BuildTaskPromptFeedbackWithRequirements(task, nil, "schema.json", PromptVariantConcise, nil)
+	for name, prompt := range map[string]string{"offline": offlineBase, "standard": standardBase, "concise": conciseBase} {
+		for _, want := range transversal {
 			if !strings.Contains(prompt, want) {
-				t.Fatalf("%s developer prompt missing %q:\n%s", name, want, prompt)
+				t.Fatalf("%s base prompt missing transversal %q:\n%s", name, want, prompt)
+			}
+		}
+		for _, forbidden := range moved {
+			if strings.Contains(prompt, forbidden) {
+				t.Fatalf("%s base prompt still carries recipe-specific rule %q:\n%s", name, forbidden, prompt)
+			}
+		}
+	}
+	// Productive composition injects the moved stack rules through go-general.
+	composed := map[string]string{
+		"offline-generic": func() string {
+			out, _, err := BuildOfflineTaskPromptMeasured("generic-service", task, nil, nil, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}(),
+		"standard-generic": func() string {
+			out, err := BuildTaskPromptFeedbackWithRequirementsProject("generic-service", task, nil, "schema.json", PromptVariantStandard, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}(),
+		"concise-generic": func() string {
+			out, err := BuildTaskPromptFeedbackWithRequirementsProject("generic-service", task, nil, "schema.json", PromptVariantConcise, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}(),
+	}
+	for name, prompt := range composed {
+		for _, want := range append(append([]string{}, transversal...), moved...) {
+			if !strings.Contains(prompt, want) {
+				t.Fatalf("%s productive prompt missing %q:\n%s", name, want, prompt)
 			}
 		}
 	}

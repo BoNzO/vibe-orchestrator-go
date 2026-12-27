@@ -4,45 +4,45 @@
   "recipes": [
     {
       "id": "go-general",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "project": "go-general",
       "path": "go-general/recipe.json",
-      "sha256": "4942ca4daf692d90c33f33cd4358c36be54bd7c552e17452dcc44236bc064535"
+      "sha256": "02db16af3bdabc83b9484d49eb49ceb9912a6d0360738f0dfdc976a6271d688c"
     },
     {
       "id": "p1",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "project": "P1",
       "path": "p1/recipe.json",
-      "sha256": "8d1b153a4d84138c2cb8146454ce45bd5a477b625affd04703fae49ea07e8557"
+      "sha256": "91742cb6cc8e9aa01bba65c82d51bd18fc4f31de16fe2536c969174edb2c8ebc"
     },
     {
       "id": "p2",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "project": "P2",
       "path": "p2/recipe.json",
-      "sha256": "612667775c7260524651e4b4b3501218079abaabb393c5158a1fbdc42c7f5fa5"
+      "sha256": "3cbbee79cb28644cc2711f3604cd679f0e37c6c8582220af4b34afdcc49b5b11"
     },
     {
       "id": "p3",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "project": "P3",
       "path": "p3/recipe.json",
-      "sha256": "cce01b553e15e145471f2dc3613a6d48900f6af9b9e98717fe3aa52e5be3fa81"
+      "sha256": "f0529fa57d043d730e996e16c3900c7ef1aa2bb5f275b8b8372bc30e7af1ec17"
     },
     {
       "id": "p4",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "project": "P4",
       "path": "p4/recipe.json",
-      "sha256": "cc1e628a6edd3346bda424f34f1fa4322f75f1a05d3e2e3d919f653a284c6946"
+      "sha256": "a6da356ba38aad26a749766083bd0f3bfcbd06c1b586b4b7b31d8ed40a22eb5b"
     },
     {
       "id": "p5",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "project": "P5",
       "path": "p5/recipe.json",
-      "sha256": "c4447761bcf7945a71e20336142ca01940480c09652f1d59c8ae11fb5c8b44aa"
+      "sha256": "67b1a29280b2eed53f505d1fd7593318d5e839c5ee67f46608df46a7acdef81c"
     }
   ]
 }

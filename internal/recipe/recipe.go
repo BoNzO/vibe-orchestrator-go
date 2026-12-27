@@ -32,8 +32,11 @@ type CheckDef struct {
 	Command string `json:"command"`
 }
 
+const ContextBudgetUnitUTF8Bytes = "utf8_bytes"
+
 type Schema struct {
 	SchemaVersion         int                 `json:"schema_version"`
+	ContextBudgetUnit     string              `json:"context_budget_unit"`
 	BaselineCurrent       string              `json:"baseline_current"`
 	BaselineCompatible    []string            `json:"baseline_compatible"`
 	Roles                 []string            `json:"roles"`
@@ -62,6 +65,7 @@ type Scope struct {
 
 type Recipe struct {
 	ID                 string              `json:"id"`
+	ContextBudgetUnit  string              `json:"context_budget_unit"`
 	Version            string              `json:"version"`
 	Project            string              `json:"project"`
 	Baseline           string              `json:"baseline"`
@@ -138,7 +142,7 @@ func loadFS(fsys fs.FS, base string) (*Library, error) {
 	if _, err := readStrictFS(fsys, filepath.ToSlash(filepath.Join(base, "schema.json")), &schema); err != nil {
 		return nil, fmt.Errorf("%w: schema: %v", ErrInvalid, err)
 	}
-	if schema.SchemaVersion != 1 || schema.BaselineCurrent == "" || schema.MaxContextBudgetChars <= 0 || len(schema.Roles) == 0 || len(schema.AllowedChecks) == 0 {
+	if schema.SchemaVersion != 1 || schema.ContextBudgetUnit != ContextBudgetUnitUTF8Bytes || schema.BaselineCurrent == "" || schema.MaxContextBudgetChars <= 0 || len(schema.Roles) == 0 || len(schema.AllowedChecks) == 0 {
 		return nil, ErrInvalid
 	}
 	for id, c := range schema.AllowedChecks {
@@ -187,7 +191,7 @@ func loadFS(fsys fs.FS, base string) (*Library, error) {
 		if !compatibleBaseline(schema, r.Baseline) {
 			return nil, ErrBaseline
 		}
-		if len(r.PublicRequirements) == 0 || len(r.Roles) == 0 || len(r.Checks) == 0 || r.ContextBudgetChars <= 0 || r.ContextBudgetChars > schema.MaxContextBudgetChars || len(r.Scope.Task) == 0 {
+		if len(r.PublicRequirements) == 0 || len(r.Roles) == 0 || len(r.Checks) == 0 || r.ContextBudgetUnit != schema.ContextBudgetUnit || r.ContextBudgetChars <= 0 || r.ContextBudgetChars > schema.MaxContextBudgetChars || len(r.Scope.Task) == 0 {
 			return nil, ErrInvalid
 		}
 		for role, lines := range r.Roles {

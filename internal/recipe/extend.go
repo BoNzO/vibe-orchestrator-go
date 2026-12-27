@@ -6,23 +6,33 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // RecipeMeta is the deterministic trace of the recipe appended to a
 // productive prompt. It records ids, versions, checksums and prompt digest.
+type RecipeSectionSize struct {
+	Name       string `json:"name"`
+	Provenance string `json:"provenance"`
+	Bytes      int    `json:"bytes"`
+	Chars      int    `json:"chars"`
+}
+
 type RecipeMeta struct {
-	Role          string      `json:"role"`
-	Project       string      `json:"project"`
-	RecipeIDs     []string    `json:"recipe_ids"`
-	Versions      []string    `json:"recipe_versions"`
-	Digests       []string    `json:"recipe_digests"`
-	ConfigDigest  string      `json:"config_digest"`
-	BaseChars     int         `json:"base_chars"`
-	AppendedChars int         `json:"appended_chars"`
-	ContextChars  int         `json:"context_chars"`
-	BudgetChars   int         `json:"budget_chars"`
-	PromptDigest  string      `json:"prompt_digest"`
-	Checks        []CheckView `json:"checks"`
+	Role              string              `json:"role"`
+	ContextBudgetUnit string              `json:"context_budget_unit"`
+	Sections          []RecipeSectionSize `json:"sections,omitempty"`
+	Project           string              `json:"project"`
+	RecipeIDs         []string            `json:"recipe_ids"`
+	Versions          []string            `json:"recipe_versions"`
+	Digests           []string            `json:"recipe_digests"`
+	ConfigDigest      string              `json:"config_digest"`
+	BaseChars         int                 `json:"base_chars"`
+	AppendedChars     int                 `json:"appended_chars"`
+	ContextChars      int                 `json:"context_chars"`
+	BudgetChars       int                 `json:"budget_chars"`
+	PromptDigest      string              `json:"prompt_digest"`
+	Checks            []CheckView         `json:"checks"`
 }
 
 func (m RecipeMeta) JSON() []byte {
@@ -78,7 +88,7 @@ func (l *Library) ExtendPrompt(base, role, project string) (string, RecipeMeta, 
 	if err != nil {
 		return "", RecipeMeta{}, err
 	}
-	meta := RecipeMeta{Role: role, Project: project, BaseChars: len(base), BudgetChars: recipes[len(recipes)-1].ContextBudgetChars}
+	meta := RecipeMeta{Role: role, Project: project, ContextBudgetUnit: l.Schema.ContextBudgetUnit, BaseChars: len(base), BudgetChars: recipes[len(recipes)-1].ContextBudgetChars}
 	for _, r := range recipes {
 		meta.RecipeIDs = append(meta.RecipeIDs, r.ID)
 		meta.Versions = append(meta.Versions, r.Version)
@@ -110,23 +120,32 @@ func (l *Library) ExtendPrompt(base, role, project string) (string, RecipeMeta, 
 	b.WriteString(meta.marker() + "\n")
 	b.WriteString("## Project recipe constraints (" + role + ", " + project + ")\n")
 	for _, r := range recipes {
+		var section strings.Builder
 		for _, line := range r.Roles[role] {
-			b.WriteString("- " + line + "\n")
+			section.WriteString("- " + line + "\n")
 		}
 		for _, pub := range r.PublicRequirements {
-			b.WriteString("- [" + r.ID + "] " + pub + "\n")
+			section.WriteString("- [" + r.ID + "] " + pub + "\n")
 		}
+		chunk := section.String()
+		b.WriteString(chunk)
+		meta.Sections = append(meta.Sections, RecipeSectionSize{Name: "recipe_" + r.ID, Provenance: "verification-recipes/" + r.Path, Bytes: len(chunk), Chars: utf8.RuneCountInString(chunk)})
 	}
 	meta.Checks = l.checksFor(recipes)
+	var checksBlock strings.Builder
 	for _, c := range meta.Checks {
-		b.WriteString("- check " + c.ID + " [" + c.Kind + "]: " + c.Command + "\n")
+		checksBlock.WriteString("- check " + c.ID + " [" + c.Kind + "]: " + c.Command + "\n")
+	}
+	b.WriteString(checksBlock.String())
+	if checksBlock.Len() > 0 {
+		meta.Sections = append(meta.Sections, RecipeSectionSize{Name: "recipe_checks", Provenance: "verification-recipes/schema.json", Bytes: checksBlock.Len(), Chars: utf8.RuneCountInString(checksBlock.String())})
 	}
 	out := b.String()
-	if len(out) > meta.BudgetChars {
-		return "", RecipeMeta{}, ErrContextBudget
-	}
-	meta.AppendedChars = len(out) - len(base)
 	meta.ContextChars = len(out)
+	meta.AppendedChars = len(out) - len(base)
+	if len(out) > meta.BudgetChars {
+		return "", meta, ErrContextBudget
+	}
 	meta.PromptDigest = digestString(out)
 	return out, meta, nil
 }

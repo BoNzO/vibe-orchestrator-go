@@ -1,6 +1,6 @@
 {
   "id": "p4",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "project": "P4",
   "baseline": "repo-public-v1",
   "public_requirements": [
@@ -32,5 +32,6 @@
       "mandatory host gate"
     ]
   },
-  "context_budget_chars": 6000
+  "context_budget_chars": 7600,
+  "context_budget_unit": "utf8_bytes"
 }

@@ -68,7 +68,7 @@ func TestExtendPromptProductionIsolationIdempotenceAndGenericProject(t *testing.
 		t.Fatal(err)
 	}
 	// Oversized base fails closed.
-	if _, _, err := lib.ExtendPrompt(strings.Repeat("x", 7000), "developer", "P1"); !errors.Is(err, recipe.ErrContextBudget) {
+	if _, _, err := lib.ExtendPrompt(strings.Repeat("x", 13000), "developer", "P1"); !errors.Is(err, recipe.ErrContextBudget) {
 		t.Fatal("oversized base accepted")
 	}
 }

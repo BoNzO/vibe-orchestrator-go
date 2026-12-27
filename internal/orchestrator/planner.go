@@ -250,7 +250,8 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 		perTaskAttempts = req.BudgetLimits.MaxAttempts
 	}
 	params := planningParams{
-		runID: req.RunID, runDir: runDir, schemaRef: schemaRef,
+		project: req.Project,
+		runID:   req.RunID, runDir: runDir, schemaRef: schemaRef,
 		reqIDs: reqIDs, canonical: canonical,
 		agent: req.Agent, model: req.Model, executable: req.Executable,
 		cliVersion: req.CLIVersion, timeout: timeout,
@@ -455,6 +456,16 @@ func acceptPlannedTasks(ctx context.Context, db *storage.DB, p planningParams, p
 				plan.Requirements[i].AcceptanceCriteria = c.AcceptanceCriteria
 			}
 		}
+	}
+	// The same productive composers used at execution must accept every task
+	// before a plan can be stored or approved. Mandatory prompt overflow is a
+	// deterministic pre-launch failure, never a worker surprise.
+	if err := ValidatePlanPromptFeasibility(ctx, db, p.runID, p.project, plan); err != nil {
+		rejected := ""
+		if p.rejectedText != "" {
+			rejected = rejectedArtifact(p.runDir, p.rejectedText)
+		}
+		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "prompt budget rejected: "+redactErr(err)+rejected)
 	}
 
 	var res PlanResult
@@ -916,7 +927,8 @@ func RequestReplan(ctx context.Context, db *storage.DB, runner AgentRunner, req 
 	}
 	log.Info("replan start", map[string]any{"run": req.RunID, "reason": req.Reason})
 	return runPlanningPipeline(ctx, db, runner, planningParams{
-		runID: req.RunID, runDir: runDir, schemaRef: schemaRef,
+		project: req.Project,
+		runID:   req.RunID, runDir: runDir, schemaRef: schemaRef,
 		reqIDs: reqIDs, canonical: canonical,
 		agent: req.Agent, model: req.Model, executable: req.Executable,
 		cliVersion: req.CLIVersion, timeout: timeout,
