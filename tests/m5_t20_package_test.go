@@ -48,7 +48,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if err := json.Unmarshal(manifestRaw, &pkg); err != nil {
 		t.Fatal(err)
 	}
-	if pkg.CampaignID != "m5-t20-diagnostic-r8" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "fa37250783e10d00dbeb8f7902a4d79675e68aab" || pkg.RunOrderSHA != orderSHA {
+	if pkg.CampaignID != "m5-t20-diagnostic-r9" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "ad724b1d09436ba1a442e1cdaee69019c6381502" || pkg.RunOrderSHA != orderSHA {
 		t.Fatalf("T20 manifest core pin mismatch: %+v order=%s", pkg, orderSHA)
 	}
 	if pkg.Caps["global_usd"] != 5.0 || pkg.Caps["per_run_usd"] != 1.0 || pkg.Caps["deadline_hours"] != 5.0 {
@@ -124,7 +124,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-FREEZE-T20-DIAGNOSTIC-R5.md",
 		"docs/it/M5-T20-DIAGNOSTIC-R5.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R5.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R8.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R9.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R8.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R8.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R8.md",
@@ -133,6 +133,15 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R8.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R8.md",
 		"docs/it/M5-OWNER-DECISION-T20-R8-GO.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R9.md",
+		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R9.md",
+		"docs/en/M5-T20-DIAGNOSTIC-R9.md",
+		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R9.md",
+		"docs/en/M5-OWNER-DECISION-T20-R9-GO.md",
+		"docs/it/M5-FREEZE-T20-DIAGNOSTIC-R9.md",
+		"docs/it/M5-T20-DIAGNOSTIC-R9.md",
+		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R9.md",
+		"docs/it/M5-OWNER-DECISION-T20-R9-GO.md",
 		"docs/it/M5-OWNER-DECISION-T20-R5-GO.md",
 	} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {

@@ -4,7 +4,7 @@ import hashlib, os, sqlite3, stat
 from pathlib import Path
 R69_UNKNOWN_RESERVED_USD = 0.557056
 HISTORICAL_CAMPAIGNS = ("m5-measured-r69-qualification", "m5-measured-r68-qualification", "m5-measured-r67-qualification")
-CAMPAIGN = "m5-t20-diagnostic-r8"
+CAMPAIGN = "m5-t20-diagnostic-r9"
 EXPECTED_SLOTS = [(i, f"P{i}", 1, "C") for i in range(1, 6)]
 
 def _canon(p):

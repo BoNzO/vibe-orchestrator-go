@@ -274,6 +274,8 @@ codice.
 | I230 | gate | R8 usa una campagna indipendente e conserva R7. Solo un arresto verificato consente di riprovare entro i limiti dopo un output mancante o invariato. Nessun riavvio automatico della campagna. | `scripts/m5/t20_policy.py`, `scripts/m5/run_t20_diagnostic.py` | `TestM5T20PackageFrozenPolicyOrderAndDocs`, `TestR7WorkerWithoutCandidateSettlesBeforeNextLaunch` |
 | I231 | budget | I prompt developer riservano 8192 byte UTF-8 al feedback di revisione separatamente dalla base di progetto. I rilievi comuni ai due reviewer mantengono le attribuzioni e le evidenze discordanti. | `internal/orchestrator/prompt_budget.go`, `internal/orchestrator/feedback_digest.go` | `TestT20R8Rework`, `TestReviewIssueIdentity`, `TestFeedbackPartition`, `TestFeedbackHistoricalEnvelope` |
 
+| I232 | gate | R9 usa una campagna indipendente (`m5-t20-diagnostic-r9`) e preserva R8 e lo storico senza resume/replay; il candidato `ad724b1d09436ba1a442e1cdaee69019c6381502` riserva 8192 byte UTF-8 per il feedback rework developer separatamente dalla base progetto e consolida i finding dei due reviewer conservando provenienza ed evidenze divergenti; package congelato con slot C-only P1–P5, cap 5.00/1.00 USD, deadline 5h, quota TTL 900s/margine 10%, lock monouso e launcher launchd, nessun trasferimento diagnostica a T21. | `scripts/m5/t20_policy.py`, `scripts/m5/t20_prepare_package.py`, `scripts/m5/run_t20_diagnostic.py`, `docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R9.md`, `docs/en/M5-FREEZE-T20-DIAGNOSTIC-R9.md` | `TestM5T20PackageFrozenPolicyOrderAndDocs`, `TestT20R8Rework` |
+
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante

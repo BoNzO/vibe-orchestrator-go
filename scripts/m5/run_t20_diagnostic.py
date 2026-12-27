@@ -13,8 +13,8 @@ import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity, t20_isolat
 
 REPO = Path(__file__).resolve().parents[2]
 ORDER = REPO / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv"
-PROTOCOL = REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R8.md"
-PACKAGE_DEFAULT = Path.home() / "AIorchestrator/m5-t20-package-r8"
+PROTOCOL = REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R9.md"
+PACKAGE_DEFAULT = Path.home() / "AIorchestrator/m5-t20-package-r9"
 HOME = Path.home()
 BASE = HOME / "AIorchestrator"
 R69_ROOT = BASE / "m5-measured-r69-qualification/20261224T222000Z"
@@ -128,7 +128,7 @@ def package_digest_checks(p, manifest, repo=REPO):
         "evaluator": repo / "scripts/m5/t20_evaluator.py",
         "renderer": repo / "scripts/m5/render_t20_diagnostic_configs.py",
         "launcher": repo / "scripts/m5/t20_launcher.py",
-        "protocol": repo / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R8.md",
+        "protocol": repo / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R9.md",
     }
     for name, want in manifest.get("module_digests", {}).items():
         path = module_paths.get(name)
@@ -247,7 +247,7 @@ def load_owner_go(path, package_dir, repo=REPO):
     p, manifest = load_package(package_dir)
     actual = {
         "package_manifest_sha256": sha(p / "package-manifest.json"),
-        "protocol_sha256": sha(Path(repo) / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R8.md"),
+        "protocol_sha256": sha(Path(repo) / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R9.md"),
         "runner_sha256": sha(Path(repo) / "scripts/m5/run_t20_diagnostic.py"),
         "policy_sha256": sha(Path(repo) / "scripts/m5/t20_policy.py"),
         "run_order_sha256": sha(Path(repo) / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv"),
@@ -791,7 +791,7 @@ class LiveDependencies(Dependencies):
     def _slot_run_id(self, s):
         return f"t20-s{s['slot']:02d}-{s['project'].lower()}-r{s['repetition']}-{s['arm'].lower()}"
     def _vm_name(self, slot):
-        return f"vibe-m5t20-r8-s{slot:02d}"
+        return f"vibe-m5t20-r9-s{slot:02d}"
     def run_slot(self, root, package, s, run_id):
         root, package = Path(root), Path(package)
         slot_dir = root / "slots" / run_id
