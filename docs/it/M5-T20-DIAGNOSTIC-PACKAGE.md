@@ -42,3 +42,20 @@ preflight clean-tree PASS, prova GO sintetica sul package definitivo
 effettivo invariato `5f27c9770cd0167406290b26c5d5e2db2d876cc76a5e5b0d08ffd6b5f4965016`,
 208 invarianti. GO resta DRAFT; nessuna azione live eseguita. Riferimento EN:
 `M5-T20-OFFLINE-PREFLIGHT-EVIDENCE.md` e `M5-FREEZE-T20-DIAGNOSTIC.md`.
+
+
+## Fix client quota e nuovo freeze prospettico (2026-12-27)
+
+Il tentativo precedente è registrato come `T20 PREFLIGHT_FAILED —
+QUOTA_CLIENT_INITIALIZATION` (zero slot, zero spesa, zero chiamate inference,
+nessuna VM/DB/root); freeze e GO precedenti restano preservati e non
+riutilizzati. Corretto il difetto duale `gateway.New(..., nil)` in
+`cmd/m5-quota-probe` e Phase B con client read-only condiviso
+`gateway.NewUsageClient` (solo GET `/v1/usage`, nessuna autorità inferenza o
+ledger), credenziali condivise, diagnostica JSON sanificata e test ermetici
+loopback/chain. Nuovo candidato completo
+`eca7fbbec72b638974c0f60c4083697702679e21`, package manifest
+`5d2ed80d6d7bc7442cae4ba1be7e3dc5e3d9f7a64216549fdba56674fe68c1ba`,
+preflight clean-tree PASS e `GO_SCHEMA_VALIDATION_PASS` sintetico; serve un
+nuovo GO owner esplicito. Dettaglio: `M5-T20-DIAGNOSTIC-QUOTA-CLIENT-FIX.md` e
+`M5-FREEZE-T20-DIAGNOSTIC-QUOTA-CLIENT-FIX.md`.

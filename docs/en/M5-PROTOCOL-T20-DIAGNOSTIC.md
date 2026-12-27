@@ -127,7 +127,10 @@ only in temporary fixtures.
 Runner live flow: validate package/GO/digests/commit/binaries -> capacity
 preflight -> PRE_INIT historical isolation ADR 0050/0051 (fresh/absent root,
 no historical writers/VMs/authority reuse, R69 read-only preserved) -> pre-init
-read-only quota probe via `m5-quota-probe` (production gateway classifier) ->
+read-only quota probe via `m5-quota-probe` using the shared
+`gateway.NewUsageClient` read-only client (GET /v1/usage only; same
+endpoint/credential/transport/TLS/redirect/timeout/parsing/classification as
+the production gateway, no inference/ledger authority) ->
 fresh root/new DB/order -> campaign init with mandatory quota policy and
 `--min-free-bytes` slot floor -> per slot: capacity floor, fresh quota probe,
 PRE_SLOT isolation recheck (root permissions, order/protocol digests, state.db
@@ -138,6 +141,19 @@ accounting/incident/pending stop checks -> evidence manifest -> independent
 diagnostic artifact evaluation -> strict criteria verdict. A failed delivery/
 teardown/quota/unknown/incident/pending/capacity/isolation stops before the next
 slot; no automatic replica, replay, budget increase or reservation release.
+
+Quota probe output is schema-versioned sanitized JSON for both decisions and
+pre-decision failures. Pre-init failures use `client_initialization_failed`,
+`credential_unavailable`, `credential_invalid` or `internal_error` with
+`decision.status=quota_unknown` and exit 1; provider decisions use exit 3 and
+classes `quota_insufficient`, `provider_refusal`, `transport_failure`,
+`quota_unknown` or `invalid_provider_response`; exit 0 is reserved for
+`quota_available`. The runner rejects malformed/inconsistent schema, exit code
+or policy bindings as `invalid_probe_output`, never exposes raw probe output,
+and never treats an internal error as exhausted provider quota. Pre-init probes
+must not create a campaign database; post-init Phase B probes persist the
+decision in the campaign ledger before `AdmitRunWithRoot`, and a successful
+first probe never permits skipping the fresh pre-slot probe.
 
 Evidence verification uses real artifacts: review/verification evidence reads
 the run's active SQLite plan/tasks/final attempts/reviews/reviewers/rationale/

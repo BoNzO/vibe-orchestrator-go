@@ -48,7 +48,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if err := json.Unmarshal(manifestRaw, &pkg); err != nil {
 		t.Fatal(err)
 	}
-	if pkg.CampaignID != "m5-t20-diagnostic" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "93ceb4b0007e9bf4149cb98e129a3ff62c05272c" || pkg.RunOrderSHA != orderSHA {
+	if pkg.CampaignID != "m5-t20-diagnostic" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "eca7fbbec72b638974c0f60c4083697702679e21" || pkg.RunOrderSHA != orderSHA {
 		t.Fatalf("T20 manifest core pin mismatch: %+v order=%s", pkg, orderSHA)
 	}
 	if pkg.Caps["global_usd"] != 5.0 || pkg.Caps["per_run_usd"] != 1.0 || pkg.Caps["deadline_hours"] != 5.0 {
@@ -77,8 +77,13 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md",
 		"docs/en/M5-CAPACITY-PLAN-T20-DIAGNOSTIC.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC.md",
+		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-QUOTA-CLIENT-FIX.md",
+		"docs/en/M5-T20-PREFLIGHT-FAILED-QUOTA-CLIENT.md",
+		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-QUOTA-CLIENT-FIX.md",
 		"docs/en/M5-OWNER-DECISION-T20-GO.md",
+		"docs/en/M5-OWNER-DECISION-T20-GO-QUOTA-CLIENT-FIX.md",
 		"docs/it/M5-T20-DIAGNOSTIC-PACKAGE.md",
+		"docs/it/M5-T20-DIAGNOSTIC-QUOTA-CLIENT-FIX.md",
 	} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
 			t.Fatalf("missing T20 doc %s", rel)
