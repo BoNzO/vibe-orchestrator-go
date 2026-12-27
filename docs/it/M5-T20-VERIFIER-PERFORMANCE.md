@@ -101,3 +101,17 @@ container positivi del benchmark. Evidenza dettagliata in
 `internal/verification/runner.go`: propaga il check ID nella richiesta runtime
 telemetria. Il timeout resta fail-closed e il comportamento aggregato
 `QuarantineEffect` è invariato.
+
+
+## Stima di capacità (non misura live)
+
+Sequenza verifier finale E osservata: 152.8–166.1 s candidato P1; baseline P1
+169.7 s, P2 78.4 s, P3 190.4 s, P4 79.4 s, P5 160.0 s (i check run-scope
+aggiungono un altro `go test ./...`, ~75–110 s ciascuno). T20 5 slot nominale:
+assumendo ~2–3 task/progetto × ~2,5 min sequenza verifier + ~110 s test
+run-scope per slot, più planner/developer/reviewer ~10–25 min/slot e
+provisioning/teardown VM ~5 min/slot → nominale ~2–3 h, conservativo ~4–5 h con
+rework/repair e variabilità host. T21 15 slot nominale ~6–9 h, conservativo
+~12–15 h (oltre la deadline attuale stile T20 di 5h); è una stima, non
+disponibilità certificata, e richiede decisione owner su deadline/budget T21 se
+perseguito.

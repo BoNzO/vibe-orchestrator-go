@@ -27,6 +27,13 @@ recorded in `M5-T20-VERIFIER-BENCHMARK-RESULTS.md`.
   candidate P1 156.9/152.8/166.1 s, baseline P1–P5 pass, P3 190.4 s.
 - `GOTOOLCHAIN=go1.27.5 make check`: GATE GREEN, 218 invariants, coverage floor
   79%, no unexecuted production function.
-- Preflight/validate-only and synthetic GO compatibility probe recorded after
-  freeze documentation commit.
+- `t20_offline_preflight.py --package ~/AIorchestrator/m5-t20-package-r5`: **PASS**
+  (worktree clean at `a7cae9643a4a88c47e73293dba57eb7f62539237`, candidate/product
+  pin, package/protocol/launcher/runner/policy/configs/recipes/inputs/baselines/
+  capacity/isolation evidence, no campaign DB; free bytes `56803684352`).
+- `run_t20_diagnostic.py --validate-only --package ~/AIorchestrator/m5-t20-package-r5`:
+  **PASS** (`offline_checks: PASS`, zero errors).
+- Synthetic GO compatibility probe in temporary fixture only (not registered):
+  **GO_SCHEMA_VALIDATION_PASS**; mutated candidate binding rejected.
 - No live GO registered; `M5-OWNER-DECISION-T20-R5-GO.md` remains NOT APPROVED.
+- Final prospective readiness: **READY_FOR_OWNER_GO_T20_R5**.

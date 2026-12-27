@@ -103,3 +103,16 @@ containers. Detailed evidence is in `M5-T20-VERIFIER-BENCHMARK-RESULTS.md`.
 `internal/verification/runner.go`: propagates check ID into the runtime
 telemetry request. Timeout remains fail-closed and existing aggregate
 `QuarantineEffect` behavior is unchanged.
+
+
+## Capacity estimate (not a live measurement)
+
+Observed verifier task sequence final E: 152.8–166.1 s candidate P1; baseline
+P1 169.7 s, P2 78.4 s, P3 190.4 s, P4 79.4 s, P5 160.0 s (run-scope tests add
+one more `go test ./...`, ~75–110 s each). T20 5 slots nominal: assume ~2–3
+tasks/project × ~2.5 min verifier sequence + ~110 s run-scope test per slot,
+plus planner/developer/reviewer ~10–25 min/slot and VM provisioning/teardown
+~5 min/slot → nominal ~2–3 h, conservative ~4–5 h with rework/repair and host
+variability. T21 15 slots nominal ~6–9 h, conservative ~12–15 h (beyond the
+current 5h T20-style deadline); this is an estimate, not certified availability
+and requires owner decision on T21 deadline/budget if pursued.
