@@ -29,6 +29,13 @@ digests unchanged). Real launchd canary rehearsal PASS is recorded in
   R2 preserved; product candidate unchanged.
 - `GOTOOLCHAIN=go1.27.5 make check`: GATE GREEN, 216 invariants, coverage floor
   79%, no unexecuted production function.
-- Preflight/validate-only and synthetic GO compatibility probe recorded after
-  freeze documentation commit.
+- `t20_offline_preflight.py --package ~/AIorchestrator/m5-t20-package-r4`: **PASS**
+  (worktree clean at `de77e6e9135736c657ea43cdcde66b5906fd872a`, candidate/product pin,
+  package/protocol/launcher/runner/policy/configs/recipes/inputs/baselines/capacity/isolation
+  evidence, no campaign DB; free bytes `66058797056`).
+- `run_t20_diagnostic.py --validate-only --package ~/AIorchestrator/m5-t20-package-r4`:
+  **PASS** (`offline_checks: PASS`, zero errors).
+- Synthetic GO compatibility probe in temporary fixture only (not registered):
+  **GO_SCHEMA_VALIDATION_PASS**; mutated candidate binding rejected.
 - No live GO registered; `M5-OWNER-DECISION-T20-R4-GO.md` remains NOT APPROVED.
+- Final prospective readiness: **READY_FOR_OWNER_GO_T20_R4**.
