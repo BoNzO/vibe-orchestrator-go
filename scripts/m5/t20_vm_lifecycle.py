@@ -4,7 +4,7 @@
 Only a VM created and identity-verified by this lease may be stopped/removed.
 Pre-existing or uncertain-ownership VMs are always preserved and reported.
 """
-import json, subprocess
+import hashlib, json, subprocess, time
 from pathlib import Path
 
 
@@ -112,6 +112,8 @@ class VMLease:
         }
 
     def precheck_absent(self):
+        if not isinstance(self.vm_name, str) or not self.vm_name or len(self.vm_name) > 30:
+            raise VMError(f"invalid Podman machine name length (must be 1..30): {self.vm_name!r}")
         inv, err = podman_machine_inventory(self.runner)
         if err or inv is None:
             raise VMError(f"podman inventory unavailable: {err}")
@@ -157,6 +159,70 @@ class VMLease:
         if getattr(r, "returncode", 1) != 0:
             raise VMError(f"podman machine start failed (exit {getattr(r, 'returncode', '?')})")
         self.states["vm_started"] = True
+
+
+    def ssh(self, args, **kw):
+        return self.runner(["podman", "machine", "ssh", self.vm_name, "--", *args], **kw)
+
+    def must_ssh(self, args, **kw):
+        r = self.ssh(args, **kw)
+        if getattr(r, "returncode", 1) != 0:
+            raise VMError(f"guest command failed ({getattr(r, 'returncode', '?')}): {args[:3]}")
+        return r
+
+    def provision_guest(self, *, storage, runroot, images_dir, image_ids,
+                        controller_host, controller_source, controller_guest, info_attempts=60, sleep=time.sleep):
+        """Run the shared guest provisioning sequence after VM start."""
+        if not self.owned or not self.states["vm_started"]:
+            raise VMError("guest provisioning requires a started owned VM")
+        for attempt in range(info_attempts):
+            if self.ssh(["podman", "info"]).returncode == 0:
+                break
+            if attempt + 1 < info_attempts:
+                sleep(1)
+        else:
+            raise VMError("podman guest not ready")
+        self.must_ssh(["test", "-f", controller_source])
+        self.must_ssh(["mkdir", "-p", storage, runroot])
+        self.must_ssh(["chmod", "700", storage, runroot])
+        modes = [line.strip() for line in (self.must_ssh(["stat", "-c", "%a", storage, runroot]).stdout or "").splitlines() if line.strip()]
+        if modes != ["700", "700"]:
+            raise VMError(f"guest storage/runroot permissions mismatch: {modes}")
+        images_dir = Path(images_dir)
+        for tar in ("opencode.tar", "golang.tar"):
+            with open(images_dir / tar, "rb") as inp:
+                payload = inp.read()
+                r = self.runner(["podman", "machine", "ssh", self.vm_name, "--", "podman", "--root", storage, "--runroot", runroot, "load"], input=payload, capture_output=True, timeout=300)
+            if getattr(r, "returncode", 1) != 0:
+                raise VMError(f"image load failed {tar}")
+        for image in image_ids:
+            self.must_ssh(["podman", "--root", storage, "--runroot", runroot, "image", "exists", image])
+            insp = self.must_ssh(["podman", "--root", storage, "--runroot", runroot, "image", "inspect", image])
+            try:
+                data = json.loads(insp.stdout or "")
+            except Exception as exc:
+                raise VMError(f"image inspect invalid for {image}: {exc}")
+            expected = image.split(":", 1)[1] if image.startswith("sha256:") else image
+            values = []
+            def walk(v):
+                if isinstance(v, str):
+                    values.append(v)
+                elif isinstance(v, dict):
+                    for x in v.values():
+                        walk(x)
+                elif isinstance(v, list):
+                    for x in v:
+                        walk(x)
+            walk(data)
+            if not any((s.split(":", 1)[1] if s.startswith("sha256:") else s) == expected for s in values):
+                raise VMError(f"image digest mismatch {image}")
+        self.must_ssh(["cp", controller_source, controller_guest])
+        self.must_ssh(["chmod", "700", controller_guest])
+        digest = (self.must_ssh(["sha256sum", controller_guest]).stdout or "").split()[0]
+        expected_controller = hashlib.sha256(Path(controller_host).read_bytes()).hexdigest()
+        if digest != expected_controller:
+            raise VMError("guest controller digest mismatch")
+        return {"storage": storage, "runroot": runroot, "modes": modes, "image_ids": list(image_ids), "controller_sha256": digest}
 
     def teardown(self):
         if self.owned and self.states["teardown_required"]:

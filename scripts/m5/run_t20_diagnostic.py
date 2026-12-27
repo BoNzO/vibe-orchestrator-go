@@ -14,7 +14,7 @@ import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity, t20_isolat
 REPO = Path(__file__).resolve().parents[2]
 ORDER = REPO / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv"
 PROTOCOL = REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md"
-PACKAGE_DEFAULT = Path.home() / "AIorchestrator/m5-t20-package"
+PACKAGE_DEFAULT = Path.home() / "AIorchestrator/m5-t20-package-r2"
 HOME = Path.home()
 BASE = HOME / "AIorchestrator"
 R69_ROOT = BASE / "m5-measured-r69-qualification/20261224T222000Z"
@@ -288,7 +288,12 @@ def validate_offline(package, candidate=None, repo=REPO):
 def _run_external(cmd, **kw):
     """Single external-command boundary (tests replace per-instance)."""
     kw.setdefault("capture_output", True)
-    kw.setdefault("text", True)
+    if isinstance(kw.get("input"), str):
+        kw.setdefault("text", True)
+    elif kw.get("input") is not None:
+        kw.setdefault("text", False)
+    else:
+        kw.setdefault("text", True)
     kw.setdefault("timeout", 120)
     return subprocess.run(cmd, **kw)
 
@@ -754,7 +759,7 @@ class LiveDependencies(Dependencies):
     def _slot_run_id(self, s):
         return f"t20-s{s['slot']:02d}-{s['project'].lower()}-r{s['repetition']}-{s['arm'].lower()}"
     def _vm_name(self, slot):
-        return f"vibe-m5t20-s{slot:02d}"
+        return f"vibe-m5t20-r2-s{slot:02d}"
     def run_slot(self, root, package, s, run_id):
         root, package = Path(root), Path(package)
         slot_dir = root / "slots" / run_id
@@ -829,26 +834,13 @@ class LiveDependencies(Dependencies):
             lease.precheck_absent()
             lease.init(["--provider", "libkrun", "--cpus", "2", "--memory", "4096", "--disk-size", "20", "-v", f"{fixture}:/fence"])
             lease.start()
-            for _ in range(60):
-                if self._ext(["podman", "machine", "ssh", vm, "--", "podman", "info"]).returncode == 0:
-                    break
-                time.sleep(1)
-            else:
-                raise RuntimeError("podman guest not ready")
-            must_cmd(["podman", "machine", "ssh", vm, "--", "mkdir", "-p", storage, runroot])
-            must_cmd(["podman", "machine", "ssh", vm, "--", "chmod", "700", storage, runroot])
-            for tar in ("opencode.tar", "golang.tar"):
-                with open(IMAGES / tar, "rb") as inp:
-                    r = self.run_external(["podman", "machine", "ssh", vm, "--", "podman", "--root", storage, "--runroot", runroot, "load"], input=inp, capture_output=True, timeout=300)
-                if r.returncode != 0:
-                    raise RuntimeError(f"image load failed {tar}")
-            for image in ("sha256:9e2522432255ffa17f11c6f414fa0ab896e7fcf4a4a99664d7c5ffb426aab3d8", "sha256:85748d6371188f0d940e4ed13d55acf79f4cc80b64c5a58cd0ad2aa316140258"):
-                must_cmd(["podman", "machine", "ssh", vm, "--", "podman", "--root", storage, "--runroot", runroot, "image", "exists", image])
-            must_cmd(["podman", "machine", "ssh", vm, "--", "cp", "/fence/bin/vibe-phaseb-linux-arm64", remote])
-            must_cmd(["podman", "machine", "ssh", vm, "--", "chmod", "700", remote])
-            guest_hash = must_cmd(["podman", "machine", "ssh", vm, "--", "sha256sum", remote]).stdout.split()[0]
-            if guest_hash != sha(fixture / "bin/vibe-phaseb-linux-arm64"):
-                raise RuntimeError("guest controller digest mismatch")
+            lease.provision_guest(
+                storage=storage, runroot=runroot, images_dir=IMAGES,
+                image_ids=("sha256:9e2522432255ffa17f11c6f414fa0ab896e7fcf4a4a99664d7c5ffb426aab3d8", "sha256:85748d6371188f0d940e4ed13d55acf79f4cc80b64c5a58cd0ad2aa316140258"),
+                controller_host=fixture / "bin/vibe-phaseb-linux-arm64",
+                controller_source="/fence/bin/vibe-phaseb-linux-arm64",
+                controller_guest=remote,
+            )
             must_cmd([str(HELPER), str(cfg_path), str(root / "state.db")])
             cmd = [str(package / "build/vibe"), "m5", "run", "--db", str(root / "state.db"), "--campaign", t20_policy.CAMPAIGN,
                    "--slot", str(s["slot"]), "--run-id", run_id, "--arm", "C", "--phaseb-config", str(cfg_path)]

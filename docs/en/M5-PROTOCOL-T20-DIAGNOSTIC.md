@@ -1,7 +1,7 @@
 # M5 T20 diagnostic protocol — C-only 5 slots (prepared, not executed)
 
 Status: **PREPARED — separate owner GO required; no live action authorized.**
-Campaign ID: `m5-t20-diagnostic`. Protocol version: `M5-T20-DIAGNOSTIC`.
+Campaign ID: `m5-t20-diagnostic-r2`. Protocol version: `M5-T20-DIAGNOSTIC`.
 Candidate code commit: `93ceb4b` (product tree frozen; only packaging/docs/
 scripts/tests packaging files added afterward, verified by preflight).
 

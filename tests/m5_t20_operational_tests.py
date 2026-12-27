@@ -67,7 +67,7 @@ def write_valid_result(ev, idx, rubric, allowed, key, results_dir, mode="valid")
         if mode=="critical" and sev=="critical": verdict="failed"
         crit.append({"id":cid,"verdict":verdict,"reason":"synthetic test","evidence_sha256":raw_h})
     if mode=="incomplete": crit=crit[:-1]
-    doc={"schema_version":2,"diagnostic_only":True,"qualification_score":False,"campaign_id":"m5-t20-diagnostic","protocol_version":"M5-T20-DIAGNOSTIC",
+    doc={"schema_version":2,"diagnostic_only":True,"qualification_score":False,"campaign_id":"m5-t20-diagnostic-r2","protocol_version":"M5-T20-DIAGNOSTIC",
          "run_id":rid,"slot":d["slot"],"block":f"{proj}-R1","project":proj,"repetition":1,"arm":"C","run_status":"completed",
          "candidate_commit":d["candidate_commit"],"artifact_sha256":sha_file(d["candidate_artifact_path"]),
          "output_sha256":d["output_sha256"],"result_sha256":d["result_sha256"],"raw_result_sha256":raw_h,
@@ -105,7 +105,7 @@ def fake_eval_handler(argv):
     cand=Path(a.candidate_dir)
     head=subprocess.run(["git","-C",str(cand),"rev-parse","HEAD"],capture_output=True,text=True).stdout.strip()
     archive=subprocess.run(["git","-C",str(cand),"archive","--format=tar",head],capture_output=True).stdout
-    doc={"schema_version":2,"diagnostic_only":True,"qualification_score":False,"campaign_id":"m5-t20-diagnostic","protocol_version":"M5-T20-DIAGNOSTIC",
+    doc={"schema_version":2,"diagnostic_only":True,"qualification_score":False,"campaign_id":"m5-t20-diagnostic-r2","protocol_version":"M5-T20-DIAGNOSTIC",
          "run_id":rid,"slot":meta["slot"],"block":meta["block"],"project":a.project,"repetition":meta["repetition"],"arm":meta["arm"],"run_status":meta["run_status"],
          "candidate_commit":head,"artifact_sha256":hashlib.sha256(archive).hexdigest(),"output_sha256":meta["output_sha256"],"result_sha256":meta["result_sha256"],
          "raw_result_sha256":raw_h,"evaluator_id":"T20 Independent Evaluator","evaluated_at_utc":"2026-12-26T00:00:00Z","criteria":crit}
@@ -213,9 +213,9 @@ def test_isolation_sequence():
         order=ROOT/"tests/benchmark/m5/run-order-t20-diagnostic-c.csv"; shutil.copy2(order, root/"order.csv")
         protocol_sha=sha_file(ROOT/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md")
         con=make_min_db(root/"state.db")
-        con.execute("insert into campaigns values(?,?,?,?,?)",("m5-t20-diagnostic",protocol_sha,5.0,1.0,"open"))
-        con.execute("insert into campaign_provider_quota_policy values(?,?,?)",("m5-t20-diagnostic",900,10))
-        for i in range(1,6): con.execute("insert into campaign_runs values(?,?,?,?,?,?,?)",("m5-t20-diagnostic",i,f"P{i}",1,"C","pending",None))
+        con.execute("insert into campaigns values(?,?,?,?,?)",("m5-t20-diagnostic-r2",protocol_sha,5.0,1.0,"open"))
+        con.execute("insert into campaign_provider_quota_policy values(?,?,?)",("m5-t20-diagnostic-r2",900,10))
+        for i in range(1,6): con.execute("insert into campaign_runs values(?,?,?,?,?,?,?)",("m5-t20-diagnostic-r2",i,f"P{i}",1,"C","pending",None))
         con.commit(); con.close()
         st=os.lstat(root/"state.db"); ident=(st.st_dev,st.st_ino)
         # red bug: old check_static after init rejects fresh root
@@ -224,18 +224,18 @@ def test_isolation_sequence():
         pre_errors=iso.check_pre_init(root,pkg,hist,ps_text=ps,machines=machines)
         if not pre_errors: fails.append("pre_init did not reject reused root")
         for slot in (1,2,5):
-            e=iso.check_pre_slot(root,pkg,hist,"m5-t20-diagnostic",protocol_sha,sha_file(root/"order.csv"),ident,ps_text=ps,machines=machines,slot=slot)
+            e=iso.check_pre_slot(root,pkg,hist,"m5-t20-diagnostic-r2",protocol_sha,sha_file(root/"order.csv"),ident,ps_text=ps,machines=machines,slot=slot)
             if e: fails.append(f"pre_slot {slot} failed "+str(e))
         # negative pre-slot checks
         for name,kwargs in [
-            ("protocol",{"campaign_id":"m5-t20-diagnostic","expected_protocol_sha":"0"*64}),
+            ("protocol",{"campaign_id":"m5-t20-diagnostic-r2","expected_protocol_sha":"0"*64}),
             ("order",{"expected_order_sha":"0"*64}),
             ("db_identity",{"db_identity":(0,0)}),
             ("writer",{"ps_text":"123 python m5-measured-r69-qualification/2026"}),
             ("hist_vm",{"machines":[{"Name":"vibe-m5r69-s01"}]}),
             ("wrong_campaign",{"campaign_id":"m5-measured-r69-qualification"}),
         ]:
-            args=dict(root=root,package_root=pkg,historical_root=hist,campaign_id="m5-t20-diagnostic",expected_protocol_sha=protocol_sha,expected_order_sha=sha_file(root/"order.csv"),db_identity=ident,ps_text=ps,machines=machines,slot=1)
+            args=dict(root=root,package_root=pkg,historical_root=hist,campaign_id="m5-t20-diagnostic-r2",expected_protocol_sha=protocol_sha,expected_order_sha=sha_file(root/"order.csv"),db_identity=ident,ps_text=ps,machines=machines,slot=1)
             args.update({k:v for k,v in kwargs.items() if k!="campaign_id" or True})
             if "campaign_id" in kwargs: args["campaign_id"]=kwargs["campaign_id"]
             e=iso.check_pre_slot(**args)
@@ -251,7 +251,7 @@ def setup_review_db(t):
     db=t/"rev.db"; con=make_min_db(db); con.row_factory=sqlite3.Row
     run="t20-s01-p1-r1-c"
     con.execute("insert into runs values(?,?,?,?,?,?,?,?)",(run,"completed","h","p","pv1","owner","now","now"))
-    con.execute("insert into campaign_runs values(?,?,?,?,?,?,?)",("m5-t20-diagnostic",1,"P1",1,"C","completed",run))
+    con.execute("insert into campaign_runs values(?,?,?,?,?,?,?)",("m5-t20-diagnostic-r2",1,"P1",1,"C","completed",run))
     con.execute("insert into tasks(id,run_id,plan_version_id,seq,title,description,status,requirement_ids,expected_files,verification,acceptance_criteria,attempt_count,created_at,updated_at) values('t1',?,'pv1',1,'t','d','approved','[]','[]','[]','[]',1,'now','now')",(run,))
     con.execute("insert into attempts values('att1',?,'t1',1,'succeeded',1,'','','',0,'oh','now','now')",(run,))
     mdoc={"id":"vm1","schema_version":2,"run_id":run,"task_id":"t1","attempt_id":"att1","scope":"task","status":"passed","candidate_commit":candidate,"baseline_commit":base,"manifest_hash":"a"*64}
@@ -310,7 +310,7 @@ def test_reviews_and_delivery():
         base=subprocess.run(["git","rev-parse","HEAD"],cwd=repo,capture_output=True,text=True).stdout.strip()
         write(repo/"app.txt","v2\n"); subprocess.run(["git","add","app.txt"],cwd=repo,check=True); subprocess.run(["git","commit","-qm","cand"],cwd=repo,check=True)
         ccommit=subprocess.run(["git","rev-parse","HEAD"],cwd=repo,capture_output=True,text=True).stdout.strip()
-        db=t2/"state.db"; con=make_min_db(db); con.row_factory=sqlite3.Row; con.execute("insert into campaign_runs values(?,?,?,?,?,?,?)",("m5-t20-diagnostic",1,"P1",1,"C","completed","run1"))
+        db=t2/"state.db"; con=make_min_db(db); con.row_factory=sqlite3.Row; con.execute("insert into campaign_runs values(?,?,?,?,?,?,?)",("m5-t20-diagnostic-r2",1,"P1",1,"C","completed","run1"))
         con.execute("insert into runs values('run1','completed','h','p','pv','o','now','now')")
         con.execute("insert into run_integrated_heads values('run1',?,'b'*40,'w','t1','a1','vm1','now')",(ccommit,))
         con.execute("insert into attempts values('a1','run1','t1',1,'succeeded',1,'','','',0,'oh','now','now')")
@@ -414,6 +414,11 @@ def test_live_dependencies_integration():
             if cmd[:3]==["podman","machine","init"]:
                 return types.SimpleNamespace(returncode=0,stdout="",stderr="")
             if cmd[:3]==["podman","machine","ssh"]:
+                if any(x=="stat" for x in cmd):
+                    return types.SimpleNamespace(returncode=0,stdout="700\n700\n",stderr="")
+                if any(x=="image" for x in cmd) and any(x=="inspect" for x in cmd):
+                    image=[x for x in cmd if x.startswith("sha256:")][-1]
+                    return types.SimpleNamespace(returncode=0,stdout=json.dumps([{"Id":image}]),stderr="")
                 if any(x=="sha256sum" for x in cmd):
                     return types.SimpleNamespace(returncode=0,stdout=sha_file(pkg/"build/vibe-phaseb-linux-arm64")+"  x\n",stderr="")
                 return types.SimpleNamespace(returncode=0,stdout="",stderr="")
@@ -433,7 +438,7 @@ def test_live_dependencies_integration():
                 cand=subprocess.run(["git","-C",str(source),"rev-parse","HEAD"],capture_output=True,text=True).stdout.strip()
                 out_h=hashlib.sha256(f"out-{run_id}".encode()).hexdigest(); evid=hashlib.sha256(f"ev-{run_id}".encode()).hexdigest()
                 c=sqlite3.connect(db); c.row_factory=sqlite3.Row
-                c.execute("update campaign_runs set status='completed',run_id=?,started_at='now',stopped_at='now' where campaign_id='m5-t20-diagnostic' and slot=?",(run_id,slot))
+                c.execute("update campaign_runs set status='completed',run_id=?,started_at='now',stopped_at='now' where campaign_id='m5-t20-diagnostic-r2' and slot=?",(run_id,slot))
                 c.execute("insert into runs(id,status,prd_hash,prd_snapshot_path,plan_version_id,engine_owner,created_at,updated_at) values(?,?,?,?,?,?,?,?)",(run_id,"completed","h","p","pv-"+run_id,"owner","now","now"))
                 c.execute("insert into plan_versions(id,run_id,version,plan_json,created_at) values(?,?,?,?,?)",("pv-"+run_id,run_id,1,"{}","now"))
                 tid="t-"+run_id; aid="att-"+run_id; vid="vm-"+run_id; iid="intent-"+run_id
@@ -448,7 +453,7 @@ def test_live_dependencies_integration():
                 c.execute("insert into execution_intents(id,run_id,workspace,phase,revision,checkpoint_ref,checkpoint_commit,outcome,evidence,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?)",(iid,run_id,str(fixture/"run/execution-repo"),"settled",2,"","","reconciled",evid,"now","now"))
                 c.execute("insert into execution_results(intent_id,attempt_id,candidate_ref,candidate_commit,output_hash,evidence,created_at) values(?,?,?,?,?,?,?)",(iid,aid,"refs/vibe/checkpoints/"+run_id+"/"+iid,cand,out_h,evid,"now"))
                 c.execute("insert into run_integrated_heads(run_id,head_commit,base_commit,workspace,task_id,attempt_id,manifest_id,updated_at) values(?,?,?,?,?,?,?,?)",(run_id,cand,bcommit_map[proj],str(fixture/"source"),tid,aid,"vt-"+run_id,"now"))
-                c.execute("insert into campaign_calls(campaign_id,run_id,call_id,arm,model,state,reserved_cost_usd,cost_usd,cost_provenance,input_tokens,output_tokens,allowance_usd,billing_source,created_at,updated_at) values('m5-t20-diagnostic',?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(run_id,"call-"+run_id,"C","deepseek","observed",0.1,0.05,"measured",10,5,0.03,"go","now","now"))
+                c.execute("insert into campaign_calls(campaign_id,run_id,call_id,arm,model,state,reserved_cost_usd,cost_usd,cost_provenance,input_tokens,output_tokens,allowance_usd,billing_source,created_at,updated_at) values('m5-t20-diagnostic-r2',?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(run_id,"call-"+run_id,"C","deepseek","observed",0.1,0.05,"measured",10,5,0.03,"go","now","now"))
                 c.execute("insert into run_configs(run_id,fingerprint,created_at) values(?,?,'now')",(run_id,"5"*64))
                 crit_digest=hashlib.sha256(f"pv-{run_id}|{tid}|".encode()).hexdigest()
                 c.commit(); c.close()
@@ -492,7 +497,7 @@ def fake_eval_git_handler(argv):
     crit=[{"id":c["criterion_id"],"verdict":"fulfilled","reason":"synthetic","evidence_sha256":rh} for c in rawr["criteria"] if c["project"]==a.project]
     cand=Path(a.candidate_dir); head=subprocess.run(["git","-C",str(cand),"rev-parse","HEAD"],capture_output=True,text=True,check=True).stdout.strip()
     archive=subprocess.run(["git","-C",str(cand),"archive","--format=tar",head],capture_output=True,check=True).stdout
-    doc={"schema_version":2,"diagnostic_only":True,"qualification_score":False,"campaign_id":"m5-t20-diagnostic","protocol_version":"M5-T20-DIAGNOSTIC",
+    doc={"schema_version":2,"diagnostic_only":True,"qualification_score":False,"campaign_id":"m5-t20-diagnostic-r2","protocol_version":"M5-T20-DIAGNOSTIC",
          "run_id":rid,"slot":meta["slot"],"block":meta["block"],"project":a.project,"repetition":meta["repetition"],"arm":meta["arm"],"run_status":"completed",
          "candidate_commit":head,"artifact_sha256":hashlib.sha256(archive).hexdigest(),"output_sha256":meta["output_sha256"],"result_sha256":meta["result_sha256"],
          "raw_result_sha256":rh,"evaluator_id":"T20 Independent Evaluator","evaluated_at_utc":"2026-12-26T00:00:00Z","criteria":crit}
@@ -618,9 +623,9 @@ def build_multitask_fixture(tmp):
     now = "2026-12-26T00:00:00Z"
     ac = {"t1": ["c1"], "t2": ["c2"], "t3": ["c3"]}
     con.execute("insert into campaigns(id,protocol_sha256,global_cap_usd,per_run_cap_usd,deadline_at,status,created_at) values(?,?,?,?,?,?,?)",
-                ("m5-t20-diagnostic", "1"*64, 5.0, 1.0, "2030-01-01T00:00:00Z", "open", now))
+                ("m5-t20-diagnostic-r2", "1"*64, 5.0, 1.0, "2030-01-01T00:00:00Z", "open", now))
     con.execute("insert into campaign_runs(campaign_id,slot,block,project,repetition,position,arm,run_id,status,started_at,stopped_at) values(?,?,?,?,?,?,?,?,?,?,?)",
-                ("m5-t20-diagnostic", 1, "P1-R1", "P1", 1, 1, "C", run_id, "completed", now, now))
+                ("m5-t20-diagnostic-r2", 1, "P1-R1", "P1", 1, 1, "C", run_id, "completed", now, now))
     con.execute("insert into runs(id,status,prd_hash,prd_snapshot_path,plan_version_id,engine_owner,created_at,updated_at,hardened) values(?,?,?,?,?,?,?,?,?)",
                 (run_id, "completed", "h", "p", pv, "owner", now, now, 1))
     con.execute("insert into plan_versions(id,run_id,version,plan_json,created_at) values(?,?,?,?,?)", (pv, run_id, 1, "{}", now))
@@ -857,7 +862,7 @@ def test_probe_diagnostics_contract():
     r = load_mod("t20r_probe", ROOT/"scripts/m5/run_t20_diagnostic.py")
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td); pkg = tmp/"pkg"; (pkg/"configs").mkdir(parents=True); (pkg/"build").mkdir()
-        cfg = {"campaign_id":"m5-t20-diagnostic","project":"P1","max_cost_usd":1.0,"max_wall_seconds":18000,"provider_key_file":str(tmp/"provider.key")}
+        cfg = {"campaign_id":"m5-t20-diagnostic-r2","project":"P1","max_cost_usd":1.0,"max_wall_seconds":18000,"provider_key_file":str(tmp/"provider.key")}
         write(pkg/"configs/P1.json", json.dumps(cfg))
         deps = r.LiveDependencies(ROOT)
         def driver(result_item):
@@ -1146,7 +1151,7 @@ def test_run_slot_vm_failure_teardown_contract():
                 write(pkg/"build/vibe-phaseb-linux-arm64","controller-bytes")
                 write(pkg/"build/vibe-m2-relay","relay-bytes")
                 write(pkg/"build/vibe","#!/bin/sh\nexit 0\n"); os.chmod(pkg/"build/vibe",0o755)
-                write(pkg/"configs/P1.json",json.dumps({"campaign_id":"m5-t20-diagnostic","project":"P1","provider_key_file":str(tmp/"provider.key")}))
+                write(pkg/"configs/P1.json",json.dumps({"campaign_id":"m5-t20-diagnostic-r2","project":"P1","provider_key_file":str(tmp/"provider.key")}))
                 images=tmp/"images"; images.mkdir(); (images/"opencode.tar").write_bytes(b"img1"); (images/"golang.tar").write_bytes(b"img2")
                 helper=tmp/"helper"; write(helper,"#!/bin/sh\nexit 0\n"); os.chmod(helper,0o755)
                 r.IMAGES=images; r.HELPER=helper
@@ -1159,6 +1164,11 @@ def test_run_slot_vm_failure_teardown_contract():
                             return types.SimpleNamespace(returncode=0 if mode!="ssh" else 1,stdout="",stderr="")
                         if any(x=="load" for x in cmd):
                             return types.SimpleNamespace(returncode=1 if mode=="image_load" else 0,stdout="",stderr="")
+                        if any(x=="stat" for x in cmd):
+                            return types.SimpleNamespace(returncode=0,stdout="700\n700\n",stderr="")
+                        if any(x=="image" for x in cmd) and any(x=="inspect" for x in cmd):
+                            image=[x for x in cmd if x.startswith("sha256:")][-1]
+                            return types.SimpleNamespace(returncode=0,stdout=json.dumps([{"Id":image}]),stderr="")
                         if any(x=="sha256sum" for x in cmd):
                             digest="0"*64 if mode=="controller_digest" else sha_file(pkg/"build/vibe-phaseb-linux-arm64")
                             return types.SimpleNamespace(returncode=0,stdout=digest+"  remote\n",stderr="")
@@ -1200,12 +1210,35 @@ def test_run_slot_vm_failure_teardown_contract():
         r.time.sleep=old_sleep
     return failures
 
+
+
+def test_external_binary_input_and_vm_name_contract():
+    import io
+    fails=[]
+    r=load_mod("t20r_binaryio", ROOT/"scripts/m5/run_t20_diagnostic.py")
+    try:
+        p=r._run_external([sys.executable,"-c","import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"], input=b"\x7fELF-binary", capture_output=True, timeout=30)
+        if p.returncode!=0 or p.stdout!=b"\x7fELF-binary":
+            fails.append(f"binary input external command failed: rc={p.returncode} out={p.stdout!r} err={getattr(p,'stderr',None)!r}")
+    except Exception as exc:
+        fails.append("binary input external command raised: "+str(exc))
+    vmmod=load_mod("t20_vm_lc_name", ROOT/"scripts/m5/t20_vm_lifecycle.py")
+    fake=FakePodman62()
+    lease=vmmod.VMLease(fake,"vibe-m5-t20-rehearsal-20261227T054642Z")
+    try:
+        lease.precheck_absent(); fails.append("VM name >30 accepted")
+    except vmmod.VMError:
+        pass
+    if fake.commands:
+        fails.append("invalid VM name reached Podman: "+str(fake.commands))
+    return fails
+
 if __name__=="__main__":
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval":
         sys.exit(fake_eval_handler(sys.argv[2:]))
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval-git":
         sys.exit(fake_eval_git_handler(sys.argv[2:]))
-    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()+test_vm_lifecycle_contract()+test_run_slot_vm_failure_teardown_contract()
+    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()+test_vm_lifecycle_contract()+test_run_slot_vm_failure_teardown_contract()+test_external_binary_input_and_vm_name_contract()
     if fails:
         print("FAILURES:"); [print(" -",f) for f in fails]; sys.exit(1)
     print("T20_OPERATIONAL_TESTS_OK")

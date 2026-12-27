@@ -89,9 +89,9 @@ def make_fixture(tmp):
     for name in ["vibe-phaseb-linux-arm64","vibe-m2-relay"]:
         f=pkg/"build"/name; f.write_bytes(b"\x7fELF"+name.encode()); f.chmod(0o755)
     # configs
-    cm={"campaign_id":"m5-t20-diagnostic","projects":{}}
+    cm={"campaign_id":"m5-t20-diagnostic-r2","projects":{}}
     for i in range(1,6):
-        proj=f"P{i}"; cfg={"campaign_id":"m5-t20-diagnostic","project":proj,"max_cost_usd":1.0,"max_wall_seconds":18000,"provider_key_file":str(inputs/"provider.key"),"planner_agent":"plan","agent":"build","reviewer_agent":"plan"}
+        proj=f"P{i}"; cfg={"campaign_id":"m5-t20-diagnostic-r2","project":proj,"max_cost_usd":1.0,"max_wall_seconds":18000,"provider_key_file":str(inputs/"provider.key"),"planner_agent":"plan","agent":"build","reviewer_agent":"plan"}
         (inputs/"provider.key").write_text("key\n")
         cp=pkg/"configs"/f"{proj}.json"; cp.write_text(json.dumps(cfg,sort_keys=True)+"\n")
         cm["projects"][proj]={"config_sha256":sha(cp)}
@@ -109,7 +109,7 @@ def make_fixture(tmp):
     paths={"runner":repo/"scripts/m5/run_t20_diagnostic.py","preflight":repo/"scripts/m5/t20_offline_preflight.py","policy":repo/"scripts/m5/t20_policy.py","capacity":repo/"scripts/m5/t20_capacity.py","isolation":repo/"scripts/m5/t20_isolation.py","vm_lifecycle":repo/"scripts/m5/t20_vm_lifecycle.py","evaluator":repo/"scripts/m5/t20_evaluator.py","renderer":repo/"scripts/m5/render_t20_diagnostic_configs.py","protocol":repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md"}
     for k,v in paths.items(): module_digests[k]=sha(v)
     manifest={
-        "schema_version":1,"campaign_id":"m5-t20-diagnostic","protocol_version":"M5-T20-DIAGNOSTIC",
+        "schema_version":1,"campaign_id":"m5-t20-diagnostic-r2","protocol_version":"M5-T20-DIAGNOSTIC",
         "candidate_commit":fixture_candidate,"caps":{"global_usd":5.0,"per_run_usd":1.0,"deadline_hours":5.0},
         "quota_policy":{"require_provider_quota":True,"ttl_seconds":900,"min_free_percent":10},
         "replica_policy":{"max_per_slot":1,"max_per_campaign":2,"automatic":False},
