@@ -5,7 +5,9 @@ Only a VM created and identity-verified by this lease may be stopped/removed.
 Pre-existing or uncertain-ownership VMs are always preserved and reported.
 """
 import hashlib, json, subprocess, time
-from pathlib import Path
+from pathlib import Path, sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import t20_subprocess
 
 
 class VMError(RuntimeError):
@@ -19,10 +21,7 @@ class VMCollision(VMError):
 
 
 def _run_external(cmd, **kw):
-    kw.setdefault("capture_output", True)
-    kw.setdefault("text", True)
-    kw.setdefault("timeout", 120)
-    return subprocess.run(cmd, **kw)
+    return t20_subprocess.run_external(cmd, default_timeout=120, **kw)
 
 
 def podman_machine_inventory(runner=None):

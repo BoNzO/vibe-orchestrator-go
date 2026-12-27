@@ -1233,12 +1233,192 @@ def test_external_binary_input_and_vm_name_contract():
         fails.append("invalid VM name reached Podman: "+str(fake.commands))
     return fails
 
+
+
+def test_ext_real_subprocess_and_arm_c_timeout_red():
+    fails=[]
+    r=load_mod("t20r_ext_real", ROOT/"scripts/m5/run_t20_diagnostic.py")
+    deps=r.LiveDependencies(ROOT)
+    # 1. LiveDependencies._ext with real local process and binary bytes containing NUL/non-UTF8.
+    payload=b"\x00\xff\x80\x01binary payload"
+    try:
+        p=deps._ext([sys.executable,"-c","import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"], input=payload, timeout=30)
+        if p.returncode!=0 or p.stdout!=payload:
+            fails.append(f"LiveDependencies._ext binary payload mismatch rc={p.returncode} stdout={getattr(p,'stdout',None)!r}")
+    except Exception as exc:
+        fails.append("LiveDependencies._ext bytes failed: "+str(exc))
+    # shared boundary direct too
+    p=r._run_external([sys.executable,"-c","import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"], input=payload, timeout=30)
+    if p.returncode!=0 or p.stdout!=payload:
+        fails.append("_run_external binary payload mismatch")
+    # text input/no input/output text/binary explicit modes
+    p=deps._ext([sys.executable,"-c","import sys; print(sys.stdin.read().upper(), end='')"], input="hello", timeout=30)
+    if not isinstance(p.stdout,str) or p.stdout!="HELLO":
+        fails.append(f"_ext text input/output failed: {getattr(p,'stdout',None)!r}")
+    p=deps._ext([sys.executable,"-c","print('plain', end='')"], timeout=30)
+    if not isinstance(p.stdout,str) or p.stdout!="plain":
+        fails.append(f"_ext no-input text output failed: {getattr(p,'stdout',None)!r}")
+    p=deps._ext([sys.executable,"-c","import sys; sys.stdout.buffer.write(b'\\x00\\xff')"], timeout=30, text=False)
+    if p.stdout!=b"\x00\xff":
+        fails.append(f"_ext explicit binary output failed: {getattr(p,'stdout',None)!r}")
+    # 2. arm C real run_slot must not get the infrastructure default timeout 300.
+    old=dict(baselines=r.BASELINES_ROOT, commits=r.BASELINE_COMMITS, specs=r.baseline_preflight.BASELINE_SPECS,
+             images=r.IMAGES, helper=r.HELPER)
+    old_sleep=r.time.sleep
+    try:
+        r.time.sleep=lambda _x: None
+        with tempfile.TemporaryDirectory() as td:
+            tmp=Path(td)
+            base=tmp/"baseline-P1"; base.mkdir()
+            subprocess.run(["git","init","-q"],cwd=base,check=True)
+            subprocess.run(["git","config","user.name","t"],cwd=base,check=True); subprocess.run(["git","config","user.email","t@e"],cwd=base,check=True)
+            write(base/"go.mod","module p1\n"); subprocess.run(["git","add","go.mod"],cwd=base,check=True); subprocess.run(["git","commit","-qm","base"],cwd=base,check=True)
+            base_commit=subprocess.run(["git","-C",str(base),"rev-parse","HEAD"],capture_output=True,text=True,check=True).stdout.strip()
+            r.BASELINES_ROOT=tmp; r.BASELINE_COMMITS={"P1":base_commit}
+            r.baseline_preflight.BASELINE_SPECS={"P1":{"dir":"baseline-P1","commit":base_commit,"tree":"","files":{}}}
+            pkg=tmp/"pkg"; (pkg/"build").mkdir(parents=True); (pkg/"configs").mkdir()
+            write(pkg/"build/vibe-phaseb-linux-arm64","controller-bytes"); write(pkg/"build/vibe-m2-relay","relay-bytes")
+            write(pkg/"build/vibe","#!/bin/sh\nexit 0\n"); os.chmod(pkg/"build/vibe",0o755)
+            write(pkg/"configs/P1.json",json.dumps({"campaign_id":"m5-t20-diagnostic-r2","project":"P1","provider_key_file":str(tmp/"provider.key")}))
+            images=tmp/"images"; images.mkdir(); (images/"opencode.tar").write_bytes(b"img1"); (images/"golang.tar").write_bytes(b"img2")
+            helper=tmp/"helper"; write(helper,"#!/bin/sh\nexit 0\n"); os.chmod(helper,0o755)
+            r.IMAGES=images; r.HELPER=helper
+            root=tmp/"root"; (root/"logs").mkdir(parents=True)
+            con=sqlite3.connect(root/"state.db")
+            con.execute("create table campaigns(id text primary key, deadline_at text)")
+            deadline="2030-01-01T00:00:00Z"
+            con.execute("insert into campaigns values(?,?)",("m5-t20-diagnostic-r2",deadline)); con.commit(); con.close()
+            fake=FakePodman62(); captured={}
+            def runner(cmd, **kw):
+                cmd=list(cmd)
+                if cmd[:3]==["podman","machine","ssh"]:
+                    if "info" in cmd and "podman" in cmd: return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                    if any(x=="stat" for x in cmd): return types.SimpleNamespace(returncode=0,stdout="700\n700\n",stderr="")
+                    if any(x=="image" for x in cmd) and any(x=="inspect" for x in cmd):
+                        image=[x for x in cmd if x.startswith("sha256:")][-1]
+                        return types.SimpleNamespace(returncode=0,stdout=json.dumps([{"Id":image}]),stderr="")
+                    if any(x=="sha256sum" for x in cmd):
+                        return types.SimpleNamespace(returncode=0,stdout=sha_file(pkg/"build/vibe-phaseb-linux-arm64")+"  remote\n",stderr="")
+                    return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                if cmd and cmd[0]=="go" and len(cmd)>1 and cmd[1]=="mod": return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                if cmd and str(cmd[0])==str(helper): return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                if cmd and cmd[0] in ("git","cp","chmod"): return subprocess.run(cmd, **kw)
+                if cmd and str(cmd[0])==str(pkg/"build/vibe") and len(cmd)>2 and cmd[2]=="run":
+                    captured["kw"]=dict(kw); captured["cmd"]=cmd
+                    return types.SimpleNamespace(returncode=0,stdout="arm run simulated\n",stderr="")
+                return fake(cmd, **kw)
+            deps2=r.LiveDependencies(ROOT); deps2.run_external=runner
+            res=deps2.run_slot(root,pkg,{"slot":1,"project":"P1","repetition":1,"arm":"C"},"t20-s01-p1-r1-c")
+            t=captured.get("kw",{}).get("timeout")
+            if t is None or t==300 or t<=300:
+                fails.append(f"arm C inherited/bounded infrastructure timeout 300 or missing: timeout={t!r} result={res.get('exit')}")
+            if not res.get("teardown_ok"):
+                fails.append("arm C timeout test VM teardown not verified")
+    finally:
+        r.BASELINES_ROOT=old["baselines"]; r.BASELINE_COMMITS=old["commits"]; r.baseline_preflight.BASELINE_SPECS=old["specs"]
+        r.IMAGES=old["images"]; r.HELPER=old["helper"]; r.time.sleep=old_sleep
+    return fails
+
+
+
+def test_arm_c_deadline_contract():
+    fails=[]
+    r=load_mod("t20r_deadline", ROOT/"scripts/m5/run_t20_diagnostic.py")
+    # Absolute deadline helpers with controlled clock.
+    now=1_800_000_000.0
+    t=now+400.0
+    got=r.arm_c_timeout_seconds(t, now=now)
+    if got<=300 or got<400:
+        fails.append(f"legitimate deadline >300 not preserved: {got}")
+    parent=now+100.0
+    got_parent=r.arm_c_timeout_seconds(t, now=now, parent_deadline_at=parent)
+    if got_parent>130 or got_parent<100:
+        fails.append(f"parent deadline not more restrictive: {got_parent}")
+    try:
+        r.arm_c_timeout_seconds(now-1, now=now); fails.append("expired deadline accepted")
+    except RuntimeError:
+        pass
+    # Same campaign deadline yields same/shrinking timeout across slots, no reset.
+    a=r.arm_c_timeout_seconds(t, now=now); b=r.arm_c_timeout_seconds(t, now=now+50)
+    if not (b < a and b <= 380):
+        fails.append(f"deadline reset/extension between slots: first={a} second={b}")
+    old=dict(baselines=r.BASELINES_ROOT, commits=r.BASELINE_COMMITS, specs=r.baseline_preflight.BASELINE_SPECS,
+             images=r.IMAGES, helper=r.HELPER)
+    old_sleep=r.time.sleep
+    try:
+        r.time.sleep=lambda _x: None
+        def case(deadline_iso, arm_mode):
+            with tempfile.TemporaryDirectory() as td:
+                tmp=Path(td); base=tmp/"baseline-P1"; base.mkdir()
+                subprocess.run(["git","init","-q"],cwd=base,check=True)
+                subprocess.run(["git","config","user.name","t"],cwd=base,check=True); subprocess.run(["git","config","user.email","t@e"],cwd=base,check=True)
+                write(base/"go.mod","module p1\n"); subprocess.run(["git","add","go.mod"],cwd=base,check=True); subprocess.run(["git","commit","-qm","base"],cwd=base,check=True)
+                base_commit=subprocess.run(["git","-C",str(base),"rev-parse","HEAD"],capture_output=True,text=True,check=True).stdout.strip()
+                r.BASELINES_ROOT=tmp; r.BASELINE_COMMITS={"P1":base_commit}
+                r.baseline_preflight.BASELINE_SPECS={"P1":{"dir":"baseline-P1","commit":base_commit,"tree":"","files":{}}}
+                pkg=tmp/"pkg"; (pkg/"build").mkdir(parents=True); (pkg/"configs").mkdir()
+                write(pkg/"build/vibe-phaseb-linux-arm64","controller-bytes"); write(pkg/"build/vibe-m2-relay","relay-bytes")
+                write(pkg/"build/vibe","#!/bin/sh\nexit 0\n"); os.chmod(pkg/"build/vibe",0o755)
+                write(pkg/"configs/P1.json",json.dumps({"campaign_id":"m5-t20-diagnostic-r2","project":"P1","provider_key_file":str(tmp/"provider.key")}))
+                images=tmp/"images"; images.mkdir(); (images/"opencode.tar").write_bytes(b"img1"); (images/"golang.tar").write_bytes(b"img2")
+                helper=tmp/"helper"; write(helper,"#!/bin/sh\nexit 0\n"); os.chmod(helper,0o755)
+                r.IMAGES=images; r.HELPER=helper
+                root=tmp/"root"; (root/"logs").mkdir(parents=True)
+                con=sqlite3.connect(root/"state.db")
+                con.execute("create table campaigns(id text primary key, deadline_at text)")
+                con.execute("insert into campaigns values(?,?)",("m5-t20-diagnostic-r2",deadline_iso)); con.commit(); con.close()
+                fake=FakePodman62(); captured={"called":False,"kw":{}}
+                def runner(cmd, **kw):
+                    cmd=list(cmd)
+                    if cmd[:3]==["podman","machine","ssh"]:
+                        if "info" in cmd and "podman" in cmd: return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                        if any(x=="stat" for x in cmd): return types.SimpleNamespace(returncode=0,stdout="700\n700\n",stderr="")
+                        if any(x=="image" for x in cmd) and any(x=="inspect" for x in cmd):
+                            image=[x for x in cmd if x.startswith("sha256:")][-1]
+                            return types.SimpleNamespace(returncode=0,stdout=json.dumps([{"Id":image}]),stderr="")
+                        if any(x=="sha256sum" for x in cmd):
+                            return types.SimpleNamespace(returncode=0,stdout=sha_file(pkg/"build/vibe-phaseb-linux-arm64")+"  remote\n",stderr="")
+                        return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                    if cmd and cmd[0]=="go" and len(cmd)>1 and cmd[1]=="mod": return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                    if cmd and str(cmd[0])==str(helper): return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                    if cmd and cmd[0] in ("git","cp","chmod"): return subprocess.run(cmd, **kw)
+                    if cmd and str(cmd[0])==str(pkg/"build/vibe") and len(cmd)>2 and cmd[2]=="run":
+                        captured["called"]=True; captured["kw"]=dict(kw)
+                        if arm_mode=="timeout":
+                            raise subprocess.TimeoutExpired(cmd, kw.get("timeout", 1))
+                        return types.SimpleNamespace(returncode=0,stdout="arm simulated\n",stderr="")
+                    return fake(cmd, **kw)
+                deps=r.LiveDependencies(ROOT); deps.run_external=runner
+                res=deps.run_slot(root,pkg,{"slot":1,"project":"P1","repetition":1,"arm":"C"},"t20-s01-p1-r1-c")
+                log=Path(res.get("log_path",""))
+                text=log.read_text(errors="replace") if log.is_file() else ""
+                return res,captured,text
+        # expired coordinator deadline: must fail before spawning arm C, teardown own VM.
+        res,captured,text=case("2020-01-01T00:00:00Z","normal")
+        if captured["called"] or res.get("ok") or res.get("exit")!=1 or not res.get("teardown_ok"):
+            fails.append(f"expired deadline behavior wrong: captured={captured} res={res}")
+        if "campaign deadline expired" not in text:
+            fails.append("expired deadline diagnostic missing: "+repr(text)+" res="+repr(res))
+        # timeout during arm C (potentially in-flight): no false completed, teardown verified.
+        future="2030-01-01T00:00:00Z"
+        res,captured,text=case(future,"timeout")
+        if not captured["called"] or res.get("ok") or res.get("exit")!=1 or res.get("run_status") is not None or not res.get("teardown_ok"):
+            fails.append(f"arm C timeout behavior wrong: captured={captured} res={res}")
+        if "arm C deadline timeout" not in text:
+            fails.append("arm C timeout diagnostic missing: "+repr(text)+" res="+repr(res))
+        if captured["kw"].get("timeout",0)<=300:
+            fails.append(f"arm C timeout still bounded by 300: {captured}")
+    finally:
+        r.BASELINES_ROOT=old["baselines"]; r.BASELINE_COMMITS=old["commits"]; r.baseline_preflight.BASELINE_SPECS=old["specs"]
+        r.IMAGES=old["images"]; r.HELPER=old["helper"]; r.time.sleep=old_sleep
+    return fails
+
 if __name__=="__main__":
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval":
         sys.exit(fake_eval_handler(sys.argv[2:]))
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval-git":
         sys.exit(fake_eval_git_handler(sys.argv[2:]))
-    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()+test_vm_lifecycle_contract()+test_run_slot_vm_failure_teardown_contract()+test_external_binary_input_and_vm_name_contract()
+    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()+test_vm_lifecycle_contract()+test_run_slot_vm_failure_teardown_contract()+test_external_binary_input_and_vm_name_contract()+test_ext_real_subprocess_and_arm_c_timeout_red()+test_arm_c_deadline_contract()
     if fails:
         print("FAILURES:"); [print(" -",f) for f in fails]; sys.exit(1)
     print("T20_OPERATIONAL_TESTS_OK")

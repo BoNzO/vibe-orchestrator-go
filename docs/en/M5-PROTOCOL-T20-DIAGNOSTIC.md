@@ -79,6 +79,18 @@ final inventory confirming absence. Podman 6.2.0 returns exit 125 for `machine
 rm` on an absent VM; that condition is never used to remove or ignore a
 pre-existing VM.
 
+## External commands and arm C deadline
+
+All T20 external commands use the shared subprocess parameter builder in
+`scripts/m5/t20_subprocess.py`: binary inputs are passed byte-identically in
+binary mode, text inputs in text mode, no input defaults to text output, and
+explicit caller mode/timeout choices are preserved. Infrastructure commands
+keep bounded timeouts; `vibe m5 run --arm C` uses a timeout derived from the
+absolute campaign coordinator deadline (never the infrastructure 300-second
+default and never a reset per slot). Deadline expiry/timeout fails closed,
+preserves DB/reservation evidence, verifies owned VM teardown, does not
+promote unknown/in-flight to completed and never replays automatically.
+
 ## ADR 0050 replica policy
 
 Max one replica per logical slot and two per campaign; eligible only for a

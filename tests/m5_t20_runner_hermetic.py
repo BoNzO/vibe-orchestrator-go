@@ -67,7 +67,7 @@ def make_fixture(tmp):
     tmp=Path(tmp); repo=tmp/"repo"; pkg=tmp/"pkg"; inputs=tmp/"inputs"
     for d in [repo/"scripts/m5", repo/"docs/en", repo/"tests/benchmark/m5", repo/"verification-recipes", pkg/"configs", pkg/"build", inputs]:
         d.mkdir(parents=True, exist_ok=True)
-    for name in ["run_t20_diagnostic.py","t20_policy.py","t20_offline_preflight.py","t20_capacity.py","t20_isolation.py","t20_vm_lifecycle.py","t20_evaluator.py","render_t20_diagnostic_configs.py"]:
+    for name in ["run_t20_diagnostic.py","t20_policy.py","t20_offline_preflight.py","t20_capacity.py","t20_isolation.py","t20_vm_lifecycle.py","t20_subprocess.py","t20_evaluator.py","render_t20_diagnostic_configs.py"]:
         shutil.copy2(ROOT/"scripts/m5"/name, repo/"scripts/m5"/name)
     shutil.copy2(ROOT/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md", repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md")
     shutil.copy2(ROOT/"tests/benchmark/m5/run-order-t20-diagnostic-c.csv", repo/"tests/benchmark/m5/run-order-t20-diagnostic-c.csv")
@@ -106,7 +106,7 @@ def make_fixture(tmp):
     r.baseline_preflight.validate_project_configs=lambda *a, **k: []
     # capacity policy in temp policy module is same
     module_digests={}
-    paths={"runner":repo/"scripts/m5/run_t20_diagnostic.py","preflight":repo/"scripts/m5/t20_offline_preflight.py","policy":repo/"scripts/m5/t20_policy.py","capacity":repo/"scripts/m5/t20_capacity.py","isolation":repo/"scripts/m5/t20_isolation.py","vm_lifecycle":repo/"scripts/m5/t20_vm_lifecycle.py","evaluator":repo/"scripts/m5/t20_evaluator.py","renderer":repo/"scripts/m5/render_t20_diagnostic_configs.py","protocol":repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md"}
+    paths={"runner":repo/"scripts/m5/run_t20_diagnostic.py","preflight":repo/"scripts/m5/t20_offline_preflight.py","policy":repo/"scripts/m5/t20_policy.py","capacity":repo/"scripts/m5/t20_capacity.py","isolation":repo/"scripts/m5/t20_isolation.py","vm_lifecycle":repo/"scripts/m5/t20_vm_lifecycle.py","subprocess":repo/"scripts/m5/t20_subprocess.py","evaluator":repo/"scripts/m5/t20_evaluator.py","renderer":repo/"scripts/m5/render_t20_diagnostic_configs.py","protocol":repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md"}
     for k,v in paths.items(): module_digests[k]=sha(v)
     manifest={
         "schema_version":1,"campaign_id":"m5-t20-diagnostic-r2","protocol_version":"M5-T20-DIAGNOSTIC",

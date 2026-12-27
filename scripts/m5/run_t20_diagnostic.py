@@ -9,7 +9,7 @@ No provider call occurs in validate/preflight mode or during preparation.
 import argparse, csv, datetime, hashlib, json, os, re, shutil, sqlite3, subprocess, sys, time, traceback
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity, t20_isolation, t20_evaluator, t20_vm_lifecycle
+import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity, t20_isolation, t20_evaluator, t20_vm_lifecycle, t20_subprocess
 
 REPO = Path(__file__).resolve().parents[2]
 ORDER = REPO / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv"
@@ -124,6 +124,7 @@ def package_digest_checks(p, manifest, repo=REPO):
         "capacity": repo / "scripts/m5/t20_capacity.py",
         "isolation": repo / "scripts/m5/t20_isolation.py",
         "vm_lifecycle": repo / "scripts/m5/t20_vm_lifecycle.py",
+        "subprocess": repo / "scripts/m5/t20_subprocess.py",
         "evaluator": repo / "scripts/m5/t20_evaluator.py",
         "renderer": repo / "scripts/m5/render_t20_diagnostic_configs.py",
         "protocol": repo / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC.md",
@@ -287,15 +288,47 @@ def validate_offline(package, candidate=None, repo=REPO):
 
 def _run_external(cmd, **kw):
     """Single external-command boundary (tests replace per-instance)."""
-    kw.setdefault("capture_output", True)
-    if isinstance(kw.get("input"), str):
-        kw.setdefault("text", True)
-    elif kw.get("input") is not None:
-        kw.setdefault("text", False)
+    return t20_subprocess.run_external(cmd, default_timeout=120, **kw)
+
+
+def _parse_utc_deadline(value):
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    if isinstance(value, datetime.datetime):
+        dt = value
+    elif isinstance(value, str) and value:
+        try:
+            dt = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except Exception as exc:
+            raise RuntimeError(f"invalid campaign deadline: {exc}")
     else:
-        kw.setdefault("text", True)
-    kw.setdefault("timeout", 120)
-    return subprocess.run(cmd, **kw)
+        raise RuntimeError("campaign deadline missing")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.timestamp()
+
+
+def arm_c_timeout_seconds(deadline_at, now=None, parent_deadline_at=None, grace_seconds=30.0):
+    """Timeout for arm C follows absolute campaign/parent deadline, never 300s."""
+    now_ts = time.time() if now is None else now
+    deadline_ts = _parse_utc_deadline(deadline_at)
+    if parent_deadline_at is not None:
+        deadline_ts = min(deadline_ts, _parse_utc_deadline(parent_deadline_at))
+    remaining = deadline_ts - now_ts
+    if remaining <= 0:
+        raise RuntimeError("campaign deadline expired before arm C execution")
+    return remaining + grace_seconds
+
+
+def campaign_deadline_from_db(db_path, campaign_id):
+    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
+    try:
+        row = con.execute("select deadline_at from campaigns where id=?", (campaign_id,)).fetchone()
+    finally:
+        con.close()
+    if row is None or not row[0]:
+        raise RuntimeError("campaign deadline row missing")
+    return row[0]
 
 podman_machine_inventory = t20_vm_lifecycle.podman_machine_inventory
 verify_machine_teardown = t20_vm_lifecycle.verify_machine_teardown
@@ -635,10 +668,8 @@ class LiveDependencies(Dependencies):
         self.evaluator_command = None
         self.results_dir = None
     def _ext(self, cmd, **kw):
-        kw.setdefault("capture_output", True)
-        kw.setdefault("text", True)
-        kw.setdefault("timeout", 300)
-        return self.run_external(cmd, **kw)
+        built = t20_subprocess.build_subprocess_kwargs(default_timeout=300, **kw)
+        return self.run_external(cmd, **built)
     def _key_file(self, package):
         cfg = json.loads((Path(package) / "configs/P1.json").read_text())
         return cfg["provider_key_file"]
@@ -844,7 +875,12 @@ class LiveDependencies(Dependencies):
             must_cmd([str(HELPER), str(cfg_path), str(root / "state.db")])
             cmd = [str(package / "build/vibe"), "m5", "run", "--db", str(root / "state.db"), "--campaign", t20_policy.CAMPAIGN,
                    "--slot", str(s["slot"]), "--run-id", run_id, "--arm", "C", "--phaseb-config", str(cfg_path)]
-            p = self._ext(cmd)
+            deadline_at = campaign_deadline_from_db(root / "state.db", t20_policy.CAMPAIGN)
+            arm_timeout = arm_c_timeout_seconds(deadline_at)
+            try:
+                p = self._ext(cmd, timeout=arm_timeout)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("arm C deadline timeout")
             log_path.write_text((getattr(p, "stdout", "") or "") + (getattr(p, "stderr", "") or ""))
             rc = p.returncode
         except Exception as exc:

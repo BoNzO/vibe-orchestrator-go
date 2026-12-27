@@ -10,6 +10,7 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import t20_vm_lifecycle as vm
+import t20_subprocess
 
 IMAGES = (
     "sha256:9e2522432255ffa17f11c6f414fa0ab896e7fcf4a4a99664d7c5ffb426aab3d8",
@@ -25,21 +26,7 @@ def sha_file(path):
 
 def make_runner(log, results):
     def run(cmd, **kw):
-        argv = [str(x) for x in cmd]
-        log.append(argv)
-        kw.setdefault("capture_output", True)
-        if isinstance(kw.get("input"), str):
-            kw.setdefault("text", True)
-        elif kw.get("input") is not None:
-            kw.setdefault("text", False)
-        else:
-            kw.setdefault("text", True)
-        kw.setdefault("timeout", 300)
-        res = subprocess.run(argv, **kw)
-        results.append({"cmd": argv[:6], "returncode": res.returncode,
-                        "stderr": (getattr(res, "stderr", "") or "")[:500],
-                        "stdout": (getattr(res, "stdout", "") or "")[:500]})
-        return res
+        return t20_subprocess.run_external(cmd, default_timeout=300, log=log, results=results, **kw)
     return run
 
 def main():
@@ -52,7 +39,7 @@ def main():
     images_dir = Path(a.images_dir)
     now = datetime.datetime.now(datetime.timezone.utc)
     ts = now.strftime("%Y%m%dT%H%M%SZ")
-    vm_name = f"vibe-m5t20-reh-{now.strftime('%m%dT%H%M%S')}"
+    vm_name = f"vibe-t20-reh2-{now.strftime('%m%dT%H%M%S')}"
     if len(vm_name) > 30:
         raise SystemExit(f"Podman 6.2.0 machine name must be <=30 chars: {vm_name}")
     report_path = Path(a.report) if a.report else Path.home() / f"AIorchestrator/m5-t20-rehearsal-report-{ts}.json"
