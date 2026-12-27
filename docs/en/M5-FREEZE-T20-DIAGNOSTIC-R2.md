@@ -1,8 +1,8 @@
 # M5 T20 diagnostic R2 freeze (prospective, rehearsal pending)
 
-Date: 2026-12-27. Status: **PROSPECTIVE PACKAGE — NOT READY / NOT LIVE
-AUTHORIZED. Real Podman rehearsal incomplete (see M5-T20-PODMAN-REHEARSAL.md);
-new explicit owner GO and completed single-VM rehearsal required.**
+Date: 2026-12-27. Status: **PROSPECTIVE PACKAGE — OFFLINE VERIFIED, REAL PODMAN REHEARSAL
+PASS; NOT LIVE AUTHORIZED. No live GO is registered; a new explicit owner GO
+is required.**
 
 Previous freeze `M5-FREEZE-T20-DIAGNOSTIC-QUOTA-CLIENT-FIX.md`, previous
 campaign root/DB and `T20 PRE_EXECUTION_VM_PREPARATION_FAILED` evidence are
@@ -13,13 +13,13 @@ independent campaign identity and new package location.
 |---|---|
 | Campaign ID | `m5-t20-diagnostic-r2` (new independent identity) |
 | Candidate product commit | `eca7fbbec72b638974c0f60c4083697702679e21` (unchanged; runner/scripts/tests/docs only) |
-| Packaging head in package manifest | `9304140e6f1d951f7a5a15cdd218dcaa2c20090a` |
+| Packaging head in package manifest | `9d78792db358629dbd9b9ac461ae96a3f6158c79` |
 | Package location | `~/AIorchestrator/m5-t20-package-r2` (new; previous package preserved) |
-| Package manifest SHA-256 | `cc0ceaac5a5a8dc3dd1701ab7e8c85f168d7423b3fd3277f5f9e6f7d84245d85` |
+| Package manifest SHA-256 | `f322d56a61ef693f197668cf6819d1202f0d8db2b3f7d14b98af899138b753e6` |
 | Protocol version | `M5-T20-DIAGNOSTIC` |
-| Protocol SHA-256 | `a1828fa2eb026def5bff30288f34f3f132dba5a4f81633424991616f6af4b3d0` |
-| Runner SHA-256 | `03e4a3a02e619b994bfe2ee0e2e0ad931f10419c3ce67bc3e58c7ae73cd0194f` |
-| VM lifecycle module SHA-256 | `e6b7c6df1186d49661a765d8fe1c3462e6389d5904ef32ff48b3642ff4523140` |
+| Protocol SHA-256 | `015661e37792cb34425793a4011407aebb72e7127654bbeb33f29975dbe0514d` |
+| Runner SHA-256 | `b19142f59a0274ad13d6607ed2fb520aaefe32a0c03517ebca5b0db69c4a7f45` |
+| VM lifecycle module SHA-256 | `d3ba5dcbac93347cbdff6ad9b5607069a8b6c3586ae78b76822d9aa8ad40f2c5` |
 | Policy SHA-256 | `04fc42239151bd5654c6f5a19d57c4aca0811ab6438327ce112570a32c8470ad` (campaign-id change only; caps/quotas unchanged) |
 | Configs manifest SHA-256 | `dbd20546fcddf0eff51f7ef471af1e811ccffd59544c644a9bc6d14cfa7070f9` |
 | Configs manifest.sha256 SHA-256 | `044e5a38ace821a1fd19653a0d616f8a3f4ae28a8efe3c169e258b743d9e3130` |
@@ -40,7 +40,8 @@ independent campaign identity and new package location.
 | isolation | `cc1ba5faf5837f06634efc3c6c3bd39168f4d6f8ff2f6268df054175971e84ca` |
 | policy | `04fc42239151bd5654c6f5a19d57c4aca0811ab6438327ce112570a32c8470ad` |
 | preflight | `47b459eeedfa5f32e0e435a36d67aca2855e4d89f39596a67ddbc5a4c8557df9` |
-| protocol | `a1828fa2eb026def5bff30288f34f3f132dba5a4f81633424991616f6af4b3d0` |
+| protocol | `015661e37792cb34425793a4011407aebb72e7127654bbeb33f29975dbe0514d` |
 | renderer | `43d0cc0100443033b145355a0bcecb82e7d33c5711572c3f45372d20372f23ef` |
-| runner | `03e4a3a02e619b994bfe2ee0e2e0ad931f10419c3ce67bc3e58c7ae73cd0194f` |
-| vm_lifecycle | `e6b7c6df1186d49661a765d8fe1c3462e6389d5904ef32ff48b3642ff4523140` |
+| runner | `b19142f59a0274ad13d6607ed2fb520aaefe32a0c03517ebca5b0db69c4a7f45` |
+| vm_lifecycle | `d3ba5dcbac93347cbdff6ad9b5607069a8b6c3586ae78b76822d9aa8ad40f2c5` |
+| subprocess | `00993beb331efabb36260621743b580a853b316ea9ac973ce20cde1a3d29dc48` |

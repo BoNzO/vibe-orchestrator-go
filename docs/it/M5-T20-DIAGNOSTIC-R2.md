@@ -1,28 +1,30 @@
 # M5 T20 diagnostico R2 (sintesi IT)
 
-Stato: package prospettico **non READY / non autorizzato live**; rehearsal
-Podman reale incompleto (vedi `M5-T20-PODMAN-REHEARSAL.md`). Il precedente
+Stato: package prospettico **offline verificato e rehearsal Podman reale R2
+PASS; non autorizzato live** (vedi `M5-T20-PODMAN-REHEARSAL-R2.md`). Il precedente
 tentativo `T20 PRE_EXECUTION_VM_PREPARATION_FAILED` e tutte le evidenze/GO/lock
 precedenti sono preservati e non riutilizzati.
 
 - Nuovo Campaign ID indipendente: `m5-t20-diagnostic-r2`
 - Candidato invariato: `eca7fbbec72b638974c0f60c4083697702679e21`
-- Packaging head: `9304140e6f1d951f7a5a15cdd218dcaa2c20090a`
+- Packaging head: `9d78792db358629dbd9b9ac461ae96a3f6158c79`
 - Package: `~/AIorchestrator/m5-t20-package-r2`
-- Package manifest: `cc0ceaac5a5a8dc3dd1701ab7e8c85f168d7423b3fd3277f5f9e6f7d84245d85`
-- Protocollo: `a1828fa2eb026def5bff30288f34f3f132dba5a4f81633424991616f6af4b3d0`
-- Runner: `03e4a3a02e619b994bfe2ee0e2e0ad931f10419c3ce67bc3e58c7ae73cd0194f`
+- Package manifest: `f322d56a61ef693f197668cf6819d1202f0d8db2b3f7d14b98af899138b753e6`
+- Protocollo: `015661e37792cb34425793a4011407aebb72e7127654bbeb33f29975dbe0514d`
+- Runner: `b19142f59a0274ad13d6607ed2fb520aaefe32a0c03517ebca5b0db69c4a7f45`
 - Policy: `04fc42239151bd5654c6f5a19d57c4aca0811ab6438327ce112570a32c8470ad`
-- VM lifecycle: `e6b7c6df1186d49661a765d8fe1c3462e6389d5904ef32ff48b3642ff4523140`
+- VM lifecycle: `d3ba5dcbac93347cbdff6ad9b5607069a8b6c3586ae78b76822d9aa8ad40f2c5`
+- Subprocess: `00993beb331efabb36260621743b580a853b316ea9ac973ce20cde1a3d29dc48`
 - Configs manifest: `dbd20546fcddf0eff51f7ef471af1e811ccffd59544c644a9bc6d14cfa7070f9`
 
 Correzioni: VMLease proprietaria, nessun pre-clean distruttivo, inventario
 iniziale/finale obbligatorio, rifiuto collisioni/VM preesistenti, nome VM
 <=30 caratteri (limite Podman 6.2.0 verificato), input binari immagini in
-modalità bytes/binary; test ermetici Podman 6.2.0 completi. Rehearsal reale:
-una VM creata/avviata, SSH/podman info/mount `/fence`/permessi 700 verificati,
-teardown stop+rm+inventario verificato, VM estranee intatte; caricamento
-immagini fallito sul difetto input binario ora corretto, quindi verifica reale
-immagini/controller incompleta. Non creata una seconda VM senza autorizzazione.
-Offline preflight/validate-only/sintetico GO PASS; 211 invarianti. Serve
-autorizzazione owner per un singolo rehearsal reale aggiuntivo e nuovo GO live.
+modalità bytes/binary; test ermetici Podman 6.2.0 completi. Rehearsal reale secondo autorizzato: PASS su VM `vibe-t20-reh2-1227T064257`,
+caricamento entrambe immagini e verifica Id/digest, controller copiato e
+SHA-256 verificato, mount/permessi/precondizioni locali verificati, teardown e
+inventario finale verificati, VM estranee intatte, nessun processo residuo,
+nessuna credenziale/provider. La VM del primo rehearsal FAILED_INCOMPLETE e il
+suo report restano preservati. Offline preflight/validate-only/sintetico GO
+PASS; 212 invarianti. GO R2 resta DRAFT — NOT APPROVED: serve nuovo GO owner
+esplicito per l'esecuzione live.
