@@ -1,0 +1,33 @@
+# M5 T20 R3 offline preflight and synthetic GO evidence
+
+Date: 2026-12-27. Offline verification only; no provider call, quota probe,
+spend, campaign init, VM creation or arm C execution. No new Podman rehearsal
+is required because VM lifecycle infrastructure is unchanged; R2 rehearsal
+PASS remains the infrastructure evidence.
+
+## Candidate/package identity
+
+- Campaign ID: `m5-t20-diagnostic-r3`
+- Candidate: `d953a792994a3dcd1a816f4cebcf2b3e8061e21d`
+- Package: `~/AIorchestrator/m5-t20-package-r3`
+- Package manifest SHA-256: `60f16dc4d0b016014ba163fad27c07ce90bb42975f144daae85899d23c2322cb`
+- Protocol SHA-256: `430a7c152960d47fe89449a54d7425a67c572075fe5754a63aa26ec715e9cda1`
+- Runner SHA-256: `711ea08e80458de6e1ced0e64598c232b891b7fd1854f2a6da496f972d677800`
+- Policy SHA-256: `c52424b1553a134c72bc702ce131622a48c175cddd62b3412096a981b6ccf860`
+- Configs manifest SHA-256: `07dd356ab4878ffed1906e8990078377302f1582951a3b087824b61b8d10af39`
+- Recipe manifest SHA-256: `83c4ba7bca1d034726a66e7b28c2a08c217c394a4bf7e282048363ba44533f1c`
+
+## Verification
+
+- R2 failure recorded as `T20_R2_FAILED_MANDATORY_PROMPT_BUDGET`; R2
+  root/DB/journal/log/evidence/package/lock/GO preserved unchanged.
+- Product regression: sanitized R2 P1 developer prompt fits budget; P1–P5 and
+  generic matrix covers planner/staged/developer/offline/rework/repair/
+  reviewer/supervisor with deterministic versioned report; structured
+  mandatory overflow errors; plan feasibility validation; pre-launch failure
+  leaves no running task/attempt/intent/claim/result or worker call.
+- `GOTOOLCHAIN=go1.27.5 make check`: GATE GREEN, 214 invariants, coverage floor
+  79% maintained, no unexecuted production function.
+- Package R3 built offline from candidate; preflight/validate-only and
+  synthetic GO compatibility probe results recorded after freeze commit.
+- No live GO registered; `M5-OWNER-DECISION-T20-R3-GO.md` remains DRAFT.
