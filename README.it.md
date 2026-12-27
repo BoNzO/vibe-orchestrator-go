@@ -6,6 +6,8 @@ test ermetici, docs bilingui (EN/IT).
 
 [English](README.md) · Ultimo aggiornamento: 2026-12-27
 
+Il rework parte in un ambiente nuovo dal candidato precedente idoneo. Il checkpoint originale resta la base per la verifica e l’approvazione. Vedi I232 e I233.
+
 I prompt developer riservano 8192 byte UTF-8 al feedback di revisione separatamente dalla base di progetto. I rilievi comuni ai due reviewer mantengono le attribuzioni e le evidenze discordanti. (I231) Tra 67 journal M5 e T20 fino a R8, 48 tentativi avevano almeno un REWORK. I campi dei reviewer insieme misuravano 6225 byte al 95° percentile e 7075 al massimo. Dopo la composizione strutturata i valori sono 6518 e 7378 byte. La riserva arrotonda il massimo al KiB superiore. Gli estratti dei gate condividono la riserva. Un blocco troppo grande ferma il lancio.
 
 Prima di registrare il candidato il worker deve fornire i file richiesti e almeno una modifica autorizzata. Solo un arresto verificato consente un nuovo tentativo entro i limiti. Letture non sicure ed effetti incerti restano bloccanti. (I229)

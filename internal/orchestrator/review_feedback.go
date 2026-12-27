@@ -27,6 +27,16 @@ const (
 	reviewFeedbackOmitted       = "  [remaining review feedback omitted: size limit]\n"
 )
 
+// Keep feedback aligned with the last productive candidate. Only a
+// journal-proven abort can be transparent to both feedback queries.
+const latestFeedbackAttempt = `SELECT MAX(a2.n) FROM attempts a2
+ WHERE a2.run_id=t.run_id AND a2.task_id=t.id
+ AND NOT (a2.status='unknown' AND EXISTS (
+ SELECT 1 FROM execution_attempt_claims c
+ JOIN execution_intents i ON i.id=c.intent_id AND i.run_id=c.run_id
+ WHERE c.attempt_id=a2.id AND c.run_id=a2.run_id
+ AND i.phase='settled' AND i.outcome='aborted' AND i.evidence<>''))`
+
 // loadTaskReviewFeedback returns the persisted R/X reviews of each current
 // plan-version task's latest reviewed attempt. Reviews from another plan
 // version, another task or an older attempt are obsolete and excluded so a
@@ -42,11 +52,7 @@ func loadTaskReviewFeedback(ctx context.Context, db *storage.DB, runID, planVers
 		 JOIN reviews r ON r.task_id = t.id
 		 JOIN attempts a ON a.id = r.attempt_id AND a.task_id = t.id
 		 WHERE t.run_id = ? AND t.plan_version_id = ? AND r.run_id = ?
-		   AND a.n = (
-		     SELECT MAX(a2.n)
-		     FROM attempts a2
-		     WHERE a2.run_id = t.run_id AND a2.task_id = t.id
-		   )
+		   AND a.n = (`+latestFeedbackAttempt+`)
 		 ORDER BY r.rowid`, runID, planVersionID, runID)
 	if err != nil {
 		return nil, fmt.Errorf("orchestrator: list task review feedback: %w", err)
@@ -82,10 +88,7 @@ func loadTaskGateFeedback(ctx context.Context, db *storage.DB, runID, planVersio
 		 JOIN gate_results g ON g.task_id = t.id
 		 JOIN attempts a ON a.id = g.attempt_id AND a.task_id = t.id
 		 WHERE t.run_id = ? AND t.plan_version_id = ? AND g.run_id = ? AND g.passed = 0
-		   AND a.n = (
-		     SELECT MAX(a2.n) FROM attempts a2
-		     WHERE a2.run_id = t.run_id AND a2.task_id = t.id
-		   )
+		   AND a.n = (`+latestFeedbackAttempt+`)
 		 ORDER BY t.id, g.rowid`, runID, planVersionID, runID)
 	if err != nil {
 		return nil, fmt.Errorf("orchestrator: list task gate feedback: %w", err)

@@ -98,6 +98,21 @@ func TestTaskGateFeedbackFeedsNextDeveloperPromptFromLatestAttempt(t *testing.T)
 			t.Fatalf("developer prompt missing %q:\n%s", want, prompt)
 		}
 	}
+	if err := db.CreateAttempt(ctx, db, storage.Attempt{ID: "contained", RunID: "run-gate", TaskID: "current", N: 3, Status: "unknown", LeaseToken: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := loadTaskGateFeedback(ctx, db, "run-gate", "pv-gate"); err != nil || len(got) != 0 {
+		t.Fatal("unproven abort inherited feedback")
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO execution_intents(id,run_id,workspace,phase,revision,outcome,evidence,created_at,updated_at) VALUES('i','run-gate','w','settled',4,'aborted','proof','now','now')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO execution_attempt_claims(attempt_id,intent_id,run_id,created_at) VALUES('contained','i','run-gate','now')"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := loadTaskGateFeedback(ctx, db, "run-gate", "pv-gate"); err != nil || len(got["current"]) != 1 {
+		t.Fatal("contained abort lost preceding feedback")
+	}
 }
 
 func TestLoadTaskReviewFeedbackKeepsSameTaskSamePlanLatestAttempt(t *testing.T) {
@@ -161,5 +176,21 @@ func TestLoadTaskReviewFeedbackKeepsSameTaskSamePlanLatestAttempt(t *testing.T) 
 	}
 	if !strings.Contains(got["current"][0].Rationale, "latest-plan") || strings.Contains(got["current"][0].Findings, "obsolete-attempt") || strings.Contains(got["current"][0].Findings, "old-plan-finding") {
 		t.Fatalf("obsolete feedback survived: %+v", got)
+	}
+
+	if err := db.CreateAttempt(ctx, db, storage.Attempt{ID: "contained", RunID: "run-fb", TaskID: "current", N: 3, Status: "unknown", LeaseToken: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := loadTaskReviewFeedback(ctx, db, "run-fb", "pv-current"); err != nil || len(got) != 0 {
+		t.Fatal("unproven abort inherited feedback")
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO execution_intents(id,run_id,workspace,phase,revision,outcome,evidence,created_at,updated_at) VALUES('i','run-fb','w','settled',4,'aborted','proof','now','now')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO execution_attempt_claims(attempt_id,intent_id,run_id,created_at) VALUES('contained','i','run-fb','now')"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := loadTaskReviewFeedback(ctx, db, "run-fb", "pv-current"); err != nil || len(got["current"]) != 1 {
+		t.Fatal("contained abort lost preceding feedback")
 	}
 }

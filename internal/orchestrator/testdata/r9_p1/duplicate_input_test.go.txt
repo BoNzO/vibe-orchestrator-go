@@ -1,0 +1,203 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/reconifyhq/reconify/config"
+	"github.com/reconifyhq/reconify/engine"
+	"github.com/reconifyhq/reconify/engine/parser"
+)
+
+func TestScanDuplicateInputsGroupsByEffectiveKey(t *testing.T) {
+	original := parseDuplicateInputSource
+	t.Cleanup(func() { parseDuplicateInputSource = original })
+
+	const secret = "SECRET-ROW-CONTENT"
+	parseDuplicateInputSource = func(ctx context.Context, sourceName, filePath string, cfg config.ParserCfg, counterpart string, telemetry engine.TelemetryOptions) ([]engine.Transaction, error) {
+		row := func(groupKey, reference string) engine.Transaction {
+			return engine.Transaction{
+				ID:        secret + "-" + groupKey + "-" + reference,
+				Reference: reference,
+				GroupKey:  groupKey,
+				Name:      secret,
+				Raw:       map[string]string{"raw": secret},
+			}
+		}
+		switch sourceName {
+		case "invoices":
+			return []engine.Transaction{
+				row("B-1", "R-A"),
+				row("B-1", "R-B"),
+				row("B-2", "R-A"),
+				row("B-2", "R-C"),
+				row("B-3", "R-D"),
+				row("", "EMPTY"),
+				row("", "EMPTY"),
+			}, nil
+		case "bank":
+			return []engine.Transaction{
+				row("ignored", "R-1"),
+				row("ignored", "R-1"),
+				row("ignored", "R-1"),
+				row("ignored", "R-2"),
+				row("ignored", ""),
+				row("ignored", ""),
+			}, nil
+		case "ledger":
+			return []engine.Transaction{
+				row("ignored", "R-1"),
+				row("ignored", "R-1"),
+			}, nil
+		default:
+			t.Fatalf("unexpected source %q", sourceName)
+			return nil, nil
+		}
+	}
+
+	left := duplicateInputSource{
+		Name:   "invoices",
+		Path:   "invoices.csv",
+		Parser: config.ParserCfg{GroupCol: "batch", RefCol: "reference"},
+	}
+	counterparts := []duplicateInputSource{
+		{Name: "bank", Path: "bank.csv", Parser: config.ParserCfg{RefCol: "reference"}},
+		{Name: "ledger", Path: "ledger.csv", Parser: config.ParserCfg{RefCol: "reference"}},
+	}
+	report, err := scanDuplicateInputs(context.Background(), left, counterparts)
+	if err != nil {
+		t.Fatalf("scanDuplicateInputs() error = %v", err)
+	}
+	want := []duplicateInputFinding{
+		{Source: "invoices", Key: "B-1", Rows: 2},
+		{Source: "invoices", Key: "B-2", Rows: 2},
+		{Source: "bank", Key: "R-1", Rows: 3},
+		{Source: "ledger", Key: "R-1", Rows: 2},
+	}
+	if len(report.Findings) != len(want) {
+		t.Fatalf("findings = %+v, want %+v", report.Findings, want)
+	}
+	for i := range want {
+		if report.Findings[i] != want[i] {
+			t.Errorf("finding[%d] = %+v, want %+v", i, report.Findings[i], want[i])
+		}
+	}
+	encoded, err := json.Marshal(report)
+	if err != nil {
+		t.Fatalf("marshal report: %v", err)
+	}
+	if strings.Contains(string(encoded), secret) {
+		t.Fatalf("report contains row contents: %s", encoded)
+	}
+}
+
+func TestScanDuplicateInputsParseErrorHasNoRowContents(t *testing.T) {
+	original := parseDuplicateInputSource
+	t.Cleanup(func() { parseDuplicateInputSource = original })
+
+	parseDuplicateInputSource = func(ctx context.Context, sourceName, filePath string, cfg config.ParserCfg, counterpart string, telemetry engine.TelemetryOptions) ([]engine.Transaction, error) {
+		return nil, errors.New(`row 7 amount "SECRET-ROW-VALUE" is not a number`)
+	}
+
+	_, err := scanDuplicateInputs(context.Background(), duplicateInputSource{
+		Name: "left", Path: "left.csv", Parser: config.ParserCfg{RefCol: "reference"},
+	}, nil)
+	if err == nil {
+		t.Fatal("scanDuplicateInputs() error = nil, want parse error")
+	}
+	if !strings.Contains(err.Error(), `"left"`) {
+		t.Errorf("error %q does not identify source", err)
+	}
+	if strings.Contains(err.Error(), "SECRET-ROW-VALUE") {
+		t.Errorf("error leaks row contents: %q", err)
+	}
+}
+
+func TestScanDuplicateInputsDoesNotRecordInputStats(t *testing.T) {
+	original := parseDuplicateInputSource
+	t.Cleanup(func() { parseDuplicateInputSource = original })
+
+	stats := parser.NewInputStats()
+	seedCtx := parser.WithInputStats(context.Background(), stats)
+	parser.RecordInputStats(seedCtx, "left", "left.csv", parser.InputCount{RowsRead: 7, RowsKept: 7})
+
+	parseDuplicateInputSource = func(ctx context.Context, sourceName, filePath string, cfg config.ParserCfg, counterpart string, telemetry engine.TelemetryOptions) ([]engine.Transaction, error) {
+		if _, ok := parser.InputStatsFrom(ctx); ok {
+			t.Error("scan parse context carries InputStats")
+		}
+		parser.RecordInputStats(ctx, sourceName, filePath, parser.InputCount{RowsRead: 999, RowsKept: 999})
+		if sourceName == "left" {
+			return []engine.Transaction{
+				{Reference: "DUP", GroupKey: "DUP"},
+				{Reference: "DUP", GroupKey: "DUP"},
+			}, nil
+		}
+		return []engine.Transaction{{Reference: "UNIQUE", GroupKey: "UNIQUE"}}, nil
+	}
+
+	ctx := parser.WithInputStats(context.Background(), stats)
+	_, err := scanDuplicateInputs(ctx, duplicateInputSource{
+		Name: "left", Path: "left.csv", Parser: config.ParserCfg{RefCol: "reference"},
+	}, []duplicateInputSource{{
+		Name: "right", Path: "right.csv", Parser: config.ParserCfg{RefCol: "reference"},
+	}})
+	if err != nil {
+		t.Fatalf("scanDuplicateInputs() error = %v", err)
+	}
+
+	got, ok := stats.Lookup("left", "left.csv")
+	if !ok || got.RowsRead != 7 || got.RowsKept != 7 {
+		t.Fatalf("seeded InputStats changed: got %+v, ok=%v", got, ok)
+	}
+	if _, ok := stats.Lookup("right", "right.csv"); ok {
+		t.Fatal("scanner recorded InputStats for right")
+	}
+	if parent, ok := parser.InputStatsFrom(ctx); !ok || parent != stats {
+		t.Fatal("caller context InputStats changed")
+	}
+}
+
+func TestR9ReworkPreservesValidContextHandling(t *testing.T) {
+	original := parseDuplicateInputSource
+	t.Cleanup(func() { parseDuplicateInputSource = original })
+	limits := parser.InputLimits{MaxRows: 1, MaxInputBytes: 16}
+	stats := parser.NewInputStats()
+	parent := parser.WithLimits(parser.WithInputStats(context.Background(), stats), limits)
+	parent = parser.WithLocationNames(parent, map[string]string{"actual": "configured"})
+	ctx, cancel := context.WithTimeout(parent, time.Minute)
+	defer cancel()
+	for _, limit := range []string{"max_rows", "max_input_bytes"} {
+		parseDuplicateInputSource = func(scan context.Context, source, path string, cfg config.ParserCfg, _ string, _ engine.TelemetryOptions) ([]engine.Transaction, error) {
+			if parser.LimitsFromContext(scan) != limits || parser.LocationFile(scan, path) != "configured" || scan.Done() != ctx.Done() || !cfg.SkipRaw {
+				t.Fatal("lost caller protections")
+			}
+			d, _ := scan.Deadline()
+			want, _ := ctx.Deadline()
+			if !d.Equal(want) {
+				t.Fatal("deadline lost")
+			}
+			if _, ok := parser.InputStatsFrom(scan); ok {
+				t.Fatal("stats still visible")
+			}
+			return nil, fmt.Errorf("read: %w", &parser.LimitError{Limit: limit, Value: 17, Max: 16, Source: source, File: "configured"})
+		}
+		_, err := scanDuplicateInputs(ctx, duplicateInputSource{Name: "left", Path: "actual"}, nil)
+		var cliErr *Error
+		if !errors.As(err, &cliErr) || cliErr.Code != 2 || cliErr.Diagnostic == nil || cliErr.Diagnostic.Code != "INPUT_LIMIT_EXCEEDED" {
+			t.Errorf("%s lost diagnostic: %v", limit, err)
+		}
+	}
+	if originalStats, ok := parser.InputStatsFrom(ctx); !ok || originalStats != stats {
+		t.Fatal("caller mutated")
+	}
+	cancel()
+	_, err := scanDuplicateInputs(ctx, duplicateInputSource{Name: "left", Path: "actual"}, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

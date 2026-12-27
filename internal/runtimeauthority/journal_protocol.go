@@ -36,6 +36,7 @@ type HostJournal interface {
 	QuarantineDomain(context.Context, string, string) (storage.DomainIncident, error)
 	GatewayAuthorizationExists(context.Context, string) (bool, error)
 	AbortedSettlement(context.Context, string) (string, bool, error)
+	ReworkResult(context.Context, string, string) (storage.ExecutionResult, error)
 	CandidateScope(context.Context, string, string) ([]string, error)
 	VerifiedAttemptClaim(context.Context, string, string) (bool, error)
 	AuthorizedRoot(context.Context, string) (string, error)
@@ -152,6 +153,9 @@ func (j *StorageJournal) QuarantineDomain(ctx context.Context, key, code string)
 }
 func (j *StorageJournal) AbortedSettlement(ctx context.Context, id string) (string, bool, error) {
 	return j.local().AbortedSettlement(ctx, id)
+}
+func (j *StorageJournal) ReworkResult(ctx context.Context, runID, intentID string) (storage.ExecutionResult, error) {
+	return j.local().ReworkResult(ctx, runID, intentID)
 }
 func (j *StorageJournal) CandidateScope(ctx context.Context, id, runID string) ([]string, error) {
 	return j.local().CandidateScope(ctx, id, runID)
@@ -370,6 +374,12 @@ func dispatchJournalCall(ctx context.Context, j HostJournal, method string, payl
 			Evidence string
 			Aborted  bool
 		}{evidence, aborted}, err
+	case "rework_result":
+		var r struct{ RunID, IntentID string }
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		return j.ReworkResult(ctx, r.RunID, r.IntentID)
 	case "candidate_scope":
 		var r struct{ IntentID, RunID string }
 		if err := decodeStrict(payload, &r); err != nil {

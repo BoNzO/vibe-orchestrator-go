@@ -75,3 +75,23 @@ func TestProductiveRecipePromptsForAllProjectsRolesAndRework(t *testing.T) {
 		t.Fatalf("generic project recipe selection wrong:\n%s", generic)
 	}
 }
+
+func TestReworkContractRecipes(t *testing.T) {
+	for project, p := range loadT20R3PromptFixtures(t).Projects {
+		out, _, err := orchestrator.BuildOfflineTaskPromptMeasured(project, p.Task, p.Requirements, nil, p.ConfigMessage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, term := range []string{"context values", "typed errors", "mock-only", "cancellation"} {
+			if !strings.Contains(out, term) {
+				t.Errorf("%s missing %s", project, term)
+			}
+		}
+		if project == "P1" && !strings.Contains(out, "parser limits") {
+			t.Fatal("missing input protections")
+		}
+		if strings.Contains(out, "WithInputStats(") {
+			t.Fatal("recipe embeds a benchmark solution")
+		}
+	}
+}

@@ -380,7 +380,7 @@ func TestCampaignDeadlineDuringSecondReviewRecordsUnknownAndPreservesCandidate(t
 		t.Fatalf("candidate after timeout: %+v err=%v", candidate, err)
 	}
 	output, err := exec.Command("git", "-C", candidate.Workspace, "show", candidate.Commit+":app.txt").CombinedOutput()
-	if err != nil || string(output) != "V1_CONTROLLER_IN_VM_OK\n" {
+	if err != nil || string(output) != "V2_CONTROLLER_IN_VM_OK\n" {
 		t.Fatalf("durable candidate unavailable: %q %v", output, err)
 	}
 

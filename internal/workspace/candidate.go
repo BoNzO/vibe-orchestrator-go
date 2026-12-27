@@ -300,16 +300,22 @@ func candidateRead(root, path string, limit int64) ([]byte, string, error) {
 // the import intent before calling. On error preserve the agent tree and reconcile
 // any Git objects/ref; no blind retry after ambiguous effects.
 func ImportCandidate(ctx context.Context, source, agent *Lease, runID, checkpointID, base string, changes []CandidateChange, limits CandidateLimits) (Checkpoint, error) {
-	return importCandidate(ctx, source, agent, runID, checkpointID, base, changes, limits, nil)
+	return importCandidate(ctx, source, agent, runID, checkpointID, base, "", changes, limits, nil)
 }
 
 // ImportWorkerCandidate checks the complete declared output under the same leases
 // as import. The journal callback must succeed before any Git write.
 func ImportWorkerCandidate(ctx context.Context, source, agent *Lease, runID, checkpointID, base string, changes []CandidateChange, limits CandidateLimits, expect func() error) (Checkpoint, error) {
+	return ImportWorkerDelta(ctx, source, agent, runID, checkpointID, base, "", changes, limits, expect)
+}
+
+// ImportWorkerDelta requires progress relative to the exported candidate and
+// a cumulative scoped change relative to the authorized baseline.
+func ImportWorkerDelta(ctx context.Context, source, agent *Lease, runID, checkpointID, base, previous string, changes []CandidateChange, limits CandidateLimits, expect func() error) (Checkpoint, error) {
 	if expect == nil {
 		return Checkpoint{}, errors.New("worker candidate journal required")
 	}
-	return importCandidate(ctx, source, agent, runID, checkpointID, base, changes, limits, expect)
+	return importCandidate(ctx, source, agent, runID, checkpointID, base, previous, changes, limits, expect)
 }
 
 // Check all paths even after an omission. Unsafe entries and IO failures take
@@ -357,7 +363,7 @@ func checkWorkerOutput(ctx context.Context, root, stage, index string, changes [
 	return nil
 }
 
-func importCandidate(ctx context.Context, source, agent *Lease, runID, checkpointID, base string, changes []CandidateChange, limits CandidateLimits, expect func() error) (Checkpoint, error) {
+func importCandidate(ctx context.Context, source, agent *Lease, runID, checkpointID, base, previous string, changes []CandidateChange, limits CandidateLimits, expect func() error) (Checkpoint, error) {
 	root, err := gitRoot(ctx, source)
 	if err != nil {
 		return Checkpoint{}, err
@@ -434,6 +440,15 @@ func importCandidate(ctx context.Context, source, agent *Lease, runID, checkpoin
 	if expect != nil {
 		if err := checkWorkerOutput(ctx, root, agentRoot, index, changes, limits, original); err != nil {
 			return Checkpoint{}, err
+		}
+		if previous != "" {
+			prior, err := candidateTree(ctx, root, previous)
+			if err != nil {
+				return Checkpoint{}, err
+			}
+			if err := checkWorkerOutput(ctx, root, agentRoot, index, changes, limits, prior); err != nil {
+				return Checkpoint{}, err
+			}
 		}
 		if err := expect(); err != nil {
 			return Checkpoint{}, err

@@ -458,6 +458,10 @@ func (l *hermeticGuestLauncher) ObserveRetainedAll(_ context.Context, history []
 	return out, nil
 }
 func (l *hermeticGuestLauncher) Launch(ctx context.Context, i recovery.Intent, lease *workspace.Lease, cfg opencode.RunConfig) (opencode.Outcome, error) {
+	return l.LaunchRework(ctx, i, lease, cfg, workspace.ReworkTree{})
+}
+
+func (l *hermeticGuestLauncher) LaunchRework(ctx context.Context, i recovery.Intent, lease *workspace.Lease, cfg opencode.RunConfig, tree workspace.ReworkTree) (opencode.Outcome, error) {
 	if l.capture != "" {
 		encoded, err := json.Marshal(cfg.Message)
 		if err != nil {
@@ -480,13 +484,28 @@ func (l *hermeticGuestLauncher) Launch(ctx context.Context, i recovery.Intent, l
 	if err := l.j.ExpectEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
 		return opencode.Outcome{}, err
 	}
-	if _, err := workspace.ExportBaseline(ctx, lease, i.CheckpointCommit, stage, workspace.BaselineLimits{MaxFiles: 100, MaxFileBytes: 1 << 20, MaxTotalBytes: 8 << 20}); err != nil {
+	if _, err := tree.Export(ctx, lease, i.RunID, i.ID, i.CheckpointCommit, stage, workspace.BaselineLimits{MaxFiles: 100, MaxFileBytes: 1 << 20, MaxTotalBytes: 8 << 20}); err != nil {
 		return opencode.Outcome{}, err
 	}
 	if err := l.j.ObserveEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
 		return opencode.Outcome{}, err
 	}
-	if err := os.WriteFile(filepath.Join(stage, "app.txt"), []byte("V1_CONTROLLER_IN_VM_OK\n"), 0o600); err != nil {
+	marker := "V1_CONTROLLER_IN_VM_OK\n"
+	publicFailure := os.Getenv("PHASEB_FAIL_FIRST_PUBLIC_TASK") == "1"
+	if publicFailure {
+		marker = "V0_CONTROLLER_IN_VM_INCOMPLETE\n"
+	}
+	if tree != (workspace.ReworkTree{}) {
+		prior, err := os.ReadFile(filepath.Join(stage, "app.txt"))
+		if err != nil || string(prior) != marker {
+			return opencode.Outcome{}, fmt.Errorf("rework stage missing prior app.txt")
+		}
+		marker = "V2_CONTROLLER_IN_VM_OK\n"
+		if publicFailure {
+			marker = "V1_CONTROLLER_IN_VM_OK\n"
+		}
+	}
+	if err := os.WriteFile(filepath.Join(stage, "app.txt"), []byte(marker), 0o600); err != nil {
 		return opencode.Outcome{}, err
 	}
 	name := "vibe-" + filepath.Base(stage)
@@ -529,7 +548,7 @@ func (r fixtureVerifyRuntime) Run(ctx context.Context, req verification.RuntimeR
 		return verification.RuntimeOutcome{}, err
 	}
 	raw, err := os.ReadFile(filepath.Join(req.WorkDir, "app.txt"))
-	if err != nil || string(raw) != "V1_CONTROLLER_IN_VM_OK\n" {
+	if err != nil || (string(raw) != "V1_CONTROLLER_IN_VM_OK\n" && string(raw) != "V2_CONTROLLER_IN_VM_OK\n") {
 		return verification.RuntimeOutcome{ExitCode: 1}, nil
 	}
 	return verification.RuntimeOutcome{ExitCode: 0}, nil

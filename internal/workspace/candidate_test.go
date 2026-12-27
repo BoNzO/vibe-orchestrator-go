@@ -313,3 +313,97 @@ func TestWorkerImportBeforeWriteBoundary(t *testing.T) {
 		t.Fatalf("unexpected checkpoint: %v", err)
 	}
 }
+
+func TestReworkRejectsTamperedCheckpointAndOutOfScopeCumulativeDiff(t *testing.T) {
+	source, agent, base := candidateFixture(t)
+	ctx := context.Background()
+	changes := []workspace.CandidateChange{{Path: "app.txt"}, {Path: "b.txt"}}
+	wtWrite(t, filepath.Join(agent.Root(), "app.txt"), "keep\n")
+	wtWrite(t, filepath.Join(agent.Root(), "b.txt"), "wrong\n")
+	cp, err := workspace.ImportCandidate(ctx, source, agent, "run", "candidate-one", base, changes, candidateLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if workspace.VerifyCandidateCommit(ctx, source.Root(), "run", cp.Ref, base, base) == nil {
+		t.Fatal("tampered checkpoint")
+	}
+	if workspace.VerifyCandidateScope(ctx, source.Root(), base, cp.Commit, []string{"b.txt"}) == nil {
+		t.Fatal("accepted out of scope diff")
+	}
+	parent := filepath.Join(filepath.Dir(agent.Root()), "private")
+	if err := os.Mkdir(parent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(parent, "second")
+	if _, err := workspace.ExportBaseline(ctx, source, cp.Commit, root, workspace.BaselineLimits{MaxFiles: 100, MaxFileBytes: 4096, MaxTotalBytes: 65536}); err != nil {
+		t.Fatal(err)
+	}
+	next := wtLease(t, root)
+	calls := 0
+	attempt := func() (workspace.Checkpoint, error) {
+		return workspace.ImportWorkerDelta(ctx, source, next, "run", "candidate-two", base, cp.Commit, changes, candidateLimits(), func() error { calls++; return nil })
+	}
+	if _, err := attempt(); !errors.Is(err, workspace.ErrNoWorkerCandidate) || calls != 0 {
+		t.Fatalf("no-op %v %d", err, calls)
+	}
+	wtWrite(t, filepath.Join(root, "b.txt"), "fixed\n")
+	fixed, err := attempt()
+	if err != nil || calls != 1 {
+		t.Fatalf("delta %v calls=%d", err, calls)
+	}
+	if wtGit(t, source.Root(), "show", fixed.Commit+":app.txt") != "keep" || wtGit(t, source.Root(), "show", cp.Commit+":b.txt") != "wrong" || wtGit(t, source.Root(), "rev-parse", fixed.Commit+"^") != base {
+		t.Fatal("rework changed history or lost valid work")
+	}
+}
+
+// Exercise the same export/import with different file layouts. Each worker
+// only writes the failing file. The untouched file must survive from C1.
+func TestReworkPreservesUnaffectedChangesAcrossProjects(t *testing.T) {
+	for _, tc := range []struct{ project, keep, fix, valid, wrong, right string }{
+		{"P1", "duplicate_input.go", "duplicate_input_test.go", "parser.WithInputStats(ctx, nil)", "B-1:2", "B-1:2 B-2:2"},
+		{"P2", "service.go", "api_test.go", "owner == caller && room != empty", "cancel twice:204", "cancel twice:reject"},
+		{"P3", "reindex.go", "main_test.go", "index.Rebuild()", "Updated: 0", "Updated: 1"},
+		{"P4", "compat.go", "router.go", "loadLegacyConfig()", "flag:config", "reuse global config"},
+		{"P5", "reserve.go", "release.go", "checkCapacityAndOwner()", "release(id)", "releaseOwned(id, owner)"},
+	} {
+		t.Run(tc.project, func(t *testing.T) {
+			ctx := context.Background()
+			source, agent, base := candidateFixture(t)
+			changes := []workspace.CandidateChange{{Path: tc.keep}, {Path: tc.fix}}
+			wtWrite(t, filepath.Join(agent.Root(), tc.keep), tc.valid)
+			wtWrite(t, filepath.Join(agent.Root(), tc.fix), tc.wrong)
+			c, err := workspace.ImportCandidate(ctx, source, agent, "run", "candidate-first", base, changes, candidateLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			tree, err := workspace.VerifyReworkTree(ctx, source, "run", "next", c.Ref, c.Commit, base, []string{tc.keep, tc.fix})
+			if err != nil {
+				t.Fatal(err)
+			}
+			parent := filepath.Join(filepath.Dir(agent.Root()), "private")
+			if err := os.Mkdir(parent, 0700); err != nil {
+				t.Fatal(err)
+			}
+			dest := filepath.Join(parent, "next")
+			limits := workspace.BaselineLimits{MaxFiles: 100, MaxFileBytes: 4096, MaxTotalBytes: 65536}
+			if _, err := tree.Export(ctx, source, "run", "foreign", base, dest, limits); err == nil {
+				t.Fatal("foreign intent exported")
+			}
+			if _, err := tree.Export(ctx, source, "run", "next", base, dest, limits); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tree.Export(ctx, source, "run", "next", base, dest, limits); err == nil {
+				t.Fatal("existing workspace reused")
+			}
+			next := wtLease(t, dest)
+			wtWrite(t, filepath.Join(dest, tc.fix), tc.right)
+			result, err := workspace.ImportWorkerDelta(ctx, source, next, "run", "candidate-next", base, c.Commit, changes, candidateLimits(), func() error { return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if wtGit(t, source.Root(), "show", result.Commit+":"+tc.keep) != tc.valid || wtGit(t, source.Root(), "show", result.Commit+":"+tc.fix) != tc.right {
+				t.Fatal("rework lost changes")
+			}
+		})
+	}
+}

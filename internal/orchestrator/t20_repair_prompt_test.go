@@ -74,9 +74,10 @@ func TestT20R5RepairPromptDuplicationAndBudget(t *testing.T) {
 		t.Fatalf("duplicate repair_context section still present: %d bytes", repairContextBytes)
 	}
 	// Removing the second full copy must recover the R5 1719-byte description
-	// plus its newline (1720 bytes); the fixed R5 prompt is 9579 bytes.
-	if metrics.TotalBytes != 9579 {
-		t.Fatalf("fixed R5 repair prompt bytes = %d, want 9579", metrics.TotalBytes)
+	// plus its newline (1720 bytes); recipe v1.2 adds 26 bytes net to the v1.1 fixture.
+	const expected = 9579 + 26
+	if metrics.TotalBytes != expected {
+		t.Fatalf("fixed R5 repair prompt bytes = %d, want %d", metrics.TotalBytes, expected)
 	}
 	if metrics.TotalChars >= metrics.TotalBytes {
 		t.Fatalf("UTF-8 byte/rune accounting not distinct: %+v", metrics)

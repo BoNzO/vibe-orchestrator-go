@@ -46,12 +46,16 @@ func (r *publicPRDRuntime) Run(ctx context.Context, req verification.RuntimeRequ
 		return verification.RuntimeOutcome{}, err
 	}
 	raw, err := os.ReadFile(filepath.Join(req.WorkDir, "app.txt"))
-	if err != nil || string(raw) != "V1_CONTROLLER_IN_VM_OK\n" {
-		return verification.RuntimeOutcome{ExitCode: 1, Stdout: "candidate marker mismatch"}, nil
-	}
 	command := strings.Join(req.Command, " ")
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	want := "V1_CONTROLLER_IN_VM_OK\n"
+	if r.failTaskOne && r.taskCalls == 0 {
+		want = "V0_CONTROLLER_IN_VM_INCOMPLETE\n"
+	}
+	if err != nil || string(raw) != want {
+		return verification.RuntimeOutcome{ExitCode: 1, Stdout: "candidate marker mismatch"}, nil
+	}
 	switch command {
 	case "public-task":
 		r.taskCalls++
@@ -116,6 +120,9 @@ func composePublicPRDGuest(t *testing.T, ctx context.Context, cfg Config, runtim
 	)
 	if promptCapture != "" {
 		helper.Env = append(helper.Env, "PHASEB_CAPTURE_DEVELOPER_PROMPTS="+promptCapture)
+		if r, ok := runtime.(*publicPRDRuntime); ok && r.failTaskOne {
+			helper.Env = append(helper.Env, "PHASEB_FAIL_FIRST_PUBLIC_TASK=1")
+		}
 	}
 	oldVerify := newPodmanVerification
 	newPodmanVerification = func(_ string, image string, ledger verification.RuntimeEffectLedger) (verification.Runtime, error) {

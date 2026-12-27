@@ -1,0 +1,111 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/reconifyhq/reconify/config"
+	"github.com/reconifyhq/reconify/engine"
+	"github.com/reconifyhq/reconify/engine/parser"
+)
+
+const diagnosticCodeDuplicateInput = "DUPLICATE_INPUT"
+
+// duplicateInputSource is one parsed input checked for duplicate grouping keys.
+type duplicateInputSource struct {
+	Name   string
+	Path   string
+	Parser config.ParserCfg
+}
+
+// duplicateInputFinding reports one grouping key that occurs more than once in
+// a source. It deliberately carries no row contents.
+type duplicateInputFinding struct {
+	Source string `json:"source"`
+	Key    string `json:"key"`
+	Rows   int    `json:"rows"`
+}
+
+// duplicateInputReport lists duplicate grouping-key findings per source.
+type duplicateInputReport struct {
+	Findings []duplicateInputFinding `json:"findings,omitempty"`
+}
+
+// parseDuplicateInputSource is replaceable in mock-only tests.
+var parseDuplicateInputSource = engine.ParseWithTelemetry
+
+func scanDuplicateInputs(ctx context.Context, left duplicateInputSource, counterparts []duplicateInputSource) (duplicateInputReport, error) {
+	parseCtx := parser.WithInputStats(ctx, nil)
+	leftCounterpart := make([]string, 0, len(counterparts))
+	for _, cp := range counterparts {
+		leftCounterpart = append(leftCounterpart, cp.Name)
+	}
+
+	report := duplicateInputReport{}
+	leftFindings, err := scanDuplicateInputSourceFor(ctx, parseCtx, left, strings.Join(leftCounterpart, ","))
+	if err != nil {
+		return duplicateInputReport{}, err
+	}
+	report.Findings = append(report.Findings, leftFindings...)
+
+	for _, cp := range counterparts {
+		findings, err := scanDuplicateInputSourceFor(ctx, parseCtx, cp, left.Name)
+		if err != nil {
+			return duplicateInputReport{}, err
+		}
+		report.Findings = append(report.Findings, findings...)
+	}
+	return report, nil
+}
+
+func scanDuplicateInputSourceFor(ctx, parseCtx context.Context, src duplicateInputSource, counterpart string) ([]duplicateInputFinding, error) {
+	cfg := src.Parser
+	cfg.SkipRaw = true
+	txns, err := parseDuplicateInputSource(parseCtx, src.Name, src.Path, cfg, counterpart, engine.TelemetryOptions{})
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		if limitErr := inputLimitErr(err); limitErr != nil {
+			return nil, limitErr
+		}
+		return nil, fmt.Errorf("scan duplicate input source %q: input could not be parsed", src.Name)
+	}
+	return duplicateInputFindings(src, txns), nil
+}
+
+func duplicateInputFindings(src duplicateInputSource, txns []engine.Transaction) []duplicateInputFinding {
+	counts := make(map[string]int)
+	for _, tx := range txns {
+		key := effectiveDuplicateInputKey(src.Parser, tx)
+		if key == "" {
+			continue
+		}
+		counts[key]++
+	}
+	keys := make([]string, 0, len(counts))
+	for key, count := range counts {
+		if count > 1 {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	findings := make([]duplicateInputFinding, 0, len(keys))
+	for _, key := range keys {
+		findings = append(findings, duplicateInputFinding{
+			Source: src.Name,
+			Key:    key,
+			Rows:   counts[key],
+		})
+	}
+	return findings
+}
+
+func effectiveDuplicateInputKey(cfg config.ParserCfg, tx engine.Transaction) string {
+	if cfg.GroupCol != "" {
+		return tx.GroupKey
+	}
+	return tx.Reference
+}

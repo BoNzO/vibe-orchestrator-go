@@ -431,6 +431,9 @@ func TestProductPipelineUsesHostGuestAuthority(t *testing.T) {
 	if _, _, err := authority.AbortedSettlement(ctx, "missing-intent"); err == nil {
 		t.Fatal("missing abort evidence reported as settled")
 	}
+	if _, err := authority.ReworkResult(ctx, "run", "missing-attempt"); err == nil {
+		t.Fatal("remote rework accepted missing attempt")
+	}
 	if _, err := authority.CandidateScope(ctx, "missing-intent", "run"); err == nil {
 		t.Fatal("missing candidate scope reported as authorized")
 	}

@@ -231,7 +231,20 @@ func (p *Pipeline) ExecuteSettled(ctx context.Context, req admission.Request, cf
 	}
 	var candidate workspace.Checkpoint
 	launch := func(ctx context.Context, i recovery.Intent, source *workspace.Lease, cfg opencode.RunConfig) (opencode.Outcome, error) {
-		out, err := p.launcher.Launch(ctx, i, source, cfg)
+		var out opencode.Outcome
+		var previous storage.ExecutionResult
+		var err error
+		if req.AttemptID != "" {
+			previous, err = p.journal.ReworkResult(ctx, i.RunID, i.ID)
+			if err != nil {
+				return out, err
+			}
+		}
+		if previous.IntentID != "" {
+			out, err = p.launchRework(ctx, i, source, cfg, changes, previous)
+		} else {
+			out, err = p.launcher.Launch(ctx, i, source, cfg)
+		}
 		if err != nil {
 			return out, err
 		}
@@ -255,7 +268,7 @@ func (p *Pipeline) ExecuteSettled(ctx context.Context, req admission.Request, cf
 			recovery.Transition(ctx, "before.candidate")
 			return nil
 		}
-		candidate, err = workspace.ImportWorkerCandidate(ctx, source, stage, i.RunID, "candidate-"+i.ID, i.CheckpointCommit, changes, p.limits, expect)
+		candidate, err = workspace.ImportWorkerDelta(ctx, source, stage, i.RunID, "candidate-"+i.ID, i.CheckpointCommit, previous.CandidateCommit, changes, p.limits, expect)
 		releaseErr := stage.Release()
 		if !started && releaseErr == nil && ctx.Err() == nil && errors.Is(err, workspace.ErrNoWorkerCandidate) {
 			return out, podmanruntime.ContainedFailure(err)
@@ -448,4 +461,34 @@ func (p *Pipeline) reconcileResult(ctx context.Context, id string) error {
 		return err
 	}
 	return controller.Recover(ctx)
+}
+
+// launchRework runs under both admission locks after the historical audit.
+// Only the disposable export changes. Checkpoint and import stay rooted at B.
+func (p *Pipeline) launchRework(ctx context.Context, i recovery.Intent, source *workspace.Lease, cfg opencode.RunConfig, changes []workspace.CandidateChange, r storage.ExecutionResult) (opencode.Outcome, error) {
+	var zero opencode.Outcome
+	ref, err := workspace.ExpectedCheckpointRef(i.RunID, "candidate-"+r.IntentID)
+	if err != nil || ref != r.CandidateRef {
+		return zero, storage.ErrIntentConflict
+	}
+	allowed, err := p.journal.CandidateScope(ctx, r.IntentID, i.RunID)
+	if err != nil || len(allowed) != len(changes) {
+		return zero, storage.ErrIntentConflict
+	}
+	for n, path := range allowed {
+		if changes[n].Path != path || changes[n].Delete {
+			return zero, storage.ErrIntentConflict
+		}
+	}
+	tree, err := workspace.VerifyReworkTree(ctx, source, i.RunID, i.ID, ref, r.CandidateCommit, i.CheckpointCommit, allowed)
+	if err != nil {
+		return zero, err
+	}
+	l, ok := p.launcher.(interface {
+		LaunchRework(context.Context, recovery.Intent, *workspace.Lease, opencode.RunConfig, workspace.ReworkTree) (opencode.Outcome, error)
+	})
+	if !ok {
+		return zero, errors.New("offline: launcher cannot isolate rework")
+	}
+	return l.LaunchRework(ctx, i, source, cfg, tree)
 }

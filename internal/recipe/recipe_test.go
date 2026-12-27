@@ -117,7 +117,7 @@ func TestComposeStableOrderRoleAndProjectIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if comp.ContextChars != len(comp.Prompt) || comp.PromptDigest == "" || comp.ConfigDigest == "" || len(comp.RecipeIDs) != 2 || comp.RecipeVersions[1] != "1.1.0" || len(comp.RecipeDigests[1]) != 64 {
+	if comp.ContextChars != len(comp.Prompt) || comp.PromptDigest == "" || comp.ConfigDigest == "" || len(comp.RecipeIDs) != 2 || comp.RecipeVersions[1] != "1.2.0" || len(comp.RecipeDigests[1]) != 64 {
 		t.Fatalf("composition trace incomplete: %+v", comp)
 	}
 	if comp.FeedbackIncluded != 1 || comp.FeedbackTruncated != 0 || comp.ContextChars > comp.ContextBudgetChars {

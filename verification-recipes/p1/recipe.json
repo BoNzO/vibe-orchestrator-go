@@ -1,6 +1,6 @@
 {
   "id": "p1",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "project": "P1",
   "baseline": "repo-public-v1",
   "public_requirements": [
@@ -11,10 +11,12 @@
       "Cover the real CLI entry/router and stale callers; include tests that assert observable error text and exit behavior."
     ],
     "developer": [
-      "Keep diagnostics observable in returned error/output text with exact public literals; distinguish logical identifiers from resolved file paths; never leave partial output on failure."
+      "Keep diagnostics observable in returned error/output text with exact public literals; distinguish logical identifiers from resolved file paths; never leave partial output on failure.",
+      "Preserve parser limits, location names and input diagnostics when suppressing telemetry. Test limit errors without exposing row contents."
     ],
     "reviewer": [
-      "Check name-vs-path handling, CLI/router parity and atomic no-partial-output behavior within task scope."
+      "Check name-vs-path handling, CLI/router parity and atomic no-partial-output behavior within task scope.",
+      "Verify parser limits and diagnostics survive scans."
     ]
   },
   "checks": [

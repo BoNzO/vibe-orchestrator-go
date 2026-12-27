@@ -196,6 +196,7 @@ const developerFeedbackReserve = 8192
 
 func developerFeedback(feedback []TaskReviewFeedback) *promptAssembler {
 	a := &promptAssembler{}
+	a.add("rework_advice", "orchestrator/advisory", true, reworkAdvice(feedback))
 	reviews, gates := splitDeveloperFeedback(feedback)
 	if len(reviews) > 0 {
 		a.addReduced("review_feedback", "persisted.reviews", true, renderFeedbackBlock(reviews), compactReviews(reviews), "structured_feedback_with_provenance")

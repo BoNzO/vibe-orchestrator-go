@@ -4,17 +4,17 @@
   "recipes": [
     {
       "id": "go-general",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "project": "go-general",
       "path": "go-general/recipe.json",
-      "sha256": "02db16af3bdabc83b9484d49eb49ceb9912a6d0360738f0dfdc976a6271d688c"
+      "sha256": "da189aa2c3610dd39c0230a4770fec79e38945d7def5b8f9f9bd61457d9d6d48"
     },
     {
       "id": "p1",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "project": "P1",
       "path": "p1/recipe.json",
-      "sha256": "91742cb6cc8e9aa01bba65c82d51bd18fc4f31de16fe2536c969174edb2c8ebc"
+      "sha256": "f9d178d278fa520c9725df9c3ef1800fcd75508a252676f82a363fa4cfc200a2"
     },
     {
       "id": "p2",

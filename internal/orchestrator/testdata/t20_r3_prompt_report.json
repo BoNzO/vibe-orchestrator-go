@@ -16,9 +16,9 @@
     {
       "project": "P1",
       "scenario": "offline-initial",
-      "bytes": 8613,
-      "chars": 8611,
-      "estimated_tokens": 2153,
+      "bytes": 8639,
+      "chars": 8637,
+      "estimated_tokens": 2160,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -126,19 +126,19 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p1",
           "required": true,
           "provenance": "verification-recipes/p1/recipe.json",
-          "original_bytes": 299,
-          "included_bytes": 299,
-          "original_chars": 299,
-          "included_chars": 299
+          "original_bytes": 439,
+          "included_bytes": 439,
+          "original_chars": 439,
+          "included_chars": 439
         },
         {
           "name": "recipe_checks",
@@ -154,9 +154,9 @@
     {
       "project": "P1",
       "scenario": "offline-rework",
-      "bytes": 9015,
-      "chars": 9013,
-      "estimated_tokens": 2254,
+      "bytes": 9296,
+      "chars": 9294,
+      "estimated_tokens": 2324,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -264,19 +264,19 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p1",
           "required": true,
           "provenance": "verification-recipes/p1/recipe.json",
-          "original_bytes": 299,
-          "included_bytes": 299,
-          "original_chars": 299,
-          "included_chars": 299
+          "original_bytes": 439,
+          "included_bytes": 439,
+          "original_chars": 439,
+          "included_chars": 439
         },
         {
           "name": "recipe_checks",
@@ -286,6 +286,15 @@
           "included_bytes": 179,
           "original_chars": 179,
           "included_chars": 179
+        },
+        {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 255,
+          "included_bytes": 255,
+          "original_chars": 255,
+          "included_chars": 255
         },
         {
           "name": "review_feedback",
@@ -302,9 +311,9 @@
     {
       "project": "P1",
       "scenario": "offline-gate-failure",
-      "bytes": 8994,
-      "chars": 8992,
-      "estimated_tokens": 2248,
+      "bytes": 9273,
+      "chars": 9271,
+      "estimated_tokens": 2318,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -412,19 +421,19 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p1",
           "required": true,
           "provenance": "verification-recipes/p1/recipe.json",
-          "original_bytes": 299,
-          "included_bytes": 299,
-          "original_chars": 299,
-          "included_chars": 299
+          "original_bytes": 439,
+          "included_bytes": 439,
+          "original_chars": 439,
+          "included_chars": 439
         },
         {
           "name": "recipe_checks",
@@ -434,6 +443,15 @@
           "included_bytes": 179,
           "original_chars": 179,
           "included_chars": 179
+        },
+        {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 253,
+          "included_bytes": 253,
+          "original_chars": 253,
+          "included_chars": 253
         },
         {
           "name": "gate_failure_feedback",
@@ -449,9 +467,9 @@
     {
       "project": "P1",
       "scenario": "offline-repair",
-      "bytes": 8640,
-      "chars": 8638,
-      "estimated_tokens": 2160,
+      "bytes": 8666,
+      "chars": 8664,
+      "estimated_tokens": 2166,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -559,19 +577,19 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p1",
           "required": true,
           "provenance": "verification-recipes/p1/recipe.json",
-          "original_bytes": 299,
-          "included_bytes": 299,
-          "original_chars": 299,
-          "included_chars": 299
+          "original_bytes": 439,
+          "included_bytes": 439,
+          "original_chars": 439,
+          "included_chars": 439
         },
         {
           "name": "recipe_checks",
@@ -587,9 +605,9 @@
     {
       "project": "P1",
       "scenario": "standard-initial",
-      "bytes": 6278,
-      "chars": 6278,
-      "estimated_tokens": 1570,
+      "bytes": 6304,
+      "chars": 6304,
+      "estimated_tokens": 1576,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -678,19 +696,19 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p1",
           "required": true,
           "provenance": "verification-recipes/p1/recipe.json",
-          "original_bytes": 299,
-          "included_bytes": 299,
-          "original_chars": 299,
-          "included_chars": 299
+          "original_bytes": 439,
+          "included_bytes": 439,
+          "original_chars": 439,
+          "included_chars": 439
         },
         {
           "name": "recipe_checks",
@@ -706,9 +724,9 @@
     {
       "project": "P1",
       "scenario": "standard-rework",
-      "bytes": 6680,
-      "chars": 6680,
-      "estimated_tokens": 1670,
+      "bytes": 6961,
+      "chars": 6961,
+      "estimated_tokens": 1741,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -797,19 +815,19 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p1",
           "required": true,
           "provenance": "verification-recipes/p1/recipe.json",
-          "original_bytes": 299,
-          "included_bytes": 299,
-          "original_chars": 299,
-          "included_chars": 299
+          "original_bytes": 439,
+          "included_bytes": 439,
+          "original_chars": 439,
+          "included_chars": 439
         },
         {
           "name": "recipe_checks",
@@ -819,6 +837,15 @@
           "included_bytes": 179,
           "original_chars": 179,
           "included_chars": 179
+        },
+        {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 255,
+          "included_bytes": 255,
+          "original_chars": 255,
+          "included_chars": 255
         },
         {
           "name": "review_feedback",
@@ -835,54 +862,54 @@
     {
       "project": "P1",
       "scenario": "planner",
-      "bytes": 4881,
-      "chars": 4879,
-      "estimated_tokens": 1220,
+      "bytes": 4956,
+      "chars": 4954,
+      "estimated_tokens": 1239,
       "budget_bytes": 10000,
       "within_budget": true
     },
     {
       "project": "P1",
       "scenario": "planner-staged-outline",
-      "bytes": 5521,
-      "chars": 5519,
-      "estimated_tokens": 1380,
+      "bytes": 5596,
+      "chars": 5594,
+      "estimated_tokens": 1399,
       "budget_bytes": 10000,
       "within_budget": true
     },
     {
       "project": "P1",
       "scenario": "planner-staged-details",
-      "bytes": 4584,
-      "chars": 4584,
-      "estimated_tokens": 1146,
+      "bytes": 4659,
+      "chars": 4659,
+      "estimated_tokens": 1165,
       "budget_bytes": 10000,
       "within_budget": true
     },
     {
       "project": "P1",
       "scenario": "reviewer",
-      "bytes": 4567,
-      "chars": 4563,
-      "estimated_tokens": 1141,
+      "bytes": 4702,
+      "chars": 4698,
+      "estimated_tokens": 1175,
       "budget_bytes": 10000,
       "within_budget": true
     },
     {
       "project": "P1",
       "scenario": "supervisor",
-      "bytes": 4565,
-      "chars": 4561,
-      "estimated_tokens": 1141,
+      "bytes": 4700,
+      "chars": 4696,
+      "estimated_tokens": 1174,
       "budget_bytes": 10000,
       "within_budget": true
     },
     {
       "project": "P2",
       "scenario": "offline-initial",
-      "bytes": 10477,
-      "chars": 10477,
-      "estimated_tokens": 2620,
+      "bytes": 10363,
+      "chars": 10363,
+      "estimated_tokens": 2591,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -989,10 +1016,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p2",
@@ -1017,9 +1044,9 @@
     {
       "project": "P2",
       "scenario": "offline-rework",
-      "bytes": 10879,
-      "chars": 10879,
-      "estimated_tokens": 2720,
+      "bytes": 11020,
+      "chars": 11020,
+      "estimated_tokens": 2755,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -1126,10 +1153,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p2",
@@ -1148,6 +1175,15 @@
           "included_bytes": 180,
           "original_chars": 180,
           "included_chars": 180
+        },
+        {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 255,
+          "included_bytes": 255,
+          "original_chars": 255,
+          "included_chars": 255
         },
         {
           "name": "review_feedback",
@@ -1164,9 +1200,9 @@
     {
       "project": "P2",
       "scenario": "offline-gate-failure",
-      "bytes": 10858,
-      "chars": 10858,
-      "estimated_tokens": 2715,
+      "bytes": 10997,
+      "chars": 10997,
+      "estimated_tokens": 2750,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -1273,10 +1309,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p2",
@@ -1297,6 +1333,15 @@
           "included_chars": 180
         },
         {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 253,
+          "included_bytes": 253,
+          "original_chars": 253,
+          "included_chars": 253
+        },
+        {
           "name": "gate_failure_feedback",
           "required": true,
           "provenance": "persisted.gate-results",
@@ -1310,9 +1355,9 @@
     {
       "project": "P2",
       "scenario": "offline-repair",
-      "bytes": 10507,
-      "chars": 10507,
-      "estimated_tokens": 2627,
+      "bytes": 10393,
+      "chars": 10393,
+      "estimated_tokens": 2599,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -1419,10 +1464,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p2",
@@ -1447,9 +1492,9 @@
     {
       "project": "P2",
       "scenario": "standard-initial",
-      "bytes": 6888,
-      "chars": 6888,
-      "estimated_tokens": 1722,
+      "bytes": 6774,
+      "chars": 6774,
+      "estimated_tokens": 1694,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -1538,10 +1583,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p2",
@@ -1566,9 +1611,9 @@
     {
       "project": "P2",
       "scenario": "standard-rework",
-      "bytes": 7290,
-      "chars": 7290,
-      "estimated_tokens": 1823,
+      "bytes": 7431,
+      "chars": 7431,
+      "estimated_tokens": 1858,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -1657,10 +1702,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p2",
@@ -1681,6 +1726,15 @@
           "included_chars": 180
         },
         {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 255,
+          "included_bytes": 255,
+          "original_chars": 255,
+          "included_chars": 255
+        },
+        {
           "name": "review_feedback",
           "required": true,
           "provenance": "persisted.reviews",
@@ -1695,54 +1749,54 @@
     {
       "project": "P2",
       "scenario": "planner",
-      "bytes": 4885,
-      "chars": 4883,
-      "estimated_tokens": 1221,
+      "bytes": 4960,
+      "chars": 4958,
+      "estimated_tokens": 1240,
       "budget_bytes": 12000,
       "within_budget": true
     },
     {
       "project": "P2",
       "scenario": "planner-staged-outline",
-      "bytes": 5525,
-      "chars": 5523,
-      "estimated_tokens": 1381,
+      "bytes": 5600,
+      "chars": 5598,
+      "estimated_tokens": 1400,
       "budget_bytes": 12000,
       "within_budget": true
     },
     {
       "project": "P2",
       "scenario": "planner-staged-details",
-      "bytes": 4585,
-      "chars": 4585,
-      "estimated_tokens": 1147,
+      "bytes": 4660,
+      "chars": 4660,
+      "estimated_tokens": 1165,
       "budget_bytes": 12000,
       "within_budget": true
     },
     {
       "project": "P2",
       "scenario": "reviewer",
-      "bytes": 4835,
-      "chars": 4831,
-      "estimated_tokens": 1208,
+      "bytes": 4916,
+      "chars": 4912,
+      "estimated_tokens": 1228,
       "budget_bytes": 12000,
       "within_budget": true
     },
     {
       "project": "P2",
       "scenario": "supervisor",
-      "bytes": 4836,
-      "chars": 4832,
-      "estimated_tokens": 1208,
+      "bytes": 4917,
+      "chars": 4913,
+      "estimated_tokens": 1229,
       "budget_bytes": 12000,
       "within_budget": true
     },
     {
       "project": "P3",
       "scenario": "offline-initial",
-      "bytes": 6439,
-      "chars": 6431,
-      "estimated_tokens": 1608,
+      "bytes": 6325,
+      "chars": 6317,
+      "estimated_tokens": 1580,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -1849,10 +1903,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p3",
@@ -1877,9 +1931,9 @@
     {
       "project": "P3",
       "scenario": "offline-rework",
-      "bytes": 6841,
-      "chars": 6833,
-      "estimated_tokens": 1709,
+      "bytes": 6982,
+      "chars": 6974,
+      "estimated_tokens": 1744,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -1986,10 +2040,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p3",
@@ -2008,6 +2062,15 @@
           "included_bytes": 179,
           "original_chars": 179,
           "included_chars": 179
+        },
+        {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 255,
+          "included_bytes": 255,
+          "original_chars": 255,
+          "included_chars": 255
         },
         {
           "name": "review_feedback",
@@ -2024,9 +2087,9 @@
     {
       "project": "P3",
       "scenario": "offline-gate-failure",
-      "bytes": 6820,
-      "chars": 6812,
-      "estimated_tokens": 1703,
+      "bytes": 6959,
+      "chars": 6951,
+      "estimated_tokens": 1738,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2133,10 +2196,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p3",
@@ -2157,6 +2220,15 @@
           "included_chars": 179
         },
         {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 253,
+          "included_bytes": 253,
+          "original_chars": 253,
+          "included_chars": 253
+        },
+        {
           "name": "gate_failure_feedback",
           "required": true,
           "provenance": "persisted.gate-results",
@@ -2170,9 +2242,9 @@
     {
       "project": "P3",
       "scenario": "offline-repair",
-      "bytes": 6483,
-      "chars": 6475,
-      "estimated_tokens": 1619,
+      "bytes": 6369,
+      "chars": 6361,
+      "estimated_tokens": 1591,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2279,10 +2351,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p3",
@@ -2307,9 +2379,9 @@
     {
       "project": "P3",
       "scenario": "standard-initial",
-      "bytes": 5382,
-      "chars": 5374,
-      "estimated_tokens": 1344,
+      "bytes": 5268,
+      "chars": 5260,
+      "estimated_tokens": 1315,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2398,10 +2470,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p3",
@@ -2426,9 +2498,9 @@
     {
       "project": "P3",
       "scenario": "standard-rework",
-      "bytes": 5784,
-      "chars": 5776,
-      "estimated_tokens": 1444,
+      "bytes": 5925,
+      "chars": 5917,
+      "estimated_tokens": 1480,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2517,10 +2589,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p3",
@@ -2541,6 +2613,15 @@
           "included_chars": 179
         },
         {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 255,
+          "included_bytes": 255,
+          "original_chars": 255,
+          "included_chars": 255
+        },
+        {
           "name": "review_feedback",
           "required": true,
           "provenance": "persisted.reviews",
@@ -2555,54 +2636,54 @@
     {
       "project": "P3",
       "scenario": "planner",
-      "bytes": 4870,
-      "chars": 4868,
-      "estimated_tokens": 1217,
+      "bytes": 4945,
+      "chars": 4943,
+      "estimated_tokens": 1236,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P3",
       "scenario": "planner-staged-outline",
-      "bytes": 5510,
-      "chars": 5508,
-      "estimated_tokens": 1377,
+      "bytes": 5585,
+      "chars": 5583,
+      "estimated_tokens": 1396,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P3",
       "scenario": "planner-staged-details",
-      "bytes": 4556,
-      "chars": 4556,
-      "estimated_tokens": 1139,
+      "bytes": 4631,
+      "chars": 4631,
+      "estimated_tokens": 1158,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P3",
       "scenario": "reviewer",
-      "bytes": 4027,
-      "chars": 4015,
-      "estimated_tokens": 1004,
+      "bytes": 4108,
+      "chars": 4096,
+      "estimated_tokens": 1024,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P3",
       "scenario": "supervisor",
-      "bytes": 4042,
-      "chars": 4030,
-      "estimated_tokens": 1008,
+      "bytes": 4123,
+      "chars": 4111,
+      "estimated_tokens": 1028,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P4",
       "scenario": "offline-initial",
-      "bytes": 6430,
-      "chars": 6422,
-      "estimated_tokens": 1606,
+      "bytes": 6316,
+      "chars": 6308,
+      "estimated_tokens": 1577,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2709,10 +2790,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p4",
@@ -2737,9 +2818,9 @@
     {
       "project": "P4",
       "scenario": "offline-rework",
-      "bytes": 6832,
-      "chars": 6824,
-      "estimated_tokens": 1706,
+      "bytes": 6973,
+      "chars": 6965,
+      "estimated_tokens": 1742,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2846,10 +2927,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p4",
@@ -2868,6 +2949,15 @@
           "included_bytes": 179,
           "original_chars": 179,
           "included_chars": 179
+        },
+        {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 255,
+          "included_bytes": 255,
+          "original_chars": 255,
+          "included_chars": 255
         },
         {
           "name": "review_feedback",
@@ -2884,9 +2974,9 @@
     {
       "project": "P4",
       "scenario": "offline-gate-failure",
-      "bytes": 6811,
-      "chars": 6803,
-      "estimated_tokens": 1701,
+      "bytes": 6950,
+      "chars": 6942,
+      "estimated_tokens": 1736,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2993,10 +3083,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p4",
@@ -3017,6 +3107,15 @@
           "included_chars": 179
         },
         {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 253,
+          "included_bytes": 253,
+          "original_chars": 253,
+          "included_chars": 253
+        },
+        {
           "name": "gate_failure_feedback",
           "required": true,
           "provenance": "persisted.gate-results",
@@ -3030,9 +3129,9 @@
     {
       "project": "P4",
       "scenario": "offline-repair",
-      "bytes": 6474,
-      "chars": 6466,
-      "estimated_tokens": 1617,
+      "bytes": 6360,
+      "chars": 6352,
+      "estimated_tokens": 1588,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -3139,10 +3238,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p4",
@@ -3167,9 +3266,9 @@
     {
       "project": "P4",
       "scenario": "standard-initial",
-      "bytes": 5358,
-      "chars": 5350,
-      "estimated_tokens": 1338,
+      "bytes": 5244,
+      "chars": 5236,
+      "estimated_tokens": 1309,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -3258,10 +3357,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p4",
@@ -3286,9 +3385,9 @@
     {
       "project": "P4",
       "scenario": "standard-rework",
-      "bytes": 5760,
-      "chars": 5752,
-      "estimated_tokens": 1438,
+      "bytes": 5901,
+      "chars": 5893,
+      "estimated_tokens": 1474,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -3377,10 +3476,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p4",
@@ -3401,6 +3500,15 @@
           "included_chars": 179
         },
         {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 255,
+          "included_bytes": 255,
+          "original_chars": 255,
+          "included_chars": 255
+        },
+        {
           "name": "review_feedback",
           "required": true,
           "provenance": "persisted.reviews",
@@ -3415,54 +3523,54 @@
     {
       "project": "P4",
       "scenario": "planner",
-      "bytes": 4841,
-      "chars": 4839,
-      "estimated_tokens": 1210,
+      "bytes": 4916,
+      "chars": 4914,
+      "estimated_tokens": 1229,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P4",
       "scenario": "planner-staged-outline",
-      "bytes": 5481,
-      "chars": 5479,
-      "estimated_tokens": 1370,
+      "bytes": 5556,
+      "chars": 5554,
+      "estimated_tokens": 1389,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P4",
       "scenario": "planner-staged-details",
-      "bytes": 4527,
-      "chars": 4527,
-      "estimated_tokens": 1132,
+      "bytes": 4602,
+      "chars": 4602,
+      "estimated_tokens": 1151,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P4",
       "scenario": "reviewer",
-      "bytes": 4036,
-      "chars": 4024,
-      "estimated_tokens": 1006,
+      "bytes": 4117,
+      "chars": 4105,
+      "estimated_tokens": 1027,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P4",
       "scenario": "supervisor",
-      "bytes": 4051,
-      "chars": 4039,
-      "estimated_tokens": 1010,
+      "bytes": 4132,
+      "chars": 4120,
+      "estimated_tokens": 1030,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P5",
       "scenario": "offline-initial",
-      "bytes": 6524,
-      "chars": 6516,
-      "estimated_tokens": 1629,
+      "bytes": 6410,
+      "chars": 6402,
+      "estimated_tokens": 1601,
       "budget_bytes": 15892,
       "within_budget": true,
       "sections": [
@@ -3569,10 +3677,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p5",
@@ -3597,9 +3705,9 @@
     {
       "project": "P5",
       "scenario": "offline-rework",
-      "bytes": 6926,
-      "chars": 6918,
-      "estimated_tokens": 1730,
+      "bytes": 7067,
+      "chars": 7059,
+      "estimated_tokens": 1765,
       "budget_bytes": 15892,
       "within_budget": true,
       "sections": [
@@ -3706,10 +3814,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p5",
@@ -3728,6 +3836,15 @@
           "included_bytes": 180,
           "original_chars": 180,
           "included_chars": 180
+        },
+        {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 255,
+          "included_bytes": 255,
+          "original_chars": 255,
+          "included_chars": 255
         },
         {
           "name": "review_feedback",
@@ -3744,9 +3861,9 @@
     {
       "project": "P5",
       "scenario": "offline-gate-failure",
-      "bytes": 6905,
-      "chars": 6897,
-      "estimated_tokens": 1725,
+      "bytes": 7044,
+      "chars": 7036,
+      "estimated_tokens": 1759,
       "budget_bytes": 15892,
       "within_budget": true,
       "sections": [
@@ -3853,10 +3970,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p5",
@@ -3877,6 +3994,15 @@
           "included_chars": 180
         },
         {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 253,
+          "included_bytes": 253,
+          "original_chars": 253,
+          "included_chars": 253
+        },
+        {
           "name": "gate_failure_feedback",
           "required": true,
           "provenance": "persisted.gate-results",
@@ -3890,9 +4016,9 @@
     {
       "project": "P5",
       "scenario": "offline-repair",
-      "bytes": 6568,
-      "chars": 6560,
-      "estimated_tokens": 1640,
+      "bytes": 6454,
+      "chars": 6446,
+      "estimated_tokens": 1612,
       "budget_bytes": 15892,
       "within_budget": true,
       "sections": [
@@ -3999,10 +4125,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p5",
@@ -4027,9 +4153,9 @@
     {
       "project": "P5",
       "scenario": "standard-initial",
-      "bytes": 5392,
-      "chars": 5384,
-      "estimated_tokens": 1346,
+      "bytes": 5278,
+      "chars": 5270,
+      "estimated_tokens": 1318,
       "budget_bytes": 15892,
       "within_budget": true,
       "sections": [
@@ -4118,10 +4244,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p5",
@@ -4146,9 +4272,9 @@
     {
       "project": "P5",
       "scenario": "standard-rework",
-      "bytes": 5794,
-      "chars": 5786,
-      "estimated_tokens": 1447,
+      "bytes": 5935,
+      "chars": 5927,
+      "estimated_tokens": 1482,
       "budget_bytes": 15892,
       "within_budget": true,
       "sections": [
@@ -4237,10 +4363,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_p5",
@@ -4261,6 +4387,15 @@
           "included_chars": 180
         },
         {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 255,
+          "included_bytes": 255,
+          "original_chars": 255,
+          "included_chars": 255
+        },
+        {
           "name": "review_feedback",
           "required": true,
           "provenance": "persisted.reviews",
@@ -4275,54 +4410,54 @@
     {
       "project": "P5",
       "scenario": "planner",
-      "bytes": 4864,
-      "chars": 4862,
-      "estimated_tokens": 1216,
+      "bytes": 4939,
+      "chars": 4937,
+      "estimated_tokens": 1235,
       "budget_bytes": 7700,
       "within_budget": true
     },
     {
       "project": "P5",
       "scenario": "planner-staged-outline",
-      "bytes": 5504,
-      "chars": 5502,
-      "estimated_tokens": 1376,
+      "bytes": 5579,
+      "chars": 5577,
+      "estimated_tokens": 1395,
       "budget_bytes": 7700,
       "within_budget": true
     },
     {
       "project": "P5",
       "scenario": "planner-staged-details",
-      "bytes": 4550,
-      "chars": 4550,
-      "estimated_tokens": 1138,
+      "bytes": 4625,
+      "chars": 4625,
+      "estimated_tokens": 1157,
       "budget_bytes": 7700,
       "within_budget": true
     },
     {
       "project": "P5",
       "scenario": "reviewer",
-      "bytes": 4037,
-      "chars": 4025,
-      "estimated_tokens": 1007,
+      "bytes": 4118,
+      "chars": 4106,
+      "estimated_tokens": 1027,
       "budget_bytes": 7700,
       "within_budget": true
     },
     {
       "project": "P5",
       "scenario": "supervisor",
-      "bytes": 4052,
-      "chars": 4040,
-      "estimated_tokens": 1010,
+      "bytes": 4133,
+      "chars": 4121,
+      "estimated_tokens": 1031,
       "budget_bytes": 7700,
       "within_budget": true
     },
     {
       "project": "generic",
       "scenario": "offline-initial",
-      "bytes": 5263,
-      "chars": 5263,
-      "estimated_tokens": 1316,
+      "bytes": 5149,
+      "chars": 5149,
+      "estimated_tokens": 1288,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -4429,10 +4564,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_checks",
@@ -4448,9 +4583,9 @@
     {
       "project": "generic",
       "scenario": "offline-rework",
-      "bytes": 5665,
-      "chars": 5665,
-      "estimated_tokens": 1417,
+      "bytes": 5806,
+      "chars": 5806,
+      "estimated_tokens": 1452,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -4557,10 +4692,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_checks",
@@ -4570,6 +4705,15 @@
           "included_bytes": 126,
           "original_chars": 126,
           "included_chars": 126
+        },
+        {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 255,
+          "included_bytes": 255,
+          "original_chars": 255,
+          "included_chars": 255
         },
         {
           "name": "review_feedback",
@@ -4586,9 +4730,9 @@
     {
       "project": "generic",
       "scenario": "offline-gate-failure",
-      "bytes": 5644,
-      "chars": 5644,
-      "estimated_tokens": 1411,
+      "bytes": 5783,
+      "chars": 5783,
+      "estimated_tokens": 1446,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -4695,10 +4839,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_checks",
@@ -4708,6 +4852,15 @@
           "included_bytes": 126,
           "original_chars": 126,
           "included_chars": 126
+        },
+        {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 253,
+          "included_bytes": 253,
+          "original_chars": 253,
+          "included_chars": 253
         },
         {
           "name": "gate_failure_feedback",
@@ -4723,9 +4876,9 @@
     {
       "project": "generic",
       "scenario": "offline-repair",
-      "bytes": 5302,
-      "chars": 5302,
-      "estimated_tokens": 1326,
+      "bytes": 5188,
+      "chars": 5188,
+      "estimated_tokens": 1297,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -4832,10 +4985,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_checks",
@@ -4851,9 +5004,9 @@
     {
       "project": "generic",
       "scenario": "standard-initial",
-      "bytes": 4539,
-      "chars": 4539,
-      "estimated_tokens": 1135,
+      "bytes": 4425,
+      "chars": 4425,
+      "estimated_tokens": 1107,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -4942,10 +5095,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_checks",
@@ -4961,9 +5114,9 @@
     {
       "project": "generic",
       "scenario": "standard-rework",
-      "bytes": 4941,
-      "chars": 4941,
-      "estimated_tokens": 1236,
+      "bytes": 5082,
+      "chars": 5082,
+      "estimated_tokens": 1271,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -5052,10 +5205,10 @@
           "name": "recipe_go-general",
           "required": true,
           "provenance": "verification-recipes/go-general/recipe.json",
-          "original_bytes": 1413,
-          "included_bytes": 1413,
-          "original_chars": 1413,
-          "included_chars": 1413
+          "original_bytes": 1299,
+          "included_bytes": 1299,
+          "original_chars": 1299,
+          "included_chars": 1299
         },
         {
           "name": "recipe_checks",
@@ -5065,6 +5218,15 @@
           "included_bytes": 126,
           "original_chars": 126,
           "included_chars": 126
+        },
+        {
+          "name": "rework_advice",
+          "required": true,
+          "provenance": "orchestrator/advisory",
+          "original_bytes": 255,
+          "included_bytes": 255,
+          "original_chars": 255,
+          "included_chars": 255
         },
         {
           "name": "review_feedback",
@@ -5081,45 +5243,45 @@
     {
       "project": "generic",
       "scenario": "planner",
-      "bytes": 4596,
-      "chars": 4594,
-      "estimated_tokens": 1149,
+      "bytes": 4671,
+      "chars": 4669,
+      "estimated_tokens": 1168,
       "budget_bytes": 8000,
       "within_budget": true
     },
     {
       "project": "generic",
       "scenario": "planner-staged-outline",
-      "bytes": 5236,
-      "chars": 5234,
-      "estimated_tokens": 1309,
+      "bytes": 5311,
+      "chars": 5309,
+      "estimated_tokens": 1328,
       "budget_bytes": 8000,
       "within_budget": true
     },
     {
       "project": "generic",
       "scenario": "planner-staged-details",
-      "bytes": 4287,
-      "chars": 4287,
-      "estimated_tokens": 1072,
+      "bytes": 4362,
+      "chars": 4362,
+      "estimated_tokens": 1091,
       "budget_bytes": 8000,
       "within_budget": true
     },
     {
       "project": "generic",
       "scenario": "reviewer",
-      "bytes": 3495,
-      "chars": 3491,
-      "estimated_tokens": 873,
+      "bytes": 3576,
+      "chars": 3572,
+      "estimated_tokens": 893,
       "budget_bytes": 8000,
       "within_budget": true
     },
     {
       "project": "generic",
       "scenario": "supervisor",
-      "bytes": 3505,
-      "chars": 3501,
-      "estimated_tokens": 876,
+      "bytes": 3586,
+      "chars": 3582,
+      "estimated_tokens": 896,
       "budget_bytes": 8000,
       "within_budget": true
     }

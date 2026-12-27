@@ -43,6 +43,7 @@ type hardenedLauncher struct {
 	stubBLaunches int
 	bVersions     []string
 	messages      []string
+	inputs        []string
 }
 
 func (l *hardenedLauncher) StagePath(id string) string {
@@ -61,11 +62,16 @@ func (l *hardenedLauncher) ObserveRetainedAll(_ context.Context, history []recov
 	return out, nil
 }
 func (l *hardenedLauncher) Launch(ctx context.Context, i recovery.Intent, lease *workspace.Lease, cfg opencode.RunConfig) (opencode.Outcome, error) {
+	return l.LaunchRework(ctx, i, lease, cfg, workspace.ReworkTree{})
+}
+
+// LaunchRework exports the independently verified start tree into a fresh stage.
+func (l *hardenedLauncher) LaunchRework(ctx context.Context, i recovery.Intent, lease *workspace.Lease, cfg opencode.RunConfig, startTree workspace.ReworkTree) (opencode.Outcome, error) {
 	stage := l.StagePath(i.ID)
 	if err := l.j.ExpectEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
 		return opencode.Outcome{}, err
 	}
-	if _, err := workspace.ExportBaseline(ctx, lease, i.CheckpointCommit, stage, workspace.BaselineLimits{MaxFiles: 20, MaxFileBytes: 4096, MaxTotalBytes: 16384}); err != nil {
+	if _, err := startTree.Export(ctx, lease, i.RunID, i.ID, i.CheckpointCommit, stage, workspace.BaselineLimits{MaxFiles: 20, MaxFileBytes: 4096, MaxTotalBytes: 16384}); err != nil {
 		return opencode.Outcome{}, err
 	}
 	if err := l.j.ObserveEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
@@ -74,6 +80,8 @@ func (l *hardenedLauncher) Launch(ctx context.Context, i recovery.Intent, lease 
 	if err := os.WriteFile(filepath.Join(stage, "a.txt"), []byte("A\n"), 0o600); err != nil {
 		return opencode.Outcome{}, err
 	}
+	previous, _ := os.ReadFile(filepath.Join(stage, "b.txt"))
+	l.inputs = append(l.inputs, string(previous))
 	l.launches++
 	l.messages = append(l.messages, cfg.Message)
 	b := "B-stub\n"
@@ -86,8 +94,10 @@ func (l *hardenedLauncher) Launch(ctx context.Context, i recovery.Intent, lease 
 	} else if _, statErr := os.Stat(filepath.Join(stage, "b.txt")); statErr == nil && l.launches > l.stubBLaunches {
 		b = "B-final\n"
 	}
-	if err := os.WriteFile(filepath.Join(stage, "b.txt"), []byte(b), 0o600); err != nil {
-		return opencode.Outcome{}, err
+	if b != "omit" {
+		if err := os.WriteFile(filepath.Join(stage, "b.txt"), []byte(b), 0o600); err != nil {
+			return opencode.Outcome{}, err
+		}
 	}
 	if err := os.WriteFile(filepath.Join(stage, "scripts", "check"), []byte("agent weakened\n"), 0o600); err != nil {
 		return opencode.Outcome{}, err
@@ -138,7 +148,18 @@ func (l *hardenedLauncher) Launch(ctx context.Context, i recovery.Intent, lease 
 	return opencode.Outcome{SessionID: "fixture", Result: opencode.Result{SessionID: "fixture", TerminalReason: "stop"}, OutputHash: hash}, nil
 }
 
-func TestHardenedSchedulerE2E(t *testing.T) {
+func TestHardenedSchedulerE2E(t *testing.T)                  { checkHardenedScheduler(t, "initial") }
+func TestR9ReworkPreservesPreviousCandidate(t *testing.T)    { checkHardenedScheduler(t, "retry") }
+func TestR9ReworkDoesNotPromoteFailedCandidate(t *testing.T) { checkHardenedScheduler(t, "blocked") }
+func TestReworkCrashDoesNotReplayPreviousIntent(t *testing.T) {
+	checkHardenedScheduler(t, "interrupted")
+}
+func checkHardenedScheduler(t *testing.T, scenario string) {
+	retry, blocked := scenario != "initial", scenario == "blocked"
+	maxAttempts := 1
+	if retry {
+		maxAttempts = 2
+	}
 	ctx := context.Background()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -211,7 +232,7 @@ func TestHardenedSchedulerE2E(t *testing.T) {
 	if err := os.Mkdir(runDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	req := orchestrator.PlanRequest{RunID: "run-h", PRDMarkdown: "# PRD\nFR-01: app\n", RunDir: runDir, WorkspaceRoot: repoRoot, DeterministicPlan: &plan, Hardened: true, OfflineScope: &orchestrator.OfflineScope{Workspace: source, Baseline: base}, MaxAttempts: 1, CorrelationID: "corr", RequireApproval: true}
+	req := orchestrator.PlanRequest{RunID: "run-h", PRDMarkdown: "# PRD\nFR-01: app\n", RunDir: runDir, WorkspaceRoot: repoRoot, DeterministicPlan: &plan, Hardened: true, OfflineScope: &orchestrator.OfflineScope{Workspace: source, Baseline: base}, MaxAttempts: maxAttempts, CorrelationID: "corr", RequireApproval: true}
 	planned, err := orchestrator.PlanRun(ctx, db, nil, req)
 	if err != nil {
 		t.Fatal(err)
@@ -242,6 +263,12 @@ func TestHardenedSchedulerE2E(t *testing.T) {
 	}
 	defer gw.Close()
 	launcher := &hardenedLauncher{root: stages, j: sqlitejournal.Journal{DB: db}, gw: gw}
+	if retry {
+		launcher.bVersions = []string{"wrong\n", "B-stub\n", "B-final\n"}
+	}
+	if blocked {
+		launcher.bVersions = []string{"omit", "wrong\n", "B-stub\n"}
+	}
 	pipeline, err := offline.New(control, records, proofs, db, idleRecoveryRuntime{}, launcher, workspace.CandidateLimits{MaxChanges: 4, MaxFileBytes: 4096, MaxTotalBytes: 16384})
 	if err != nil {
 		t.Fatal(err)
@@ -280,6 +307,9 @@ func TestHardenedSchedulerE2E(t *testing.T) {
 		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[0], map[string]string{"FR-01": "trusted-a"}),
 		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[1], map[string]string{"FR-01": "trusted-b"}),
 	}}
+	if blocked {
+		review.outcomes = []opencode.Outcome{reviewOutcomeFor(t, contracts.VerdictRework, planned.Order[0], map[string]string{"FR-01": "partial"})}
+	}
 	cfg := orchestrator.LoopConfig{
 		RunID: "run-h", RunDir: runDir, WorkspaceRoot: repoRoot, WorkDir: source,
 		Executable: "fake", CLIVersion: "9.9.9", ArchitectAgent: "architect", ArchitectModel: "m",
@@ -287,12 +317,56 @@ func TestHardenedSchedulerE2E(t *testing.T) {
 		Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: []string{"./scripts/check"},
 		SchemaReview:   filepath.Join(repoRoot, "internal/contracts/schema/review.schema.json"),
 		TimeoutAttempt: time.Minute, TimeoutGate: time.Minute, TimeoutReview: time.Minute, TimeoutPlan: time.Minute,
-		MaxOutputBytes: 1 << 20, MaxAttempts: 1, MaxReplans: 1, CorrelationID: "corr",
+		MaxOutputBytes: 1 << 20, MaxAttempts: maxAttempts, MaxReplans: 1, CorrelationID: "corr",
 		Offline: &orchestrator.OfflineExecution{Pipeline: pipeline, Invocation: opencode.RunConfig{Agent: "developer", Model: "synthetic", Message: "implement", Timeout: time.Minute}, Runtime: verifyRuntime, ProtectedRoot: protected, DependencyPaths: []string{"go.mod"}, Authority: auth, Guest: guest},
 	}
+	if scenario == "interrupted" {
+		stop, cancel := context.WithCancel(ctx)
+		defer cancel()
+		stop = recovery.ObserveTransitions(stop, func(name string) {
+			if name == "before.bookkeeping" && launcher.launches == 2 {
+				cancel()
+			}
+		})
+		if _, err := orchestrator.Loop(stop, db, review, cfg); err == nil || launcher.launches != 2 {
+			t.Fatalf("expected interruption after rework settlement: %v launches=%d", err, launcher.launches)
+		}
+	}
 	out, err := orchestrator.Loop(ctx, db, review, cfg)
+	if scenario == "interrupted" {
+		if err != nil || launcher.launches != 2 || out.Completed || out.RunStatus != "running" {
+			t.Fatalf("expected recovery only: %+v %v %v", out, launcher.inputs, err)
+		}
+		task, e := db.GetTask(ctx, db, planned.Order[0])
+		if e != nil || task.Status != "verifying" || task.AttemptCount != 2 {
+			t.Fatalf("recovered %+v %v", task, e)
+		}
+		out, err = orchestrator.Loop(ctx, db, review, cfg)
+	}
+	if scenario == "interrupted" && launcher.launches != 3 {
+		t.Fatalf("replayed or lost attempt: %v %v", launcher.inputs, err)
+	}
 	if err != nil {
 		t.Fatalf("loop: %v", err)
+	}
+	if blocked {
+		if out.Completed || out.RunStatus != "blocked" || len(launcher.inputs) != 3 || launcher.inputs[2] != "wrong\n" {
+			t.Fatalf("expected blocked after contained abort and two productive attempts: %q %+v", launcher.inputs, out)
+		}
+		for n, status := range []string{"unknown", "succeeded", "succeeded"} {
+			a, e := db.GetAttempt(ctx, db, planned.Order[0], n+1)
+			if e != nil || a.Status != status {
+				t.Fatalf("attempt %d %+v %v", n, a, e)
+			}
+		}
+		var promoted int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM run_integrated_heads WHERE run_id='run-h'").Scan(&promoted); err != nil || promoted != 0 {
+			t.Fatalf("promoted failed task %d %v", promoted, err)
+		}
+		return
+	}
+	if retry && (len(launcher.inputs) < 2 || launcher.inputs[1] != "wrong\n") {
+		t.Fatalf("rework discarded previous candidate: %q %+v", launcher.inputs, out)
 	}
 	if !out.Completed || out.RunStatus != "completed" {
 		t.Fatalf("run: %+v", out)
@@ -334,6 +408,12 @@ func TestHardenedSchedulerE2E(t *testing.T) {
 		if m.Scope == verification.ScopeTask {
 			tasks = append(tasks, m)
 		}
+	}
+	if retry {
+		if len(tasks) != 3 || tasks[0].BaselineCommit != base || tasks[1].BaselineCommit != base || tasks[0].Status != verification.StatusFailed {
+			t.Fatalf("rework chain: %+v", tasks)
+		}
+		tasks = tasks[1:]
 	}
 	if len(tasks) != 2 || tasks[1].BaselineCommit != tasks[0].CandidateCommit || tasks[1].CandidateCommit != candidate.Commit {
 		t.Fatalf("integrated chain: %+v", tasks)

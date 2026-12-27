@@ -274,6 +274,11 @@ func (l *OfflineLauncher) OutputPath(intentID string) string {
 // host environment and callbacks; the message is literal, not a host prompt
 // file reference. Output is bounded and never returned as success on ambiguity.
 func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *workspace.Lease, cfg opencode.RunConfig) (out opencode.Outcome, err error) {
+	return l.LaunchRework(ctx, i, lease, cfg, workspace.ReworkTree{})
+}
+
+// LaunchRework exports the independently verified start tree into a fresh stage.
+func (l *OfflineLauncher) LaunchRework(ctx context.Context, i recovery.Intent, lease *workspace.Lease, cfg opencode.RunConfig, startTree workspace.ReworkTree) (out opencode.Outcome, err error) {
 	contained := false
 	if i.Phase != "authorized" || i.Revision < 1 || !safeLabel.MatchString(i.ID) || !safeLabel.MatchString(i.RunID) || lease == nil || lease.Root() != i.Workspace || strings.ContainsAny(i.Workspace, "\r\n") || cfg.SessionID != "" || len(cfg.Env) != 0 || cfg.OnStart != nil || cfg.OnActivity != nil || cfg.Executable != "" || cfg.WorkDir != "" || cfg.Timeout < time.Second || cfg.Timeout > 30*time.Minute || cfg.Message == "" || len(cfg.Message) > 32768 || strings.ContainsRune(cfg.Message, 0) || !safeLabel.MatchString(cfg.Agent) || cfg.Model == "" || strings.HasPrefix(cfg.Model, "-") || strings.ContainsAny(cfg.Model, "\x00\r\n") || len(cfg.Model) > 256 {
 		return out, errors.New("offline launcher: unsupported invocation")
@@ -315,7 +320,7 @@ func (l *OfflineLauncher) Launch(ctx context.Context, i recovery.Intent, lease *
 		err = errors.Join(err, l.effects.QuarantineEffect(qctx, i.ID, "launch_uncertain"))
 	}()
 	recovery.Transition(ctx, "before.export")
-	if _, err := workspace.ExportBaseline(ctx, lease, i.CheckpointCommit, stage, l.limits); err != nil {
+	if _, err := startTree.Export(ctx, lease, i.RunID, i.ID, i.CheckpointCommit, stage, l.limits); err != nil {
 		return out, err
 	}
 	recovery.Transition(ctx, "after.export")

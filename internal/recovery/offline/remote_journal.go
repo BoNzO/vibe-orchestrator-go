@@ -253,3 +253,9 @@ func (j *RemoteJournal) GatewayAuthorizationExists(ctx context.Context, id strin
 func effectKey(intentID, kind, resource string) string {
 	return intentID + "\x00" + kind + "\x00" + resource
 }
+
+func (j *RemoteJournal) ReworkResult(ctx context.Context, runID, intentID string) (storage.ExecutionResult, error) {
+	var out storage.ExecutionResult
+	err := j.call(ctx, "rework_result", struct{ RunID, IntentID string }{runID, intentID}, &out)
+	return out, err
+}

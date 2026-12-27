@@ -6,6 +6,8 @@ hermetic tests, bilingual docs (EN/IT).
 
 [Italiano](README.it.md) · Last updated: 2026-12-27
 
+Rework starts in a fresh workspace from an eligible previous candidate. The original checkpoint remains the basis for validation and approval. See I232 and I233.
+
 Developer prompts reserve 8192 UTF-8 bytes for rework feedback separately from the project base. Paired reviews share common findings while retaining attribution and divergent evidence. (I231) Across 67 historical M5 and T20 journals through R8, 48 attempts had at least one REWORK. The combined reviewer fields measured 6225 bytes at p95 and 7075 at maximum. With structured framing the figures were 6518 and 7378 bytes. The reserve rounds that maximum up to the next KiB. Gate excerpts share this allowance. Oversized blocks stop before launch.
 
 Before journaling a candidate, the offline worker must supply all declared files and at least one scoped change. Only a verified abort permits bounded rework. Unsafe reads and ambiguous effects remain blocking. (I229)

@@ -120,3 +120,24 @@ func compactReviews(records []TaskReviewFeedback) string {
 	}
 	return strings.ReplaceAll(b.String(), "<!--", "\\u003c!--")
 }
+
+// Classify only the shape of evidence. A failed assertion cannot identify
+// whether the expected value, fixture or implementation is wrong.
+func reworkAdvice(feedback []TaskReviewFeedback) string {
+	if len(feedback) == 0 {
+		return ""
+	}
+	kind := "undetermined"
+	for _, f := range feedback {
+		if f.Reviewer == "gate" {
+			raw := strings.ToLower(f.Findings)
+			if strings.Contains(raw, "--- fail:") && (strings.Contains(raw, ", want ") || (strings.Contains(raw, "expected ") && strings.Contains(raw, "got "))) {
+				kind = "assertion_mismatch"
+				break
+			}
+		} else if f.Verdict == "REWORK" {
+			kind = "review_finding"
+		}
+	}
+	return "Rework advisory=" + kind + ". Inspect current files against the contract. Check fixture, expected values and implementation independently. Preserve valid behavior. Make the smallest justified change within scope; never change expectations just to pass.\n"
+}

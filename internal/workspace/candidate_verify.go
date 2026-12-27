@@ -67,3 +67,31 @@ func VerifyCandidateScope(ctx context.Context, root, base, commit string, allowe
 	}
 	return nil
 }
+
+// ReworkTree binds the verified export tree to one launch under the same lease.
+// The zero value always selects the authorized baseline.
+type ReworkTree struct {
+	lease                     *Lease
+	run, intent, commit, base string
+}
+
+func VerifyReworkTree(ctx context.Context, source *Lease, run, intent, ref, commit, base string, allowed []string) (ReworkTree, error) {
+	if err := VerifyCandidateCommit(ctx, source.Root(), run, ref, commit, base); err != nil {
+		return ReworkTree{}, err
+	}
+	if err := VerifyCandidateScope(ctx, source.Root(), base, commit, allowed); err != nil {
+		return ReworkTree{}, err
+	}
+	return ReworkTree{source, run, intent, commit, base}, nil
+}
+
+func (tree ReworkTree) Export(ctx context.Context, source *Lease, run, intent, base, stage string, limits BaselineLimits) (BaselineExport, error) {
+	commit := base
+	if tree.lease != nil {
+		if tree.lease != source || tree.run != run || tree.intent != intent || tree.base != base {
+			return BaselineExport{}, errors.New("rework: foreign lease or intent")
+		}
+		commit = tree.commit
+	}
+	return ExportBaseline(ctx, source, commit, stage, limits)
+}
