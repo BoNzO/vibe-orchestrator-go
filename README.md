@@ -144,3 +144,5 @@ A verified aborted candidate expectation remains auditable across later runs. Of
 Review prompts now pin the canonical task ID and use a neutral guest instruction filename (I235).
 
 R11 delivery binding is covered by I238.
+
+P3 R11 fileInfo reference patch is pinned by I239.

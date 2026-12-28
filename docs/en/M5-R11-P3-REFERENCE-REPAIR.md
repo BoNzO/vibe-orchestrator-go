@@ -1,0 +1,7 @@
+# R11 P3 reference repair, offline
+
+The second P3 attempt expanded `fileInfo` with a `hash` field while its `internal/index/index.go:605` positional initializer still supplied two values. The unmodified candidate failed compilation with `too few values in struct literal of type fileInfo`. The reference patch in `tests/benchmark/m5/public/p3/r11_fileinfo_repair.patch` changes that initializer to named `mtime` and `size` fields. On a disposable export of candidate `e494877dd330048b835df2dd85ae5ebeec8b0957`, `git apply --unidiff-zero --check` and `git apply --unidiff-zero` passed and `GOPROXY=off GOTOOLCHAIN=go1.27.5 go test -mod=readonly ./internal/index -run '^$'` passed with the R11 P3 module cache. The original candidate and R11 evidence were unchanged.
+
+The first P3 attempt failed `TestBigNote` in the guest verifier. Recorded values were 8.28080343 s for indexing against 2 s and 366.355062 ms for warm search against 200 ms. Three host-only runs on a disposable export of candidate `260b3d7e4084c2a188a2658c83e824980061e6d4` passed. Index times were 846.3515, 843.107167 and 808.327583 ms. Warm searches took 62.872833, 62.294875 and 62.633959 ms. These measurements do not reproduce the guest verifier resource profile. The Podman VMs were stopped, so the guest variability remains unmeasured. No threshold was changed and no functional P3 success is claimed.
+
+This patch is a reference for a future P3 candidate. It is not applied to historical campaigns or a production baseline. Release remains NO-GO.

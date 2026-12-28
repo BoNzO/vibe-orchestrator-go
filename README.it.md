@@ -144,3 +144,5 @@ Un effetto candidato atteso in un abort verificato resta controllato nelle run s
 I prompt di review fissano il task ID canonico e usano un nome neutro nel guest (I235).
 
 Il binding delivery R11 è coperto da I238.
+
+La patch di riferimento fileInfo P3 R11 è vincolata da I239.

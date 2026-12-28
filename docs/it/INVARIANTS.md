@@ -294,3 +294,5 @@ codice.
 | I235 | gate | I prompt di review plan e build fissano il task ID esatto nelle istruzioni fidate. Il guest usa un nome file neutro e le risposte riferite a un altro task restano rifiutate. | `internal/orchestrator/reviewer.go`, `internal/phaseb/planner_runner.go` | `TestR10SupervisorReviewPinsCanonicalTaskID`, `TestReviewStageExportsCandidateAndPrompt` |
 
 | I238 | recovery | Ogni risultato storico di delivery resta vincolato al proprio intento, agli effetti osservati di candidato e output e al commit Git esistente. Solo i risultati dei task approvati e integrati richiedono ascendenza al candidato finale; i tentativi sostituiti restano evidenza storica. | `scripts/m5/run_t20_diagnostic.py`, `internal/orchestrator/delivery.go` | `TestM5T20OperationalLiveDependenciesIntegration` |
+
+| I239 | gate | La correzione di riferimento fileInfo P3 R11 usa campi nominati affinché nuovi campi della struct non interrompano la compilazione; le soglie di TestBigNote restano invariate e le misure host sono distinte da quelle guest. | `tests/benchmark/m5/public/p3/r11_fileinfo_repair.patch` | `TestR11P3FileInfoEvolutionCompiles` |
