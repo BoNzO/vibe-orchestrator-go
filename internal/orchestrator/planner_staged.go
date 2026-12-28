@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
@@ -92,18 +93,43 @@ func isContainedReadOnlyStreamError(err error) bool {
 
 func isRetryableStagedStageError(err error) bool {
 	return isContainedReadOnlyStreamError(err) ||
-		(err != nil && strings.Contains(err.Error(), "phaseb: planner output is not a valid plan, outline or task details"))
+		(err != nil && strings.Contains(err.Error(), "phaseb: planner contract rejected:"))
+}
+
+// Only fixed schema fields and bounded indices may enter trusted instructions.
+var rejectedField = regexp.MustCompile(`/tasks/[0-9]{1,3}(/(id|description|acceptance_criteria|title|depends_on|requirement_ids|expected_files|verification))?`)
+
+func stageCorrection(err error, schema string) string {
+	if !strings.Contains(err.Error(), "phaseb: planner contract rejected:") {
+		return ""
+	}
+	field := rejectedField.FindString(err.Error())
+	if field == "" {
+		field = "the JSON document"
+	}
+	hint := "Return only schema_version and tasks. Preserve requested IDs and valid fields."
+	if filepath.Base(schema) == "schema.plan-details.schema.json" {
+		hint += fmt.Sprintf(" Each task needs only id, description (max %d characters), acceptance_criteria (1-%d strings, max %d each, max %d total including description).", contracts.PlanDetailMaxDescription, contracts.PlanDetailMaxCriteria, contracts.PlanDetailMaxCriterion, contracts.PlanDetailMaxTotal)
+	}
+	return "\nPrevious response rejected. Correct " + field + " against the requested schema. " + hint + "\n"
 }
 
 func runStagedStage(ctx context.Context, db *storage.DB, runner AgentRunner, p planningParams, promptName, schemaPath string, content []byte) (opencode.Outcome, string, error) {
 	var out opencode.Outcome
 	var hash string
 	var err error
+	base := string(content)
+	correction := ""
 	for attempt := 0; attempt <= planStageRetries; attempt++ {
-		out, hash, err = runPlannerPrompt(ctx, db, runner, p, promptName, schemaPath, content)
+		prompt, composeErr := appendRecipePrompt(base+correction, "planner", p.project)
+		if composeErr != nil {
+			return out, hash, fmt.Errorf("orchestrator: planner recipe: %w", composeErr)
+		}
+		out, hash, err = runPlannerPrompt(ctx, db, runner, p, promptName, schemaPath, []byte(prompt))
 		if err == nil || !isRetryableStagedStageError(err) {
 			return out, hash, err
 		}
+		correction = stageCorrection(err, schemaPath)
 	}
 	return out, hash, err
 }
@@ -119,10 +145,7 @@ func runStagedPlanning(ctx context.Context, db *storage.DB, runner AgentRunner, 
 	if err != nil {
 		return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, redactErr(err))
 	}
-	outlineText, err := BuildPlanOutlinePromptProject(p.project, snapshotPath, outlineSchema, p.reqIDs, p.promptNote)
-	if err != nil {
-		return PlanResult{}, fmt.Errorf("orchestrator: planner recipe: %w", err)
-	}
+	outlineText := BuildPlanOutlinePrompt(snapshotPath, outlineSchema, p.reqIDs, p.promptNote)
 	outlinePrompt := []byte(outlineText)
 	outcome, promptHash, err := runStagedStage(ctx, db, runner, p, "prompts/plan.outline.md", outlineSchema, outlinePrompt)
 	if err != nil {
@@ -165,10 +188,7 @@ func runStagedPlanning(ctx context.Context, db *storage.DB, runner AgentRunner, 
 			ids = append(ids, task.ID)
 		}
 		promptName := fmt.Sprintf("prompts/plan.tasks-%d.md", chunk+1)
-		detailsText, err := BuildPlanDetailsPromptProject(p.project, snapshotPath, detailsSchema, outlinePath, ids, p.promptNote)
-		if err != nil {
-			return PlanResult{}, fmt.Errorf("orchestrator: planner recipe: %w", err)
-		}
+		detailsText := BuildPlanDetailsPrompt(snapshotPath, detailsSchema, outlinePath, ids, p.promptNote)
 		content := []byte(detailsText)
 		var decoded contracts.PlanTaskDetails
 		var stageHash string

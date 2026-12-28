@@ -106,7 +106,7 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		// The read-only output is the verified artifact: the controller decodes
 		// the role contract before closing, then completes through the same
 		// audited result protocol as the worker (settle -> bind -> verify).
-		if err := verifyRoleOutput(role, out.Result.Text()); err != nil {
+		if err := verifyRoleOutput(role, cfg.Message, out.Result.Text()); err != nil {
 			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "role contract rejected")
 			return opencode.Outcome{}, err
 		}
@@ -336,20 +336,27 @@ func recordIsolatedCheckpoint(ctx context.Context, db *storage.DB, source, runID
 
 // verifyRoleOutput is the controller-side verification for a read-only intent:
 // the planner must return a schema-valid plan and the reviewer a valid review.
-func verifyRoleOutput(role podmanruntime.ReadOnlyRole, output string) error {
+func verifyRoleOutput(role podmanruntime.ReadOnlyRole, message, output string) error {
 	switch role {
 	case podmanruntime.ReadOnlyPlanner:
-		_, planErr := contracts.DecodePlan([]byte(output))
-		if planErr == nil {
-			return nil
+		schema, err := reviewPathArg(message, "The JSON must validate against ")
+		if err != nil {
+			return err
 		}
-		if _, err := contracts.DecodePlanOutline([]byte(output)); err == nil {
-			return nil
+		name := filepath.Base(schema)
+		switch name {
+		case "schema.plan.schema.json", "plan.schema.json":
+			_, err = contracts.DecodePlan([]byte(output))
+		case "schema.plan-outline.schema.json":
+			_, err = contracts.DecodePlanOutline([]byte(output))
+		case "schema.plan-details.schema.json":
+			_, err = contracts.DecodePlanTaskDetails([]byte(output))
+		default:
+			return errors.New("phaseb: unknown planner schema")
 		}
-		if _, err := contracts.DecodePlanTaskDetails([]byte(output)); err == nil {
-			return nil
+		if err != nil {
+			return fmt.Errorf("phaseb: planner contract rejected: %s: %w", name, err)
 		}
-		return fmt.Errorf("phaseb: planner output is not a valid plan, outline or task details: %v", planErr)
 	case podmanruntime.ReadOnlyReviewer:
 		if _, err := contracts.DecodeReview([]byte(output)); err != nil {
 			return fmt.Errorf("phaseb: reviewer output is not a valid review: %w", err)

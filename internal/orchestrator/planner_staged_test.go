@@ -107,7 +107,11 @@ func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 			case strings.Contains(cfg.Message, "plan.tasks-"):
 				detailCalls++
 				if detailCalls == 1 {
-					return opencode.Outcome{}, errors.New("phaseb: planner output is not a valid plan, outline or task details: too verbose")
+					return opencode.Outcome{}, errors.New("phaseb: planner contract rejected: plan-details /tasks/0/description private-payload")
+				}
+				raw, err := os.ReadFile(extractPromptPath(t, cfg.Message))
+				if err != nil || !strings.Contains(string(raw), "Correct /tasks/0/description") || strings.Contains(string(raw), "private-payload") {
+					t.Fatal("missing or unsafe correction")
 				}
 				return okOutcome(validDetails), nil
 			default:

@@ -369,22 +369,34 @@ func TestReadOnlyCompletionDoesNotQuarantineTheDomain(t *testing.T) {
 }
 
 func TestVerifyRoleOutputRejectsInvalidContracts(t *testing.T) {
-	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, `{"schema_version":1}`); err == nil {
+	full := orchestrator.PromptMessage("/run/plan.md", "/run/schema.plan.schema.json")
+	outline := orchestrator.PromptMessage("/run/plan.outline.md", "/run/schema.plan-outline.schema.json")
+	details := orchestrator.PromptMessage("/run/plan.tasks-1.md", "/run/schema.plan-details.schema.json")
+	for _, pair := range [][2]string{{full, syntheticPlanDetailsJSONForTest}, {details, syntheticPlanJSONForTest}, {outline, syntheticPlanDetailsJSONForTest}, {"", syntheticPlanJSONForTest}} {
+		if verifyRoleOutput(podmanruntime.ReadOnlyPlanner, pair[0], pair[1]) == nil {
+			t.Fatal("wrong stage accepted")
+		}
+	}
+	bad := strings.Replace(syntheticPlanDetailsJSONForTest, "do it", strings.Repeat("x", 401), 1)
+	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, details, bad); err == nil || !strings.Contains(err.Error(), "/tasks/0/description") || strings.Contains(err.Error(), "missing property 'requirements'") {
+		t.Fatalf("wrong details diagnostic: %v", err)
+	}
+	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, full, `{"schema_version":1}`); err == nil {
 		t.Fatal("invalid plan accepted")
 	}
-	if err := verifyRoleOutput(podmanruntime.ReadOnlyReviewer, `{}`); err == nil {
+	if err := verifyRoleOutput(podmanruntime.ReadOnlyReviewer, "", `{}`); err == nil {
 		t.Fatal("invalid review accepted")
 	}
-	if err := verifyRoleOutput("other", "{}"); err == nil {
+	if err := verifyRoleOutput("other", "", "{}"); err == nil {
 		t.Fatal("unknown role accepted")
 	}
-	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, syntheticPlanJSONForTest); err != nil {
+	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, full, syntheticPlanJSONForTest); err != nil {
 		t.Fatalf("valid plan rejected: %v", err)
 	}
-	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, syntheticPlanOutlineJSONForTest); err != nil {
+	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, outline, syntheticPlanOutlineJSONForTest); err != nil {
 		t.Fatalf("valid plan outline rejected: %v", err)
 	}
-	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, syntheticPlanDetailsJSONForTest); err != nil {
+	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, details, syntheticPlanDetailsJSONForTest); err != nil {
 		t.Fatalf("valid plan details rejected: %v", err)
 	}
 }
