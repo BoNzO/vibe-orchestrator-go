@@ -433,6 +433,7 @@ def verify_delivery_manifest_file(manifest_path, con, run_id, slot, project, fix
             errors.append(f"delivery criteria query failed: {exc}")
         intents = m["intents"]
         result_candidates = []
+        manifested_intents = []
         if not isinstance(intents, list) or not intents:
             errors.append("delivery manifest intents missing")
         else:
@@ -440,18 +441,40 @@ def verify_delivery_manifest_file(manifest_path, con, run_id, slot, project, fix
             for it in intents:
                 if not isinstance(it, dict) or not isinstance(it.get("id"), str):
                     errors.append("delivery intent entry invalid"); continue
+                manifested_intents.append(it["id"])
                 di = db_intents.get(it["id"])
                 if di is None or di["outcome"] != it.get("outcome") or di["evidence"] != it.get("evidence"):
                     errors.append(f"delivery intent {it['id']} not bound to DB")
                 if it.get("outcome") != "aborted":
-                    r = con.execute("select r.candidate_commit,r.output_hash,r.evidence,i.run_id from execution_results r join execution_intents i on i.id=r.intent_id where r.intent_id=?", (it["id"],)).fetchone()
+                    r = con.execute("select r.candidate_commit,r.output_hash,r.evidence,r.attempt_id,i.run_id from execution_results r join execution_intents i on i.id=r.intent_id where r.intent_id=?", (it["id"],)).fetchone()
                     if r is None:
                         errors.append(f"delivery intent {it['id']} result missing")
                     else:
                         if r["run_id"] != run_id or not _hex(r["candidate_commit"], (40, 64)) or r["output_hash"] != it.get("output_hash") or r["evidence"] != it.get("evidence"):
                             errors.append(f"delivery intent {it['id']} result binding mismatch")
                         else:
-                            result_candidates.append(r["candidate_commit"])
+                            effects = con.execute("select kind,resource,identity,state from execution_effects where intent_id=? and kind in ('candidate','output')", (it["id"],)).fetchall()
+                            if not any(e["kind"] == "candidate" and e["resource"] == con.execute("select candidate_ref from execution_results where intent_id=?", (it["id"],)).fetchone()[0] and e["identity"] == r["candidate_commit"] and e["state"] == "observed" for e in effects) or not any(e["kind"] == "output" and e["identity"] == r["output_hash"] and e["state"] == "observed" for e in effects):
+                                errors.append(f"delivery intent {it['id']} result effects mismatch")
+                            result_candidates.append((r["candidate_commit"], r["attempt_id"]))
+        if len(manifested_intents) != len(set(manifested_intents)) or set(manifested_intents) != set(db_intents):
+            errors.append("delivery intents missing or duplicated")
+        # Every historical result stays bound to its intent. Only the final
+        # approved attempt of each task must be part of the integrated chain.
+        main_results = {}
+        for rc, attempt_id in result_candidates:
+            if not attempt_id:
+                continue
+            attempt = con.execute("select a.task_id,a.n,t.status,t.attempt_count from attempts a join tasks t on t.id=a.task_id and t.run_id=a.run_id where a.id=? and a.run_id=?", (attempt_id, run_id)).fetchone()
+            if attempt is None or attempt["status"] != "approved" or attempt["n"] > attempt["attempt_count"]:
+                errors.append("delivery result attempt not bound to approved task")
+                continue
+            if attempt_id in main_results and main_results[attempt_id] != rc:
+                errors.append("delivery attempt has conflicting candidate")
+            main_results[attempt_id] = rc
+        for rc, attempt_id in result_candidates:
+            if not attempt_id and rc not in main_results.values():
+                errors.append("delivery auxiliary result has no task candidate")
         verifs = m["verification"]
         if not isinstance(verifs, list) or not verifs:
             errors.append("delivery verification evidence missing")
@@ -483,11 +506,15 @@ def verify_delivery_manifest_file(manifest_path, con, run_id, slot, project, fix
             p = subprocess.run(["git", "-C", str(repo_path), "cat-file", "-e", cand + "^{commit}"], capture_output=True, timeout=30)
             if p.returncode != 0:
                 errors.append("candidate commit missing from artifact repository")
-            for rc in result_candidates:
+            for rc, attempt_id in result_candidates:
                 if subprocess.run(["git", "-C", str(repo_path), "cat-file", "-e", rc + "^{commit}"], capture_output=True, timeout=30).returncode != 0:
                     errors.append("delivery result candidate missing from artifact repository")
                 elif subprocess.run(["git", "-C", str(repo_path), "merge-base", "--is-ancestor", rc, cand], capture_output=True, timeout=30).returncode != 0:
-                    errors.append("delivery result candidate is not in the integrated candidate ancestry")
+                    old = con.execute("select a.task_id,a.n,t.attempt_count,t.status from attempts a join tasks t on t.id=a.task_id and t.run_id=a.run_id where a.id=? and a.run_id=?", (attempt_id, run_id)).fetchone() if attempt_id else None
+                    if old is None:
+                        old = con.execute("select a.task_id,a.n,t.attempt_count,t.status from attempts a join execution_results r on r.attempt_id=a.id join tasks t on t.id=a.task_id and t.run_id=a.run_id where r.candidate_commit=? and a.run_id=? limit 1", (rc, run_id)).fetchone()
+                    if old is None or old["status"] != "approved" or old["n"] >= old["attempt_count"]:
+                        errors.append("delivery result candidate is not in the integrated candidate ancestry")
             if baseline_preflight.BASELINE_SPECS.get(project, {}).get("commit") == cand:
                 errors.append("delivery candidate is baseline fallback")
         except Exception as exc:

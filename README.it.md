@@ -4,7 +4,7 @@ Boilerplate Go per sviluppo assistito da AI con OpenCode.
 Default: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 test ermetici, docs bilingui (EN/IT).
 
-[English](README.md) · Ultimo aggiornamento: 2026-12-27
+[English](README.md) · Ultimo aggiornamento: 2026-12-28
 
 Il rework parte in un ambiente nuovo dal candidato precedente idoneo. Il checkpoint originale resta la base per la verifica e l’approvazione. Vedi I232 e I233.
 
@@ -142,3 +142,5 @@ Il percorso di recovery registra un abort con evidenza di preservazione verifica
 Un effetto candidato atteso in un abort verificato resta controllato nelle run successive. L’admission offline verifica receipt di abort, archivio di preservazione e assenza del ref Git atteso mentre inventaria tutti gli effetti conservati. Una nuova run può usare lo stesso dominio e workspace dopo l’abort verificato; una prova storica mancante o alterata la blocca.
 
 I prompt di review fissano il task ID canonico e usano un nome neutro nel guest (I235).
+
+Il binding delivery R11 è coperto da I238.

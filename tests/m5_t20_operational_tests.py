@@ -195,6 +195,7 @@ def make_min_db(path):
     CREATE TABLE approvals(id TEXT PRIMARY KEY,run_id TEXT,task_id TEXT,kind TEXT,payload_json TEXT,risk TEXT,status TEXT,requested_at TEXT,decided_at TEXT,decided_by TEXT,reason TEXT,expires_at TEXT);
     CREATE TABLE verification_manifests(id TEXT PRIMARY KEY,run_id TEXT,task_id TEXT,attempt_id TEXT,candidate_commit TEXT,status TEXT,manifest_json TEXT,created_at TEXT,scope TEXT DEFAULT 'task',admission_id TEXT DEFAULT '');
     CREATE TABLE execution_intents(id TEXT PRIMARY KEY,run_id TEXT,workspace TEXT,phase TEXT,revision INTEGER,checkpoint_ref TEXT,checkpoint_commit TEXT,outcome TEXT,evidence TEXT,created_at TEXT,updated_at TEXT);
+    CREATE TABLE execution_effects(intent_id TEXT,kind TEXT,resource TEXT,identity TEXT,state TEXT);
     CREATE TABLE execution_results(intent_id TEXT PRIMARY KEY,attempt_id TEXT,candidate_ref TEXT,candidate_commit TEXT,output_hash TEXT,evidence TEXT,created_at TEXT);
     CREATE TABLE run_integrated_heads(run_id TEXT PRIMARY KEY,head_commit TEXT,base_commit TEXT,workspace TEXT,task_id TEXT,attempt_id TEXT,manifest_id TEXT,updated_at TEXT);
     CREATE TABLE run_configs(run_id TEXT PRIMARY KEY,fingerprint TEXT,created_at TEXT);
@@ -258,6 +259,7 @@ def setup_review_db(t):
     con.execute("insert into verification_manifests values('vm1',?,'t1','att1',?,'passed',?,'now','task','')",(run,candidate,json.dumps(mdoc,sort_keys=True)))
     con.execute("insert into execution_intents(id,run_id,workspace,phase,revision,checkpoint_ref,checkpoint_commit,outcome,evidence,created_at,updated_at) values('i1',?,?,'settled',1,'','','completed',?,'now','now')",(run,str(repo),"c"*64))
     con.execute("insert into execution_results values('i1','att1','ref',?,?,?,'now')",(candidate,"b"*64,"c"*64))
+    con.executemany("insert into execution_effects values(?,?,?,?,?)",[("i1","candidate","ref",candidate,"observed"),("i1","output","out-i1","b"*64,"observed")])
     con.execute("insert into run_integrated_heads values(?,?,?,?,?,?,?,?)",(run,candidate,base,str(repo),"t1","att1","vm1","now"))
     con.execute("insert into reviews values('r1',?,'t1','att1','plan','APPROVE','[]','ok','{}','now')",(run,))
     con.execute("insert into reviews values('r2',?,'t1','att1','build','APPROVE','[]','ok','{}','now')",(run,))
@@ -319,6 +321,7 @@ def test_reviews_and_delivery():
         crit_digest=hashlib.sha256("pv|t1|".encode()).hexdigest()
         con.execute("insert into execution_intents values('i1','run1','w','settled',2,'','','completed',?,'now','now')",("e"*64,))
         con.execute("insert into execution_results values('i1','a1','ref',?,?,?,'now')",(ccommit,"o"*64,"e"*64))
+        con.executemany("insert into execution_effects values(?,?,?,?,?)",[("i1","candidate","ref",ccommit,"observed"),("i1","output","out-i1","o"*64,"observed")])
         con.execute("insert into verification_manifests values('vm1','run1','t1','a1',?,'passed',?,'now','run','')",(ccommit,json.dumps({"manifest_hash":"7"*64})))
         con.commit()
         good={"version":1,"run_id":"run1","built_at":"2026-12-26T00:00:00Z","baseline":base,"candidate":ccommit,"completion":"completed","integration":"integrated","accepted":"not_recorded","attempts":1,"config_fingerprint":"f"*64,"criteria_digest":crit_digest,"intents":[{"id":"i1","outcome":"completed","output_hash":"o"*64,"evidence":"e"*64,"requests":1,"cost_usd":0.05,"cost_unknown":False}],"verification":[{"id":"vm1","status":"passed","manifest_hash":"7"*64}],"decisions":None}
@@ -452,6 +455,9 @@ def test_live_dependencies_integration():
                 c.execute("insert into verification_manifests(id,run_id,task_id,attempt_id,candidate_commit,status,manifest_json,created_at,scope,admission_id) values(?,?,?,?,?,?,?,?,?,?)",("vt-"+run_id,run_id,tid,aid,cand,"passed",vt_json,"now","task",""))
                 c.execute("insert into execution_intents(id,run_id,workspace,phase,revision,checkpoint_ref,checkpoint_commit,outcome,evidence,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?)",(iid,run_id,str(fixture/"run/execution-repo"),"settled",2,"","","reconciled",evid,"now","now"))
                 c.execute("insert into execution_results(intent_id,attempt_id,candidate_ref,candidate_commit,output_hash,evidence,created_at) values(?,?,?,?,?,?,?)",(iid,aid,"refs/vibe/checkpoints/"+run_id+"/"+iid,cand,out_h,evid,"now"))
+                ref="refs/vibe/checkpoints/"+run_id+"/"+iid
+                for kind, resource, identity in (("candidate",ref,cand),("output","output-"+iid,out_h)):
+                    c.execute("insert into execution_effects(intent_id,kind,resource,expected_identity,state,revision,identity,created_at,updated_at) values(?,?,?,?,?,?,?,?,?)",(iid,kind,resource,identity,"observed",2,identity,"now","now"))
                 c.execute("insert into run_integrated_heads(run_id,head_commit,base_commit,workspace,task_id,attempt_id,manifest_id,updated_at) values(?,?,?,?,?,?,?,?)",(run_id,cand,bcommit_map[proj],str(fixture/"source"),tid,aid,"vt-"+run_id,"now"))
                 c.execute("insert into campaign_calls(campaign_id,run_id,call_id,arm,model,state,reserved_cost_usd,cost_usd,cost_provenance,input_tokens,output_tokens,allowance_usd,billing_source,created_at,updated_at) values('m5-t20-diagnostic-r11',?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(run_id,"call-"+run_id,"C","deepseek","observed",0.1,0.05,"measured",10,5,0.03,"go","now","now"))
                 c.execute("insert into run_configs(run_id,fingerprint,created_at) values(?,?,'now')",(run_id,"5"*64))
@@ -680,6 +686,8 @@ def build_multitask_fixture(tmp):
                     (iid, run_id, str(repo), "settled", 1, "refs/vibe/checkpoints/"+run_id+"/"+iid, bases[tid], "completed", evid, now, now))
         con.execute("insert into execution_results(intent_id,attempt_id,candidate_ref,candidate_commit,output_hash,evidence,created_at) values(?,?,?,?,?,?,?)",
                     (iid, attempts[tid], "refs/vibe/checkpoints/"+run_id+"/"+iid, commits[tid], output_hash, evid, now))
+        for kind, resource, identity in (("candidate", "refs/vibe/checkpoints/"+run_id+"/"+iid, commits[tid]),("output", "output-"+iid, output_hash)):
+            con.execute("insert into execution_effects(intent_id,kind,resource,expected_identity,state,revision,identity,created_at,updated_at) values(?,?,?,?,?,?,?,?,?)",(iid,kind,resource,identity,"observed",2,identity,now,now))
     con.execute("insert into run_integrated_heads(run_id,head_commit,base_commit,workspace,task_id,attempt_id,manifest_id,updated_at) values(?,?,?,?,?,?,?,?)",
                 (run_id, C, B, str(repo), "t3", "att3", "vm-t3", now))
     con.commit()
@@ -1413,12 +1421,51 @@ def test_arm_c_deadline_contract():
         r.IMAGES=old["images"]; r.HELPER=old["helper"]; r.time.sleep=old_sleep
     return fails
 
+
+def test_r11_superseded_results_binding():
+    failures=[]
+    r=load_mod("t20r_r11",ROOT/"scripts/m5/run_t20_diagnostic.py")
+    with tempfile.TemporaryDirectory() as td:
+        t=Path(td);fx=build_multitask_fixture(t/"fixture");repo=fx["repo"]
+        # Branch from the approved task-1 candidate. The former task-2
+        # attempt has a durable result, then the approved retry supersedes it.
+        subprocess.run(["git","-C",str(repo),"checkout","-q",fx["commits"]["A"]],check=True)
+        old=_git_commit(repo,"old.txt","superseded\n","superseded task two")
+        subprocess.run(["git","-C",str(repo),"checkout","-q",fx["commits"]["C"]],check=True)
+        db=sqlite3.connect(fx["db"]);db.row_factory=sqlite3.Row
+        db.execute("update attempts set status='succeeded' where id='att2-old'")
+        delivery=json.loads(fx["delivery"].read_text())
+        now="2026-12-26T00:00:00Z"
+        for n in range(3):
+            intent=f"intent-old-{n}"
+            evidence=hashlib.sha256(intent.encode()).hexdigest()
+            output=hashlib.sha256((intent+"-output").encode()).hexdigest()
+            db.execute("insert into execution_intents(id,run_id,workspace,phase,revision,checkpoint_ref,checkpoint_commit,outcome,evidence,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?)",(intent,fx["run_id"],str(repo),"settled",1,"refs/vibe/checkpoints/"+fx["run_id"]+"/"+intent,fx["commits"]["A"],"completed",evidence,now,now))
+            db.execute("insert into execution_results(intent_id,attempt_id,candidate_ref,candidate_commit,output_hash,evidence,created_at) values(?,?,?,?,?,?,?)",(intent,"att2-old" if n==0 else "","refs/vibe/checkpoints/"+fx["run_id"]+"/"+intent,old,output,evidence,now))
+            for kind, resource, identity in (("candidate", "refs/vibe/checkpoints/"+fx["run_id"]+"/"+intent, old),("output", "output-"+intent, output)):
+                db.execute("insert into execution_effects(intent_id,kind,resource,expected_identity,state,revision,identity,created_at,updated_at) values(?,?,?,?,?,?,?,?,?)",(intent,kind,resource,identity,"observed",2,identity,now,now))
+            delivery["intents"].append({"id":intent,"outcome":"completed","output_hash":output,"evidence":evidence,"requests":0,"cost_usd":0,"cost_unknown":False})
+        db.commit();write(fx["delivery"],json.dumps(delivery))
+        def verdict():return r.verify_delivery_manifest_file(fx["delivery"],db,fx["run_id"],1,"P1",t,candidate_repo=repo,expected_candidate=fx["commits"]["C"])
+        ok,errors=verdict()
+        if not ok:failures.append("superseded attempt rejected: "+str(errors))
+        db.execute("update execution_results set candidate_commit=? where intent_id='intent-old-0'",("a"*40,));db.commit()
+        if verdict()[0]:failures.append("altered historical candidate accepted")
+        db.execute("update execution_results set candidate_commit=? where intent_id='intent-old-0'",(old,))
+        db.execute("update execution_results set attempt_id='att1' where intent_id='intent-old-0'");db.commit()
+        if verdict()[0]:failures.append("historical result assigned to wrong attempt accepted")
+        db.execute("update execution_results set attempt_id='att2-old' where intent_id='intent-old-0'")
+        db.execute("update execution_effects set identity=? where intent_id='intent-old-0' and kind='output'",("b"*64,));db.commit()
+        if verdict()[0]:failures.append("historical output effect tampering accepted")
+        db.close()
+    return failures
+
 if __name__=="__main__":
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval":
         sys.exit(fake_eval_handler(sys.argv[2:]))
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval-git":
         sys.exit(fake_eval_git_handler(sys.argv[2:]))
-    fails=test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()+test_vm_lifecycle_contract()+test_run_slot_vm_failure_teardown_contract()+test_external_binary_input_and_vm_name_contract()+test_ext_real_subprocess_and_arm_c_timeout_red()+test_arm_c_deadline_contract()
+    fails=test_r11_superseded_results_binding()+test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()+test_vm_lifecycle_contract()+test_run_slot_vm_failure_teardown_contract()+test_external_binary_input_and_vm_name_contract()+test_ext_real_subprocess_and_arm_c_timeout_red()+test_arm_c_deadline_contract()
     if fails:
         print("FAILURES:"); [print(" -",f) for f in fails]; sys.exit(1)
     print("T20_OPERATIONAL_TESTS_OK")

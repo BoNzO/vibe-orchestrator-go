@@ -4,7 +4,7 @@ Go project boilerplate for AI-assisted development with OpenCode.
 Opinionated defaults: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 hermetic tests, bilingual docs (EN/IT).
 
-[Italiano](README.it.md) · Last updated: 2026-12-27
+[Italiano](README.it.md) · Last updated: 2026-12-28
 
 Rework starts in a fresh workspace from an eligible previous candidate. The original checkpoint remains the basis for validation and approval. See I232 and I233.
 
@@ -142,3 +142,5 @@ The closure recovery path records a verified preservation abort for early crashe
 A verified aborted candidate expectation remains auditable across later runs. Offline admission checks the aborted receipt, preservation archive and the absence of its expected Git ref while inventorying all retained effects. A fresh run can use the same domain and workspace after a verified abort; missing or altered historical proof blocks it.
 
 Review prompts now pin the canonical task ID and use a neutral guest instruction filename (I235).
+
+R11 delivery binding is covered by I238.

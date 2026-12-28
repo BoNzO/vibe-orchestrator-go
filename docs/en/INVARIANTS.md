@@ -290,3 +290,5 @@ renegotiated explicitly (ADR) before the code changes.
 - Removing an invariant requires an ADR that says so.
 
 | I235 | gate | Review plan and build prompts pin the exact task ID in the trusted instruction text. The guest sees a neutral instruction filename and review responses targeting a different task remain rejected. | `internal/orchestrator/reviewer.go`, `internal/phaseb/planner_runner.go` | `TestR10SupervisorReviewPinsCanonicalTaskID`, `TestReviewStageExportsCandidateAndPrompt` |
+
+| I238 | recovery | Every historical delivery result remains bound to its own intent, observed candidate and output effects and existing Git commit. Only approved integrated task results require ancestry to the final candidate; superseded attempts remain historical evidence. | `scripts/m5/run_t20_diagnostic.py`, `internal/orchestrator/delivery.go` | `TestM5T20OperationalLiveDependenciesIntegration` |
