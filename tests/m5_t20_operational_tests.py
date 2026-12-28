@@ -340,6 +340,24 @@ def test_reviews_and_delivery():
     return fails
 
 
+def test_p3_incremental_gate():
+    import render_t20_diagnostic_configs as renderer
+    import run_t20_diagnostic as runner
+    target,digest=runner.PUBLIC_CHECKS["P3"]
+    source=ROOT/"tests/benchmark/m5/public/p3/m5_public_test.go.txt"
+    assert sha_file(source)==digest
+    cfg={"policy":{"checks":[{"id":"p3-go-test","scope":"run","mandatory":True}]},
+         "message":"P3"}
+    entry={}
+    renderer.bind_p3_check(cfg,entry)
+    assert cfg["policy"]["protected_paths"]==cfg["policy"]["run_only_protected_paths"]==[target]
+    assert entry["public_test_sha256"]==digest and entry["public_test_path"]==target
+    assert "reindex --json" in cfg["message"]
+    cfg["policy"]["checks"][0]["scope"]="task"
+    try: renderer.bind_p3_check(cfg,entry)
+    except RuntimeError: return []
+    return ["P3 task-only gate accepted"]
+
 def test_live_dependencies_integration():
     """Exercise real LiveDependencies: real init CLI/SQLite, run_slot local part with
     simulated external commands/Podman/VM/arm-C worker, real collect_evidence,
@@ -1546,7 +1564,7 @@ if __name__=="__main__":
         sys.exit(fake_eval_handler(sys.argv[2:]))
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval-git":
         sys.exit(fake_eval_git_handler(sys.argv[2:]))
-    fails=test_r11_superseded_results_binding()+test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()+test_vm_lifecycle_contract()+test_run_slot_vm_failure_teardown_contract()+test_external_binary_input_and_vm_name_contract()+test_ext_real_subprocess_and_arm_c_timeout_red()+test_arm_c_deadline_contract()
+    fails=test_p3_incremental_gate()+test_r11_superseded_results_binding()+test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()+test_vm_lifecycle_contract()+test_run_slot_vm_failure_teardown_contract()+test_external_binary_input_and_vm_name_contract()+test_ext_real_subprocess_and_arm_c_timeout_red()+test_arm_c_deadline_contract()
     if fails:
         print("FAILURES:"); [print(" -",f) for f in fails]; sys.exit(1)
     print("T20_OPERATIONAL_TESTS_OK")

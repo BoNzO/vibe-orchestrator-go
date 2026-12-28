@@ -9,6 +9,27 @@ import render_r69_qualification_configs as frozen_render
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
+def bind_p3_check(cfg, entry):
+    target, digest = t20_policy.P3_PUBLIC_CHECK
+    source = Path(__file__).resolve().parents[2] / "tests/benchmark/m5/public/p3/m5_public_test.go.txt"
+    policy = cfg["policy"]
+    checks = [c for c in policy["checks"] if c["id"] == "p3-go-test"]
+    if (len(checks) != 1 or checks[0]["scope"] != "run"
+            or checks[0]["mandatory"] is not True or sha(source) != digest):
+        raise RuntimeError("invalid P3 public reindex check")
+    for key in ("protected_paths", "run_only_protected_paths"):
+        policy[key] = list(dict.fromkeys([*policy.get(key, []), target]))
+    # Keep the prompt bounded. The host injects the test only at run scope.
+    rule = ("Public CLI check: reindex --json and idx must report incremental counts "
+            "like text output. Same-size same-mtime edits count as updated, unchanged "
+            "notes as neither added nor updated. Check CLI and binary tests.")
+    if rule not in cfg["message"]:
+        cfg["message"] = cfg["message"].rstrip() + "\n" + rule
+    entry.update(public_test_path=target, public_test_sha256=digest, public_check_scope="run",
+                 run_only_protected_paths=policy["run_only_protected_paths"],
+                 message_sha256=hashlib.sha256(cfg["message"].encode()).hexdigest())
+
+
 def render(base_dir, out_dir, relay_binary, baseline_root=None):
     baseline_root = baseline_preflight.PERSISTENT_BASELINE_ROOT if baseline_root is None else str(baseline_root)
     out = Path(out_dir)
@@ -28,6 +49,8 @@ def render(base_dir, out_dir, relay_binary, baseline_root=None):
         cfg["max_wall_seconds"] = t20_policy.DEADLINE_HOURS * 3600
         cfg["max_attempts"] = t20_policy.MAX_ATTEMPTS
         cfg["max_replans"] = t20_policy.MAX_REPLANS
+        if project == "P3":
+            bind_p3_check(cfg, manifest["projects"][project])
         data = json.dumps(cfg, indent=2, sort_keys=True) + "\n"
         path.write_text(data)
         manifest["projects"][project]["config_sha256"] = hashlib.sha256(data.encode()).hexdigest()

@@ -22,6 +22,8 @@ QUOTA_MIN_FREE_PERCENT = 10
 REPLICA_MAX_PER_SLOT = 1
 REPLICA_MAX_PER_CAMPAIGN = 2
 
+P3_PUBLIC_CHECK = ("internal/cli/m5_public_test.go", "0aa10d0ffe0897c7e0773552fe1506e6e2cd00992999804c5fce95e0bad86edc")
+
 EXPECTED_ORDER = (
     {"slot": 1, "block": "P3-R1", "project": "P3",
      "repetition": 1, "position": 1, "arm": "C", "block_order": "C"},

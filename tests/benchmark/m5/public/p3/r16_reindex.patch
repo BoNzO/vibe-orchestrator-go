@@ -1,0 +1,37 @@
+diff --git a/cmd/gote/main_test.go b/cmd/gote/main_test.go
+index c0d0e8c..e5115fe 100644
+--- a/cmd/gote/main_test.go
++++ b/cmd/gote/main_test.go
+@@ -66,2 +66,2 @@ func TestBinaryE2E(t *testing.T) {
+-	var rs struct{ Added int }
+-	if code != 0 || json.Unmarshal([]byte(stdout), &rs) != nil || rs.Added != 2 {
++	var rs struct{ Scanned, Added, Updated int }
++	if code != 0 || json.Unmarshal([]byte(stdout), &rs) != nil || rs.Scanned != 2 || rs.Added != 0 || rs.Updated != 0 {
+diff --git a/internal/cli/cli_test.go b/internal/cli/cli_test.go
+index 9cbea05..496b6fc 100644
+--- a/internal/cli/cli_test.go
++++ b/internal/cli/cli_test.go
+@@ -170,2 +170,2 @@ func TestStatusAndReindex(t *testing.T) {
+-	var rs struct{ Scanned, Added int }
+-	if code != 0 || json.Unmarshal([]byte(out), &rs) != nil || rs.Scanned != 3 || rs.Added != 3 {
++	var rs struct{ Scanned, Added, Updated int }
++	if code != 0 || json.Unmarshal([]byte(out), &rs) != nil || rs.Scanned != 3 || rs.Added != 1 || rs.Updated != 0 {
+diff --git a/internal/cli/indexcmds.go b/internal/cli/indexcmds.go
+index e04d6ab..a20c2ba 100644
+--- a/internal/cli/indexcmds.go
++++ b/internal/cli/indexcmds.go
+@@ -14 +14 @@ func init() {
+-		Summary:       "drop and rebuild the search index",
++		Summary:       "reconcile the search index with notes on disk",
+@@ -18,7 +17,0 @@ func init() {
+-			if c.JSON {
+-				var r ops.StatsResp
+-				if err := c.Client.Call(context.Background(), "index.rebuild", nil, &r); err != nil {
+-					return err
+-				}
+-				return c.PrintJSON(r)
+-			}
+@@ -28,0 +22,3 @@ func init() {
++			if c.JSON {
++				return c.PrintJSON(r)
++			}
