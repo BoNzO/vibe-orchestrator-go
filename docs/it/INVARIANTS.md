@@ -288,6 +288,8 @@ codice.
 
 | I242 | gate | Il launcher launchd T20 usa la QoS Standard predefinita (nessun ProcessType=Background) affinché i check verifier e la VM Podman non siano rallentati dal throttling background; timeout 600 s, quarantena fail-closed e limiti sicurezza/profilo container restano invariati e i plist generati rifiutano ProcessType/Background. | `scripts/m5/t20_launcher.py`, `tests/m5_t20_launcher_hermetic.py` | `TestM5T20LauncherHermeticPath` |
 
+| I243 | gate | R13 usa una campagna indipendente (`m5-t20-diagnostic-r13`) e preserva R8-R12 e lo storico senza resume/replay; il candidato `f1318cca214564b1840a44b31ea44222980b59cd` mantiene QoS Standard launchd, timeout 600 s, quarantena fail-closed e profilo sicurezza container invariati dopo evidenza offline p1-go-test 94-129 s e baseline P1-P5 23-114 s; package congelato con slot C-only P1–P5, cap 5.00/1.00 USD, deadline 5h, quota TTL 900s/margine 10%, lock monouso e launcher launchd, nessun trasferimento diagnostica a T21. | `scripts/m5/t20_policy.py`, `scripts/m5/t20_prepare_package.py`, `scripts/m5/run_t20_diagnostic.py`, `scripts/m5/t20_launcher.py`, `docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R13.md`, `docs/en/M5-FREEZE-T20-DIAGNOSTIC-R13.md` | `TestM5T20PackageFrozenPolicyOrderAndDocs`, `TestM5T20LauncherHermeticPath` |
+
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante
