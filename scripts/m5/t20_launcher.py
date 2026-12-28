@@ -155,7 +155,10 @@ def write_plist(path, label, program_args, workdir, log_file, env, launchctl):
         "EnvironmentVariables": env,
         "RunAtLoad": True,
         "KeepAlive": False,
-        "ProcessType": "Background",
+        # No ProcessType=Background: launchd then applies background QoS/I/O
+        # throttling to the wrapper, guest controller and Podman VM, making
+        # verifier checks several times slower. Default Standard QoS keeps the
+        # approved 600 s check timeout and fail-closed quarantine unchanged.
         "StandardOutPath": str(log_file) + ".launchd.log",
         "StandardErrorPath": str(log_file) + ".launchd.log",
     }

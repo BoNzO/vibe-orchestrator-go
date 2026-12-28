@@ -285,6 +285,8 @@ renegotiated explicitly (ADR) before the code changes.
 
 | I241 | recovery | A timed-out Podman verification check remains quarantined and cannot produce a passing manifest. Persist the effective parent-bounded deadline and a bounded read-only post-timeout container diagnosis (identity present, running/exited/OOM/unavailable), without accepting that diagnosis as proof of the check result. | `internal/verification/podman_runtime.go` | `TestPodmanRuntimeDeadlineDiagnosisDoesNotSettle`, `TestPodmanRuntimeTimeoutTelemetryPersistsWithoutManifest` |
 
+| I242 | gate | launchd T20 launcher uses default Standard QoS (no ProcessType=Background) so verifier checks and the Podman VM are not background-throttled; the 600 s check timeout, fail-closed quarantine and container security/profile limits remain unchanged, and generated plists reject ProcessType/Background. | `scripts/m5/t20_launcher.py`, `tests/m5_t20_launcher_hermetic.py` | `TestM5T20LauncherHermeticPath` |
+
 ## How to use this list
 
 - A review finding is **actionable** only if it names the invariant it

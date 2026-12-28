@@ -286,6 +286,8 @@ codice.
 
 | I241 | recovery | Una verifica Podman scaduta resta in quarantena e non produce un manifest positivo. Persistono la deadline effettiva limitata dal parent e una diagnosi read-only post-timeout con limite temporale (identità presente, running/exited/OOM/non disponibile), senza usare tale diagnosi come prova del risultato del check. | `internal/verification/podman_runtime.go` | `TestPodmanRuntimeDeadlineDiagnosisDoesNotSettle`, `TestPodmanRuntimeTimeoutTelemetryPersistsWithoutManifest` |
 
+| I242 | gate | Il launcher launchd T20 usa la QoS Standard predefinita (nessun ProcessType=Background) affinché i check verifier e la VM Podman non siano rallentati dal throttling background; timeout 600 s, quarantena fail-closed e limiti sicurezza/profilo container restano invariati e i plist generati rifiutano ProcessType/Background. | `scripts/m5/t20_launcher.py`, `tests/m5_t20_launcher_hermetic.py` | `TestM5T20LauncherHermeticPath` |
+
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante

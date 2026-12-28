@@ -91,6 +91,7 @@ def test_main():
             check("plist_abs_program", str(LAUNCHER) in txt)
             check("plist_not_launchagents", "Library/LaunchAgents" not in txt)
             check("plist_no_secret", "provider.key" not in txt and "sk-" not in txt)
+            check("plist_not_background_qos", "<key>ProcessType</key>" not in txt and "Background" not in txt, txt[:800])
         calls_before = len(fakelog.read_text().splitlines()) if fakelog.is_file() else 0
         check("launchctl_called_once", calls_before == 1, str(calls_before))
         # 2. duplicate concurrent request rejected, no second launchd call
