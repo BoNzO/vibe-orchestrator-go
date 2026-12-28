@@ -623,6 +623,33 @@ test ! -e "$2/.git"
             try: ev.delivery_commit(repo.resolve(),detail,"P1","0"*64)
             except RuntimeError: pass
             else: fails.append("wrong evidence pin accepted")
+        # R16 keeps a binding at the same ordinal even for a failed slot.
+        other=dict(detail,slot=2,project="P4",run_id="other",status="failed",candidate_commit="")
+        missing=dict(binding_valid=False,errors=["delivery manifest missing"],sha256="")
+        def historical(details,bindings):
+            write(evidence,json.dumps(dict(campaign_id=ev.CAMPAIGN,collected=dict(
+                details=details,delivery_manifests=bindings))))
+            return sha_file(evidence)
+        from unittest.mock import patch
+        with patch.object(ev.sqlite3,"connect",side_effect=AssertionError("historical DB opened")):
+            for ds,bs in [([detail,other],[binding,missing]),([other,detail],[missing,binding])]:
+                with tempfile.TemporaryDirectory() as external:
+                    result=ev.evaluate_candidate_slot(prot,"P1",repo,meta,external,key,evidence_sha256=historical(ds,bs))
+                    if json.loads(result.read_text())["candidate_commit"]!=delivered:
+                        fails.append("multi-slot signed wrong candidate")
+            for label,ds,bs in [
+                ("swapped",[detail,other],[missing,binding]),
+                ("missing binding",[detail,other],[binding]),
+                ("duplicate slot",[detail,dict(other,slot=detail["slot"])],[binding,missing]),
+                ("duplicate run",[detail,dict(other,run_id=rid)],[binding,missing]),
+                ("wrong project",[dict(detail,project="P4"),other],[binding,missing]),
+                ("foreign candidate",[dict(detail,candidate_commit=head),other],[binding,missing]),
+                ("invalid binding",[detail,other],[dict(binding,binding_valid=False),missing]),
+                ("modified digest",[detail,other],[dict(binding,sha256="0"*64),missing]),
+            ]:
+                try: ev.delivery_commit(repo.resolve(),actual_meta,"P1",historical(ds,bs))
+                except RuntimeError: pass
+                else: fails.append("historical "+label+" accepted")
         (t/"preserved.db").rename(t/"state.db")
         write(delivery,delivery.read_text().replace(delivered,head))
         rejected("foreign-delivery")

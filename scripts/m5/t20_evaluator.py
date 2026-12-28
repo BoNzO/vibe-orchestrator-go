@@ -311,10 +311,22 @@ def delivery_commit(repo, meta, project, evidence_sha256):
             raise RuntimeError("historical evidence digest mismatch")
         evidence = json.loads(data, object_pairs_hook=no_dupes)
         collected = evidence["collected"]
-        detail, = collected["details"]
-        binding, = collected["delivery_manifests"]
-        if (evidence["campaign_id"] != CAMPAIGN or binding["binding_valid"] is not True
-                or binding["sha256"] != sha_bytes(raw) or binding["errors"]
+        # collect_evidence appends these arrays in lockstep. Bindings carry
+        # no slot ID, so never search for a convenient digest across slots.
+        details, bindings = collected["details"], collected["delivery_manifests"]
+        if (not isinstance(details, list) or not isinstance(bindings, list)
+                or len(details) != len(bindings) or type(meta["slot"]) is not int
+                or any(not isinstance(d, dict) or type(d.get("slot")) is not int for d in details)):
+            raise RuntimeError("invalid historical evidence layout")
+        matches = [i for i, d in enumerate(details)
+                   if d["slot"] == meta["slot"] or d.get("run_id") == rid]
+        if len(matches) != 1:
+            raise RuntimeError("missing or ambiguous historical slot")
+        index = matches[0]
+        detail, binding = details[index], bindings[index]
+        # Both identities and the project must match the unique record below.
+        if (evidence["campaign_id"] != CAMPAIGN or not isinstance(binding, dict) or binding.get("binding_valid") is not True
+                or binding["sha256"] != sha_bytes(raw) or binding.get("errors") != []
                 or detail["candidate_commit"] != commit or detail["candidate_artifact_path"] != str(repo)
                 or detail["project"] != project or detail["status"] != "completed" or any(detail[k] != meta[k] for k in
                     ("slot", "run_id", "output_sha256", "result_sha256"))):
@@ -414,7 +426,7 @@ def main():
     ap.add_argument("--meta", required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--signing-key", required=True)
-    ap.add_argument("--evidence-sha256", help="Pinned single-slot evidence for separate offline diagnosis")
+    ap.add_argument("--evidence-sha256", help="Pinned campaign evidence for separate offline diagnosis")
     a = ap.parse_args()
     p = evaluate_candidate_slot(a.protected_root, a.project, a.candidate_dir, a.meta, a.out_dir, a.signing_key, evidence_sha256=a.evidence_sha256)
     print(p)
