@@ -24,7 +24,7 @@ var (
 func schemas() (map[string]*jsonschema.Schema, error) {
 	compileOnce.Do(func() {
 		c := jsonschema.NewCompiler()
-		for _, name := range []string{"plan", "plan-outline", "plan-details", "developer", "review"} {
+		for _, name := range []string{"plan", "plan-outline", "plan-details", "plan-detail-slots", "developer", "review"} {
 			path := "schema/" + name + ".schema.json"
 			data, err := schemaFS.ReadFile(path)
 			if err != nil {
@@ -41,7 +41,7 @@ func schemas() (map[string]*jsonschema.Schema, error) {
 				return
 			}
 		}
-		for _, name := range []string{"plan", "plan-outline", "plan-details", "developer", "review"} {
+		for _, name := range []string{"plan", "plan-outline", "plan-details", "plan-detail-slots", "developer", "review"} {
 			sch, err := c.Compile(name + ".json")
 			if err != nil {
 				compileErr = fmt.Errorf("contracts: compile %s: %w", name, err)
@@ -60,7 +60,7 @@ func schemas() (map[string]*jsonschema.Schema, error) {
 // schemas validation enforces.
 func SchemaText(name string) ([]byte, error) {
 	switch name {
-	case "plan", "plan-outline", "plan-details", "developer", "review":
+	case "plan", "plan-outline", "plan-details", "plan-detail-slots", "developer", "review":
 	default:
 		return nil, fmt.Errorf("contracts: unknown schema %q", name)
 	}

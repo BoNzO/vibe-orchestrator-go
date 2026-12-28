@@ -349,6 +349,8 @@ func verifyRoleOutput(role podmanruntime.ReadOnlyRole, message, output string) e
 			_, err = contracts.DecodePlan([]byte(output))
 		case "schema.plan-outline.schema.json":
 			_, err = contracts.DecodePlanOutline([]byte(output))
+		case "schema.plan-detail-slots.schema.json":
+			_, err = contracts.DecodePlanDetailSlots([]byte(output))
 		case "schema.plan-details.schema.json":
 			_, err = contracts.DecodePlanTaskDetails([]byte(output))
 		default:

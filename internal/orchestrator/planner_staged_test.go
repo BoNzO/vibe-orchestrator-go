@@ -113,7 +113,7 @@ func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 				if err != nil || !strings.Contains(string(raw), "Correct /tasks/0/description") || strings.Contains(string(raw), "private-payload") {
 					t.Fatal("missing or unsafe correction")
 				}
-				return okOutcome(validDetails), nil
+				return okOutcome(strings.Replace(validDetails, `["works"]`, `{"first":"works"}`, 1)), nil
 			default:
 				fullCalls++
 				return opencode.Outcome{}, streamErr

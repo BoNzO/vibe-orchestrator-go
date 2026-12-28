@@ -114,18 +114,36 @@ func stageCorrection(err error, schema string) string {
 	return "\nPrevious response rejected. Correct " + field + " against the requested schema. " + hint + "\n"
 }
 
-func runStagedStage(ctx context.Context, db *storage.DB, runner AgentRunner, p planningParams, promptName, schemaPath string, content []byte) (opencode.Outcome, string, error) {
-	var out opencode.Outcome
+type stageResult struct {
+	opencode.Outcome
+	slots bool
+}
+
+func runStagedStage(ctx context.Context, db *storage.DB, runner AgentRunner, p planningParams, promptName, schemaPath string, content []byte) (stageResult, string, error) {
+	var out stageResult
 	var hash string
 	var err error
 	base := string(content)
 	correction := ""
 	for attempt := 0; attempt <= planStageRetries; attempt++ {
-		prompt, composeErr := appendRecipePrompt(base+correction, "planner", p.project)
+		activeSchema := schemaPath
+		instructions := base
+		out.slots = attempt > 0 && filepath.Base(schemaPath) == "schema.plan-details.schema.json"
+		if out.slots {
+			activeSchema, err = stagedPlanSchemaPath(p.runDir, "plan-detail-slots")
+			if err != nil {
+				return out, hash, err
+			}
+			instructions = strings.ReplaceAll(base, schemaPath, activeSchema)
+			instructions += `
+Retry format: acceptance_criteria is an object with consecutive keys first, second, third, fourth. Use only the keys needed. Example {"first":"observable outcome","second":"another outcome"}. Preserve all obligations. Use a short description and concise criteria. Never emit a fifth key or an array.
+`
+		}
+		prompt, composeErr := appendRecipePrompt(instructions+correction, "planner", p.project)
 		if composeErr != nil {
 			return out, hash, fmt.Errorf("orchestrator: planner recipe: %w", composeErr)
 		}
-		out, hash, err = runPlannerPrompt(ctx, db, runner, p, promptName, schemaPath, []byte(prompt))
+		out.Outcome, hash, err = runPlannerPrompt(ctx, db, runner, p, promptName, activeSchema, []byte(prompt))
 		if err == nil || !isRetryableStagedStageError(err) {
 			return out, hash, err
 		}
@@ -198,7 +216,11 @@ func runStagedPlanning(ctx context.Context, db *storage.DB, runner AgentRunner, 
 				return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, err.Error())
 			}
 			stageHash = hash
-			decoded, err = contracts.DecodePlanTaskDetails([]byte(stageOut.Result.Text()))
+			decode := contracts.DecodePlanTaskDetails
+			if stageOut.slots {
+				decode = contracts.DecodePlanDetailSlots
+			}
+			decoded, err = decode([]byte(stageOut.Result.Text()))
 			if err != nil {
 				return out, blockRunWith(ctx, db, p.runID, p.corrID, p.log, "plan task details rejected: "+redactErr(err)+rejectedArtifact(p.runDir, stageOut.Result.Text()))
 			}

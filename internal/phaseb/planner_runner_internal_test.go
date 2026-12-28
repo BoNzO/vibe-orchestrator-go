@@ -690,3 +690,35 @@ func TestIsolatedWorkspaceFollowsTheCandidate(t *testing.T) {
 		t.Fatal("missing candidate accepted")
 	}
 }
+
+func TestR14PlannerDetailRetryContract(t *testing.T) {
+	msg := orchestrator.PromptMessage("/run/plan.tasks-1.md", "/run/schema.plan-detail-slots.schema.json")
+	doc := func(criteria string) string {
+		return strings.Replace(syntheticPlanDetailsJSONForTest, `["works"]`, criteria, 1)
+	}
+	valid := doc(`{"fourth":"d","first":"a","third":"c","second":"b"}`)
+	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, msg, valid); err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := contracts.DecodePlanDetailSlots([]byte(valid))
+	if err != nil || strings.Join(decoded.Tasks[0].AcceptanceCriteria, ",") != "a,b,c,d" {
+		t.Fatalf("criteria lost: %v %v", decoded, err)
+	}
+	for _, criteria := range []string{
+		`["a","b","c","d","e"]`,
+		`{"first":"a","second":"b","third":"c","fourth":"d","fifth":"e"}`,
+		`{"first":"a","first":"b"}`, `{"first":"a","third":"c"}`, `{}`,
+		`{"first":"` + strings.Repeat("x", 161) + `"}`,
+	} {
+		if verifyRoleOutput(podmanruntime.ReadOnlyPlanner, msg, doc(criteria)) == nil {
+			t.Fatalf("accepted invalid criteria %s", criteria)
+		}
+	}
+	long := strings.Replace(valid, "do it", strings.Repeat("x", 400), 1)
+	for _, key := range []string{"a", "b", "c", "d"} {
+		long = strings.Replace(long, `"`+key+`"`, `"`+strings.Repeat(key, 126)+`"`, 1)
+	}
+	if verifyRoleOutput(podmanruntime.ReadOnlyPlanner, msg, long) == nil {
+		t.Fatal("combined limit bypassed")
+	}
+}

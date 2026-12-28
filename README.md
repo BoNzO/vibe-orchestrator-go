@@ -150,3 +150,5 @@ P3 R11 fileInfo reference patch is pinned by I239.
 R12 verifier timeout evidence and fail-closed diagnosis are recorded in `docs/en/M5-T20-R12-VERIFIER-TIMEOUT.md` (I241).
 
 Planner retries use the requested stage schema and bounded correction guidance (I244).
+
+Staged detail retries use four named criterion fields and validate the ordered result against the original plan contract (I246).

@@ -107,7 +107,7 @@ func r14AssertNoPartialPlan(t *testing.T, db *storage.DB) {
 func TestR14PlannerMatrixP1P5(t *testing.T) {
 	t.Parallel()
 	outline := `{"schema_version":1,"tasks":[{"id":"t1","title":"First","depends_on":[],"requirement_ids":["FR-01"],"expected_files":["a.txt"],"verification":["go version"]},{"id":"t2","title":"Second","depends_on":["t1"],"requirement_ids":["FR-02"],"expected_files":["b.txt"],"verification":["go version"]}]}`
-	validDetails := `{"schema_version":1,"tasks":[{"id":"t1","description":"do one","acceptance_criteria":["one works"]},{"id":"t2","description":"do two","acceptance_criteria":["two works"]}]}`
+	validDetails := `{"schema_version":1,"tasks":[{"id":"t1","description":"do one","acceptance_criteria":{"first":"one works","second":"another check"}},{"id":"t2","description":"do two","acceptance_criteria":{"first":"two works"}}]}`
 	for _, project := range []string{"P1", "P2", "P3", "P4", "P5"} {
 		t.Run(project, func(t *testing.T) {
 			t.Parallel()
@@ -133,7 +133,22 @@ func TestR14PlannerMatrixP1P5(t *testing.T) {
 				case strings.Contains(cfg.Message, "plan.tasks-"):
 					detailCalls++
 					if detailCalls == 1 {
-						return opencode.Outcome{}, errors.New("phaseb: planner contract rejected: schema.plan-details.schema.json: /tasks/0/description " + payload)
+						_, rejected := contracts.DecodePlanTaskDetails([]byte(`{"schema_version":1,"tasks":[{"id":"t1","description":"work","acceptance_criteria":["a","b","c","d","e"]}]}`))
+						if rejected == nil {
+							t.Fatal("five criteria accepted")
+						}
+						return opencode.Outcome{}, errors.New("phaseb: planner contract rejected: schema.plan-details.schema.json: " + rejected.Error())
+					}
+					if !strings.Contains(cfg.Message, "schema.plan-detail-slots.schema.json") || !strings.Contains(prompt, "fourth") {
+						t.Fatal("retry missing fixed criterion fields")
+					}
+					if detailCalls == 2 {
+						bad := strings.Replace(validDetails, "do one", strings.Repeat("x", 401), 1)
+						_, rejected := contracts.DecodePlanDetailSlots([]byte(bad))
+						if rejected == nil {
+							t.Fatal("invalid retry accepted")
+						}
+						return opencode.Outcome{}, errors.New("phaseb: planner contract rejected: schema.plan-detail-slots.schema.json: " + rejected.Error() + payload)
 					}
 					for _, want := range []string{
 						"Previous response rejected. Correct /tasks/0/description against the requested schema.",
@@ -157,8 +172,8 @@ func TestR14PlannerMatrixP1P5(t *testing.T) {
 			if err != nil {
 				t.Fatalf("staged plan failed for %s: %v", project, err)
 			}
-			if fullCalls != 1 || outlineCalls != 1 || detailCalls != 2 {
-				t.Fatalf("calls full=%d outline=%d details=%d, want 1/1/2", fullCalls, outlineCalls, detailCalls)
+			if fullCalls != 1 || outlineCalls != 1 || detailCalls != 3 {
+				t.Fatalf("calls full=%d outline=%d details=%d, want 1/1/3", fullCalls, outlineCalls, detailCalls)
 			}
 			if len(res.Order) != 2 || res.ApprovalID == "" {
 				t.Fatalf("unexpected plan result: %+v", res)
@@ -283,7 +298,7 @@ func TestR14PlannerStagedBoundaryValues(t *testing.T) {
 		t.Parallel()
 		db := r14PlannerDB(t)
 		outline := `{"schema_version":1,"tasks":[{"id":"t1","title":"T","depends_on":[],"requirement_ids":["FR-01","FR-02"],"expected_files":["a.txt"],"verification":["go version"]}]}`
-		validDetails := `{"schema_version":1,"tasks":[{"id":"t1","description":"do it","acceptance_criteria":["works"]}]}`
+		validDetails := `{"schema_version":1,"tasks":[{"id":"t1","description":"do it","acceptance_criteria":{"first":"works"}}]}`
 		detailCalls := 0
 		runner := opencode.FuncRunner(func(_ context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
 			switch {
