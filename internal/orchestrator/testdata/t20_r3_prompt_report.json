@@ -16,9 +16,9 @@
     {
       "project": "P1",
       "scenario": "offline-initial",
-      "bytes": 8639,
-      "chars": 8637,
-      "estimated_tokens": 2160,
+      "bytes": 8232,
+      "chars": 8230,
+      "estimated_tokens": 2058,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -90,10 +90,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -154,9 +154,9 @@
     {
       "project": "P1",
       "scenario": "offline-rework",
-      "bytes": 9296,
-      "chars": 9294,
-      "estimated_tokens": 2324,
+      "bytes": 8889,
+      "chars": 8887,
+      "estimated_tokens": 2222,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -228,10 +228,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -311,9 +311,9 @@
     {
       "project": "P1",
       "scenario": "offline-gate-failure",
-      "bytes": 9273,
-      "chars": 9271,
-      "estimated_tokens": 2318,
+      "bytes": 8866,
+      "chars": 8864,
+      "estimated_tokens": 2216,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -385,10 +385,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -467,9 +467,9 @@
     {
       "project": "P1",
       "scenario": "offline-repair",
-      "bytes": 8666,
-      "chars": 8664,
-      "estimated_tokens": 2166,
+      "bytes": 8259,
+      "chars": 8257,
+      "estimated_tokens": 2065,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -541,10 +541,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -605,9 +605,9 @@
     {
       "project": "P1",
       "scenario": "standard-initial",
-      "bytes": 6304,
-      "chars": 6304,
-      "estimated_tokens": 1576,
+      "bytes": 5897,
+      "chars": 5897,
+      "estimated_tokens": 1475,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -678,10 +678,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "metadata_and_framing",
@@ -724,9 +724,9 @@
     {
       "project": "P1",
       "scenario": "standard-rework",
-      "bytes": 6961,
-      "chars": 6961,
-      "estimated_tokens": 1741,
+      "bytes": 6554,
+      "chars": 6554,
+      "estimated_tokens": 1639,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -797,10 +797,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "metadata_and_framing",
@@ -907,9 +907,9 @@
     {
       "project": "P2",
       "scenario": "offline-initial",
-      "bytes": 10363,
-      "chars": 10363,
-      "estimated_tokens": 2591,
+      "bytes": 9956,
+      "chars": 9956,
+      "estimated_tokens": 2489,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -980,10 +980,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -1044,9 +1044,9 @@
     {
       "project": "P2",
       "scenario": "offline-rework",
-      "bytes": 11020,
-      "chars": 11020,
-      "estimated_tokens": 2755,
+      "bytes": 10613,
+      "chars": 10613,
+      "estimated_tokens": 2654,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -1117,10 +1117,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -1200,9 +1200,9 @@
     {
       "project": "P2",
       "scenario": "offline-gate-failure",
-      "bytes": 10997,
-      "chars": 10997,
-      "estimated_tokens": 2750,
+      "bytes": 10590,
+      "chars": 10590,
+      "estimated_tokens": 2648,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -1273,10 +1273,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -1355,9 +1355,9 @@
     {
       "project": "P2",
       "scenario": "offline-repair",
-      "bytes": 10393,
-      "chars": 10393,
-      "estimated_tokens": 2599,
+      "bytes": 9986,
+      "chars": 9986,
+      "estimated_tokens": 2497,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -1428,10 +1428,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -1492,9 +1492,9 @@
     {
       "project": "P2",
       "scenario": "standard-initial",
-      "bytes": 6774,
-      "chars": 6774,
-      "estimated_tokens": 1694,
+      "bytes": 6367,
+      "chars": 6367,
+      "estimated_tokens": 1592,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -1565,10 +1565,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "metadata_and_framing",
@@ -1611,9 +1611,9 @@
     {
       "project": "P2",
       "scenario": "standard-rework",
-      "bytes": 7431,
-      "chars": 7431,
-      "estimated_tokens": 1858,
+      "bytes": 7024,
+      "chars": 7024,
+      "estimated_tokens": 1756,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -1684,10 +1684,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "metadata_and_framing",
@@ -1794,9 +1794,9 @@
     {
       "project": "P3",
       "scenario": "offline-initial",
-      "bytes": 6325,
-      "chars": 6317,
-      "estimated_tokens": 1580,
+      "bytes": 5918,
+      "chars": 5910,
+      "estimated_tokens": 1478,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -1867,10 +1867,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -1931,9 +1931,9 @@
     {
       "project": "P3",
       "scenario": "offline-rework",
-      "bytes": 6982,
-      "chars": 6974,
-      "estimated_tokens": 1744,
+      "bytes": 6575,
+      "chars": 6567,
+      "estimated_tokens": 1642,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2004,10 +2004,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -2087,9 +2087,9 @@
     {
       "project": "P3",
       "scenario": "offline-gate-failure",
-      "bytes": 6959,
-      "chars": 6951,
-      "estimated_tokens": 1738,
+      "bytes": 6552,
+      "chars": 6544,
+      "estimated_tokens": 1636,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2160,10 +2160,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -2242,9 +2242,9 @@
     {
       "project": "P3",
       "scenario": "offline-repair",
-      "bytes": 6369,
-      "chars": 6361,
-      "estimated_tokens": 1591,
+      "bytes": 5962,
+      "chars": 5954,
+      "estimated_tokens": 1489,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2315,10 +2315,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -2379,9 +2379,9 @@
     {
       "project": "P3",
       "scenario": "standard-initial",
-      "bytes": 5268,
-      "chars": 5260,
-      "estimated_tokens": 1315,
+      "bytes": 4861,
+      "chars": 4853,
+      "estimated_tokens": 1214,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2452,10 +2452,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "metadata_and_framing",
@@ -2498,9 +2498,9 @@
     {
       "project": "P3",
       "scenario": "standard-rework",
-      "bytes": 5925,
-      "chars": 5917,
-      "estimated_tokens": 1480,
+      "bytes": 5518,
+      "chars": 5510,
+      "estimated_tokens": 1378,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2571,10 +2571,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "metadata_and_framing",
@@ -2681,9 +2681,9 @@
     {
       "project": "P4",
       "scenario": "offline-initial",
-      "bytes": 6316,
-      "chars": 6308,
-      "estimated_tokens": 1577,
+      "bytes": 5909,
+      "chars": 5901,
+      "estimated_tokens": 1476,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2754,10 +2754,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -2818,9 +2818,9 @@
     {
       "project": "P4",
       "scenario": "offline-rework",
-      "bytes": 6973,
-      "chars": 6965,
-      "estimated_tokens": 1742,
+      "bytes": 6566,
+      "chars": 6558,
+      "estimated_tokens": 1640,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2891,10 +2891,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -2974,9 +2974,9 @@
     {
       "project": "P4",
       "scenario": "offline-gate-failure",
-      "bytes": 6950,
-      "chars": 6942,
-      "estimated_tokens": 1736,
+      "bytes": 6543,
+      "chars": 6535,
+      "estimated_tokens": 1634,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -3047,10 +3047,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -3129,9 +3129,9 @@
     {
       "project": "P4",
       "scenario": "offline-repair",
-      "bytes": 6360,
-      "chars": 6352,
-      "estimated_tokens": 1588,
+      "bytes": 5953,
+      "chars": 5945,
+      "estimated_tokens": 1487,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -3202,10 +3202,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -3266,9 +3266,9 @@
     {
       "project": "P4",
       "scenario": "standard-initial",
-      "bytes": 5244,
-      "chars": 5236,
-      "estimated_tokens": 1309,
+      "bytes": 4837,
+      "chars": 4829,
+      "estimated_tokens": 1208,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -3339,10 +3339,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "metadata_and_framing",
@@ -3385,9 +3385,9 @@
     {
       "project": "P4",
       "scenario": "standard-rework",
-      "bytes": 5901,
-      "chars": 5893,
-      "estimated_tokens": 1474,
+      "bytes": 5494,
+      "chars": 5486,
+      "estimated_tokens": 1372,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -3458,10 +3458,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "metadata_and_framing",
@@ -3568,9 +3568,9 @@
     {
       "project": "P5",
       "scenario": "offline-initial",
-      "bytes": 6410,
-      "chars": 6402,
-      "estimated_tokens": 1601,
+      "bytes": 6003,
+      "chars": 5995,
+      "estimated_tokens": 1499,
       "budget_bytes": 15892,
       "within_budget": true,
       "sections": [
@@ -3641,10 +3641,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -3705,9 +3705,9 @@
     {
       "project": "P5",
       "scenario": "offline-rework",
-      "bytes": 7067,
-      "chars": 7059,
-      "estimated_tokens": 1765,
+      "bytes": 6660,
+      "chars": 6652,
+      "estimated_tokens": 1663,
       "budget_bytes": 15892,
       "within_budget": true,
       "sections": [
@@ -3778,10 +3778,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -3861,9 +3861,9 @@
     {
       "project": "P5",
       "scenario": "offline-gate-failure",
-      "bytes": 7044,
-      "chars": 7036,
-      "estimated_tokens": 1759,
+      "bytes": 6637,
+      "chars": 6629,
+      "estimated_tokens": 1658,
       "budget_bytes": 15892,
       "within_budget": true,
       "sections": [
@@ -3934,10 +3934,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -4016,9 +4016,9 @@
     {
       "project": "P5",
       "scenario": "offline-repair",
-      "bytes": 6454,
-      "chars": 6446,
-      "estimated_tokens": 1612,
+      "bytes": 6047,
+      "chars": 6039,
+      "estimated_tokens": 1510,
       "budget_bytes": 15892,
       "within_budget": true,
       "sections": [
@@ -4089,10 +4089,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -4153,9 +4153,9 @@
     {
       "project": "P5",
       "scenario": "standard-initial",
-      "bytes": 5278,
-      "chars": 5270,
-      "estimated_tokens": 1318,
+      "bytes": 4871,
+      "chars": 4863,
+      "estimated_tokens": 1216,
       "budget_bytes": 15892,
       "within_budget": true,
       "sections": [
@@ -4226,10 +4226,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "metadata_and_framing",
@@ -4272,9 +4272,9 @@
     {
       "project": "P5",
       "scenario": "standard-rework",
-      "bytes": 5935,
-      "chars": 5927,
-      "estimated_tokens": 1482,
+      "bytes": 5528,
+      "chars": 5520,
+      "estimated_tokens": 1380,
       "budget_bytes": 15892,
       "within_budget": true,
       "sections": [
@@ -4345,10 +4345,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "metadata_and_framing",
@@ -4455,9 +4455,9 @@
     {
       "project": "generic",
       "scenario": "offline-initial",
-      "bytes": 5149,
-      "chars": 5149,
-      "estimated_tokens": 1288,
+      "bytes": 4742,
+      "chars": 4742,
+      "estimated_tokens": 1186,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -4528,10 +4528,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -4583,9 +4583,9 @@
     {
       "project": "generic",
       "scenario": "offline-rework",
-      "bytes": 5806,
-      "chars": 5806,
-      "estimated_tokens": 1452,
+      "bytes": 5399,
+      "chars": 5399,
+      "estimated_tokens": 1350,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -4656,10 +4656,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -4730,9 +4730,9 @@
     {
       "project": "generic",
       "scenario": "offline-gate-failure",
-      "bytes": 5783,
-      "chars": 5783,
-      "estimated_tokens": 1446,
+      "bytes": 5376,
+      "chars": 5376,
+      "estimated_tokens": 1344,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -4803,10 +4803,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -4876,9 +4876,9 @@
     {
       "project": "generic",
       "scenario": "offline-repair",
-      "bytes": 5188,
-      "chars": 5188,
-      "estimated_tokens": 1297,
+      "bytes": 4781,
+      "chars": 4781,
+      "estimated_tokens": 1196,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -4949,10 +4949,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "role_instructions",
@@ -5004,9 +5004,9 @@
     {
       "project": "generic",
       "scenario": "standard-initial",
-      "bytes": 4425,
-      "chars": 4425,
-      "estimated_tokens": 1107,
+      "bytes": 4018,
+      "chars": 4018,
+      "estimated_tokens": 1005,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -5077,10 +5077,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "metadata_and_framing",
@@ -5114,9 +5114,9 @@
     {
       "project": "generic",
       "scenario": "standard-rework",
-      "bytes": 5082,
-      "chars": 5082,
-      "estimated_tokens": 1271,
+      "bytes": 4675,
+      "chars": 4675,
+      "estimated_tokens": 1169,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -5187,10 +5187,10 @@
           "name": "global_instructions",
           "required": true,
           "provenance": "orchestrator/developer-core",
-          "original_bytes": 1672,
-          "included_bytes": 1672,
-          "original_chars": 1672,
-          "included_chars": 1672
+          "original_bytes": 1265,
+          "included_bytes": 1265,
+          "original_chars": 1265,
+          "included_chars": 1265
         },
         {
           "name": "metadata_and_framing",

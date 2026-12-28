@@ -154,3 +154,5 @@ Planner retries use the requested stage schema and bounded correction guidance (
 Staged detail retries use four named criterion fields and validate the ordered result against the original plan contract (I246).
 
 The diagnostic evaluator uses an isolated archive of the integrated delivery commit (I247). Historical single-slot checks require a pinned evidence manifest and separate output.
+
+Phase B checks developer prompt budgets before approval with the execution project, invocation message and versioned task IDs (I249). The R16 P4 regression uses both tasks with a separate feedback reserve.

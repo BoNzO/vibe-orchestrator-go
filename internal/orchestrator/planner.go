@@ -55,7 +55,8 @@ type AgentRunner interface {
 // resolved to an absolute path; a relative SchemaRef resolves against
 // WorkspaceRoot so the agent always receives usable paths.
 type PlanRequest struct {
-	Project string
+	OfflineMessage string // Phase B supplies the exact developer invocation before plan acceptance.
+	Project        string
 	// DeterministicPlan supplies owner-provided offline input, never an agent verdict.
 	// It always requires the existing explicit plan approval.
 	DeterministicPlan *contracts.Plan
@@ -250,8 +251,8 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 		perTaskAttempts = req.BudgetLimits.MaxAttempts
 	}
 	params := planningParams{
-		project: req.Project,
-		runID:   req.RunID, runDir: runDir, schemaRef: schemaRef,
+		project: req.Project, offlineMessage: req.OfflineMessage,
+		runID: req.RunID, runDir: runDir, schemaRef: schemaRef,
 		reqIDs: reqIDs, canonical: canonical,
 		agent: req.Agent, model: req.Model, executable: req.Executable,
 		cliVersion: req.CLIVersion, timeout: timeout,
@@ -271,6 +272,7 @@ func PlanRun(ctx context.Context, db *storage.DB, runner AgentRunner, req PlanRe
 // planningParams carries everything the shared planning pipeline needs,
 // whether the run is fresh (PlanRun) or versioned (RequestReplan).
 type planningParams struct {
+	offlineMessage  string
 	runID           string
 	runDir          string
 	schemaRef       string
@@ -460,7 +462,18 @@ func acceptPlannedTasks(ctx context.Context, db *storage.DB, p planningParams, p
 	// The same productive composers used at execution must accept every task
 	// before a plan can be stored or approved. Mandatory prompt overflow is a
 	// deterministic pre-launch failure, never a worker surprise.
-	if err := ValidatePlanPromptFeasibility(ctx, db, p.runID, p.project, plan); err != nil {
+	countBefore, err := db.CountPlanVersions(ctx, db, p.runID)
+	if err != nil {
+		return out, err
+	}
+	runtimePlan := plan
+	runtimePlan.Tasks = namespaceTasks(plan.Tasks, p.runID, countBefore+1)
+	if p.offlineMessage != "" {
+		err = validatePlanPromptFeasibilityWithMessage(p.project, runtimePlan, p.offlineMessage)
+	} else {
+		err = ValidatePlanPromptFeasibility(ctx, db, p.runID, p.project, runtimePlan)
+	}
+	if err != nil {
 		rejected := ""
 		if p.rejectedText != "" {
 			rejected = rejectedArtifact(p.runDir, p.rejectedText)
@@ -487,7 +500,10 @@ func acceptPlannedTasks(ctx context.Context, db *storage.DB, p planningParams, p
 		version := count + 1
 		// Task IDs are global primary keys. Namespace every version by
 		// run as well as version, including the initial plan.
-		runtimeTasks := namespaceTasks(plan.Tasks, p.runID, version)
+		if count != countBefore {
+			return fmt.Errorf("plan version changed during prompt validation")
+		}
+		runtimeTasks := runtimePlan.Tasks
 		stored := plan
 		stored.Requirements = append([]contracts.Requirement(nil), plan.Requirements...)
 		stored.Tasks = runtimeTasks
@@ -812,6 +828,7 @@ func LatestPlan(ctx context.Context, db *storage.DB, runID string) (contracts.Pl
 // unchanged (same snapshot hash): a changed PRD is scope change, and
 // scope change is a new run, never a silent replan.
 type ReplanRequest struct {
+	OfflineMessage string // Phase B supplies the exact developer invocation before plan acceptance.
 	Project        string
 	RunID          string
 	PRDMarkdown    string
@@ -927,8 +944,8 @@ func RequestReplan(ctx context.Context, db *storage.DB, runner AgentRunner, req 
 	}
 	log.Info("replan start", map[string]any{"run": req.RunID, "reason": req.Reason})
 	return runPlanningPipeline(ctx, db, runner, planningParams{
-		project: req.Project,
-		runID:   req.RunID, runDir: runDir, schemaRef: schemaRef,
+		project: req.Project, offlineMessage: req.OfflineMessage,
+		runID: req.RunID, runDir: runDir, schemaRef: schemaRef,
 		reqIDs: reqIDs, canonical: canonical,
 		agent: req.Agent, model: req.Model, executable: req.Executable,
 		cliVersion: req.CLIVersion, timeout: timeout,

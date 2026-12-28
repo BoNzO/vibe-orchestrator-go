@@ -768,7 +768,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		Clock: clock.System{},
 		PlanRequest: func(runID string) (orchestrator.PlanRequest, bool) {
 			return orchestrator.PlanRequest{
-				Project: c.projectName(), RunID: runID, PRDMarkdown: c.PRD, RunDir: c.runDir(),
+				Project: c.projectName(), OfflineMessage: c.Message, RunID: runID, PRDMarkdown: c.PRD, RunDir: c.runDir(),
 				WorkspaceRoot: c.Root, DeterministicPlan: c.Plan, Hardened: true,
 				OfflineScope: &orchestrator.OfflineScope{Workspace: c.Source, Baseline: c.Baseline},
 				MaxAttempts:  1, CorrelationID: "phaseb", RequireApproval: true,
@@ -863,7 +863,7 @@ func (c *Composition) Seed(ctx context.Context) error {
 	if err := os.Mkdir(runDir, 0o700); err != nil && !os.IsExist(err) {
 		return err
 	}
-	req := orchestrator.PlanRequest{RunID: c.Config.RunID, PRDMarkdown: c.Config.PRD, RunDir: runDir, WorkspaceRoot: c.Config.Root, Hardened: true, OfflineScope: &orchestrator.OfflineScope{Workspace: c.Config.Source, Baseline: c.Config.Baseline}, MaxAttempts: 1, CorrelationID: "phaseb", RequireApproval: true, ConfigFingerprint: orchestrator.ConfigFingerprint(c.Loop)}
+	req := orchestrator.PlanRequest{Project: c.Config.projectName(), OfflineMessage: c.Config.Message, RunID: c.Config.RunID, PRDMarkdown: c.Config.PRD, RunDir: runDir, WorkspaceRoot: c.Config.Root, Hardened: true, OfflineScope: &orchestrator.OfflineScope{Workspace: c.Config.Source, Baseline: c.Config.Baseline}, MaxAttempts: 1, CorrelationID: "phaseb", RequireApproval: true, ConfigFingerprint: orchestrator.ConfigFingerprint(c.Loop)}
 	if c.Config.MaxInputTokens > 0 && c.Config.MaxOutputTokens > 0 && c.Config.MaxWallSeconds > 0 && c.Config.MaxCostUSD > 0 {
 		limits := orchestrator.Limits{MaxAttempts: c.Config.MaxAttempts, MaxReplans: c.Config.MaxReplans, MaxWallSeconds: c.Config.MaxWallSeconds, MaxInputTokens: c.Config.MaxInputTokens, MaxOutputTokens: c.Config.MaxOutputTokens, MaxCostUSD: c.Config.MaxCostUSD, RecoveryReserveUSD: c.Config.RecoveryReserveUSD, WallSemantics: c.Config.WallSemantics}
 		req.BudgetLimits = &limits

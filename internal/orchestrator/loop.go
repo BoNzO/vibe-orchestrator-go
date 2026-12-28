@@ -550,7 +550,12 @@ func replanStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner
 		out.Reason = "replan without PRD snapshot"
 		return true, nil
 	}
+	var message string
+	if cfg.Offline != nil {
+		message = cfg.Offline.Invocation.Message
+	}
 	res, err := RequestReplan(ctx, db, runner, ReplanRequest{
+		Project: cfg.Project, OfflineMessage: message,
 		RunID: cfg.RunID, PRDMarkdown: string(raw), RunDir: cfg.RunDir,
 		WorkspaceRoot: cfg.WorkspaceRoot, Agent: cfg.ArchitectAgent,
 		Model: cfg.ArchitectModel, Executable: cfg.Executable,

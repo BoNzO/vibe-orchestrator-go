@@ -75,7 +75,8 @@ func TestT20R5RepairPromptDuplicationAndBudget(t *testing.T) {
 	}
 	// Removing the second full copy must recover the R5 1719-byte description
 	// plus its newline (1720 bytes); recipe v1.2 adds 26 bytes net to the v1.1 fixture.
-	const expected = 9579 + 26
+	// R16 compacts the shared developer instructions.
+	const expected = 9579 + 26 - (1672 - 1265)
 	if metrics.TotalBytes != expected {
 		t.Fatalf("fixed R5 repair prompt bytes = %d, want %d", metrics.TotalBytes, expected)
 	}

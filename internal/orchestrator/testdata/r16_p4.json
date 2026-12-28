@@ -1,0 +1,76 @@
+{
+  "plan": {
+    "schema_version": 1,
+    "requirements": [
+      {
+        "id": "FR-01",
+        "text": "Add `config:upgrade --config SOURCE --out TARGET` with `--dry-run` to convert the deprecated YAML configuration to supported JSON without a database connection. Dry-run validates and reports without writing; apply validates complete YAML, preserves source, atomically creates target, refuses a different existing target, makes identical rerun safe, rejects unknown/unsupported constructs, never prints password values and does not broaden permissions.",
+        "acceptance_criteria": "Valid YAML converts to semantically equivalent JSON; dry-run leaves source/target unchanged; apply preserves source and publishes atomically; existing conflicting target is refused; identical rerun is safe; invalid/unknown input and secret sentinels fail closed without leaking; permissions are not broadened; no database migration/connection occurs."
+      },
+      {
+        "id": "FR-02",
+        "text": "Preserve existing configuration migration CLI behavior and existing YAML schema semantics while adding the upgrade command.",
+        "acceptance_criteria": "Existing suite passes unchanged and the upgrade operation performs no database migration or connection attempt."
+      }
+    ],
+    "tasks": [
+      {
+        "id": "rdDIwLXMwMi1wNC1yMS1j.v1.tVC0wMQ",
+        "title": "Add YAML-to-JSON config upgrade core with dry-run and atomic apply in pkg/config",
+        "description": "In pkg/config/upgrade.go add Upgrade(source, target, dryRun): strict yaml.v3 decode (KnownFields), reject unknown keys, run Config.Validate, emit indented JSON. Dry-run only reports. Apply: temp file in target dir, fsync, os.Link to target (never overwrites), remove temp. Identical target is a no-op; differing target is refused. A mutex serializes check-and-publish. Tests in upgrade_test.go.",
+        "depends_on": [],
+        "requirement_ids": [
+          "FR-01"
+        ],
+        "acceptance_criteria": [
+          "Valid YAML converts to JSON that decodes to an equal Config; dry-run leaves source and target bytes unchanged.",
+          "Apply preserves source; a differing existing target is refused; an identical rerun succeeds without modifying the target.",
+          "Unknown keys and invalid YAML fail closed; errors and output never contain password sentinel values; no DB connection is opened.",
+          "Mock-only concurrent apply test passes; go build, go vet and go test ./... are green using only pkg/config files."
+        ],
+        "expected_files": [
+          "pkg/config/upgrade.go",
+          "pkg/config/upgrade_test.go"
+        ],
+        "verification": [
+          "go build ./...",
+          "go vet ./...",
+          "go test ./..."
+        ]
+      },
+      {
+        "id": "rdDIwLXMwMi1wNC1yMS1j.v1.tVC0wMg",
+        "title": "Wire config:upgrade command through the real router without DB setup and keep existing --config routing unchanged",
+        "description": "In pkg/cli/router.go parse global --config only before the command name so config:upgrade's own --config SOURCE is not consumed. In pkg/cli/app/app.go skip config load and DB preRun for config:upgrade. Add pkg/cli/commands/config_upgrade.go handler for --config, --out and --dry-run calling pkg/config Upgrade.",
+        "depends_on": [
+          "rdDIwLXMwMi1wNC1yMS1j.v1.tVC0wMQ"
+        ],
+        "requirement_ids": [
+          "FR-01",
+          "FR-02"
+        ],
+        "acceptance_criteria": [
+          "Real router: 'config:upgrade --config SRC --out TGT --dry-run' passes SRC and TGT to the handler; '--config X migrate' still sets global config X.",
+          "app.Run for config:upgrade performs no config DB load or connection attempt; a stub connection counter asserts zero.",
+          "Missing --config or --out returns an error naming the flag; upgrade failures surface as non-nil router errors without secret values.",
+          "Existing app_test.go and router_property_test.go pass unchanged; go build, go vet and go test ./... are green."
+        ],
+        "expected_files": [
+          "pkg/cli/commands/config_upgrade.go",
+          "pkg/cli/commands/config_upgrade_test.go",
+          "pkg/cli/router.go",
+          "pkg/cli/app/app.go",
+          "pkg/cli/app/config_upgrade_route_test.go"
+        ],
+        "verification": [
+          "go build ./...",
+          "go vet ./...",
+          "go test ./..."
+        ]
+      }
+    ],
+    "risks": [],
+    "open_questions": []
+  },
+  "message": "Implement the P4 requirement in the current go-migration repository. Focus on config:upgrade --config SOURCE --out TARGET with --dry-run, semantic YAML to JSON equivalence, atomic publish, source preservation, safe rerun/conflict handling, unknown/unsupported rejection, no secret leakage and no database connection. Make the minimal required code and test changes; do not modify docs or skills; run targeted tests; once the tests pass, stop immediately and report completion."
+}

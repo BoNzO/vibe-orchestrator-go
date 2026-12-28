@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -212,5 +213,40 @@ func TestOwnerApprovalLifecycleUnblocksPendingAgenticPlan(t *testing.T) {
 	var by string
 	if err := db.QueryRowContext(context.Background(), `SELECT decided_by FROM approvals WHERE id=?`, planned.ApprovalID).Scan(&by); err != nil || by != "owner" {
 		t.Fatalf("owner decision not recorded: %q %v", by, err)
+	}
+}
+
+func TestR16SeedChecksRealProjectMessageBeforeApproval(t *testing.T) {
+	cfg, _ := fixture(t)
+	cfg.Project = "P4"
+	// Exactly fills the base budget with the short planner ID. Only
+	// namespacing the ID at acceptance exposes the runtime overflow.
+	measure := func(msg string) orchestrator.PromptMetrics {
+		_, m, err := orchestrator.BuildOfflineTaskPromptMeasured(cfg.Project, cfg.Plan.Tasks[0], cfg.Plan.Requirements, nil, msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	cfg.Message = strings.Repeat("x", 7601-measure("x").TotalBytes)
+	if measure(cfg.Message).TotalBytes != 7600 {
+		t.Fatal("short task must fit")
+	}
+	db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ctx := context.Background()
+	if err = db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	comp := &Composition{DB: db, Config: cfg, Verify: fixtureVerifyRuntime{image: "fixture"}}
+	err = comp.Seed(ctx)
+	if err == nil || !strings.Contains(err.Error(), "budget_bytes=7600") {
+		t.Fatalf("expected P4 preflight rejection: %v", err)
+	}
+	if n, err := db.CountPlanVersions(ctx, db, cfg.RunID); err != nil || n != 0 {
+		t.Fatalf("plan persisted: %d %v", n, err)
 	}
 }
