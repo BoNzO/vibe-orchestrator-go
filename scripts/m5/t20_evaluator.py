@@ -6,6 +6,8 @@ never modified or copied into the repo. This module implements the external
 process boundary and strict result parsing/binding/signature verification.
 All evaluation is diagnostic_only and never transferred to T21 qualification.
 """
+import io, sqlite3, tarfile, tempfile
+from contextlib import closing
 import argparse, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 CAMPAIGN = "m5-t20-diagnostic-r15"
@@ -279,7 +281,66 @@ def verify_evaluation(root, package, evidence, results_dir, protected_root, allo
         summary["result"] = "fail"
     return summary
 
-def evaluate_candidate_slot(protected_root, project, candidate_dir, meta, out_dir, signing_key, keygen="ssh-keygen"):
+def delivery_commit(repo, meta, project, evidence_sha256):
+    """Match the runner-verified delivery to independent integration evidence."""
+    rid = meta["run_id"]
+    campaign = repo.parents[4]
+    if (repo != campaign / "slots" / rid / "fixture/run/execution-repo"
+            or not re.fullmatch(r"[A-Za-z0-9_-]+", rid)
+            or meta.get("project", project) != project or meta["block"] != f"{project}-R{meta['repetition']}" or meta["run_status"] != "completed"):
+        raise RuntimeError("invalid candidate workspace or run")
+    path = repo.parent / "delivery-manifest.json"
+    raw = path.read_bytes()
+    delivery = json.loads(raw, object_pairs_hook=no_dupes)
+    commit = delivery.get("candidate")
+    if (delivery.get("version") != 1 or delivery.get("run_id") != rid
+            or delivery.get("completion") != "completed" or delivery.get("integration") != "integrated"
+            or not is_hex(commit, (40, 64)) or commit == delivery.get("baseline")):
+        raise RuntimeError("invalid delivery candidate")
+    if evidence_sha256 is None:
+        # The runner writes its final evidence only after the evaluator exits.
+        uri = (campaign / "state.db").as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            rows = db.execute("SELECT head_commit, workspace FROM run_integrated_heads WHERE run_id=?", (rid,)).fetchall()
+        if len(rows) != 1 or rows[0][0] != commit or Path(rows[0][1]).resolve(strict=True) != repo:
+            raise RuntimeError("delivery differs from integrated candidate")
+    else:
+        # Historical diagnostics must never open the original SQLite/WAL.
+        data = (campaign / "evidence-manifest.json").read_bytes()
+        if sha_bytes(data) != evidence_sha256:
+            raise RuntimeError("historical evidence digest mismatch")
+        evidence = json.loads(data, object_pairs_hook=no_dupes)
+        collected = evidence["collected"]
+        detail, = collected["details"]
+        binding, = collected["delivery_manifests"]
+        if (evidence["campaign_id"] != CAMPAIGN or binding["binding_valid"] is not True
+                or binding["sha256"] != sha_bytes(raw) or binding["errors"]
+                or detail["candidate_commit"] != commit or detail["candidate_artifact_path"] != str(repo)
+                or detail["project"] != project or detail["status"] != "completed" or any(detail[k] != meta[k] for k in
+                    ("slot", "run_id", "output_sha256", "result_sha256"))):
+            raise RuntimeError("historical delivery mismatch")
+    return commit
+
+
+def extract_delivery(repo, commit, dest):
+    expected = artifact_digest(repo, commit)
+    proc = subprocess.run(["git", "--no-replace-objects", "-C", str(repo), "archive",
+                           "--format=tar", commit], capture_output=True, timeout=120)
+    if proc.returncode or sha_bytes(proc.stdout) != expected:
+        raise RuntimeError("candidate archive digest mismatch")
+    with tarfile.open(fileobj=io.BytesIO(proc.stdout), mode="r:") as archive:
+        if archive.pax_headers.get("comment") != commit:
+            raise RuntimeError("archive commit mismatch")
+        for member in archive:
+            parts = Path(member.name).parts
+            if (not (member.isfile() or member.isdir()) or Path(member.name).is_absolute()
+                    or ".." in parts or ".git" in parts):
+                raise RuntimeError("unsafe candidate archive entry")
+            archive.extract(member, dest, filter="data")
+    return expected
+
+
+def evaluate_candidate_slot(protected_root, project, candidate_dir, meta, out_dir, signing_key, keygen="ssh-keygen", evidence_sha256=None):
     """Production bridge: invoke sealed runner/run.sh and write signed result v2."""
     root = Path(protected_root)
     seal_errors = verify_protected_seal(root)
@@ -287,10 +348,22 @@ def evaluate_candidate_slot(protected_root, project, candidate_dir, meta, out_di
         raise RuntimeError("; ".join(seal_errors))
     rubric = load_rubric(root)
     meta = parse_strict(meta)
-    out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = Path(out_dir)
     run_id = meta["run_id"]
     raw_path = out_dir / f"{run_id}.raw.jsonl"
-    r = subprocess.run(["sh", str(root / "runner/run.sh"), project, str(candidate_dir), str(raw_path)], capture_output=True, timeout=1800)
+    repo = Path(candidate_dir).resolve(strict=True)
+    head = delivery_commit(repo, meta, project, evidence_sha256)
+    if out_dir.resolve().is_relative_to(repo) or (evidence_sha256 is not None
+            and out_dir.resolve().is_relative_to(repo.parents[4])):
+        raise RuntimeError("evaluation needs separate output")
+    if any(out_dir.glob(run_id + ".*")):
+        raise RuntimeError("evaluation output already exists")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="t20-delivery-") as tmp:
+        artifact = extract_delivery(repo, head, Path(tmp))
+        r = subprocess.run(["sh", str(root / "runner/run.sh"), project, tmp, str(raw_path)], capture_output=True, timeout=1800)
+    if delivery_commit(repo, meta, project, evidence_sha256) != head or artifact_digest(repo, head) != artifact:
+        raise RuntimeError("delivery changed during evaluation")
     if r.returncode != 0:
         raise RuntimeError("sealed evaluator runner failed: " + r.stderr.decode(errors="replace")[:300])
     raw_bytes = raw_path.read_bytes()
@@ -316,9 +389,6 @@ def evaluate_candidate_slot(protected_root, project, candidate_dir, meta, out_di
     for cid in sorted(by_id):
         v = passed.get(cid, "inconclusive")
         criteria.append({"id": cid, "verdict": v, "reason": "sealed test result" if v != "inconclusive" else "test result missing", "evidence_sha256": raw_hash})
-    candidate_dir = Path(candidate_dir)
-    head = subprocess.run(["git", "-C", str(candidate_dir), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-    artifact = artifact_digest(candidate_dir, head)
     doc = {
         "schema_version": 2, "diagnostic_only": True, "qualification_score": False,
         "campaign_id": CAMPAIGN, "protocol_version": PROTOCOL, "run_id": run_id,
@@ -344,8 +414,9 @@ def main():
     ap.add_argument("--meta", required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--signing-key", required=True)
+    ap.add_argument("--evidence-sha256", help="Pinned single-slot evidence for separate offline diagnosis")
     a = ap.parse_args()
-    p = evaluate_candidate_slot(a.protected_root, a.project, a.candidate_dir, a.meta, a.out_dir, a.signing_key)
+    p = evaluate_candidate_slot(a.protected_root, a.project, a.candidate_dir, a.meta, a.out_dir, a.signing_key, evidence_sha256=a.evidence_sha256)
     print(p)
 if __name__ == "__main__":
     main()

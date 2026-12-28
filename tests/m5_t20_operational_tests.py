@@ -556,20 +556,73 @@ def test_evaluate_candidate_slot_bridge():
         # Fake sealed runner writes passing raw JSONL and records args.
         runner=prot/"runner/run.sh"
         runner.write_text("#!/bin/sh\nprintf '%s\\n' '{\"Action\":\"pass\",\"Test\":\"TestM5ProtectedP1_01\"}' > \"$3\"\nprintf '%s\\n' '{\"Action\":\"pass\",\"Test\":\"TestM5ProtectedP2_01\"}' >> \"$3\"\n")
+        runner.write_text(runner.read_text().replace("#!/bin/sh", """#!/bin/sh
+set -eu
+test "$(cat "$2/f")" = delivered
+test ! -e "$2/dirty"
+test ! -e "$2/.git"
+"""))
         os.chmod(runner,0o755)
         allowed_bridge=t/"allowed_francesco"
         allowed_bridge.write_text("francesco " + allowed.read_text().strip().split(None,1)[1] + "\n")
         seal_protected(prot,key,allowed_bridge,t)
-        repo=t/"cand"; repo.mkdir(); subprocess.run(["git","init","-q"],cwd=repo,check=True)
+        repo=t/"slots/t20-s01-p1-r1-c/fixture/run/execution-repo"; repo.mkdir(parents=True); subprocess.run(["git","init","-q"],cwd=repo,check=True)
         subprocess.run(["git","config","user.name","t"],cwd=repo,check=True); subprocess.run(["git","config","user.email","t@e"],cwd=repo,check=True)
         write(repo/"f","candidate\n"); subprocess.run(["git","add","f"],cwd=repo,check=True); subprocess.run(["git","commit","-qm","cand"],cwd=repo,check=True)
         head=subprocess.run(["git","-C",str(repo),"rev-parse","HEAD"],capture_output=True,text=True).stdout.strip()
         meta=t/"meta.json"; out=t/"out"
         write(meta,json.dumps({"schema_version":1,"slot":1,"block":"P1-R1","project":"P1","run_id":"t20-s01-p1-r1-c","repetition":1,"arm":"C","run_status":"completed","output_sha256":"b"*64,"result_sha256":"c"*64,"evaluator_id":"T20 Independent Evaluator"}))
         ev=load_mod("t20ev_bridge", ROOT/"scripts/m5/t20_evaluator.py")
+        # R15: the final candidate is a child of the checked-out task.
+        delivered=_git_commit(repo,"f","delivered\n","delivery")
+        subprocess.run(["git","switch","--detach",head],cwd=repo,check=True,capture_output=True)
+        write(repo/"f","dirty contents"); write(repo/"dirty","untracked")
+        rid="t20-s01-p1-r1-c"
+        delivery=repo.parent/"delivery-manifest.json"
+        def bind(commit):
+            write(delivery,json.dumps(dict(version=1,run_id=rid,candidate=commit,completion="completed",integration="integrated")))
+            with sqlite3.connect(t/"state.db") as db:
+                db.execute("create table if not exists run_integrated_heads(run_id,head_commit,workspace)")
+                db.execute("delete from run_integrated_heads")
+                db.execute("insert into run_integrated_heads values(?,?,?)",(rid,commit,str(repo)))
+        def snapshot():
+            return (subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo),subprocess.check_output(["git","show-ref"],cwd=repo),(repo/"f").read_bytes(),(repo/"dirty").read_bytes())
+        actual_meta=json.loads(meta.read_text())
+        actual_meta.pop("project")
+        write(meta,json.dumps(actual_meta))
+        before=snapshot()
+        bind(delivered)
         rp=ev.evaluate_candidate_slot(prot,"P1",repo,meta,out,key)
         doc=json.loads(rp.read_text())
-        if doc["artifact_sha256"]!=ev.artifact_digest(repo,head): fails.append("bridge artifact digest mismatch")
+        if doc["candidate_commit"]!=delivered or doc["artifact_sha256"]!=ev.artifact_digest(repo,delivered): fails.append("signed candidate mismatch")
+        if snapshot()!=before: fails.append("source repo changed")
+        def rejected(name):
+            dest=t/name
+            try: ev.evaluate_candidate_slot(prot,"P1",repo,meta,dest,key)
+            except RuntimeError: pass
+            else: fails.append(name+" accepted")
+            if list(dest.glob("*.jsonl")): fails.append(name+" executed")
+        bind("0"*40)
+        rejected("missing-commit")
+        bind(delivered)
+        original=ev.artifact_digest
+        try:
+            ev.artifact_digest=lambda *args: "0"*64
+            rejected("digest-mismatch")
+        finally: ev.artifact_digest=original
+        evidence=t/"evidence-manifest.json"
+        detail=dict(json.loads(meta.read_text()),project="P1",candidate_commit=delivered,candidate_artifact_path=str(repo.resolve()),status="completed")
+        binding=dict(binding_valid=True,errors=[],sha256=sha_file(delivery))
+        write(evidence,json.dumps(dict(campaign_id=ev.CAMPAIGN,collected=dict(details=[detail],delivery_manifests=[binding]))))
+        (t/"state.db").rename(t/"preserved.db")
+        with tempfile.TemporaryDirectory() as external:
+            ev.evaluate_candidate_slot(prot,"P1",repo,meta,external,key,evidence_sha256=sha_file(evidence))
+            try: ev.delivery_commit(repo.resolve(),detail,"P1","0"*64)
+            except RuntimeError: pass
+            else: fails.append("wrong evidence pin accepted")
+        (t/"preserved.db").rename(t/"state.db")
+        write(delivery,delivery.read_text().replace(delivered,head))
+        rejected("foreign-delivery")
         if ev.verify_signature(rp,Path(str(rp)+".sig"),allowed,"test"): fails.append("bridge signature invalid")
         if not (out/"t20-s01-p1-r1-c.raw.jsonl").is_file(): fails.append("bridge raw missing")
         if any(c["verdict"]!="fulfilled" for c in doc["criteria"] if c["id"]=="P1.01"): fails.append("bridge pass not reflected")

@@ -152,3 +152,5 @@ R12 verifier timeout evidence and fail-closed diagnosis are recorded in `docs/en
 Planner retries use the requested stage schema and bounded correction guidance (I244).
 
 Staged detail retries use four named criterion fields and validate the ordered result against the original plan contract (I246).
+
+The diagnostic evaluator uses an isolated archive of the integrated delivery commit (I247). Historical single-slot checks require a pinned evidence manifest and separate output.
