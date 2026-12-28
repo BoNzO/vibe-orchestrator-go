@@ -8,9 +8,9 @@ All evaluation is diagnostic_only and never transferred to T21 qualification.
 """
 import argparse, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
-CAMPAIGN = "m5-t20-diagnostic-r14"
+CAMPAIGN = "m5-t20-diagnostic-r15"
 PROTOCOL = "M5-T20-DIAGNOSTIC"
-EXPECTED_SLOTS = [(i, f"P{i}", 1, "C", f"P{i}-R1") for i in range(1, 6)]
+EXPECTED_SLOTS = [(1, "P2", 1, "C", "P2-R1")]
 REQUIRED_RESULT_KEYS = {
     "schema_version", "diagnostic_only", "qualification_score", "campaign_id", "protocol_version",
     "run_id", "slot", "block", "project", "repetition", "arm", "run_status",
@@ -120,7 +120,7 @@ def load_rubric(protected_root):
     return out
 
 def verify_evaluation(root, package, evidence, results_dir, protected_root, allowed_signers, identity="francesco", keygen="ssh-keygen"):
-    """Strictly verify five signed diagnostic_only results bound to actual artifacts."""
+    """Strictly verify the frozen signed diagnostic_only results bound to actual artifacts."""
     errors = []
     root, package, results_dir, allowed_signers = Path(root), Path(package), Path(results_dir), Path(allowed_signers)
     summary = {"diagnostic_only": True, "qualification_score": False, "completed": False,
@@ -140,12 +140,12 @@ def verify_evaluation(root, package, evidence, results_dir, protected_root, allo
     except Exception as exc:
         errors.append("rubric unreadable: " + str(exc))
         return summary
-    if not isinstance(evidence, dict) or not isinstance(evidence.get("slots"), list) or len(evidence["slots"]) != 5:
-        errors.append("slot evidence must contain exactly five rows")
+    if not isinstance(evidence, dict) or not isinstance(evidence.get("slots"), list) or len(evidence["slots"]) != len(EXPECTED_SLOTS):
+        errors.append(f"slot evidence must contain exactly {len(EXPECTED_SLOTS)} row(s)")
         return summary
     detail_rows = evidence.get("details")
-    if not isinstance(detail_rows, list) or len(detail_rows) != 5:
-        errors.append("slot detail evidence must contain exactly five rows")
+    if not isinstance(detail_rows, list) or len(detail_rows) != len(EXPECTED_SLOTS):
+        errors.append(f"slot detail evidence must contain exactly {len(EXPECTED_SLOTS)} row(s)")
         return summary
     ev_by_slot = {}
     for row in detail_rows:
@@ -272,7 +272,7 @@ def verify_evaluation(root, package, evidence, results_dir, protected_root, allo
         summary["critical_regressions"] += critical
         results.append({"slot": slot, "run_id": run_id, "candidate_commit": doc["candidate_commit"], "artifact_sha256": doc["artifact_sha256"], "critical_regressions": critical})
     summary["slots"] = results
-    if len(results) == 5 and not errors:
+    if len(results) == len(EXPECTED_SLOTS) and not errors:
         summary["completed"] = True
         summary["result"] = "pass" if summary["critical_regressions"] == 0 else "fail"
     elif summary["critical_regressions"] > 0:

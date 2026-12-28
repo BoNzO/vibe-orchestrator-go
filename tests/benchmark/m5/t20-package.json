@@ -1,12 +1,12 @@
 {
   "binaries": {
-    "m5-quota-probe": "b7666c24de2b5d455a81640dff942cb6b47d813cf57ba20c6f719557bc647ddb",
-    "vibe": "8b54b22708d64aac3c1d2fdd2fec128711bc2815858355567fef041402e9bddf",
-    "vibe-m2-relay": "ecebe1fb5e8298474357a838e9fe3fc974164cc8ef3cd9cd836759c136a43ab5",
-    "vibe-phaseb-linux-arm64": "89cd70bbff3c958d9e04058868e24bdb6e06d081ca61c00553cda6cd39afa6eb"
+    "m5-quota-probe": "c1eb2970c3a1c7aae87af6fc008c40166704399b17c00768b664924ccdf60a13",
+    "vibe": "6d561d0dee3621cca7619f05a97051389671d21c78a0f2ee143f79c5cccafcf3",
+    "vibe-m2-relay": "d13bb84e3484c961a0055fda0966826528a9539746f93bca1a9e49fe38deddb0",
+    "vibe-phaseb-linux-arm64": "77c4fcdb7d901f6fd2e2d6159007b1959050fb969ce85f24de0ba8c5d2945a3b"
   },
-  "campaign_id": "m5-t20-diagnostic-r14",
-  "candidate_commit": "5db68e61244309cebd09a55190f5a1b8b94ce92d",
+  "campaign_id": "m5-t20-diagnostic-r15",
+  "candidate_commit": "127b51a3e8e57b99d0ff663cecc32531cdaadae5",
   "capacity_policy": {
     "max_retained_bytes": 10737418240,
     "offline_min_free_bytes": 2147483648,
@@ -20,8 +20,8 @@
     "global_usd": 5.0,
     "per_run_usd": 1.0
   },
-  "configs_manifest_sha256": "85a7f1eaa8989170c423b994c28319bd74b533a2399bd05ca023304f77b04b47",
-  "configs_manifest_sha_file": "805273b411d30d7a61ec2097cbdd105320ce86bbb9c513194bcbf7c6e4179c41",
+  "configs_manifest_sha256": "8ca7b97cde3f78b0ee356e64f68fc320d48222a1bf0b0cccbcf4594bea0a47ed",
+  "configs_manifest_sha_file": "aa40f2f36aaa0446d732d0c290caff6486d64961e39a203843902595d80e1380",
   "inputs": {
     "helper": "8b1bbf684da3178a5292108d0315d2ec7b8fd09e70441af6768663c65cbc1049",
     "image_golang": "f045696c93430bbcebc8728a958be316b66f3bc03bb56d64aa5c55b402327d56",
@@ -31,19 +31,19 @@
   },
   "module_digests": {
     "capacity": "b882ed21d8c840e5d222174354d1d64f65527ceda80945642f8affce099bdce2",
-    "evaluator": "56450ad59a1e4f0c91ba702939462dc4132e7043b008e67eb03d68604afd3b38",
-    "isolation": "36b9999dcaf50a5b0b04da1b6a963316d7b98a5f32508149ba6cdfd460d87085",
+    "evaluator": "703f23cb42a0a4ed9a6ae4c8d7b878be59f2c9f23cc7960d657afd8ef6af324d",
+    "isolation": "343e91289bc453d25c38222c4f8c8680311630a16ceae26190545650231140b8",
     "launcher": "378326e8abdb015095e80937a1db37bf2480c4b9c9f7948b395cf26bb81d4ef1",
-    "policy": "8c51974937783cfb0a547990adfe3fe79e061cce98da506edcff7b0f1e604869",
-    "preflight": "65bc8a08708e90e32d8be349970f56ad0c1a2888ce710f66a78e43004f37ab6a",
-    "protocol": "7aadc7c0687c46744ef77416357659abe03ca1ea2e14f3249c8f849268e9d4fb",
+    "policy": "c601d82cbbc8cf705e481ac4f63d8c0d7e191874940432d24ace7f1869473240",
+    "preflight": "5c1bbf963454806cc661a90b2fe75887e06d5cc56d754bc94c55f601e8dc9779",
+    "protocol": "9b71fae3c3dd3103556ca43ec06fd8d30b55223cba2da4591191338de0c1552f",
     "renderer": "43d0cc0100443033b145355a0bcecb82e7d33c5711572c3f45372d20372f23ef",
-    "runner": "a6f91238b103253b88efde77d6a0794acdff2d561a78ae461c7873fbe608f375",
+    "runner": "40791d4a9f86d73eaf435c8016ccdb4856876f121d6791731ca159234f90a204",
     "subprocess": "00993beb331efabb36260621743b580a853b316ea9ac973ce20cde1a3d29dc48",
     "vm_lifecycle": "d3ba5dcbac93347cbdff6ad9b5607069a8b6c3586ae78b76822d9aa8ad40f2c5"
   },
-  "packaging_head": "4628be6e035b71a2a30dcc996ac7e99999a6044b",
-  "policy_sha256": "8c51974937783cfb0a547990adfe3fe79e061cce98da506edcff7b0f1e604869",
+  "packaging_head": "127b51a3e8e57b99d0ff663cecc32531cdaadae5",
+  "policy_sha256": "c601d82cbbc8cf705e481ac4f63d8c0d7e191874940432d24ace7f1869473240",
   "protocol_version": "M5-T20-DIAGNOSTIC",
   "quota_policy": {
     "min_free_percent": 10,
@@ -51,12 +51,12 @@
     "ttl_seconds": 900
   },
   "recipe_manifest_sha256": "86757e0f76d9946fb6a046f8a4028e72619b91026259338947cf6fc3c7fed87b",
-  "relay_sha256": "ecebe1fb5e8298474357a838e9fe3fc974164cc8ef3cd9cd836759c136a43ab5",
+  "relay_sha256": "d13bb84e3484c961a0055fda0966826528a9539746f93bca1a9e49fe38deddb0",
   "replica_policy": {
     "automatic": false,
     "max_per_campaign": 2,
     "max_per_slot": 1
   },
-  "run_order_sha256": "7e9284f800c0cf7e5e6bb41e1b8b0ec0f7d746e619159779ac2c7351aabbdb81",
+  "run_order_sha256": "aedbc2ff2d3175f8ce3b2cc52581aa822cd4e692de543b66cb9c57b8e3eaeeb9",
   "schema_version": 1
 }

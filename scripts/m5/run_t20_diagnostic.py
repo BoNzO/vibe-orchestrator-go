@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T20 diagnostic C-only runner (5 slots P1..P5).
+"""T20 diagnostic C-only runner (R15 targeted single P2 slot).
 
 The live CLI path always uses LiveDependencies and requires a structured,
 digest-bound owner GO. Hermetic tests import execute_campaign and inject fake
@@ -12,9 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity, t20_isolation, t20_evaluator, t20_vm_lifecycle, t20_subprocess
 
 REPO = Path(__file__).resolve().parents[2]
-ORDER = REPO / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv"
-PROTOCOL = REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R14.md"
-PACKAGE_DEFAULT = Path.home() / "AIorchestrator/m5-t20-package-r14"
+ORDER = REPO / "tests/benchmark/m5/run-order-t20-diagnostic-r15-p2.csv"
+PROTOCOL = REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R15.md"
+PACKAGE_DEFAULT = Path.home() / "AIorchestrator/m5-t20-package-r15"
 HOME = Path.home()
 BASE = HOME / "AIorchestrator"
 R69_ROOT = BASE / "m5-measured-r69-qualification/20261224T222000Z"
@@ -80,7 +80,7 @@ def package_digest_checks(p, manifest, repo=REPO):
     def exp(name, actual, want, errs):
         if actual != want:
             errs.append(f"{name} digest mismatch: {actual} != {want}")
-    exp("run_order", sha(repo / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv"), manifest.get("run_order_sha256"), errors)
+    exp("run_order", sha(repo / "tests/benchmark/m5/run-order-t20-diagnostic-r15-p2.csv"), manifest.get("run_order_sha256"), errors)
     exp("policy", sha(repo / "scripts/m5/t20_policy.py"), manifest.get("policy_sha256"), errors)
     exp("recipe_manifest", sha(repo / "verification-recipes/manifest.json"), manifest.get("recipe_manifest_sha256"), errors)
     for name, want in manifest.get("binaries", {}).items():
@@ -128,7 +128,7 @@ def package_digest_checks(p, manifest, repo=REPO):
         "evaluator": repo / "scripts/m5/t20_evaluator.py",
         "renderer": repo / "scripts/m5/render_t20_diagnostic_configs.py",
         "launcher": repo / "scripts/m5/t20_launcher.py",
-        "protocol": repo / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R14.md",
+        "protocol": repo / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R15.md",
     }
     for name, want in manifest.get("module_digests", {}).items():
         path = module_paths.get(name)
@@ -228,8 +228,8 @@ def load_owner_go(path, package_dir, repo=REPO):
         if not _is_int(qp.get("min_free_percent")) or qp["min_free_percent"] != t20_policy.QUOTA_MIN_FREE_PERCENT:
             errors.append("owner GO quota min free mismatch")
     slots = doc["slots"]
-    if not isinstance(slots, list) or len(slots) != 5:
-        errors.append("owner GO slots must be exactly 5")
+    if not isinstance(slots, list) or len(slots) != len(t20_policy.EXPECTED_ORDER):
+        errors.append(f"owner GO slots must be exactly {len(t20_policy.EXPECTED_ORDER)}")
     else:
         for i, want in enumerate(t20_policy.EXPECTED_ORDER):
             row = slots[i]
@@ -247,10 +247,10 @@ def load_owner_go(path, package_dir, repo=REPO):
     p, manifest = load_package(package_dir)
     actual = {
         "package_manifest_sha256": sha(p / "package-manifest.json"),
-        "protocol_sha256": sha(Path(repo) / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R14.md"),
+        "protocol_sha256": sha(Path(repo) / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R15.md"),
         "runner_sha256": sha(Path(repo) / "scripts/m5/run_t20_diagnostic.py"),
         "policy_sha256": sha(Path(repo) / "scripts/m5/t20_policy.py"),
-        "run_order_sha256": sha(Path(repo) / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv"),
+        "run_order_sha256": sha(Path(repo) / "tests/benchmark/m5/run-order-t20-diagnostic-r15-p2.csv"),
         "configs_manifest_sha256": sha(p / "configs/manifest.json"),
         "candidate_commit": manifest.get("candidate_commit"),
     }
@@ -776,7 +776,7 @@ class LiveDependencies(Dependencies):
         if errors:
             return {"ok": False, "errors": errors}
         expected_protocol = sha(PROTOCOL) if PROTOCOL.is_file() else ""
-        order_path = self.repo / "tests/benchmark/m5/run-order-t20-diagnostic-c.csv"
+        order_path = self.repo / "tests/benchmark/m5/run-order-t20-diagnostic-r15-p2.csv"
         expected_order = sha(order_path) if order_path.is_file() else ""
         if phase == "pre_init":
             errors += t20_isolation.check_pre_init(root, package, R69_ROOT, ps_text=ps, machines=machines)
@@ -818,7 +818,7 @@ class LiveDependencies(Dependencies):
     def _slot_run_id(self, s):
         return f"t20-s{s['slot']:02d}-{s['project'].lower()}-r{s['repetition']}-{s['arm'].lower()}"
     def _vm_name(self, slot):
-        return f"vibe-m5t20-r14-s{slot:02d}"
+        return f"vibe-m5t20-r15-s{slot:02d}"
     def run_slot(self, root, package, s, run_id):
         root, package = Path(root), Path(package)
         slot_dir = root / "slots" / run_id
@@ -1014,7 +1014,7 @@ class LiveDependencies(Dependencies):
                     if run_used > t20_policy.PER_RUN_CAP_USD + 1e-9:
                         budget_ok = False
                 all_runs_observed = all(observed_by_run.get(r["run_id"], 0) > 0 for r in rnodes if r["run_id"])
-                evidence["accounting_verified"] = states <= {"observed"} and len(calls) >= 5 and all_runs_observed
+                evidence["accounting_verified"] = states <= {"observed"} and len(calls) >= len(t20_policy.EXPECTED_ORDER) and all_runs_observed
                 evidence["budget_respected"] = budget_ok
             except sqlite3.Error as exc:
                 evidence["evidence_errors"].append(f"accounting query failed: {exc}")
@@ -1103,7 +1103,7 @@ class LiveDependencies(Dependencies):
                 evidence["replica_count"] = int(con.execute("select count(*) from campaign_executions where campaign_id=? and kind='replica'", (t20_policy.CAMPAIGN,)).fetchone()[0])
             except sqlite3.Error:
                 evidence["replica_count"] = 0
-            evidence["teardown_ok"] = bool(slot_results) and len(slot_results) == 5 and all(x.get("teardown_ok") and x.get("ok") for x in slot_results)
+            evidence["teardown_ok"] = bool(slot_results) and len(slot_results) == len(t20_policy.EXPECTED_ORDER) and all(x.get("teardown_ok") and x.get("ok") for x in slot_results)
         finally:
             con.close()
         return evidence
@@ -1117,7 +1117,7 @@ class LiveDependencies(Dependencies):
         if evidence.get("evidence_errors"):
             summary["errors"].extend(evidence["evidence_errors"])
             return summary
-        if len(evidence.get("slots", [])) != 5 or any(not isinstance(s, dict) or not s.get("run_id") for s in evidence.get("details", [])) or len(evidence.get("details", [])) != 5:
+        if len(evidence.get("slots", [])) != len(t20_policy.EXPECTED_ORDER) or any(not isinstance(s, dict) or not s.get("run_id") for s in evidence.get("details", [])) or len(evidence.get("details", [])) != len(t20_policy.EXPECTED_ORDER):
             summary["errors"].append("incomplete slot evidence for evaluation")
             return summary
         results_dir = Path(self.results_dir) if self.results_dir else root / "evaluation"

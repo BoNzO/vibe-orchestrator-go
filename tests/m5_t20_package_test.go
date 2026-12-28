@@ -22,7 +22,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	order := filepath.Join(root, "tests/benchmark/m5/run-order-t20-diagnostic-c.csv")
+	order := filepath.Join(root, "tests/benchmark/m5/run-order-t20-diagnostic-r15-p2.csv")
 	orderRaw, err := os.ReadFile(order)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if err := json.Unmarshal(manifestRaw, &pkg); err != nil {
 		t.Fatal(err)
 	}
-	if pkg.CampaignID != "m5-t20-diagnostic-r14" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "5db68e61244309cebd09a55190f5a1b8b94ce92d" || pkg.RunOrderSHA != orderSHA {
+	if pkg.CampaignID != "m5-t20-diagnostic-r15" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "127b51a3e8e57b99d0ff663cecc32531cdaadae5" || pkg.RunOrderSHA != orderSHA {
 		t.Fatalf("T20 manifest core pin mismatch: %+v order=%s", pkg, orderSHA)
 	}
 	if pkg.Caps["global_usd"] != 5.0 || pkg.Caps["per_run_usd"] != 1.0 || pkg.Caps["deadline_hours"] != 5.0 {
@@ -187,6 +187,15 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R14.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R14.md",
 		"docs/it/M5-OWNER-DECISION-T20-R14-GO.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R15.md",
+		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R15.md",
+		"docs/en/M5-T20-DIAGNOSTIC-R15.md",
+		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R15.md",
+		"docs/en/M5-OWNER-DECISION-T20-R15-GO.md",
+		"docs/it/M5-FREEZE-T20-DIAGNOSTIC-R15.md",
+		"docs/it/M5-T20-DIAGNOSTIC-R15.md",
+		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R15.md",
+		"docs/it/M5-OWNER-DECISION-T20-R15-GO.md",
 		"docs/it/M5-OWNER-DECISION-T20-R5-GO.md",
 	} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
@@ -204,13 +213,13 @@ rows = list(csv.DictReader(open(sys.argv[2])))
 print(json.dumps({"order_errors": m.validate_order(rows), "policy_errors": m.validate_policy(),
  "replica_bad": m.check_replica_policy(["root-old"], ["root-old"], True, 1, 0),
  "replica_ok": m.check_replica_policy(["root-old"], ["root-new"], True, 1, 0),
- "success_ok": m.diagnostic_success({"slots_completed":5,"public_gates_green":True,"verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":0,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
- "success_bad": m.diagnostic_success({"slots_completed":4,"unknown_unresolved":1}),
- "strict_false_string": m.diagnostic_success({"slots_completed":5,"public_gates_green":"false","verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":0,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
+ "success_ok": m.diagnostic_success({"slots_completed":1,"public_gates_green":True,"verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":0,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
+ "success_bad": m.diagnostic_success({"slots_completed":0,"unknown_unresolved":1}),
+ "strict_false_string": m.diagnostic_success({"slots_completed":1,"public_gates_green":"false","verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":0,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
  "strict_null": m.diagnostic_success({"slots_completed":None,"public_gates_green":True,"verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":0,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
  "strict_bool_counter": m.diagnostic_success({"slots_completed":True,"public_gates_green":True,"verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":0,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
- "strict_negative": m.diagnostic_success({"slots_completed":5,"public_gates_green":True,"verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":-1,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
- "strict_missing": m.diagnostic_success({"slots_completed":5})}, sort_keys=True))`
+ "strict_negative": m.diagnostic_success({"slots_completed":1,"public_gates_green":True,"verification_review_complete":True,"delivery_manifests_valid":True,"unknown_unresolved":-1,"incidents_unresolved":0,"pending_intents":0,"accounting_verified":True,"budget_respected":True,"teardown_ok":True,"independent_diagnostic_evaluation":True,"critical_regressions":0}),
+ "strict_missing": m.diagnostic_success({"slots_completed":1})}, sort_keys=True))`
 	cmd := exec.Command(python, "-c", code, filepath.Join(root, "scripts/m5/t20_policy.py"), order)
 	cmd.Env = append(cmd.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 	out, err := cmd.CombinedOutput()

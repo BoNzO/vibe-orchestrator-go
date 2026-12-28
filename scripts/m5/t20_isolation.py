@@ -4,8 +4,8 @@ import hashlib, os, sqlite3, stat
 from pathlib import Path
 R69_UNKNOWN_RESERVED_USD = 0.557056
 HISTORICAL_CAMPAIGNS = ("m5-measured-r69-qualification", "m5-measured-r68-qualification", "m5-measured-r67-qualification")
-CAMPAIGN = "m5-t20-diagnostic-r14"
-EXPECTED_SLOTS = [(i, f"P{i}", 1, "C") for i in range(1, 6)]
+CAMPAIGN = "m5-t20-diagnostic-r15"
+EXPECTED_SLOTS = [(1, "P2", 1, "C")]
 
 def _canon(p):
     return Path(p).resolve() if Path(p).exists() else Path(os.path.abspath(p))

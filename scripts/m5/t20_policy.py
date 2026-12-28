@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Frozen T20 diagnostic C-only policy (offline package; no live execution).
 
-T20 diagnostic: exactly 5 logical C slots P1..P5 once, frozen candidate, no
-A/B, no reuse of historical campaigns/requests/DB/journal/VM/budget, separate
-5.00 USD global / 1.00 USD per-run caps, 5-hour deadline, provider quota policy
-mandatory, ADR 0050 replica bounds, fail-closed stop rules.
+T20 diagnostic R15: exactly 1 targeted logical C slot P2-R1 once, frozen
+candidate, no A/B, no reuse of historical campaigns/requests/DB/journal/VM/budget,
+separate 5.00 USD global / 1.00 USD per-run caps, 5-hour deadline, provider
+quota policy mandatory, ADR 0050 replica bounds, fail-closed stop rules.
 """
 import math
 
-CAMPAIGN = "m5-t20-diagnostic-r14"
+CAMPAIGN = "m5-t20-diagnostic-r15"
 PROTOCOL_VERSION = "M5-T20-DIAGNOSTIC"
 GLOBAL_CAP_USD = 5.00
 PER_RUN_CAP_USD = 1.00
@@ -21,11 +21,11 @@ QUOTA_MIN_FREE_PERCENT = 10
 REPLICA_MAX_PER_SLOT = 1
 REPLICA_MAX_PER_CAMPAIGN = 2
 
-EXPECTED_ORDER = tuple(
-    {"slot": i + 1, "block": f"P{i + 1}-R1", "project": f"P{i + 1}",
-     "repetition": 1, "position": 1, "arm": "C", "block_order": "C"}
-    for i in range(5)
+EXPECTED_ORDER = (
+    {"slot": 1, "block": "P2-R1", "project": "P2",
+     "repetition": 1, "position": 1, "arm": "C", "block_order": "C"},
 )
+TOTAL_SLOTS = len(EXPECTED_ORDER)
 
 STOP_REASONS = (
     "unknown_cost", "open_incident", "pending_intent", "quota_insufficient",
@@ -64,7 +64,7 @@ def validate_policy(global_cap=GLOBAL_CAP_USD, per_run=PER_RUN_CAP_USD, deadline
 def validate_order(rows):
     errors = []
     if not isinstance(rows, list) or len(rows) != len(EXPECTED_ORDER):
-        return ["expected exactly 5 C-only diagnostic slots P1..P5"]
+        return ["expected exactly 1 C-only diagnostic slot P2-R1"]
     fields = ("slot", "block", "project", "repetition", "position", "arm", "block_order")
     for idx, want in enumerate(EXPECTED_ORDER):
         row = rows[idx] if idx < len(rows) else {}
@@ -149,8 +149,8 @@ def diagnostic_success(criteria):
         errors.append("diagnostic_score_transferred_to_t21 must be JSON boolean")
     if errors:
         return errors
-    if criteria["slots_completed"] != 5:
-        errors.append("slots_completed must be 5")
+    if criteria["slots_completed"] != TOTAL_SLOTS:
+        errors.append(f"slots_completed must be {TOTAL_SLOTS}")
     for key in ("unknown_unresolved", "incidents_unresolved", "pending_intents", "critical_regressions"):
         if criteria[key] != 0:
             errors.append(f"{key} must be 0")
@@ -190,20 +190,21 @@ def derive_diagnostic_criteria(evidence):
         seen.append((row["slot"], row["project"]))
         if row["status"] == "completed":
             completed += 1
-    if len(seen) != 5 or seen != [(i + 1, f"P{i + 1}") for i in range(5)]:
-        errors.append("slot evidence must cover P1..P5 exactly once")
+    expected_seen = [(w["slot"], w["project"]) for w in EXPECTED_ORDER]
+    if len(seen) != TOTAL_SLOTS or seen != expected_seen:
+        errors.append("slot evidence must cover the frozen P2-R1 slot exactly once")
     gates = evidence["public_gates"]
-    gates_ok = isinstance(gates, list) and len(gates) == 5 and all(type(g) is bool for g in gates) and all(gates)
+    gates_ok = isinstance(gates, list) and len(gates) == TOTAL_SLOTS and all(type(g) is bool for g in gates) and all(gates)
     if not gates_ok:
         errors.append("public gate evidence incomplete or failing")
     def _yes(v):
         return type(v) is bool and v
     vr = evidence["verification_reviews"]
-    vr_ok = isinstance(vr, list) and len(vr) == 5 and all(isinstance(x, dict) and _yes(x.get("verification_passed")) and _yes(x.get("review_approved")) for x in vr)
+    vr_ok = isinstance(vr, list) and len(vr) == TOTAL_SLOTS and all(isinstance(x, dict) and _yes(x.get("verification_passed")) and _yes(x.get("review_approved")) for x in vr)
     if not vr_ok:
         errors.append("verification/review evidence incomplete")
     dm = evidence["delivery_manifests"]
-    dm_ok = isinstance(dm, list) and len(dm) == 5 and all(isinstance(x, dict) and isinstance(x.get("sha256"), str) and len(x["sha256"]) == 64 and _yes(x.get("binding_valid")) for x in dm)
+    dm_ok = isinstance(dm, list) and len(dm) == TOTAL_SLOTS and all(isinstance(x, dict) and isinstance(x.get("sha256"), str) and len(x["sha256"]) == 64 and _yes(x.get("binding_valid")) for x in dm)
     if not dm_ok:
         errors.append("delivery manifest evidence incomplete/invalid")
     for key in ("unknown_calls", "open_incidents", "pending_intents", "evaluator_critical_regressions", "replica_count"):
