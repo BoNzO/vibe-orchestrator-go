@@ -40,14 +40,14 @@ class FakeDeps:
     def collect_evidence(self, root, package, slot_results):
         slots = [{"slot": s["slot"], "project": s["project"], "status": "completed"} for s in slot_results]
         if not slots:
-            slots = [{"slot": 1, "project": "P3", "status": "pending"}]
+            slots = [{"slot": 1, "project": "P4", "status": "pending"}]
         ev = {
             "slots": slots,
             "public_gates": [True]*len(slots),
             "verification_reviews": [{"verification_passed": True, "review_approved": True} for _ in slots],
             "delivery_manifests": [{"sha256": "a"*64, "binding_valid": True} for _ in slots],
             "unknown_calls": 0, "open_incidents": 0, "pending_intents": 0,
-            "accounting_verified": True, "budget_respected": True, "teardown_ok": all(x.get("teardown_ok") and x.get("ok") for x in slot_results) and len(slot_results)==3,
+            "accounting_verified": True, "budget_respected": True, "teardown_ok": all(x.get("teardown_ok") and x.get("ok") for x in slot_results) and len(slot_results)==2,
             "replica_count": 0, "score_transferred_to_t21": False,
         }
         ev.update(self.evidence_override)
@@ -66,8 +66,8 @@ def make_fixture(tmp):
         d.mkdir(parents=True, exist_ok=True)
     for name in ["run_t20_diagnostic.py","t20_policy.py","t20_offline_preflight.py","t20_capacity.py","t20_isolation.py","t20_vm_lifecycle.py","t20_subprocess.py","t20_evaluator.py","render_t20_diagnostic_configs.py","t20_launcher.py"]:
         shutil.copy2(ROOT/"scripts/m5"/name, repo/"scripts/m5"/name)
-    shutil.copy2(ROOT/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R16.md", repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R16.md")
-    shutil.copy2(ROOT/"tests/benchmark/m5/run-order-t20-diagnostic-r16-p3p5.csv", repo/"tests/benchmark/m5/run-order-t20-diagnostic-r16-p3p5.csv")
+    shutil.copy2(ROOT/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R17.md", repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R17.md")
+    shutil.copy2(ROOT/"tests/benchmark/m5/run-order-t20-diagnostic-r17-p4p5.csv", repo/"tests/benchmark/m5/run-order-t20-diagnostic-r17-p4p5.csv")
     shutil.copytree(ROOT/"tests/benchmark/m5/public/p3",repo/"tests/benchmark/m5/public/p3")
     (repo/"verification-recipes/manifest.json").write_text(json.dumps({"recipes":[]}))
     subprocess.run(["git","init","-q"],cwd=repo,check=True)
@@ -87,9 +87,9 @@ def make_fixture(tmp):
     for name in ["vibe-phaseb-linux-arm64","vibe-m2-relay"]:
         f=pkg/"build"/name; f.write_bytes(b"\x7fELF"+name.encode()); f.chmod(0o755)
     # configs
-    cm={"campaign_id":"m5-t20-diagnostic-r16","projects":{}}
+    cm={"campaign_id":"m5-t20-diagnostic-r17","projects":{}}
     for i in range(1,6):
-        proj=f"P{i}"; cfg={"campaign_id":"m5-t20-diagnostic-r16","project":proj,"max_cost_usd":1.0,"max_wall_seconds":18000,"provider_key_file":str(inputs/"provider.key"),"planner_agent":"plan","agent":"build","reviewer_agent":"plan"}
+        proj=f"P{i}"; cfg={"campaign_id":"m5-t20-diagnostic-r17","project":proj,"max_cost_usd":1.0,"max_wall_seconds":18000,"provider_key_file":str(inputs/"provider.key"),"planner_agent":"plan","agent":"build","reviewer_agent":"plan"}
         (inputs/"provider.key").write_text("key\n")
         cp=pkg/"configs"/f"{proj}.json"; cp.write_text(json.dumps(cfg,sort_keys=True)+"\n")
         cm["projects"][proj]={"config_sha256":sha(cp)}
@@ -104,17 +104,17 @@ def make_fixture(tmp):
     r.baseline_preflight.validate_project_configs=lambda *a, **k: []
     # capacity policy in temp policy module is same
     module_digests={}
-    paths={"runner":repo/"scripts/m5/run_t20_diagnostic.py","preflight":repo/"scripts/m5/t20_offline_preflight.py","policy":repo/"scripts/m5/t20_policy.py","capacity":repo/"scripts/m5/t20_capacity.py","isolation":repo/"scripts/m5/t20_isolation.py","vm_lifecycle":repo/"scripts/m5/t20_vm_lifecycle.py","subprocess":repo/"scripts/m5/t20_subprocess.py","evaluator":repo/"scripts/m5/t20_evaluator.py","renderer":repo/"scripts/m5/render_t20_diagnostic_configs.py","launcher":repo/"scripts/m5/t20_launcher.py","protocol":repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R16.md"}
+    paths={"runner":repo/"scripts/m5/run_t20_diagnostic.py","preflight":repo/"scripts/m5/t20_offline_preflight.py","policy":repo/"scripts/m5/t20_policy.py","capacity":repo/"scripts/m5/t20_capacity.py","isolation":repo/"scripts/m5/t20_isolation.py","vm_lifecycle":repo/"scripts/m5/t20_vm_lifecycle.py","subprocess":repo/"scripts/m5/t20_subprocess.py","evaluator":repo/"scripts/m5/t20_evaluator.py","renderer":repo/"scripts/m5/render_t20_diagnostic_configs.py","launcher":repo/"scripts/m5/t20_launcher.py","protocol":repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R17.md"}
     for k,v in paths.items(): module_digests[k]=sha(v)
     manifest={
-        "schema_version":1,"campaign_id":"m5-t20-diagnostic-r16","protocol_version":"M5-T20-DIAGNOSTIC",
+        "schema_version":1,"campaign_id":"m5-t20-diagnostic-r17","protocol_version":"M5-T20-DIAGNOSTIC",
         "candidate_commit":fixture_candidate,"caps":{"global_usd":5.0,"per_run_usd":1.0,"deadline_hours":5.0},
         "quota_policy":{"require_provider_quota":True,"ttl_seconds":900,"min_free_percent":10},
         "replica_policy":{"max_per_slot":1,"max_per_campaign":2,"automatic":False},
         "binaries":{n:sha(pkg/"build"/n) for n in ["vibe","m5-quota-probe","vibe-phaseb-linux-arm64","vibe-m2-relay"]},
         "relay_sha256":sha(pkg/"build/vibe-m2-relay"),
         "configs_manifest_sha256":sha(cmp),"configs_manifest_sha_file":sha(pkg/"configs/manifest.sha256"),
-        "run_order_sha256":sha(repo/"tests/benchmark/m5/run-order-t20-diagnostic-r16-p3p5.csv"),
+        "run_order_sha256":sha(repo/"tests/benchmark/m5/run-order-t20-diagnostic-r17-p4p5.csv"),
         "recipe_manifest_sha256":sha(repo/"verification-recipes/manifest.json"),
         "policy_sha256":sha(repo/"scripts/m5/t20_policy.py"),"module_digests":module_digests,
         "capacity_policy":r.t20_capacity.policy_snapshot(),
@@ -123,9 +123,9 @@ def make_fixture(tmp):
     (pkg/"package-manifest.json").write_text(json.dumps(manifest,sort_keys=True)+"\n")
     go={k:manifest[k] for k in ["campaign_id","protocol_version","candidate_commit","configs_manifest_sha256","run_order_sha256","policy_sha256"]}
     go.update({"schema_version":1,"status":"APPROVED","package_manifest_sha256":sha(pkg/"package-manifest.json"),
-               "protocol_sha256":sha(repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R16.md"),
+               "protocol_sha256":sha(repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R17.md"),
                "runner_sha256":sha(repo/"scripts/m5/run_t20_diagnostic.py"),
-               "slots":[{"slot":1,"project":"P3","repetition":1,"arm":"C"},{"slot":2,"project":"P4","repetition":1,"arm":"C"},{"slot":3,"project":"P5","repetition":1,"arm":"C"}],
+               "slots":[{"slot":1,"project":"P4","repetition":1,"arm":"C"},{"slot":2,"project":"P5","repetition":1,"arm":"C"}],
                "global_cap_usd":5.0,"per_run_cap_usd":1.0,"deadline_hours":5,
                "quota_policy":{"require_provider_quota":True,"ttl_seconds":900,"min_free_percent":10},
                "owner":"Hermetic Test Owner","decision_date":"2026-12-26"})
@@ -148,8 +148,8 @@ def test_all():
         try: rc=r.main()
         finally: sys.argv=argv
         check("positive_main", rc==0, f"rc={rc} root_exists={root.exists()}")
-        check("positive_slots", deps.slots_run==[(1,"P3"),(2,"P4"),(3,"P5")], str(deps.slots_run))
-        check("positive_probes", deps.probes==["pre_init","slot-1","slot-2","slot-3"], str(deps.probes))
+        check("positive_slots", deps.slots_run==[(1,"P4"),(2,"P5")], str(deps.slots_run))
+        check("positive_probes", deps.probes==["pre_init","slot-1","slot-2"], str(deps.probes))
         check("positive_manifest", deps.manifest_written and (root/"runner-result.json").is_file(), "")
         # helper to reset GO variants
         base_go=copy.deepcopy(go)
@@ -182,7 +182,7 @@ def test_all():
         blocked_case("go_wrong_budget", lambda d: d.update(global_cap_usd=6.0))
         blocked_case("go_wrong_deadline", lambda d: d.update(deadline_hours=6))
         # config altered after GO
-        cp=pkg/"configs/P3.json"; orig=cp.read_text(); cp.write_text(orig.replace('"max_wall_seconds": 18000','"max_wall_seconds": 18001'))
+        cp=pkg/"configs/P4.json"; orig=cp.read_text(); cp.write_text(orig.replace('"max_wall_seconds": 18000','"max_wall_seconds": 18001'))
         fd=FakeDeps(); res=r.execute_campaign(pkg, go_path, fd, tmp/"root-cfg", repo=repo)
         check("config_altered", res.get("status")=="BLOCKED_PREFLIGHT" and len(fd.probes)==0, str(res)); cp.write_text(orig)
         # runner altered digest
@@ -217,8 +217,8 @@ def test_all():
         op_case("teardown_failed", lambda d: setattr(d,"teardown_fail",{1:True}), expect_slots=1)
         op_case("isolation_root_reuse", lambda d: setattr(d,"isolation_errors",["new root overlaps historical root"]), expect_slots=0, expect_probes_min=0)
         op_case("isolation_writer", lambda d: setattr(d,"isolation_errors",["active historical process/writer detected"]), expect_slots=0, expect_probes_min=0)
-        op_case("delivery_missing", lambda d: d.evidence_override.update({"delivery_manifests":[]}), expect_slots=3)
-        op_case("eval_incomplete", lambda d: setattr(d,"eval_completed",False), expect_slots=3)
+        op_case("delivery_missing", lambda d: d.evidence_override.update({"delivery_manifests":[]}), expect_slots=2)
+        op_case("eval_incomplete", lambda d: setattr(d,"eval_completed",False), expect_slots=2)
         op_case("slot_failed", lambda d: setattr(d,"fail_slots",{1:True}), expect_slots=1)
     if failures:
         print("FAILURES:")

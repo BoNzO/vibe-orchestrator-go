@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Frozen T20 diagnostic C-only policy (offline package; no live execution).
 
-T20 diagnostic R16: exactly 3 targeted logical C slots P3-R1, P4-R1 and P5-R1
-once, frozen candidate, no A/B/no P1/P2, no reuse of historical campaigns/requests/
+T20 diagnostic R17: exactly 2 targeted logical C slots P4-R1 and P5-R1 once,
+frozen candidate, no A/B/no P1-P3, no reuse of historical campaigns/requests/
 DB/journal/VM/budget, separate 5.00 USD global / 1.00 USD per-run caps, 5-hour
 deadline, provider quota policy mandatory, ADR 0050 replica bounds, fail-closed
 stop rules.
 """
 import math
 
-CAMPAIGN = "m5-t20-diagnostic-r16"
+CAMPAIGN = "m5-t20-diagnostic-r17"
 PROTOCOL_VERSION = "M5-T20-DIAGNOSTIC"
 GLOBAL_CAP_USD = 5.00
 PER_RUN_CAP_USD = 1.00
@@ -25,11 +25,9 @@ REPLICA_MAX_PER_CAMPAIGN = 2
 P3_PUBLIC_CHECK = ("internal/cli/m5_public_test.go", "0aa10d0ffe0897c7e0773552fe1506e6e2cd00992999804c5fce95e0bad86edc")
 
 EXPECTED_ORDER = (
-    {"slot": 1, "block": "P3-R1", "project": "P3",
+    {"slot": 1, "block": "P4-R1", "project": "P4",
      "repetition": 1, "position": 1, "arm": "C", "block_order": "C"},
-    {"slot": 2, "block": "P4-R1", "project": "P4",
-     "repetition": 1, "position": 1, "arm": "C", "block_order": "C"},
-    {"slot": 3, "block": "P5-R1", "project": "P5",
+    {"slot": 2, "block": "P5-R1", "project": "P5",
      "repetition": 1, "position": 1, "arm": "C", "block_order": "C"},
 )
 TOTAL_SLOTS = len(EXPECTED_ORDER)
@@ -71,7 +69,7 @@ def validate_policy(global_cap=GLOBAL_CAP_USD, per_run=PER_RUN_CAP_USD, deadline
 def validate_order(rows):
     errors = []
     if not isinstance(rows, list) or len(rows) != len(EXPECTED_ORDER):
-        return ["expected exactly 3 C-only diagnostic slots P3-R1/P4-R1/P5-R1"]
+        return ["expected exactly 2 C-only diagnostic slots P4-R1/P5-R1"]
     fields = ("slot", "block", "project", "repetition", "position", "arm", "block_order")
     for idx, want in enumerate(EXPECTED_ORDER):
         row = rows[idx] if idx < len(rows) else {}
@@ -199,7 +197,7 @@ def derive_diagnostic_criteria(evidence):
             completed += 1
     expected_seen = [(w["slot"], w["project"]) for w in EXPECTED_ORDER]
     if len(seen) != TOTAL_SLOTS or seen != expected_seen:
-        errors.append("slot evidence must cover the frozen P3-R1/P4-R1/P5-R1 slots exactly once")
+        errors.append("slot evidence must cover the frozen P4-R1/P5-R1 slots exactly once")
     gates = evidence["public_gates"]
     gates_ok = isinstance(gates, list) and len(gates) == TOTAL_SLOTS and all(type(g) is bool for g in gates) and all(gates)
     if not gates_ok:
