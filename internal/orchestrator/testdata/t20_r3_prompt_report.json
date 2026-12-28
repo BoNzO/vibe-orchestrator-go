@@ -880,9 +880,9 @@
     {
       "project": "P1",
       "scenario": "planner-staged-details",
-      "bytes": 4659,
-      "chars": 4659,
-      "estimated_tokens": 1165,
+      "bytes": 4695,
+      "chars": 4695,
+      "estimated_tokens": 1174,
       "budget_bytes": 10000,
       "within_budget": true
     },
@@ -1767,9 +1767,9 @@
     {
       "project": "P2",
       "scenario": "planner-staged-details",
-      "bytes": 4660,
-      "chars": 4660,
-      "estimated_tokens": 1165,
+      "bytes": 4696,
+      "chars": 4696,
+      "estimated_tokens": 1174,
       "budget_bytes": 12000,
       "within_budget": true
     },
@@ -2654,9 +2654,9 @@
     {
       "project": "P3",
       "scenario": "planner-staged-details",
-      "bytes": 4631,
-      "chars": 4631,
-      "estimated_tokens": 1158,
+      "bytes": 4667,
+      "chars": 4667,
+      "estimated_tokens": 1167,
       "budget_bytes": 7600,
       "within_budget": true
     },
@@ -3541,9 +3541,9 @@
     {
       "project": "P4",
       "scenario": "planner-staged-details",
-      "bytes": 4602,
-      "chars": 4602,
-      "estimated_tokens": 1151,
+      "bytes": 4638,
+      "chars": 4638,
+      "estimated_tokens": 1160,
       "budget_bytes": 7600,
       "within_budget": true
     },
@@ -4428,9 +4428,9 @@
     {
       "project": "P5",
       "scenario": "planner-staged-details",
-      "bytes": 4625,
-      "chars": 4625,
-      "estimated_tokens": 1157,
+      "bytes": 4661,
+      "chars": 4661,
+      "estimated_tokens": 1166,
       "budget_bytes": 7700,
       "within_budget": true
     },
@@ -5261,9 +5261,9 @@
     {
       "project": "generic",
       "scenario": "planner-staged-details",
-      "bytes": 4362,
-      "chars": 4362,
-      "estimated_tokens": 1091,
+      "bytes": 4398,
+      "chars": 4398,
+      "estimated_tokens": 1100,
       "budget_bytes": 8000,
       "within_budget": true
     },

@@ -377,7 +377,7 @@ func TestVerifyRoleOutputRejectsInvalidContracts(t *testing.T) {
 			t.Fatal("wrong stage accepted")
 		}
 	}
-	bad := strings.Replace(syntheticPlanDetailsJSONForTest, "do it", strings.Repeat("x", 401), 1)
+	bad := strings.Replace(syntheticPlanDetailsJSONForTest, "do it", strings.Repeat("x", 513), 1)
 	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, details, bad); err == nil || !strings.Contains(err.Error(), "/tasks/0/description") || strings.Contains(err.Error(), "missing property 'requirements'") {
 		t.Fatalf("wrong details diagnostic: %v", err)
 	}
@@ -699,6 +699,13 @@ func TestR14PlannerDetailRetryContract(t *testing.T) {
 	valid := doc(`{"fourth":"d","first":"a","third":"c","second":"b"}`)
 	if err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, msg, valid); err != nil {
 		t.Fatal(err)
+	}
+	for _, n := range []int{443, 512, 513} {
+		input := strings.Replace(valid, "do it", strings.Repeat("x", n), 1)
+		err := verifyRoleOutput(podmanruntime.ReadOnlyPlanner, msg, input)
+		if (err == nil) != (n <= 512) {
+			t.Fatalf("retry description length %d: %v", n, err)
+		}
 	}
 	decoded, err := contracts.DecodePlanDetailSlots([]byte(valid))
 	if err != nil || strings.Join(decoded.Tasks[0].AcceptanceCriteria, ",") != "a,b,c,d" {

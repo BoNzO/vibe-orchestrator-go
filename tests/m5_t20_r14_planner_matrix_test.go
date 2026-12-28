@@ -142,8 +142,11 @@ func TestR14PlannerMatrixP1P5(t *testing.T) {
 					if !strings.Contains(cfg.Message, "schema.plan-detail-slots.schema.json") || !strings.Contains(prompt, "fourth") {
 						t.Fatal("retry missing fixed criterion fields")
 					}
+					if strings.Contains(prompt, "1-4 strings") {
+						t.Fatal("array guidance on slots retry")
+					}
 					if detailCalls == 2 {
-						bad := strings.Replace(validDetails, "do one", strings.Repeat("x", 401), 1)
+						bad := strings.Replace(validDetails, "do one", strings.Repeat("x", 513), 1)
 						_, rejected := contracts.DecodePlanDetailSlots([]byte(bad))
 						if rejected == nil {
 							t.Fatal("invalid retry accepted")
@@ -152,8 +155,9 @@ func TestR14PlannerMatrixP1P5(t *testing.T) {
 					}
 					for _, want := range []string{
 						"Previous response rejected. Correct /tasks/0/description against the requested schema.",
-						"description (max 400 characters)",
-						"acceptance_criteria (1-4 strings, max 160 each, max 900 total including description)",
+						"description (max 512 characters)",
+						"Aim for 240 characters or fewer",
+						"Rewrite the description as short action phrases",
 					} {
 						if !strings.Contains(prompt, want) {
 							t.Fatalf("retry prompt missing %q", want)
@@ -162,7 +166,7 @@ func TestR14PlannerMatrixP1P5(t *testing.T) {
 					if strings.Contains(prompt, payload) {
 						t.Fatalf("untrusted payload leaked into retry prompt")
 					}
-					return r14Outcome(validDetails), nil
+					return r14Outcome(strings.Replace(validDetails, "do one", strings.Repeat("x", 443), 1)), nil
 				default:
 					fullCalls++
 					return opencode.Outcome{}, errors.New("read-only launcher: invalid event stream")
@@ -198,8 +202,8 @@ func TestR14PlannerStagedBoundaryValues(t *testing.T) {
 	if _, err := contracts.DecodePlanTaskDetails([]byte(detailsDoc(strings.Repeat("d", 400), "works"))); err != nil {
 		t.Fatalf("description at 400 rejected: %v", err)
 	}
-	if _, err := contracts.DecodePlanTaskDetails([]byte(detailsDoc(strings.Repeat("d", 401), "works"))); err == nil || !strings.Contains(err.Error(), "/tasks/0/description") {
-		t.Fatalf("description at 401 accepted or wrong diagnostic: %v", err)
+	if _, err := contracts.DecodePlanTaskDetails([]byte(detailsDoc(strings.Repeat("d", 513), "works"))); err == nil || !strings.Contains(err.Error(), "/tasks/0/description") {
+		t.Fatalf("description at 513 accepted or wrong diagnostic: %v", err)
 	}
 	if _, err := contracts.DecodePlanTaskDetails([]byte(detailsDoc("ok", "a", "b", "c", "d"))); err != nil {
 		t.Fatalf("4 criteria rejected: %v", err)
@@ -328,4 +332,40 @@ func TestR14PlannerStagedBoundaryValues(t *testing.T) {
 			t.Fatalf("sanitized document correction retry failed: %v", err)
 		}
 	})
+}
+
+// R18 recorded the length but not the complete rejected task. Exercise both
+// representations with synthetic text of the same length and Unicode edges.
+func TestR18PlannerDetailLengths(t *testing.T) {
+	for _, tc := range []struct {
+		desc, criterion int
+		ok              bool
+	}{
+		{400, 100, true}, {401, 100, true}, {443, 100, true},
+		{512, 97, true}, {513, 96, false}, {512, 98, false},
+		{260, 160, true}, {261, 160, false}, {200, 161, false},
+	} {
+		desc := strings.Repeat("è", tc.desc)
+		c := strings.Repeat("界", tc.criterion)
+		for _, slots := range []bool{false, true} {
+			criteria := any([]string{c, c, c, c})
+			decode := contracts.DecodePlanTaskDetails
+			if slots {
+				criteria = map[string]string{"first": c, "second": c, "third": c, "fourth": c}
+				decode = contracts.DecodePlanDetailSlots
+			}
+			raw, err := json.Marshal(map[string]any{"schema_version": 1, "tasks": []any{map[string]any{"id": "task", "description": desc, "acceptance_criteria": criteria}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := decode(raw)
+			if (err == nil) != tc.ok {
+				t.Errorf("slots=%t lengths=%+v: %v", slots, tc, err)
+				continue
+			}
+			if err == nil && (got.Tasks[0].Description != desc || strings.Join(got.Tasks[0].AcceptanceCriteria, "") != strings.Repeat(c, 4)) {
+				t.Error("task content changed")
+			}
+		}
+	}
 }

@@ -1,11 +1,14 @@
 package contracts
 
-import "fmt"
+import (
+	"fmt"
+	"unicode/utf8"
+)
 
 const (
 	// Bounded detail limits keep staged planning concise so each downstream
 	// developer prompt stays small enough for one bounded model turn.
-	PlanDetailMaxDescription = 400
+	PlanDetailMaxDescription = 512
 	PlanDetailMaxCriteria    = 4
 	PlanDetailMaxCriterion   = 160
 	PlanDetailMaxTotal       = 900
@@ -185,7 +188,7 @@ func ValidatePlanTaskDetails(d PlanTaskDetails) error {
 		seen[t.ID] = true
 		if t.Description == "" {
 			add(path+".description", "must not be empty")
-		} else if len(t.Description) > PlanDetailMaxDescription {
+		} else if utf8.RuneCountInString(t.Description) > PlanDetailMaxDescription {
 			add(path+".description", fmt.Sprintf("must be at most %d characters", PlanDetailMaxDescription))
 		}
 		if len(t.AcceptanceCriteria) == 0 {
@@ -193,14 +196,16 @@ func ValidatePlanTaskDetails(d PlanTaskDetails) error {
 		} else if len(t.AcceptanceCriteria) > PlanDetailMaxCriteria {
 			add(path+".acceptance_criteria", fmt.Sprintf("at most %d criteria are allowed", PlanDetailMaxCriteria))
 		}
-		total := len(t.Description)
+		// JSON Schema maxLength counts Unicode code points. The runtime
+		// prompt has its own independent UTF-8 byte budget.
+		total := utf8.RuneCountInString(t.Description)
 		for j, c := range t.AcceptanceCriteria {
 			if c == "" {
 				add(fmt.Sprintf("%s.acceptance_criteria[%d]", path, j), "must not be empty")
-			} else if len(c) > PlanDetailMaxCriterion {
+			} else if utf8.RuneCountInString(c) > PlanDetailMaxCriterion {
 				add(fmt.Sprintf("%s.acceptance_criteria[%d]", path, j), fmt.Sprintf("must be at most %d characters", PlanDetailMaxCriterion))
 			}
-			total += len(c)
+			total += utf8.RuneCountInString(c)
 		}
 		if total > PlanDetailMaxTotal {
 			add(path, fmt.Sprintf("description plus acceptance criteria must be at most %d characters", PlanDetailMaxTotal))

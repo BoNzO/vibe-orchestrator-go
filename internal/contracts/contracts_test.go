@@ -506,7 +506,7 @@ func TestDecodePlanStagesValidAndReject(t *testing.T) {
 		"empty desc":           strings.Replace(details, `"description":"do it"`, `"description":""`, 1),
 		"empty criteria":       strings.Replace(details, `"acceptance_criteria":["works"]`, `"acceptance_criteria":[""]`, 1),
 		"duplicate tasks":      strings.Replace(details, `"acceptance_criteria":["works"]}]`, `"acceptance_criteria":["works"]},{"id":"t1","description":"d","acceptance_criteria":["w"]}]`, 1),
-		"description too long": `{"schema_version":1,"tasks":[{"id":"t1","description":"` + strings.Repeat("x", 401) + `","acceptance_criteria":["works"]}]}`,
+		"description too long": `{"schema_version":1,"tasks":[{"id":"t1","description":"` + strings.Repeat("x", 513) + `","acceptance_criteria":["works"]}]}`,
 		"too many criteria":    `{"schema_version":1,"tasks":[{"id":"t1","description":"do it","acceptance_criteria":["a","b","c","d","e","f","g"]}]}`,
 		"criterion too long":   `{"schema_version":1,"tasks":[{"id":"t1","description":"do it","acceptance_criteria":["` + strings.Repeat("x", 161) + `"]}]}`,
 		"total too long":       `{"schema_version":1,"tasks":[{"id":"t1","description":"` + strings.Repeat("d", 400) + `","acceptance_criteria":["` + strings.Repeat("c", 150) + `","` + strings.Repeat("e", 150) + `","` + strings.Repeat("f", 150) + `","` + strings.Repeat("g", 100) + `"]}]}`,

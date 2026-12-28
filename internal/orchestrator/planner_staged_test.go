@@ -359,7 +359,7 @@ func TestStagedPlannerPromptsCarryRulesAndPaths(t *testing.T) {
 		"bounded plan-detail stage",
 		"exactly these task IDs: t1, t2",
 		"must not depend on edits in files owned only by another task",
-		"description at most 400 characters",
+		"description at most 512 characters",
 		"1 to 4 acceptance criteria",
 		"each criterion at most 160 characters",
 		"description plus all criteria at most 900 characters",
