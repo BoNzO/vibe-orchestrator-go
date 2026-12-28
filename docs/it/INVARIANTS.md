@@ -284,6 +284,8 @@ codice.
 
 | I240 | gate | R12 usa una campagna indipendente (`m5-t20-diagnostic-r12`) e preserva R8, R9, R10, R11 e lo storico senza resume/replay; il candidato `5c70ce25383a1fcb91ab207d3bd31e2673c3c341` valida i risultati storici di delivery contro i propri intenti ed effetti osservati di candidato/output mantenendo i controlli di ascendenza per i task approvati integrati, e registra la patch di riferimento P3 fileInfo con campi nominati e soglie TestBigNote invariate; package congelato con slot C-only P1–P5, cap 5.00/1.00 USD, deadline 5h, quota TTL 900s/margine 10%, lock monouso e launcher launchd, nessun trasferimento diagnostica a T21. | `scripts/m5/t20_policy.py`, `scripts/m5/t20_prepare_package.py`, `scripts/m5/run_t20_diagnostic.py`, `docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R12.md`, `docs/en/M5-FREEZE-T20-DIAGNOSTIC-R12.md` | `TestM5T20PackageFrozenPolicyOrderAndDocs`, `TestM5T20OperationalLiveDependenciesIntegration` |
 
+| I241 | recovery | Una verifica Podman scaduta resta in quarantena e non produce un manifest positivo. Persistono la deadline effettiva limitata dal parent e una diagnosi read-only post-timeout con limite temporale (identità presente, running/exited/OOM/non disponibile), senza usare tale diagnosi come prova del risultato del check. | `internal/verification/podman_runtime.go` | `TestPodmanRuntimeDeadlineDiagnosisDoesNotSettle`, `TestPodmanRuntimeTimeoutTelemetryPersistsWithoutManifest` |
+
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante

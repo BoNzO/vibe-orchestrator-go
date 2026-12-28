@@ -283,6 +283,8 @@ renegotiated explicitly (ADR) before the code changes.
 
 | I240 | gate | R12 uses an independent campaign (`m5-t20-diagnostic-r12`) and preserves R8, R9, R10, R11 and earlier history without resume/replay; candidate `5c70ce25383a1fcb91ab207d3bd31e2673c3c341` validates historical delivery results against their own intents and observed candidate/output effects while keeping ancestry checks for approved integrated tasks, and records the P3 fileInfo reference repair with named fields and unchanged TestBigNote thresholds; package is frozen with C-only P1–P5 slots, 5.00/1.00 USD caps, 5h deadline, quota TTL 900s/margin 10%, single-use lock and launchd launcher, no diagnostic-to-T21 transfer. | `scripts/m5/t20_policy.py`, `scripts/m5/t20_prepare_package.py`, `scripts/m5/run_t20_diagnostic.py`, `docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R12.md`, `docs/en/M5-FREEZE-T20-DIAGNOSTIC-R12.md` | `TestM5T20PackageFrozenPolicyOrderAndDocs`, `TestM5T20OperationalLiveDependenciesIntegration` |
 
+| I241 | recovery | A timed-out Podman verification check remains quarantined and cannot produce a passing manifest. Persist the effective parent-bounded deadline and a bounded read-only post-timeout container diagnosis (identity present, running/exited/OOM/unavailable), without accepting that diagnosis as proof of the check result. | `internal/verification/podman_runtime.go` | `TestPodmanRuntimeDeadlineDiagnosisDoesNotSettle`, `TestPodmanRuntimeTimeoutTelemetryPersistsWithoutManifest` |
+
 ## How to use this list
 
 - A review finding is **actionable** only if it names the invariant it
