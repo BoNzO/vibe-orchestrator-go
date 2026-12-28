@@ -66,8 +66,8 @@ def make_fixture(tmp):
         d.mkdir(parents=True, exist_ok=True)
     for name in ["run_t20_diagnostic.py","t20_policy.py","t20_offline_preflight.py","t20_capacity.py","t20_isolation.py","t20_vm_lifecycle.py","t20_subprocess.py","t20_evaluator.py","render_t20_diagnostic_configs.py","t20_launcher.py"]:
         shutil.copy2(ROOT/"scripts/m5"/name, repo/"scripts/m5"/name)
-    shutil.copy2(ROOT/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R18.md", repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R18.md")
-    shutil.copy2(ROOT/"tests/benchmark/m5/run-order-t20-diagnostic-r18-p5.csv", repo/"tests/benchmark/m5/run-order-t20-diagnostic-r18-p5.csv")
+    shutil.copy2(ROOT/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R19.md", repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R19.md")
+    shutil.copy2(ROOT/"tests/benchmark/m5/run-order-t20-diagnostic-r19-p5.csv", repo/"tests/benchmark/m5/run-order-t20-diagnostic-r19-p5.csv")
     shutil.copytree(ROOT/"tests/benchmark/m5/public/p3",repo/"tests/benchmark/m5/public/p3")
     (repo/"verification-recipes/manifest.json").write_text(json.dumps({"recipes":[]}))
     subprocess.run(["git","init","-q"],cwd=repo,check=True)
@@ -87,9 +87,9 @@ def make_fixture(tmp):
     for name in ["vibe-phaseb-linux-arm64","vibe-m2-relay"]:
         f=pkg/"build"/name; f.write_bytes(b"\x7fELF"+name.encode()); f.chmod(0o755)
     # configs
-    cm={"campaign_id":"m5-t20-diagnostic-r18","projects":{}}
+    cm={"campaign_id":"m5-t20-diagnostic-r19","projects":{}}
     for i in range(1,6):
-        proj=f"P{i}"; cfg={"campaign_id":"m5-t20-diagnostic-r18","project":proj,"max_cost_usd":1.0,"max_wall_seconds":18000,"provider_key_file":str(inputs/"provider.key"),"planner_agent":"plan","agent":"build","reviewer_agent":"plan"}
+        proj=f"P{i}"; cfg={"campaign_id":"m5-t20-diagnostic-r19","project":proj,"max_cost_usd":1.0,"max_wall_seconds":18000,"provider_key_file":str(inputs/"provider.key"),"planner_agent":"plan","agent":"build","reviewer_agent":"plan"}
         (inputs/"provider.key").write_text("key\n")
         cp=pkg/"configs"/f"{proj}.json"; cp.write_text(json.dumps(cfg,sort_keys=True)+"\n")
         cm["projects"][proj]={"config_sha256":sha(cp)}
@@ -104,17 +104,17 @@ def make_fixture(tmp):
     r.baseline_preflight.validate_project_configs=lambda *a, **k: []
     # capacity policy in temp policy module is same
     module_digests={}
-    paths={"runner":repo/"scripts/m5/run_t20_diagnostic.py","preflight":repo/"scripts/m5/t20_offline_preflight.py","policy":repo/"scripts/m5/t20_policy.py","capacity":repo/"scripts/m5/t20_capacity.py","isolation":repo/"scripts/m5/t20_isolation.py","vm_lifecycle":repo/"scripts/m5/t20_vm_lifecycle.py","subprocess":repo/"scripts/m5/t20_subprocess.py","evaluator":repo/"scripts/m5/t20_evaluator.py","renderer":repo/"scripts/m5/render_t20_diagnostic_configs.py","launcher":repo/"scripts/m5/t20_launcher.py","protocol":repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R18.md"}
+    paths={"runner":repo/"scripts/m5/run_t20_diagnostic.py","preflight":repo/"scripts/m5/t20_offline_preflight.py","policy":repo/"scripts/m5/t20_policy.py","capacity":repo/"scripts/m5/t20_capacity.py","isolation":repo/"scripts/m5/t20_isolation.py","vm_lifecycle":repo/"scripts/m5/t20_vm_lifecycle.py","subprocess":repo/"scripts/m5/t20_subprocess.py","evaluator":repo/"scripts/m5/t20_evaluator.py","renderer":repo/"scripts/m5/render_t20_diagnostic_configs.py","launcher":repo/"scripts/m5/t20_launcher.py","protocol":repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R19.md"}
     for k,v in paths.items(): module_digests[k]=sha(v)
     manifest={
-        "schema_version":1,"campaign_id":"m5-t20-diagnostic-r18","protocol_version":"M5-T20-DIAGNOSTIC",
+        "schema_version":1,"campaign_id":"m5-t20-diagnostic-r19","protocol_version":"M5-T20-DIAGNOSTIC",
         "candidate_commit":fixture_candidate,"caps":{"global_usd":5.0,"per_run_usd":1.0,"deadline_hours":5.0},
         "quota_policy":{"require_provider_quota":True,"ttl_seconds":900,"min_free_percent":10},
         "replica_policy":{"max_per_slot":1,"max_per_campaign":2,"automatic":False},
         "binaries":{n:sha(pkg/"build"/n) for n in ["vibe","m5-quota-probe","vibe-phaseb-linux-arm64","vibe-m2-relay"]},
         "relay_sha256":sha(pkg/"build/vibe-m2-relay"),
         "configs_manifest_sha256":sha(cmp),"configs_manifest_sha_file":sha(pkg/"configs/manifest.sha256"),
-        "run_order_sha256":sha(repo/"tests/benchmark/m5/run-order-t20-diagnostic-r18-p5.csv"),
+        "run_order_sha256":sha(repo/"tests/benchmark/m5/run-order-t20-diagnostic-r19-p5.csv"),
         "recipe_manifest_sha256":sha(repo/"verification-recipes/manifest.json"),
         "policy_sha256":sha(repo/"scripts/m5/t20_policy.py"),"module_digests":module_digests,
         "capacity_policy":r.t20_capacity.policy_snapshot(),
@@ -123,7 +123,7 @@ def make_fixture(tmp):
     (pkg/"package-manifest.json").write_text(json.dumps(manifest,sort_keys=True)+"\n")
     go={k:manifest[k] for k in ["campaign_id","protocol_version","candidate_commit","configs_manifest_sha256","run_order_sha256","policy_sha256"]}
     go.update({"schema_version":1,"status":"APPROVED","package_manifest_sha256":sha(pkg/"package-manifest.json"),
-               "protocol_sha256":sha(repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R18.md"),
+               "protocol_sha256":sha(repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R19.md"),
                "runner_sha256":sha(repo/"scripts/m5/run_t20_diagnostic.py"),
                "slots":[{"slot":1,"project":"P5","repetition":1,"arm":"C"}],
                "global_cap_usd":5.0,"per_run_cap_usd":1.0,"deadline_hours":5,
