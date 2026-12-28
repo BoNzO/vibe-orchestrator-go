@@ -7,7 +7,7 @@ R15 is a targeted single-slot C-only diagnostic on P2 (slot 1, block P2-R1) pres
 - package `~/AIorchestrator/m5-t20-package-r15`
 - manifest `fc6816c409b8a4bd36f93c556eefbd3f26f86eda445d0848190cee63ca05d2c1`
 - configs `8ca7b97cde3f78b0ee356e64f68fc320d48222a1bf0b0cccbcf4594bea0a47ed`
-- order `4a4c4d313a77c45f3dc6648e4c92492661ebc8839b39a4d8378bc0394d3a7895`
+- order `aedbc2ff2d3175f8ce3b2cc52581aa822cd4e692de543b66cb9c57b8e3eaeeb9`
 - capacity `b882ed21d8c840e5d222174354d1d64f65527ceda80945642f8affce099bdce2`
 - evaluator `703f23cb42a0a4ed9a6ae4c8d7b878be59f2c9f23cc7960d657afd8ef6af324d`
 - isolation `343e91289bc453d25c38222c4f8c8680311630a16ceae26190545650231140b8`

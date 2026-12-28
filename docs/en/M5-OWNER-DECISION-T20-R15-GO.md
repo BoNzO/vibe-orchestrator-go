@@ -1,6 +1,15 @@
 # M5-OWNER-DECISION-T20-R15-GO
 
-**DRAFT — NOT APPROVED**
+**APPROVED — owner GO registered 2026-12-28**
+
+Owner GO record: `~/AIorchestrator/m5-t20-diagnostic-r15-owner-go-20261228.json`
+(SHA-256 `140846b332299cf42afb1f602f3ef803fe687e822dbde6587b277cae4228dc43`, sidecar `.sha256` 0600).
+Owner: Francesco Marconi. Decision date: 2026-12-28.
+Authorized campaign: C-only targeted single slot P2 (slot 1, P2-R1), global cap 5.00 USD, per-slot cap 1.00 USD,
+deadline 5 hours, mandatory provider quota TTL 900 s / minimum free 10%, single-use lock,
+Standard-QoS launchd launcher, verifier 600 s timeout unchanged, fail-closed quarantine
+unchanged, no automatic restart. Package manifest `fc6816c409b8a4bd36f93c556eefbd3f26f86eda445d0848190cee63ca05d2c1` unchanged.
+R8–R14 preserved and read-only; no diagnostic-to-T21 transfer.
 
 C-only targeted single slot P2 (slot 1, P2-R1) · USD 5.00 global / 1.00 per slot · 5 h · TTL 900 s · 10% · ADR 0050/0051
 
@@ -11,7 +20,7 @@ R15 is a targeted single-slot C-only diagnostic on P2 (slot 1, block P2-R1) pres
 - package `~/AIorchestrator/m5-t20-package-r15`
 - manifest `fc6816c409b8a4bd36f93c556eefbd3f26f86eda445d0848190cee63ca05d2c1`
 - configs `8ca7b97cde3f78b0ee356e64f68fc320d48222a1bf0b0cccbcf4594bea0a47ed`
-- order `4a4c4d313a77c45f3dc6648e4c92492661ebc8839b39a4d8378bc0394d3a7895`
+- order `aedbc2ff2d3175f8ce3b2cc52581aa822cd4e692de543b66cb9c57b8e3eaeeb9`
 - capacity `b882ed21d8c840e5d222174354d1d64f65527ceda80945642f8affce099bdce2`
 - evaluator `703f23cb42a0a4ed9a6ae4c8d7b878be59f2c9f23cc7960d657afd8ef6af324d`
 - isolation `343e91289bc453d25c38222c4f8c8680311630a16ceae26190545650231140b8`
