@@ -48,7 +48,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if err := json.Unmarshal(manifestRaw, &pkg); err != nil {
 		t.Fatal(err)
 	}
-	if pkg.CampaignID != "m5-t20-diagnostic-r13" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "f1318cca214564b1840a44b31ea44222980b59cd" || pkg.RunOrderSHA != orderSHA {
+	if pkg.CampaignID != "m5-t20-diagnostic-r14" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "5db68e61244309cebd09a55190f5a1b8b94ce92d" || pkg.RunOrderSHA != orderSHA {
 		t.Fatalf("T20 manifest core pin mismatch: %+v order=%s", pkg, orderSHA)
 	}
 	if pkg.Caps["global_usd"] != 5.0 || pkg.Caps["per_run_usd"] != 1.0 || pkg.Caps["deadline_hours"] != 5.0 {
@@ -124,7 +124,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-FREEZE-T20-DIAGNOSTIC-R5.md",
 		"docs/it/M5-T20-DIAGNOSTIC-R5.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R5.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R13.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R14.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R8.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R8.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R8.md",
@@ -133,7 +133,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R8.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R8.md",
 		"docs/it/M5-OWNER-DECISION-T20-R8-GO.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R13.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R14.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R9.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R9.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R9.md",
@@ -142,7 +142,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R9.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R9.md",
 		"docs/it/M5-OWNER-DECISION-T20-R9-GO.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R13.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R14.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R10.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R10.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R10.md",
@@ -151,7 +151,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R10.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R10.md",
 		"docs/it/M5-OWNER-DECISION-T20-R10-GO.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R13.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R14.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R11.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R11.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R11.md",
@@ -160,7 +160,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R11.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R11.md",
 		"docs/it/M5-OWNER-DECISION-T20-R11-GO.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R13.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R14.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R12.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R12.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R12.md",
@@ -169,7 +169,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R12.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R12.md",
 		"docs/it/M5-OWNER-DECISION-T20-R12-GO.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R13.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R14.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R13.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R13.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R13.md",
@@ -178,6 +178,15 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R13.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R13.md",
 		"docs/it/M5-OWNER-DECISION-T20-R13-GO.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R14.md",
+		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R14.md",
+		"docs/en/M5-T20-DIAGNOSTIC-R14.md",
+		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R14.md",
+		"docs/en/M5-OWNER-DECISION-T20-R14-GO.md",
+		"docs/it/M5-FREEZE-T20-DIAGNOSTIC-R14.md",
+		"docs/it/M5-T20-DIAGNOSTIC-R14.md",
+		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R14.md",
+		"docs/it/M5-OWNER-DECISION-T20-R14-GO.md",
 		"docs/it/M5-OWNER-DECISION-T20-R5-GO.md",
 	} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
