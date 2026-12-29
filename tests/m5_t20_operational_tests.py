@@ -1126,6 +1126,35 @@ def test_vm_lifecycle_contract():
     with patch("pwd.getpwuid", return_value=types.SimpleNamespace(pw_name="fixture")):
         if vmmod.host_preflight(FakePodman62()) != ([], ""):
             fails.append("valid OS identity and empty inventory rejected")
+    launcher = load_mod("launcher_prelock", ROOT/"scripts/m5/t20_launcher.py")
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        go = tmp/"go.json"
+        go.write_text("{}")
+        args = types.SimpleNamespace(state_dir=tmp/"state", lock=tmp/"lock", campaign_id="sample",
+            attempt_id=None, label=None, canary_seconds=None, owner_go_record=go, package=tmp, root=tmp/"root", runner=Path(__file__).resolve())
+        mod = types.SimpleNamespace(REPO=tmp, load_owner_go=lambda *a, **k: ({}, []),
+            validate_offline=lambda *a, **k: [], t20_vm_lifecycle=vmmod)
+        with patch.object(launcher,"load_runner_module",return_value=mod), patch.object(launcher,"acquire_lock",side_effect=RuntimeError("unexpected lock")) as lock, patch.object(launcher.shutil,"which",return_value="/fake/bin"), patch.object(vmmod,"host_preflight") as host:
+            for result, reason in [((None,"lock_access_denied"),"lock_access_denied"),
+                                   (([{"Running":True}],""),"vm_conflict"),
+                                   (([{"Starting":True}],""),"vm_conflict")]:
+                host.return_value=result
+                try:
+                    launcher.cmd_start(args)
+                    fails.append("preflight failed open")
+                except RuntimeError as err:
+                    if reason not in str(err) or lock.called:
+                        fails.append("preflight did not preserve lock: "+str(err))
+            host.return_value=([{"Running":False,"Starting":False}],"")
+            launcher.validate_production_request(args)
+            with patch.object(launcher.shutil,"which",return_value=None):
+                try:
+                    launcher.validate_production_request(args)
+                    fails.append("missing VM backend accepted")
+                except RuntimeError as err:
+                    if "krunkit" not in str(err):
+                        fails.append("wrong backend error")
     # Same exit status at different boundaries must not imply a stale lock.
     secret = "/private/SENSITIVE.lock"
     denied = f"Error: creating lockfile for VM: open {secret}: operation not permitted"
@@ -1295,7 +1324,7 @@ def test_run_slot_vm_failure_teardown_contract():
     old_sleep=r.time.sleep
     try:
         r.time.sleep=lambda _x: None
-        for mode in ("ssh","image_load","controller_digest"):
+        for mode in ("start","ssh","image_load","controller_digest"):
             with tempfile.TemporaryDirectory() as td:
                 tmp=Path(td)
                 base=tmp/"baseline-P1"; base.mkdir()
@@ -1318,6 +1347,8 @@ def test_run_slot_vm_failure_teardown_contract():
                 fake=FakePodman62({"foreign-historical-vm":"stopped"})
                 def runner(cmd, **kw):
                     cmd=list(cmd)
+                    if mode=="start" and cmd[:3]==["podman","machine","start"]:
+                        return fake._res(125,"gvproxy: bind: address already in use","SENSITIVE /private/path")
                     if cmd[:3]==["podman","machine","ssh"]:
                         if "info" in cmd and "podman" in cmd:
                             return types.SimpleNamespace(returncode=0 if mode!="ssh" else 1,stdout="",stderr="")
@@ -1347,7 +1378,11 @@ def test_run_slot_vm_failure_teardown_contract():
                     failures.append(f"{mode}: run_slot unexpectedly succeeded: {res}")
                 log=Path(res.get("log_path",""))
                 text=log.read_text(errors="replace") if log.is_file() else ""
-                expected={"ssh":"podman guest not ready","image_load":"image load failed","controller_digest":"guest controller digest mismatch"}[mode]
+                if mode=="start":
+                    diag=res["vm_lifecycle"].get("start_failure",{})
+                    if diag.get("exit")!=125 or diag.get("inspect_state")!="unknown" or diag.get("components")!=["gvproxy"] or "SENSITIVE" in json.dumps(res)+text:
+                        failures.append("missing or unsafe VM failure record")
+                expected={"start":"address_in_use","ssh":"podman guest not ready","image_load":"image load failed","controller_digest":"guest controller digest mismatch"}[mode]
                 if expected not in text:
                     failures.append(f"{mode}: missing error {expected!r} in log {text!r}")
                 if not res.get("teardown_ok"):

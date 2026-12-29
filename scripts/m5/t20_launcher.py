@@ -123,6 +123,18 @@ def validate_production_request(args):
         offline_errors = mod.validate_offline(str(package), repo=mod.REPO)
         if offline_errors:
             raise RuntimeError("package offline validation failed: " + "; ".join(offline_errors))
+        # Run after integrity validation, before consuming the single-use lock.
+        env = minimal_env()
+        if not shutil.which("krunkit", path=env["PATH"]):
+            raise RuntimeError("VM preflight: krunkit unavailable on launcher PATH")
+        machines, error = mod.t20_vm_lifecycle.host_preflight(
+            lambda cmd: subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=15))
+        if error or machines is None:
+            raise RuntimeError(f"VM preflight: {error or 'inventory unavailable'}")
+        for machine in machines:
+            if machine.get("VMType", "libkrun") == "libkrun" and (
+                    machine.get("Running") or machine.get("Starting")):
+                raise RuntimeError("VM preflight: vm_conflict; existing machine preserved")
         return doc
     except RuntimeError:
         raise

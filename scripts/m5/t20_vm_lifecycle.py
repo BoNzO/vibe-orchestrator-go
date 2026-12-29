@@ -24,9 +24,10 @@ def _run_external(cmd, **kw):
     return t20_subprocess.run_external(cmd, default_timeout=120, **kw)
 
 
-def _failure(result):
-    """Classify stderr without forwarding paths, environment or raw output."""
-    msg = str(getattr(result, "stderr", "")).lower()
+def _diagnosis(result):
+    """Only allowlisted labels and hashes leave the subprocess boundary."""
+    streams = {key: str(getattr(result, key, "") or "") for key in ("stderr", "stdout")}
+    msg = "\n".join(streams.values()).lower()
     reason = "unclassified"
     if "operation not permitted" in msg or "permission denied" in msg:
         reason = "lock_access_denied" if "lockfile" in msg or ".lock:" in msg else "access_denied"
@@ -34,9 +35,27 @@ def _failure(result):
         reason = "no_space"
     elif "already running" in msg or "already active" in msg:
         reason = "vm_conflict"
+    elif "address already in use" in msg:
+        reason = "address_in_use"
+    elif "no such file or directory" in msg or "executable file not found" in msg:
+        reason = "missing_resource"
+    elif "connection refused" in msg:
+        reason = "connection_refused"
+    elif "too many open files" in msg:
+        reason = "file_limit"
+    elif "cannot allocate memory" in msg or "out of memory" in msg:
+        reason = "memory"
     elif "timeout" in msg or "timed out" in msg:
         reason = "timeout"
-    return f"exit {getattr(result, 'returncode', '?')}, reason={reason}"
+    components = ("gvproxy", "krunkit", "libkrun", "ssh", "vfkit", "virtiofs", "hypervisor", "socket")
+    return {"exit": getattr(result, "returncode", None), "reason": reason,
+            "components": [name for name in components if name in msg],
+            "stream_sha256": {k: hashlib.sha256(v.encode()).hexdigest() for k,v in streams.items() if v}}
+
+
+def _failure(result):
+    diag = _diagnosis(result)
+    return f"exit {diag['exit']}, reason={diag['reason']}"
 
 
 def podman_machine_inventory(runner=None):
@@ -169,11 +188,29 @@ class VMLease:
     def start(self):
         if not self.owned or not self.states["vm_identity_verified"]:
             raise VMError("VM start refused without verified ownership")
-        r = self.runner(["podman", "machine", "start", self.vm_name])
+        started = time.monotonic()
+        try:
+            r = self.runner(["podman", "machine", "start", self.vm_name])
+        except subprocess.TimeoutExpired as exc:
+            self._start_failure(exc, started, "timeout")
+        except OSError as exc:
+            self._start_failure(exc, started, "spawn_error")
         if getattr(r, "returncode", 1) != 0:
-            raise VMError(f"podman machine start failed ({_failure(r)})")
+            self._start_failure(r, started)
         self.states["vm_started"] = True
 
+
+    def _start_failure(self, result, started, reason=None):
+        diag = _diagnosis(result)
+        if reason:
+            diag["reason"] = reason
+        diag["elapsed_ms"] = int(1000 * (time.monotonic() - started))
+        self.states["start_failure"] = diag
+        # Snapshot before teardown. Even a running VM cannot turn an error into success.
+        obj, _ = podman_machine_inspect(self.runner, self.vm_name)
+        state = obj.get("State") if obj else None
+        diag["inspect_state"] = state if state in ("running", "starting", "stopped") else "unknown"
+        raise VMError(f"podman machine start failed (exit {diag['exit']}, reason={diag['reason']})") from None
 
     def ssh(self, args, **kw):
         return self.runner(["podman", "machine", "ssh", self.vm_name, "--", *args], **kw)
