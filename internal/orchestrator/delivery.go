@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -32,11 +33,12 @@ type DeliveryManifest struct {
 	ConfigFingerprint string `json:"config_fingerprint,omitempty"`
 	// CriteriaDigest is the digest of the stamped acceptance criteria,
 	// i.e. the frozen bar this delivery is judged against (I104).
-	CriteriaDigest string                 `json:"criteria_digest,omitempty"`
-	Intents        []DeliveryIntent       `json:"intents"`
-	Verification   []DeliveryVerification `json:"verification"`
-	Decisions      []DeliveryDecision     `json:"decisions"`
-	Incomplete     []string               `json:"incomplete,omitempty"`
+	CriteriaDigest string                         `json:"criteria_digest,omitempty"`
+	Intents        []DeliveryIntent               `json:"intents"`
+	Verification   []DeliveryVerification         `json:"verification"`
+	Decisions      []DeliveryDecision             `json:"decisions"`
+	Incomplete     []string                       `json:"incomplete,omitempty"`
+	Functional     []FunctionalRequirementSummary `json:"functional_coverage,omitempty"`
 }
 
 type DeliveryIntent struct {
@@ -131,6 +133,19 @@ func BuildDeliveryManifest(ctx context.Context, db *storage.DB, journal LoopJour
 	} else {
 		m.Incomplete = append(m.Incomplete, "verification_unreadable")
 	}
+	tasksForFunctional, tfErr := db.ListTasks(ctx, db, runID)
+	if tfErr == nil {
+		if matrix, merr := runFunctionalMatrix(ctx, db, snap, tasksForFunctional, m.Candidate); merr != nil {
+			return m, merr
+		} else if matrix != nil {
+			m.Functional = summarizeFunctional(matrix)
+			if !matrix.Complete {
+				m.Incomplete = append(m.Incomplete, "functional_coverage_incomplete")
+			}
+		}
+	} else {
+		m.Incomplete = append(m.Incomplete, "functional_tasks_unreadable")
+	}
 	if decisions, err := verification.DecisionsForRun(ctx, db, runID); err == nil {
 		for _, d := range decisions {
 			m.Decisions = append(m.Decisions, DeliveryDecision{Kind: d.Kind, Actor: d.Actor, Approved: d.Approved, Reason: d.Reason})
@@ -156,6 +171,13 @@ func WriteDeliveryManifest(ctx context.Context, db *storage.DB, journal LoopJour
 	m, err := BuildDeliveryManifest(ctx, db, journal, cfg.RunID)
 	if err != nil {
 		return "", err
+	}
+	if len(m.Functional) > 0 {
+		for _, row := range m.Functional {
+			if !row.Satisfied {
+				return "", fmt.Errorf("orchestrator: delivery requires complete functional coverage for %s", row.RequirementID)
+			}
+		}
 	}
 	raw, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {

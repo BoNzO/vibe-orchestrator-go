@@ -37,20 +37,22 @@ type Artifact struct {
 
 // Observation is independent proof evidence for one requirement and proof.
 type Observation struct {
-	RequirementID string `json:"requirement_id"`
-	TestName      string `json:"test_name"`
-	TestFile      string `json:"test_file"`
-	EvidenceRef   string `json:"evidence_ref"`
-	Passed        bool   `json:"passed"`
-	Observed      bool   `json:"observed"`
+	RequirementID   string `json:"requirement_id"`
+	TestName        string `json:"test_name"`
+	TestFile        string `json:"test_file"`
+	EvidenceRef     string `json:"evidence_ref"`
+	CandidateCommit string `json:"candidate_commit,omitempty"`
+	Passed          bool   `json:"passed"`
+	Observed        bool   `json:"observed"`
 }
 
 // Input is the complete functional-coverage claim to verify.
 type Input struct {
-	Requirements []Requirement `json:"requirements"`
-	Tasks        []Task        `json:"tasks"`
-	Artifacts    []Artifact    `json:"artifacts"`
-	Observations []Observation `json:"observations"`
+	Requirements    []Requirement `json:"requirements"`
+	Tasks           []Task        `json:"tasks"`
+	Artifacts       []Artifact    `json:"artifacts"`
+	Observations    []Observation `json:"observations"`
+	CandidateCommit string        `json:"candidate_commit,omitempty"`
 }
 
 // FindingKind names a missing traceability link.
@@ -65,6 +67,7 @@ const (
 	ProofFailed           FindingKind = "proof_failed"
 	ProofUnobserved       FindingKind = "proof_unobserved"
 	ProofReferenceMissing FindingKind = "proof_reference_missing"
+	ProofWrongCandidate   FindingKind = "proof_wrong_candidate"
 )
 
 // Finding is one missing or invalid traceability link.
@@ -219,6 +222,12 @@ func Verify(in Input) Matrix {
 					rowFindings = append(rowFindings, f.Detail)
 					continue
 				}
+				if in.CandidateCommit != "" && o.CandidateCommit != "" && o.CandidateCommit != in.CandidateCommit {
+					f := Finding{RequirementID: req.ID, Kind: ProofWrongCandidate, Detail: "proof " + proofName + " is bound to another candidate"}
+					addFinding(f)
+					rowFindings = append(rowFindings, f.Detail)
+					continue
+				}
 				row.Proofs = append(row.Proofs, Proof{TestName: o.TestName, TestFile: o.TestFile, EvidenceRef: o.EvidenceRef, Passed: true, Observed: true})
 			}
 			if !found {
@@ -275,4 +284,19 @@ func (m Matrix) RequireComplete() error {
 	}
 	f := m.Findings[0]
 	return fmt.Errorf("traceability: requirement %s %s: %s", f.RequirementID, f.Kind, f.Detail)
+}
+
+// Diagnostics returns a concise reason suitable for approval/delivery errors.
+func Diagnostics(m *Matrix) string {
+	if m == nil {
+		return "matrix missing"
+	}
+	if m.Complete {
+		return "complete"
+	}
+	if len(m.Findings) == 0 {
+		return "incomplete"
+	}
+	f := m.Findings[0]
+	return string(f.Kind) + " for " + f.RequirementID + ": " + f.Detail
 }

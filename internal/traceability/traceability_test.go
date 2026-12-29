@@ -84,3 +84,17 @@ func TestFunctionalCoverageMissingLinksTriggerTargetedVerificationOrRepair(t *te
 		})
 	}
 }
+
+func TestFunctionalCoverageRejectsProofBoundToAnotherCandidate(t *testing.T) {
+	in := completeInput()
+	in.CandidateCommit = "candidate-current"
+	in.Observations[0].CandidateCommit = "candidate-old"
+	m := traceability.Verify(in)
+	if m.Complete || len(m.Findings) == 0 || m.Findings[0].Kind != traceability.ProofWrongCandidate {
+		t.Fatalf("wrong-candidate proof accepted: %+v", m)
+	}
+	in.Observations[0].CandidateCommit = "candidate-current"
+	if m := traceability.Verify(in); !m.Complete {
+		t.Fatalf("candidate-bound complete proof rejected: %+v", m)
+	}
+}

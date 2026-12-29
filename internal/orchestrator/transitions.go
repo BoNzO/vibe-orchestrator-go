@@ -11,6 +11,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/gates"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/traceability"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
@@ -130,6 +131,11 @@ func BuildApprovalInput(ctx context.Context, db *storage.DB, taskID, attemptID, 
 		if in.XVerdict == "" {
 			return fmt.Errorf("orchestrator: no supervisor review recorded for attempt %s", attemptID)
 		}
+		functional, err := taskFunctionalMatrixTx(ctx, db, conn, task, attemptID, "")
+		if err != nil {
+			return err
+		}
+		in.Functional = functional
 		return nil
 	})
 	if err != nil {
@@ -147,6 +153,9 @@ func ApplyTaskApproval(ctx context.Context, db *storage.DB, taskID, attemptID st
 	if err != nil {
 		return err
 	}
+	if in.Functional == nil || !in.Functional.Complete {
+		return fmt.Errorf("orchestrator: task approval requires complete functional coverage: %v", traceability.Diagnostics(in.Functional))
+	}
 	err = db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		check, err := verification.CheckTaskApprovalTx(ctx, db, conn, taskID, attemptID)
 		if err != nil {
@@ -158,6 +167,9 @@ func ApplyTaskApproval(ctx context.Context, db *storage.DB, taskID, attemptID st
 		}
 		if attemptCount < task.AttemptCount {
 			return fmt.Errorf("orchestrator: attempt count cannot regress (%d < %d)", attemptCount, task.AttemptCount)
+		}
+		if in.Functional == nil || !in.Functional.Complete {
+			return fmt.Errorf("orchestrator: task approval requires complete functional coverage: %v", traceability.Diagnostics(in.Functional))
 		}
 		if err := ApproveTaskTransition(TaskStatus(task.Status), in); err != nil {
 			return err
