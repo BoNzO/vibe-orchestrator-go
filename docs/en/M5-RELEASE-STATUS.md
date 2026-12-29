@@ -58,3 +58,11 @@ executed; historical results are not modified, rescored or replaced.
 These close specific technical checks only; they do not satisfy the release
 threshold or authorize a campaign. Release requires a new owner decision and
 full independent evidence; any failed threshold keeps release NO-GO.
+
+## Post-R35 additive reference (2026-12-29)
+
+R35 completed one diagnostic P5 slot with `GO_DIAGNOSTIC` on frozen candidate
+`368681c` (see `M5-T20-R35-RESULT.md` and `M5-POST-R35-READINESS.md`).
+Original verdicts R8–R35, historical release criteria and R69 exposure remain
+preserved. **Release remains NO-GO**: P1–P5 repeatability on one candidate,
+signed T21 ≥135/150 and T22 unseen-repository generalization remain open.
