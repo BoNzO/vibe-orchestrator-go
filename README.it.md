@@ -6,6 +6,8 @@ test ermetici, docs bilingui (EN/IT).
 
 [English](README.md) · Ultimo aggiornamento: 2026-12-29
 
+Ogni gate indica la directory privata dei log. In /tmp restano gli ultimi cinque gate conclusi, inclusi quelli falliti. Le directory attive o prive del marcatore restano intatte.
+
 Il rework parte in un ambiente nuovo dal candidato precedente idoneo. Il checkpoint originale resta la base per la verifica e l’approvazione. Vedi I232 e I233.
 
 I prompt developer riservano 8192 byte UTF-8 al feedback di revisione separatamente dalla base di progetto. I rilievi comuni ai due reviewer mantengono le attribuzioni e le evidenze discordanti. (I231) Tra 67 journal M5 e T20 fino a R8, 48 tentativi avevano almeno un REWORK. I campi dei reviewer insieme misuravano 6225 byte al 95° percentile e 7075 al massimo. Dopo la composizione strutturata i valori sono 6518 e 7378 byte. La riserva arrotonda il massimo al KiB superiore. Gli estratti dei gate condividono la riserva. Un blocco troppo grande ferma il lancio.
