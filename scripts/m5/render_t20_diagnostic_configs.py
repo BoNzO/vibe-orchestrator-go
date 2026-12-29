@@ -9,6 +9,20 @@ import render_r69_qualification_configs as frozen_render
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
+def bind_p1_check(cfg, entry):
+    rule = ("Public CLI check: reconcile --fail-on-duplicates must expose the exact "
+            "DUPLICATE_INPUT diagnostic without writing output, preserve duplicate-free parity "
+            "and keep existing diagnostics; test through the real router.")
+    bind_run_check(cfg, entry, "p1", t20_policy.P1_PUBLIC_CHECK, rule)
+
+
+def bind_p2_check(cfg, entry):
+    rule = ("Public booking check: missing room_id must be rejected, cancellation must free "
+            "both room and stylist and be refused twice, and a later booking in the freed slot "
+            "must succeed through the real API routes.")
+    bind_run_check(cfg, entry, "p2", t20_policy.P2_PUBLIC_CHECK, rule)
+
+
 def bind_p3_check(cfg, entry):
     rule = ("Public CLI check: reindex --json and idx must report incremental counts "
             "like text output. Same-size same-mtime edits count as updated, unchanged "
@@ -61,6 +75,10 @@ def render(base_dir, out_dir, relay_binary, baseline_root=None):
         cfg["max_wall_seconds"] = t20_policy.DEADLINE_HOURS * 3600
         cfg["max_attempts"] = t20_policy.MAX_ATTEMPTS
         cfg["max_replans"] = t20_policy.MAX_REPLANS
+        if project == "P1":
+            bind_p1_check(cfg, manifest["projects"][project])
+        if project == "P2":
+            bind_p2_check(cfg, manifest["projects"][project])
         if project == "P3":
             bind_p3_check(cfg, manifest["projects"][project])
         if project == "P5":

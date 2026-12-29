@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Frozen T20 diagnostic C-only policy (offline package; no live execution).
 
-T20 diagnostic R35: exactly 1 targeted logical C slot P5-R1 once, frozen
-candidate, no A/B/no P1-P4, no reuse of historical campaigns/requests/DB/journal/
-VM/budget, separate 5.00 USD global / 1.00 USD per-run caps, 5-hour deadline,
+T20 diagnostic R36: P1-P5 once each, arm C with frozen recipes, no A/B, no reuse of
+historical campaigns/requests/DB/journal/VM/budget, separate 5.00 USD global / 1.00 USD per-run caps, 5-hour deadline,
 provider quota policy mandatory, ADR 0050 replica bounds, fail-closed stop rules.
 """
 import math
 
-CAMPAIGN = "m5-t20-diagnostic-r35"
+CAMPAIGN = "m5-t20-diagnostic-r36"
 PROTOCOL_VERSION = "M5-T20-DIAGNOSTIC"
 GLOBAL_CAP_USD = 5.00
 PER_RUN_CAP_USD = 1.00
@@ -21,12 +20,15 @@ QUOTA_MIN_FREE_PERCENT = 10
 REPLICA_MAX_PER_SLOT = 1
 REPLICA_MAX_PER_CAMPAIGN = 2
 
+P1_PUBLIC_CHECK = ("internal/cli/m5_public_test.go", "e6059cdd7b1dfb400f4735eeaf322f6fe784441b5877bc78c317f6e7af187295")
+P2_PUBLIC_CHECK = ("internal/api/m5_public_test.go", "d9a6b213521b85ba0b97f9dea632bb5bd81b590f465f9dc13f8ddf20dea0a02a")
 P5_PUBLIC_CHECK = ("cmd/api/m5_public_test.go", "9bf6836d36cf268612b07638012fddf7209d7a25142364809d6008f5dc17b333")
 P3_PUBLIC_CHECK = ("internal/cli/m5_public_test.go", "0aa10d0ffe0897c7e0773552fe1506e6e2cd00992999804c5fce95e0bad86edc")
 
-EXPECTED_ORDER = (
-    {"slot": 1, "block": "P5-R1", "project": "P5",
-     "repetition": 1, "position": 1, "arm": "C", "block_order": "C"},
+EXPECTED_ORDER = tuple(
+    {"slot": i, "block": f"P{i}-R1", "project": f"P{i}",
+     "repetition": 1, "position": i, "arm": "C", "block_order": "C"}
+    for i in range(1, 6)
 )
 TOTAL_SLOTS = len(EXPECTED_ORDER)
 
@@ -67,7 +69,7 @@ def validate_policy(global_cap=GLOBAL_CAP_USD, per_run=PER_RUN_CAP_USD, deadline
 def validate_order(rows):
     errors = []
     if not isinstance(rows, list) or len(rows) != len(EXPECTED_ORDER):
-        return ["expected exactly 1 C-only diagnostic slot P5-R1"]
+        return ["expected exactly 5 C-only diagnostic slots P1-R1..P5-R1"]
     fields = ("slot", "block", "project", "repetition", "position", "arm", "block_order")
     for idx, want in enumerate(EXPECTED_ORDER):
         row = rows[idx] if idx < len(rows) else {}
@@ -195,7 +197,7 @@ def derive_diagnostic_criteria(evidence):
             completed += 1
     expected_seen = [(w["slot"], w["project"]) for w in EXPECTED_ORDER]
     if len(seen) != TOTAL_SLOTS or seen != expected_seen:
-        errors.append("slot evidence must cover the frozen P5-R1 slot exactly once")
+        errors.append("slot evidence must cover the frozen P1-R1..P5-R1 slots exactly once")
     gates = evidence["public_gates"]
     gates_ok = isinstance(gates, list) and len(gates) == TOTAL_SLOTS and all(type(g) is bool for g in gates) and all(gates)
     if not gates_ok:
