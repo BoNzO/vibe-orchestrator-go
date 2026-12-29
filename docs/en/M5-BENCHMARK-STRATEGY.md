@@ -41,3 +41,13 @@ Metrics: completed runs, satisfied requirements, full success, critical
 regressions, false blocks, false positives, cost/time per valid delivery,
 successful recoveries, human interventions. No provider calls or campaign
 launches until separate owner GO.
+
+## Anti-overfitting verification (F3)
+
+`internal/generalization/isolation_extended_test.go` extends hermetic
+invariance checks across renamed repository/package/domain, endpoints, JSON
+fields, directory layout, file count, fixture IDs, requirement order and the
+absence of a dedicated recipe. It also scans general production packages for
+benchmark-domain branches. Frozen P1–P5 recipes are not modified; generic
+projects receive `go-general` only. Hermetic invariance is not a generative
+performance claim.

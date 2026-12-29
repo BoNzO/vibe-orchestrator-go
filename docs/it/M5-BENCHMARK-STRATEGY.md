@@ -43,3 +43,13 @@ indipendente. Metriche: run completati, requisiti soddisfatti, successo
 pieno, regressioni critiche, falsi blocchi, falsi positivi, costo/tempo per
 consegna valida, recuperi riusciti, interventi umani. Nessuna chiamata al
 provider o lancio di campagna senza GO separato dell'owner.
+
+## Verifica anti-overfitting (F3)
+
+`internal/generalization/isolation_extended_test.go` estende i controlli
+ermetici di invarianza a repository/package/dominio rinominati, endpoint,
+campi JSON, layout directory, numero file, ID fixture, ordine requisiti e
+assenza di ricetta dedicata. Scansiona inoltre i package produttivi generali
+per branch di dominio benchmark. Le ricette congelate P1–P5 non sono
+modificate; i progetti generici ricevono solo `go-general`. L'invarianza
+ermetica non è una dichiarazione di prestazione generativa.
