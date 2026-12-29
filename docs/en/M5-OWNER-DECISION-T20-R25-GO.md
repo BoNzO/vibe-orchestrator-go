@@ -1,6 +1,16 @@
 # M5-OWNER-DECISION-T20-R25-GO
 
-**DRAFT — NOT APPROVED**
+**APPROVED — owner GO registered 2026-12-29**
+
+Owner GO record: `~/AIorchestrator/m5-t20-diagnostic-r25-owner-go-20261229.json`
+(SHA-256 `39275411996f08b483df7455823bef2ced14084450b2245a060fdde4083074e5`, sidecar `.sha256` 0600).
+Owner: Francesco Marconi. Decision date: 2026-12-29.
+Authorized campaign: C-only targeted single slot P5 (slot 1, block P5-R1), global cap 5.00 USD, per-slot cap 1.00 USD,
+deadline 5 hours, mandatory provider quota TTL 900 s / minimum free 10%, single-use lock,
+Standard-QoS launchd launcher, verifier 600 s timeout unchanged, fail-closed quarantine
+unchanged, no automatic restart. Package manifest `2eccd09ae812208262e24ba6160693fe5a88a4c8bd5eb3ea477a6dd665f5ee08` unchanged.
+R8–R24 and original verdicts preserved and read-only; no diagnostic-to-T21 transfer.
+
 
 C-only targeted single slot P5 · USD 5.00 global / 1.00 per slot · 5 h · TTL 900 s · 10% · ADR 0050/0051/0052
 
