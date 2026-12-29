@@ -5,8 +5,10 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/fsx"
 	"hash"
 	"io"
 	"os"
@@ -42,6 +44,17 @@ type BaselineExport struct {
 // the destination until success. Failures can leave a partial directory; never
 // delete or reuse it blindly. No operation in this function launches an agent.
 func ExportBaseline(ctx context.Context, source *Lease, commit, destination string, limits BaselineLimits) (BaselineExport, error) {
+	return exportBaseline(ctx, source, commit, destination, limits, false)
+}
+
+// ExportBaselineIndex uses the same lease, destination and tree checks as
+// ExportBaseline but exposes only sorted, JSON-escaped paths to the planner.
+func ExportBaselineIndex(ctx context.Context, source *Lease, commit, destination string, limits BaselineLimits) error {
+	_, err := exportBaseline(ctx, source, commit, destination, limits, true)
+	return err
+}
+
+func exportBaseline(ctx context.Context, source *Lease, commit, destination string, limits BaselineLimits, indexOnly bool) (BaselineExport, error) {
 	if err := ctx.Err(); err != nil {
 		return BaselineExport{}, err
 	}
@@ -126,6 +139,13 @@ func ExportBaseline(ctx context.Context, source *Lease, commit, destination stri
 	}
 	if err := os.Mkdir(target, 0700); err != nil {
 		return BaselineExport{}, err
+	}
+	if indexOnly {
+		raw, err := json.MarshalIndent(paths, "", "  ")
+		if err != nil || len(raw) > 16<<10 {
+			return BaselineExport{}, errors.New("baseline export: planner path index exceeds limit")
+		}
+		return BaselineExport{}, fsx.WriteFileAtomic(filepath.Join(target, "baseline-paths.json"), raw, 0600)
 	}
 	dirs := map[string]bool{target: true}
 	for _, p := range paths {

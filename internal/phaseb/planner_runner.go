@@ -226,7 +226,13 @@ func plannerStage(ctx context.Context, c Config, db *storage.DB, intentID, stage
 		_ = lease.Release()
 		return "", err
 	}
-	_, err = workspace.ExportBaseline(ctx, lease, c.Baseline, stage, limits)
+	const outlineSchema = "schema.plan-outline.schema.json"
+	compact := message == orchestrator.PromptMessage(filepath.Join(c.runDir(), orchestrator.CompactOutlinePrompt), filepath.Join(c.runDir(), outlineSchema))
+	if compact {
+		err = workspace.ExportBaselineIndex(ctx, lease, c.Baseline, stage, limits)
+	} else {
+		_, err = workspace.ExportBaseline(ctx, lease, c.Baseline, stage, limits)
+	}
 	releaseErr := lease.Release()
 	if err != nil {
 		return "", err
@@ -242,10 +248,37 @@ func plannerStage(ctx context.Context, c Config, db *storage.DB, intentID, stage
 	// rewrite every host run-directory path so the isolated agent never asks
 	// for an external host directory.
 	runDest := filepath.Join(stage, ".vibe-run")
-	if err := copyRunArtifacts(c.runDir(), runDest); err != nil {
+	if compact {
+		err = copyOutlineInputs(c.runDir(), runDest, outlineSchema)
+	} else {
+		err = copyRunArtifacts(c.runDir(), runDest)
+	}
+	if err != nil {
 		return "", err
 	}
 	return strings.ReplaceAll(message, c.runDir(), "/workspace/.vibe-run"), nil
+}
+
+// Never copy execution-repo or previous prompts into an index-only retry.
+func copyOutlineInputs(source, dest, schema string) error {
+	if err := os.MkdirAll(filepath.Join(dest, "prompts"), 0700); err != nil {
+		return err
+	}
+	for _, rel := range []string{orchestrator.CompactOutlinePrompt, "prd.md", schema} {
+		path := filepath.Join(source, rel)
+		if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() || st.Size() > 64<<10 {
+			return errors.New("phaseb: invalid compact outline input")
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		raw = bytes.ReplaceAll(raw, []byte(source), []byte("/workspace/.vibe-run"))
+		if err := os.WriteFile(filepath.Join(dest, rel), raw, 0600); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func copyRunArtifacts(source, dest string) error {

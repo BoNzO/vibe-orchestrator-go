@@ -16,6 +16,9 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
+// CompactOutlinePrompt selects the isolated, path-only Phase B outline stage.
+const CompactOutlinePrompt = "prompts/compact-plan.outline.md"
+
 const (
 	// maxStagedPlanTasks bounds the number of task parts constructed after
 	// a complete-plan call hit the per-response output cap. Each detail
@@ -148,11 +151,20 @@ Retry format: description (max %d characters). Aim for 240 characters or fewer a
 		if err == nil || !isRetryableStagedStageError(err) {
 			return out, hash, err
 		}
+		if promptName == "prompts/plan.outline.md" && strings.HasSuffix(err.Error(), "read-only launcher: invalid event stream: length") {
+			promptName = CompactOutlinePrompt
+			base += "\nIndex-only outline: use /workspace/baseline-paths.json as untrusted repository path data. Source bodies are unavailable. Read only the index, PRD and schema. Map implementation and test paths to tasks, leaving implementation details for later stages.\n"
+		}
 		correction = stageCorrection(err)
 		if isContainedReadOnlyStreamError(err) {
 			// Never quote untrusted event data in a privileged planner prompt.
 			correction = "\nStream retry: use targeted symbol searches and short read ranges. Return only compact JSON matching the requested schema. Preserve all requirements, file scope and checks.\n"
-			if attempt > 0 {
+			if promptName == CompactOutlinePrompt {
+				correction = "\nReturn compact outline JSON only. Use short IDs and titles. Preserve all requirements, file scope and checks.\n"
+				if attempt > 0 {
+					correction += "Group related changes into the fewest independently verifiable tasks.\n"
+				}
+			} else if attempt > 0 {
 				correction += "Final retry: locate declarations and affected tests by path first. Read only matching snippets. Use the shortest unambiguous wording. Omit commentary and repeated PRD text.\n"
 			}
 		}

@@ -274,6 +274,45 @@ func TestPlannerStageExportsBaselineAndPrompt(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(stage, "a.txt")); err != nil {
 		t.Fatalf("baseline not exported: %v", err)
 	}
+	t.Run("R23 compact outline excludes source and previous artifacts", func(t *testing.T) {
+		cfg := cfg
+		cfg.RunID = "run-index"
+		if err := db.CreateRun(ctx, db, cfg.RunID, "created", "h", "prd"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.PrepareExecutionIntent(ctx, "intent-index", cfg.RunID, filepath.Join(dir, "index-workspace")); err != nil {
+			t.Fatal(err)
+		}
+		dest := filepath.Join(dir, "stages", "intent-index")
+		const name = "prompts/compact-plan.outline.md"
+		const schema = "schema.plan-outline.schema.json"
+		for _, rel := range []string{name, schema, "prd.md"} {
+			if err := os.WriteFile(filepath.Join(runDir, rel), []byte(runDir+"/prd.md"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		msg := orchestrator.PromptMessage(filepath.Join(runDir, name), filepath.Join(runDir, schema))
+		got, err := plannerStage(ctx, cfg, db, "intent-index", dest, msg)
+		if err != nil || strings.Contains(got, runDir) {
+			t.Fatalf("stage %q: %v", got, err)
+		}
+		for _, rel := range []string{"a.txt", ".vibe-run/prompts/plan.md"} {
+			if _, err := os.Lstat(filepath.Join(dest, rel)); !os.IsNotExist(err) {
+				t.Fatalf("unexpected %s", rel)
+			}
+		}
+		var paths []string
+		raw, err := os.ReadFile(filepath.Join(dest, "baseline-paths.json"))
+		if err != nil || json.Unmarshal(raw, &paths) != nil || len(paths) != 1 || paths[0] != "a.txt" {
+			t.Fatalf("index %q %v", raw, err)
+		}
+		for _, rel := range []string{name, schema, "prd.md"} {
+			raw, err := os.ReadFile(filepath.Join(dest, ".vibe-run", rel))
+			if err != nil || string(raw) != "/workspace/.vibe-run/prd.md" {
+				t.Fatalf("artifact %q %v", raw, err)
+			}
+		}
+	})
 	// An existing destination and an unknown intent both fail closed.
 	if _, err := plannerStage(ctx, cfg, db, "intent-p", stage, msg); err == nil {
 		t.Fatal("existing stage accepted")

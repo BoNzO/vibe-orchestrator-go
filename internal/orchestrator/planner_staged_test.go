@@ -48,7 +48,7 @@ func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 					t.Fatal(err)
 				}
 				prompt := string(raw)
-				if seen[prompt] || strings.Contains(prompt, "UNTRUSTED_R20") {
+				if strings.Contains(cfg.Message, "compact-plan.outline.md") || seen[prompt] || strings.Contains(prompt, "UNTRUSTED_R20") {
 					t.Fatal("repeated or contaminated outline")
 				}
 				seen[prompt] = true
@@ -62,6 +62,35 @@ func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 		})
 		if _, err := orchestrator.PlanRun(context.Background(), db, runner, plannerReq(t.TempDir())); err != nil || len(seen) != 3 {
 			t.Fatalf("outlines=%d err=%v", len(seen), err)
+		}
+	})
+
+	t.Run("R23 length switches only outline retries to index", func(t *testing.T) {
+		db := plannerDB(t)
+		calls := 0
+		runner := opencode.FuncRunner(func(_ context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
+			calls++
+			raw, err := os.ReadFile(extractPromptPath(t, cfg.Message))
+			if err != nil {
+				t.Fatal(err)
+			}
+			compact := calls == 3 || calls == 4
+			if strings.Contains(cfg.Message, "compact-plan.outline.md") != compact || strings.Contains(string(raw), "baseline-paths.json") != compact {
+				t.Fatalf("call %d: unexpected stage mode", calls)
+			}
+			switch calls {
+			case 1, 2:
+				return opencode.Outcome{}, errors.New("read-only launcher: invalid event stream: length")
+			case 3:
+				return opencode.Outcome{}, errors.New("phaseb: planner contract rejected: /tasks/0/title")
+			case 4:
+				return okOutcome(validOutline), nil
+			default:
+				return okOutcome(validDetails), nil
+			}
+		})
+		if _, err := orchestrator.PlanRun(context.Background(), db, runner, plannerReq(t.TempDir())); err != nil || calls != 5 {
+			t.Fatalf("calls=%d err=%v", calls, err)
 		}
 	})
 
