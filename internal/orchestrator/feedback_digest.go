@@ -121,11 +121,22 @@ func compactReviews(records []TaskReviewFeedback) string {
 	return strings.ReplaceAll(b.String(), "<!--", "\\u003c!--")
 }
 
+// Only gate diagnostics select this advice. Never interpolate the diagnostic
+// into the trusted instruction or use it to change a verdict.
+func missingMember(f TaskReviewFeedback) bool {
+	return f.Reviewer == "gate" && strings.Contains(f.Findings, " undefined (type ") && strings.Contains(f.Findings, " has no field or method ")
+}
+
 // Classify only the shape of evidence. A failed assertion cannot identify
 // whether the expected value, fixture or implementation is wrong.
 func reworkAdvice(feedback []TaskReviewFeedback) string {
 	if len(feedback) == 0 {
 		return ""
+	}
+	for _, f := range feedback {
+		if missingMember(f) {
+			return "Rework advisory=api_contract. Check pinned API and callers before replacing names. Verify single vs grouped effects; separate setup from action. Make the smallest justified change in scope; never change expectations just to pass.\n"
+		}
 	}
 	kind := "undetermined"
 	for _, f := range feedback {

@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -184,6 +185,9 @@ func splitDeveloperFeedback(feedback []TaskReviewFeedback) (reviews, gates []Tas
 			reviews = append(reviews, f)
 		}
 	}
+	// Put actionable compiler evidence ahead of noisy package summaries.
+	// Sort the local copy only, preserving order within each class.
+	sort.SliceStable(gates, func(i, j int) bool { return missingMember(gates[i]) && !missingMember(gates[j]) })
 	return reviews, gates
 }
 
