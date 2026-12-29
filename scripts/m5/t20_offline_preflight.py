@@ -50,8 +50,8 @@ def offline_preflight(package):
         "migrations_reconciliation": REPO / "internal/storage/migrations/0030_campaign_reconciliation_authority.sql",
         "recipes_embed": REPO / "verification-recipes/embed.go",
         "recipe_manifest": REPO / "verification-recipes/manifest.json",
-        "run_order": REPO / "tests/benchmark/m5/run-order-t20-diagnostic-r22-p5.csv",
-        "protocol": REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R22.md",
+        "run_order": REPO / "tests/benchmark/m5/run-order-t20-diagnostic-r23-p5.csv",
+        "protocol": REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R23.md",
         "launcher": REPO / "scripts/m5/t20_launcher.py",
     }
     for name, path in required_files.items():
