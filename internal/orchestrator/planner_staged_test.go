@@ -342,6 +342,7 @@ func TestStagedPlannerPromptsCarryRulesAndPaths(t *testing.T) {
 	outline := orchestrator.BuildPlanOutlinePrompt("/run/prd.md", "/run/schema.plan-outline.schema.json", []string{"FR-01"}, "replan note")
 	for _, want := range []string{
 		"tasks outline",
+		"Split broad persistence work into independently buildable increments",
 		"requirements come deterministically from the PRD snapshot",
 		"include existing test files (also under cmd/) whose assertions on changed output or counters become stale",
 		"without a shell",

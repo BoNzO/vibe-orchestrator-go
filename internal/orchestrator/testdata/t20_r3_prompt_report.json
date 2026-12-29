@@ -862,18 +862,18 @@
     {
       "project": "P1",
       "scenario": "planner",
-      "bytes": 4956,
-      "chars": 4954,
-      "estimated_tokens": 1239,
+      "bytes": 5103,
+      "chars": 5101,
+      "estimated_tokens": 1276,
       "budget_bytes": 10000,
       "within_budget": true
     },
     {
       "project": "P1",
       "scenario": "planner-staged-outline",
-      "bytes": 5596,
-      "chars": 5594,
-      "estimated_tokens": 1399,
+      "bytes": 5743,
+      "chars": 5741,
+      "estimated_tokens": 1436,
       "budget_bytes": 10000,
       "within_budget": true
     },
@@ -1749,18 +1749,18 @@
     {
       "project": "P2",
       "scenario": "planner",
-      "bytes": 4960,
-      "chars": 4958,
-      "estimated_tokens": 1240,
+      "bytes": 5107,
+      "chars": 5105,
+      "estimated_tokens": 1277,
       "budget_bytes": 12000,
       "within_budget": true
     },
     {
       "project": "P2",
       "scenario": "planner-staged-outline",
-      "bytes": 5600,
-      "chars": 5598,
-      "estimated_tokens": 1400,
+      "bytes": 5747,
+      "chars": 5745,
+      "estimated_tokens": 1437,
       "budget_bytes": 12000,
       "within_budget": true
     },
@@ -2636,18 +2636,18 @@
     {
       "project": "P3",
       "scenario": "planner",
-      "bytes": 4945,
-      "chars": 4943,
-      "estimated_tokens": 1236,
+      "bytes": 5092,
+      "chars": 5090,
+      "estimated_tokens": 1273,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P3",
       "scenario": "planner-staged-outline",
-      "bytes": 5585,
-      "chars": 5583,
-      "estimated_tokens": 1396,
+      "bytes": 5732,
+      "chars": 5730,
+      "estimated_tokens": 1433,
       "budget_bytes": 7600,
       "within_budget": true
     },
@@ -3523,18 +3523,18 @@
     {
       "project": "P4",
       "scenario": "planner",
-      "bytes": 4916,
-      "chars": 4914,
-      "estimated_tokens": 1229,
+      "bytes": 5063,
+      "chars": 5061,
+      "estimated_tokens": 1266,
       "budget_bytes": 7600,
       "within_budget": true
     },
     {
       "project": "P4",
       "scenario": "planner-staged-outline",
-      "bytes": 5556,
-      "chars": 5554,
-      "estimated_tokens": 1389,
+      "bytes": 5703,
+      "chars": 5701,
+      "estimated_tokens": 1426,
       "budget_bytes": 7600,
       "within_budget": true
     },
@@ -4410,18 +4410,18 @@
     {
       "project": "P5",
       "scenario": "planner",
-      "bytes": 4939,
-      "chars": 4937,
-      "estimated_tokens": 1235,
+      "bytes": 5086,
+      "chars": 5084,
+      "estimated_tokens": 1271,
       "budget_bytes": 7700,
       "within_budget": true
     },
     {
       "project": "P5",
       "scenario": "planner-staged-outline",
-      "bytes": 5579,
-      "chars": 5577,
-      "estimated_tokens": 1395,
+      "bytes": 5726,
+      "chars": 5724,
+      "estimated_tokens": 1431,
       "budget_bytes": 7700,
       "within_budget": true
     },
@@ -5243,18 +5243,18 @@
     {
       "project": "generic",
       "scenario": "planner",
-      "bytes": 4671,
-      "chars": 4669,
-      "estimated_tokens": 1168,
+      "bytes": 4818,
+      "chars": 4816,
+      "estimated_tokens": 1204,
       "budget_bytes": 8000,
       "within_budget": true
     },
     {
       "project": "generic",
       "scenario": "planner-staged-outline",
-      "bytes": 5311,
-      "chars": 5309,
-      "estimated_tokens": 1328,
+      "bytes": 5458,
+      "chars": 5456,
+      "estimated_tokens": 1364,
       "budget_bytes": 8000,
       "within_budget": true
     },

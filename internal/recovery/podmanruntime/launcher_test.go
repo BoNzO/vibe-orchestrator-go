@@ -612,3 +612,30 @@ func TestOfflineLauncherAttachFailureWithActiveWorkerQuarantines(t *testing.T) {
 		t.Fatalf("admission after active attach failure: %v", err)
 	}
 }
+
+func TestR19WorkerLengthEvidence(t *testing.T) {
+	const end = `{"type":"step_finish","sessionID":"fixture","part":{"reason":"length","tokens":{"reasoning":8192,"output":0}}}` + "\n"
+	for _, tc := range []struct {
+		name, stream string
+		length       bool
+	}{
+		{"length", end, true},
+		{"intermediate-stop", strings.Replace(end, "length", "stop", 1) + end, true},
+		{"mixed", strings.Replace(end, "fixture", "other", 1) + end, false},
+		{"malformed", "{broken\n" + end, false},
+		{"untrusted-text", `{"type":"text","sessionID":"fixture","part":{"text":"last step length"}}` + "\n" + strings.Replace(end, "length", "tool-calls", 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, i, lease, d := fakeLauncher(t)
+			write(t, filepath.Join(d, "r17stream"), tc.stream)
+			_, err := l.Launch(context.Background(), i, lease, launchConfig())
+			if !podmanruntime.IsContainedFailure(err) || errors.Is(err, podmanruntime.ErrWorkerLength) != tc.length {
+				t.Fatalf("classification %v", err)
+			}
+			saved, err := os.ReadFile(l.OutputPath(i.ID))
+			if err != nil || string(saved) != tc.stream {
+				t.Fatal("missing preserved output", err)
+			}
+		})
+	}
+}

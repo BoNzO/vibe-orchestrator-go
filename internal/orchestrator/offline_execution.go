@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
@@ -74,8 +75,8 @@ func buildOfflineTaskPrompt(task contracts.PlanTask, requirements []contracts.Re
 	return buildOfflineTaskPromptBase(task, requirements, feedback, baseMessages...)
 }
 
-func buildOfflineTaskPromptProject(project string, task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages ...string) (string, error) {
-	prompt, _, err := composeDeveloperWithBudget(project, task, requirements, feedback, baseMessages, "", "", true)
+func buildOfflineTaskPromptProject(project, variant string, task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages ...string) (string, error) {
+	prompt, _, err := composeDeveloperWithBudget(project, task, requirements, feedback, baseMessages, "", variant, true)
 	return prompt, err
 }
 
@@ -118,7 +119,14 @@ func executeOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 	} else if err := pre.Preflight(ctx); err != nil {
 		return zero, err
 	}
-	promptText, err := buildOfflineTaskPromptProject(cfg.Project, contracts.PlanTask{
+	variant := ""
+	switch snap.WorkerLengthStreak[stored.ID] {
+	case 1:
+		variant = offlineLengthRetry
+	case 2:
+		variant = offlineLengthRetryFinal
+	}
+	promptText, err := buildOfflineTaskPromptProject(cfg.Project, variant, contracts.PlanTask{
 		ID: stored.ID, Title: stored.Title, Description: stored.Description,
 		RequirementIDs: stored.RequirementIDs, AcceptanceCriteria: stored.AcceptanceCriteria,
 		ExpectedFiles: stored.ExpectedFiles, Verification: stored.Verification,
@@ -195,7 +203,7 @@ func executeOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 			if aerr == nil {
 				aerr = journal.FinishOfflineAbort(ctx, FinishOfflineAbortRequest{
 					RunID: cfg.RunID, Task: storage.Task{ID: stored.ID, RunID: cfg.RunID}, Attempt: att,
-					IntentID: intentID, MaxAttempts: cfg.MaxAttempts, CorrelationID: cfg.CorrelationID,
+					IntentID: intentID, MaxAttempts: cfg.MaxAttempts, CorrelationID: cfg.CorrelationID, WorkerLength: errors.Is(err, podmanruntime.ErrWorkerLength),
 				})
 			}
 			if aerr == nil {
@@ -320,7 +328,7 @@ func recoverOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 	})
 }
 
-func finishOfflineAbort(ctx context.Context, db *storage.DB, runID string, task storage.Task, att storage.Attempt, intentID string, maxAttempts int, corrID string) error {
+func finishOfflineAbort(ctx context.Context, db *storage.DB, runID string, task storage.Task, att storage.Attempt, intentID string, maxAttempts int, corrID string, workerLength bool) error {
 	return db.Transact(ctx, func(ctx context.Context, c storage.Conn) error {
 		var count int
 		if err := c.QueryRowContext(ctx, `SELECT count(*) FROM execution_intents i JOIN execution_attempt_claims a ON a.intent_id=i.id WHERE i.id=? AND i.run_id=? AND i.phase='settled' AND i.outcome='aborted' AND a.attempt_id=? AND i.evidence<>''`, intentID, runID, att.ID).Scan(&count); err != nil {
@@ -354,6 +362,15 @@ func finishOfflineAbort(ctx context.Context, db *storage.DB, runID string, task 
 		}
 		if err := db.ReleaseLease(ctx, c, task.ID, current.LeaseToken); err != nil {
 			return err
+		}
+		if workerLength {
+			payload, err := json.Marshal(map[string]string{"attempt_id": current.ID})
+			if err != nil {
+				return err
+			}
+			if err := db.AppendEvent(ctx, c, runID, task.ID, "execution.worker_length", ActorOrchestrator, string(payload), corrID); err != nil {
+				return err
+			}
 		}
 		reason := "offline execution aborted with preservation evidence"
 		var productive, contained int

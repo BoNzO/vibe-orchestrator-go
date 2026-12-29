@@ -177,7 +177,8 @@ func (h *HostLoopCommandHandler) HandleLoopCommand(ctx context.Context, method s
 			return nil, err
 		}
 		return nil, h.journal.FinishOfflineAbort(ctx, orchestrator.FinishOfflineAbortRequest{
-			RunID: req.RunID, Task: req.Task, Attempt: req.Attempt,
+			WorkerLength: req.WorkerLength,
+			RunID:        req.RunID, Task: req.Task, Attempt: req.Attempt,
 			IntentID: req.IntentID, MaxAttempts: req.MaxAttempts, CorrelationID: req.CorrelationID,
 		})
 	case methodBlockRun:

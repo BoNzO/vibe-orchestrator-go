@@ -211,6 +211,23 @@ func developerFeedback(feedback []TaskReviewFeedback) *promptAssembler {
 	return a
 }
 
+const (
+	offlineLengthRetry      = "offline-length-retry"
+	offlineLengthRetryFinal = "offline-length-retry-final"
+)
+
+// Retry instructions replace the initial workflow within its preflight budget.
+func offlineWorkflow(variant string) string {
+	strategy := "Start with the smallest safe change. Aim for at most 3 targeted reads before editing. "
+	switch variant {
+	case offlineLengthRetry:
+		strategy = "Prior turn hit length. Aim for 2 targeted reads, then edit one small unit. "
+	case offlineLengthRetryFinal:
+		strategy = "Repeated length stops. Aim for 1 targeted read, then edit one unit. "
+	}
+	return strategy + "Use grep and read offset/limit for signatures, not entire mock or test files. Alternate small edits and focused reads; keep reasoning and each tool call concise; make your first edit before spending a long reasoning-only turn. Implement only this task's description and acceptance criteria within the expected files. If a tool is unavailable or rejected, do not call it again; continue with the other available file tools.\n"
+}
+
 func buildDeveloperAssembler(task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages []string, schemaRef, variant string, offline bool) *promptAssembler {
 	a := &promptAssembler{}
 	role := fmt.Sprintf("You are Developer Y. Implement only task %s: %s.\n", task.ID, task.Title)
@@ -283,7 +300,7 @@ func buildDeveloperAssembler(task contracts.PlanTask, requirements []contracts.R
 	}
 	a.add("global_instructions", "orchestrator/developer-core", true, coreDeveloperInstructions())
 	if offline {
-		a.add("role_instructions", "orchestrator/offline-workflow", true, "Work efficiently: keep reasoning and each tool call concise; if a turn would be very large, split it into smaller edits.\nImplement only this task's description and acceptance criteria within the expected files; other parts of the mapped PRD requirements belong to other tasks. Begin acting promptly after reading only the files you need: make your first edit before spending a long reasoning-only turn. If a tool is unavailable or rejected, do not call it again; continue with the other available file tools.\n")
+		a.add("role_instructions", "orchestrator/offline-workflow", true, offlineWorkflow(variant))
 	}
 	for _, base := range baseMessages {
 		if strings.TrimSpace(base) == "" {

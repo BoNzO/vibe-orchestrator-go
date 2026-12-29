@@ -50,6 +50,10 @@ type EffectLedger interface {
 
 var safeLabel = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
+// ErrWorkerLength identifies a single-session terminal length stop. It never
+// authorizes recovery or admission by itself.
+var ErrWorkerLength = errors.New("offline launcher: worker output token limit")
+
 // ContainedExecutionError reports a deterministic failure after the worker
 // container was confirmed terminated and inactive, so no external runtime
 // uncertainty remains. Its captured stdout is still preserved as an observed
@@ -528,7 +532,14 @@ func (l *OfflineLauncher) LaunchRework(ctx context.Context, i recovery.Intent, l
 			contained = false
 			return out, err
 		}
-		return out, ContainedFailure(invalidStreamFailure(result, parseErr, stderr.buf.String()))
+		failure := invalidStreamFailure(result, parseErr, stderr.buf.String())
+		var incomplete *opencode.RunFailure
+		if errors.As(parseErr, &incomplete) && incomplete.TerminalReason == "length" &&
+			result.MalformedLines == 0 && len(result.Errors) == 0 && result.SessionID != "" &&
+			oneWorkerSession(harnessKind, stdout.buf.Bytes(), result.SessionID) {
+			failure = errors.Join(ErrWorkerLength, failure)
+		}
+		return out, ContainedFailure(failure)
 	}
 	digest := sha256.Sum256(stdout.buf.Bytes())
 	hash := hex.EncodeToString(digest[:])

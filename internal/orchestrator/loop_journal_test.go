@@ -455,3 +455,36 @@ func TestFinishOfflineAbortRequeuesContainedBetweenProductiveAttempts(t *testing
 		t.Fatalf("remaining productive attempt = %+v err=%v", fourth, err)
 	}
 }
+
+func TestR19LengthStreakReset(t *testing.T) {
+	ctx := context.Background()
+	db, j, run, task := prepareRunningJournalTask(t)
+	for n, length := range []bool{true, false, true} {
+		start, err := j.BeginTaskAttempt(ctx, orchestrator.TaskAttemptRequest{RunID: run, TaskID: task, MaxAttempts: 2, CorrelationID: "corr"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		intent := "intent-" + start.AttemptID
+		seedAbortedExecution(t, db, run, intent, start.AttemptID)
+		att, err := j.Attempt(ctx, task, start.N)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := orchestrator.FinishOfflineAbortRequest{RunID: run, Task: storage.Task{ID: task, RunID: run}, Attempt: att, IntentID: intent, MaxAttempts: 2, CorrelationID: "corr", WorkerLength: length}
+		for range 2 {
+			if err := j.FinishOfflineAbort(ctx, req); err != nil {
+				t.Fatal(err)
+			}
+		}
+		snapshot, err := orchestrator.NewLocalLoopJournal(db).LoadSnapshot(ctx, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := snapshot.WorkerLengthStreak[task]; got != []int{1, 0, 1}[n] {
+			t.Fatalf("step %d: unexpected streak %d", n, got)
+		}
+	}
+	if n := countEvents(t, db, run, "execution.worker_length"); n != 2 {
+		t.Fatalf("length events %d", n)
+	}
+}

@@ -79,16 +79,17 @@ type LoopJournal interface {
 // LoopSnapshot is the scheduling view of one run. It is read-only data: no
 // method on it mutates state.
 type LoopSnapshot struct {
-	Run           storage.Run
-	Plan          contracts.Plan
-	PlanVersionID string
-	PlanVersion   int
-	HasPlan       bool
-	Tasks         []storage.Task
-	Dependencies  map[string][]string
-	Approvals     []storage.Approval
-	TaskFeedback  map[string][]TaskReviewFeedback
-	Clock         time.Time
+	Run                storage.Run
+	Plan               contracts.Plan
+	PlanVersionID      string
+	PlanVersion        int
+	HasPlan            bool
+	Tasks              []storage.Task
+	Dependencies       map[string][]string
+	Approvals          []storage.Approval
+	TaskFeedback       map[string][]TaskReviewFeedback
+	WorkerLengthStreak map[string]int
+	Clock              time.Time
 }
 
 // runRepairTaskPrefix identifies engine-generated run-level repair tasks. They
@@ -132,6 +133,7 @@ type FinishOfflineTaskRequest struct {
 
 // FinishOfflineAbortRequest is one atomic aborted-execution bookkeeping.
 type FinishOfflineAbortRequest struct {
+	WorkerLength  bool
 	RunID         string
 	Task          storage.Task
 	Attempt       storage.Attempt
@@ -201,7 +203,38 @@ func (j *LocalLoopJournal) LoadSnapshot(ctx context.Context, runID string) (Loop
 	for taskID, items := range gateFeedback {
 		snap.TaskFeedback[taskID] = append(snap.TaskFeedback[taskID], items...)
 	}
-	return snap, nil
+	snap.WorkerLengthStreak, err = workerLengthStreaks(ctx, j.db, runID, snap.PlanVersionID)
+	return snap, err
+}
+
+// Only the latest two consecutive, journal-proven aborts can influence
+// guidance. A productive attempt or another failure resets the sequence.
+func workerLengthStreaks(ctx context.Context, db *storage.DB, runID, planID string) (map[string]int, error) {
+	rows, err := db.QueryContext(ctx, `SELECT t.id, t.attempt_count-a.n FROM tasks t
+    JOIN attempts a ON a.task_id=t.id AND a.run_id=t.run_id
+    JOIN execution_attempt_claims c ON c.attempt_id=a.id AND c.run_id=t.run_id
+    JOIN execution_intents i ON i.id=c.intent_id AND i.run_id=t.run_id
+    WHERE t.run_id=? AND t.plan_version_id=? AND t.attempt_count-a.n IN (0,1)
+      AND a.status='unknown' AND i.phase='settled' AND i.outcome='aborted' AND i.evidence<>''
+      AND EXISTS (SELECT 1 FROM events e WHERE e.run_id=t.run_id AND e.task_id=t.id
+        AND e.type='execution.worker_length' AND json_extract(e.payload_json,'$.attempt_id')=a.id)
+    ORDER BY t.id,a.n DESC`, runID, planID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	streaks := make(map[string]int)
+	for rows.Next() {
+		var task string
+		var distance int
+		if err := rows.Scan(&task, &distance); err != nil {
+			return nil, err
+		}
+		if streaks[task] == distance {
+			streaks[task]++
+		}
+	}
+	return streaks, rows.Err()
 }
 
 // StartRun delegates to the existing run-start command.
@@ -303,7 +336,7 @@ func (j *LocalLoopJournal) FinishOfflineTask(ctx context.Context, req FinishOffl
 
 // FinishOfflineAbort delegates to the existing atomic abort transaction.
 func (j *LocalLoopJournal) FinishOfflineAbort(ctx context.Context, req FinishOfflineAbortRequest) error {
-	return finishOfflineAbort(ctx, j.db, req.RunID, req.Task, req.Attempt, req.IntentID, req.MaxAttempts, req.CorrelationID)
+	return finishOfflineAbort(ctx, j.db, req.RunID, req.Task, req.Attempt, req.IntentID, req.MaxAttempts, req.CorrelationID, req.WorkerLength)
 }
 
 // Plan accepts an offline deterministic plan; it always requires approval.

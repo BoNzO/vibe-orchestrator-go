@@ -217,9 +217,13 @@ func TestRemoteLoopJournalLoadBeginAbort(t *testing.T) {
 	}
 
 	if err := remote.FinishOfflineAbort(ctx, orchestrator.FinishOfflineAbortRequest{
-		RunID: f.runID, Task: task, Attempt: attempt, IntentID: intentID, MaxAttempts: 1, CorrelationID: "corr",
+		WorkerLength: true, RunID: f.runID, Task: task, Attempt: attempt, IntentID: intentID, MaxAttempts: 1, CorrelationID: "corr",
 	}); err != nil {
 		t.Fatalf("finish abort: %v", err)
+	}
+	snap, err = remote.LoadSnapshot(ctx, f.runID)
+	if err != nil || snap.WorkerLengthStreak[f.taskID] != 1 {
+		t.Fatalf("remote length evidence lost: %v %v", snap.WorkerLengthStreak, err)
 	}
 	task, err = f.db.GetTask(ctx, f.db, f.taskID)
 	if err != nil {

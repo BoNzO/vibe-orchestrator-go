@@ -142,7 +142,8 @@ func (j *RemoteLoopJournal) FinishOfflineTask(ctx context.Context, req orchestra
 // FinishOfflineAbort reconciles a preserved aborted execution into blocked.
 func (j *RemoteLoopJournal) FinishOfflineAbort(ctx context.Context, req orchestrator.FinishOfflineAbortRequest) error {
 	return j.call(ctx, methodFinishAbort, finishAbortPayload{
-		RunID: req.RunID, Task: req.Task, Attempt: req.Attempt, IntentID: req.IntentID,
+		WorkerLength: req.WorkerLength,
+		RunID:        req.RunID, Task: req.Task, Attempt: req.Attempt, IntentID: req.IntentID,
 		MaxAttempts: req.MaxAttempts, CorrelationID: req.CorrelationID,
 	}, nil)
 }

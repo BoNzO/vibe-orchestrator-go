@@ -130,6 +130,7 @@ type finishTaskPayload = struct {
 }
 
 type finishAbortPayload = struct {
+	WorkerLength  bool
 	RunID         string
 	Task          storage.Task
 	Attempt       storage.Attempt

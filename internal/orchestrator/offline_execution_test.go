@@ -20,6 +20,7 @@ type schedulerPipeline struct {
 	calls             int
 	fail              bool
 	containedFailures int
+	messages          []string
 	message           string
 	t                 *testing.T
 }
@@ -29,6 +30,7 @@ func (p *schedulerPipeline) Quiesce(context.Context) error { return nil }
 func (p *schedulerPipeline) Execute(ctx context.Context, r admission.Request, cfg opencode.RunConfig, changes []workspace.CandidateChange, id string) (opencode.Outcome, storage.ExecutionResult, error) {
 	p.calls++
 	p.message = cfg.Message
+	p.messages = append(p.messages, cfg.Message)
 	if id == "" || id != r.AttemptID || len(changes) != 1 || changes[0].Path != "vibe.yaml" {
 		p.t.Fatalf("bad scheduler request: %+v %+v", r, changes)
 	}
@@ -44,7 +46,7 @@ func (p *schedulerPipeline) Execute(ctx context.Context, r admission.Request, cf
 			_, err := c.ExecContext(ctx, `INSERT INTO execution_attempt_claims(attempt_id,intent_id,run_id,created_at) VALUES(?,?,?,'now')`, id, r.IntentID, r.RunID)
 			return err
 		})
-		return opencode.Outcome{}, storage.ExecutionResult{}, errors.Join(err, podmanruntime.ContainedFailure(errors.New("offline launcher: invalid event stream: exit 0 with last step length")))
+		return opencode.Outcome{}, storage.ExecutionResult{}, errors.Join(err, podmanruntime.ContainedFailure(podmanruntime.ErrWorkerLength))
 	}
 	// Fixture represents a completed trusted pipeline; tests of the pipeline itself
 	// establish external evidence integrity. This test checks scheduler bookkeeping.
@@ -350,6 +352,11 @@ func TestOfflineContainedFailureBlocksCleanlyAfterBudget(t *testing.T) {
 	}
 	if tasks[0].Status != "blocked" || tasks[0].AttemptCount != 3 || pipe.calls != 3 || out.RunStatus != "blocked" {
 		t.Fatalf("task=%+v calls=%d out=%+v", tasks[0], pipe.calls, out)
+	}
+	for i, want := range []string{"3 targeted reads", "2 targeted reads", "1 targeted read"} {
+		if !strings.Contains(pipe.messages[i], want) || len(pipe.messages[i]) > len(pipe.messages[0]) {
+			t.Errorf("attempt %d: missing bounded strategy %q or prompt grew", i+1, want)
+		}
 	}
 	if n := countEvents(t, db, req.RunID, orchestrator.EventTaskRework); n != 2 {
 		t.Fatalf("task.rework events = %d, want 2", n)
