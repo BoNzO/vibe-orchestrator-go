@@ -197,8 +197,8 @@
       "project": "P5",
       "role": "planner",
       "general_chars": 1000,
-      "recipe_chars": 1256,
-      "delta_chars": 256,
+      "recipe_chars": 1605,
+      "delta_chars": 605,
       "recipe_ids": [
         "go-general",
         "p5"
@@ -210,8 +210,8 @@
       "project": "P5",
       "role": "developer",
       "general_chars": 1692,
-      "recipe_chars": 2022,
-      "delta_chars": 330,
+      "recipe_chars": 2426,
+      "delta_chars": 734,
       "recipe_ids": [
         "go-general",
         "p5"
@@ -223,8 +223,8 @@
       "project": "P5",
       "role": "reviewer",
       "general_chars": 877,
-      "recipe_chars": 1129,
-      "delta_chars": 252,
+      "recipe_chars": 1427,
+      "delta_chars": 550,
       "recipe_ids": [
         "go-general",
         "p5"

@@ -14,3 +14,12 @@ with runtime IDs and the actual project message measured 7,238, 7,848,
 section includes obligations absent from the project summary. Keeping it
 intact leaves 2,152 bytes for variation in paths and task wording. The
 8,192-byte developer feedback reserve remains separate (I260).
+
+P5 v1.3.0 (I262) covers R22 task 3. After validation and authorization,
+resolve the scoped idempotency key before rejecting a write for insufficient
+remaining capacity. Exercise the service with a recorded reservation and
+zero free units. Identical replay returns the original, a changed valid
+payload conflicts, and a fresh key fails for capacity. Assert that the stored
+reservation and balances stay unchanged for all three calls. Keep lookup
+and the conditional write atomic. Match mock expectations to the arguments
+actually forwarded by variadic release methods.
