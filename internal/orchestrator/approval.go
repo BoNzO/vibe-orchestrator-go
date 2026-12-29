@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/traceability"
 )
 
 // ApprovalInput is everything the orchestrator needs to decide whether a
@@ -17,6 +18,9 @@ type ApprovalInput struct {
 	CriticalFindings int
 	RequirementIDs   []string
 	Evidence         map[string]string
+	// Functional is optional independent traceability evidence. When present,
+	// incomplete requirement-to-proof coverage blocks approval.
+	Functional *traceability.Matrix
 }
 
 // CanApproveTask enforces the release invariant: no task becomes approved
@@ -37,6 +41,9 @@ func CanApproveTask(in ApprovalInput) error {
 		if !ok || ev == "" {
 			return fmt.Errorf("orchestrator: missing evidence for requirement %s", id)
 		}
+	}
+	if in.Functional != nil && !in.Functional.Complete {
+		return fmt.Errorf("orchestrator: functional coverage incomplete: %w", in.Functional.RequireComplete())
 	}
 	return nil
 }
