@@ -41,7 +41,7 @@ func buildT20PromptReport(t *testing.T, fx t20PromptFixture) t20Report {
 		Fixture:       "internal/orchestrator/testdata/t20_r3_prompt_fixtures.json",
 		Unit:          "utf8_bytes",
 		TokenEstimate: "ceil(unicode_chars/4), conservative estimate only",
-		BudgetSource:  "verification-recipes/manifest.json + developer feedback reserve",
+		BudgetSource:  "verification-recipes/manifest.json + developer and supervisor feedback reserves",
 		Projects:      projects,
 	}
 	add := func(project, scenario, out string, budget int, sections []orchestrator.PromptSectionTelemetry) {
@@ -87,6 +87,11 @@ func buildT20PromptReport(t *testing.T, fx t20PromptFixture) t20Report {
 			}
 			add(proj, m.name, out, metrics.BudgetBytes, metrics.Sections)
 		}
+		supervisor, metrics, err := orchestrator.BuildSupervisorPromptMeasured(proj, p.Task, p.Task.ExpectedFiles, "go test: pass", priorReviewR31(), "schema.json", p.Task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		add(proj, "supervisor", supervisor, metrics.BudgetBytes, metrics.Sections)
 		plain := []struct {
 			name string
 			fn   func() (string, error)
@@ -102,9 +107,6 @@ func buildT20PromptReport(t *testing.T, fx t20PromptFixture) t20Report {
 			}},
 			{"reviewer", func() (string, error) {
 				return orchestrator.BuildReviewPromptProject(proj, p.Task, p.Task.ExpectedFiles, "go test: pass", "schema.json", p.Task.ID)
-			}},
-			{"supervisor", func() (string, error) {
-				return orchestrator.BuildSupervisorPromptProject(proj, p.Task, p.Task.ExpectedFiles, "go test: pass", "[]", "schema.json", p.Task.ID)
 			}},
 		}
 		for _, sc := range plain {

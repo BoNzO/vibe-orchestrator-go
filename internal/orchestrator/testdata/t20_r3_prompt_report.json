@@ -3,7 +3,7 @@
   "fixture": "internal/orchestrator/testdata/t20_r3_prompt_fixtures.json",
   "unit": "utf8_bytes",
   "token_estimate": "ceil(unicode_chars/4), conservative estimate only",
-  "budget_source": "verification-recipes/manifest.json + developer feedback reserve",
+  "budget_source": "verification-recipes/manifest.json + developer and supervisor feedback reserves",
   "projects": [
     "P1",
     "P2",
@@ -861,6 +861,62 @@
     },
     {
       "project": "P1",
+      "scenario": "supervisor",
+      "bytes": 8593,
+      "chars": 8589,
+      "estimated_tokens": 2148,
+      "budget_bytes": 18192,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "supervisor_contract",
+          "required": true,
+          "provenance": "orchestrator/supervisor",
+          "original_bytes": 3797,
+          "included_bytes": 3797,
+          "original_chars": 3793,
+          "included_chars": 3793
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 480,
+          "included_bytes": 480,
+          "original_chars": 480,
+          "included_chars": 480
+        },
+        {
+          "name": "recipe_p1",
+          "required": true,
+          "provenance": "verification-recipes/p1/recipe.json",
+          "original_bytes": 274,
+          "included_bytes": 274,
+          "original_chars": 274,
+          "included_chars": 274
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "supervisor_feedback",
+          "required": true,
+          "provenance": "reviews",
+          "original_bytes": 3702,
+          "included_bytes": 3702,
+          "original_chars": 3702,
+          "included_chars": 3702
+        }
+      ]
+    },
+    {
+      "project": "P1",
       "scenario": "planner",
       "bytes": 5088,
       "chars": 5086,
@@ -892,15 +948,6 @@
       "bytes": 4875,
       "chars": 4871,
       "estimated_tokens": 1218,
-      "budget_bytes": 10000,
-      "within_budget": true
-    },
-    {
-      "project": "P1",
-      "scenario": "supervisor",
-      "bytes": 4856,
-      "chars": 4852,
-      "estimated_tokens": 1213,
       "budget_bytes": 10000,
       "within_budget": true
     },
@@ -1748,6 +1795,62 @@
     },
     {
       "project": "P2",
+      "scenario": "supervisor",
+      "bytes": 8807,
+      "chars": 8803,
+      "estimated_tokens": 2201,
+      "budget_bytes": 20192,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "supervisor_contract",
+          "required": true,
+          "provenance": "orchestrator/supervisor",
+          "original_bytes": 4039,
+          "included_bytes": 4039,
+          "original_chars": 4035,
+          "included_chars": 4035
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 480,
+          "included_bytes": 480,
+          "original_chars": 480,
+          "included_chars": 480
+        },
+        {
+          "name": "recipe_p2",
+          "required": true,
+          "provenance": "verification-recipes/p2/recipe.json",
+          "original_bytes": 245,
+          "included_bytes": 245,
+          "original_chars": 245,
+          "included_chars": 245
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        },
+        {
+          "name": "supervisor_feedback",
+          "required": true,
+          "provenance": "reviews",
+          "original_bytes": 3702,
+          "included_bytes": 3702,
+          "original_chars": 3702,
+          "included_chars": 3702
+        }
+      ]
+    },
+    {
+      "project": "P2",
       "scenario": "planner",
       "bytes": 5092,
       "chars": 5090,
@@ -1779,15 +1882,6 @@
       "bytes": 5086,
       "chars": 5082,
       "estimated_tokens": 1271,
-      "budget_bytes": 12000,
-      "within_budget": true
-    },
-    {
-      "project": "P2",
-      "scenario": "supervisor",
-      "bytes": 5070,
-      "chars": 5066,
-      "estimated_tokens": 1267,
       "budget_bytes": 12000,
       "within_budget": true
     },
@@ -2635,6 +2729,62 @@
     },
     {
       "project": "P3",
+      "scenario": "supervisor",
+      "bytes": 7999,
+      "chars": 7987,
+      "estimated_tokens": 1997,
+      "budget_bytes": 15792,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "supervisor_contract",
+          "required": true,
+          "provenance": "orchestrator/supervisor",
+          "original_bytes": 3274,
+          "included_bytes": 3274,
+          "original_chars": 3262,
+          "included_chars": 3262
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 480,
+          "included_bytes": 480,
+          "original_chars": 480,
+          "included_chars": 480
+        },
+        {
+          "name": "recipe_p3",
+          "required": true,
+          "provenance": "verification-recipes/p3/recipe.json",
+          "original_bytes": 203,
+          "included_bytes": 203,
+          "original_chars": 203,
+          "included_chars": 203
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "supervisor_feedback",
+          "required": true,
+          "provenance": "reviews",
+          "original_bytes": 3702,
+          "included_bytes": 3702,
+          "original_chars": 3702,
+          "included_chars": 3702
+        }
+      ]
+    },
+    {
+      "project": "P3",
       "scenario": "planner",
       "bytes": 5077,
       "chars": 5075,
@@ -2665,15 +2815,6 @@
       "scenario": "reviewer",
       "bytes": 4264,
       "chars": 4252,
-      "estimated_tokens": 1063,
-      "budget_bytes": 7600,
-      "within_budget": true
-    },
-    {
-      "project": "P3",
-      "scenario": "supervisor",
-      "bytes": 4262,
-      "chars": 4250,
       "estimated_tokens": 1063,
       "budget_bytes": 7600,
       "within_budget": true
@@ -3522,6 +3663,62 @@
     },
     {
       "project": "P4",
+      "scenario": "supervisor",
+      "bytes": 8008,
+      "chars": 7996,
+      "estimated_tokens": 1999,
+      "budget_bytes": 15792,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "supervisor_contract",
+          "required": true,
+          "provenance": "orchestrator/supervisor",
+          "original_bytes": 3274,
+          "included_bytes": 3274,
+          "original_chars": 3262,
+          "included_chars": 3262
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 480,
+          "included_bytes": 480,
+          "original_chars": 480,
+          "included_chars": 480
+        },
+        {
+          "name": "recipe_p4",
+          "required": true,
+          "provenance": "verification-recipes/p4/recipe.json",
+          "original_bytes": 212,
+          "included_bytes": 212,
+          "original_chars": 212,
+          "included_chars": 212
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 179,
+          "included_bytes": 179,
+          "original_chars": 179,
+          "included_chars": 179
+        },
+        {
+          "name": "supervisor_feedback",
+          "required": true,
+          "provenance": "reviews",
+          "original_bytes": 3702,
+          "included_bytes": 3702,
+          "original_chars": 3702,
+          "included_chars": 3702
+        }
+      ]
+    },
+    {
+      "project": "P4",
       "scenario": "planner",
       "bytes": 5048,
       "chars": 5046,
@@ -3553,15 +3750,6 @@
       "bytes": 4273,
       "chars": 4261,
       "estimated_tokens": 1066,
-      "budget_bytes": 7600,
-      "within_budget": true
-    },
-    {
-      "project": "P4",
-      "scenario": "supervisor",
-      "bytes": 4271,
-      "chars": 4259,
-      "estimated_tokens": 1065,
       "budget_bytes": 7600,
       "within_budget": true
     },
@@ -4409,6 +4597,62 @@
     },
     {
       "project": "P5",
+      "scenario": "supervisor",
+      "bytes": 9646,
+      "chars": 9634,
+      "estimated_tokens": 2409,
+      "budget_bytes": 18192,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "supervisor_contract",
+          "required": true,
+          "provenance": "orchestrator/supervisor",
+          "original_bytes": 3274,
+          "included_bytes": 3274,
+          "original_chars": 3262,
+          "included_chars": 3262
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 480,
+          "included_bytes": 480,
+          "original_chars": 480,
+          "included_chars": 480
+        },
+        {
+          "name": "recipe_p5",
+          "required": true,
+          "provenance": "verification-recipes/p5/recipe.json",
+          "original_bytes": 1849,
+          "included_bytes": 1849,
+          "original_chars": 1849,
+          "included_chars": 1849
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 180,
+          "included_bytes": 180,
+          "original_chars": 180,
+          "included_chars": 180
+        },
+        {
+          "name": "supervisor_feedback",
+          "required": true,
+          "provenance": "reviews",
+          "original_bytes": 3702,
+          "included_bytes": 3702,
+          "original_chars": 3702,
+          "included_chars": 3702
+        }
+      ]
+    },
+    {
+      "project": "P5",
       "scenario": "planner",
       "bytes": 6562,
       "chars": 6560,
@@ -4439,15 +4683,6 @@
       "scenario": "reviewer",
       "bytes": 5911,
       "chars": 5899,
-      "estimated_tokens": 1475,
-      "budget_bytes": 10000,
-      "within_budget": true
-    },
-    {
-      "project": "P5",
-      "scenario": "supervisor",
-      "bytes": 5909,
-      "chars": 5897,
       "estimated_tokens": 1475,
       "budget_bytes": 10000,
       "within_budget": true
@@ -5242,6 +5477,53 @@
     },
     {
       "project": "generic",
+      "scenario": "supervisor",
+      "bytes": 7467,
+      "chars": 7463,
+      "estimated_tokens": 1866,
+      "budget_bytes": 16192,
+      "within_budget": true,
+      "sections": [
+        {
+          "name": "supervisor_contract",
+          "required": true,
+          "provenance": "orchestrator/supervisor",
+          "original_bytes": 2996,
+          "included_bytes": 2996,
+          "original_chars": 2992,
+          "included_chars": 2992
+        },
+        {
+          "name": "recipe_go-general",
+          "required": true,
+          "provenance": "verification-recipes/go-general/recipe.json",
+          "original_bytes": 480,
+          "included_bytes": 480,
+          "original_chars": 480,
+          "included_chars": 480
+        },
+        {
+          "name": "recipe_checks",
+          "required": true,
+          "provenance": "verification-recipes/schema.json",
+          "original_bytes": 126,
+          "included_bytes": 126,
+          "original_chars": 126,
+          "included_chars": 126
+        },
+        {
+          "name": "supervisor_feedback",
+          "required": true,
+          "provenance": "reviews",
+          "original_bytes": 3702,
+          "included_bytes": 3702,
+          "original_chars": 3702,
+          "included_chars": 3702
+        }
+      ]
+    },
+    {
+      "project": "generic",
       "scenario": "planner",
       "bytes": 4803,
       "chars": 4801,
@@ -5273,15 +5555,6 @@
       "bytes": 3737,
       "chars": 3733,
       "estimated_tokens": 934,
-      "budget_bytes": 8000,
-      "within_budget": true
-    },
-    {
-      "project": "generic",
-      "scenario": "supervisor",
-      "bytes": 3730,
-      "chars": 3726,
-      "estimated_tokens": 932,
       "budget_bytes": 8000,
       "within_budget": true
     }

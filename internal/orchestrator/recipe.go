@@ -53,7 +53,8 @@ func BuildReviewPromptProject(project string, task contracts.PlanTask, scope []s
 }
 
 func BuildSupervisorPromptProject(project string, task contracts.PlanTask, scope []string, gateSummary, priorFindings, schemaRef, taskRef string) (string, error) {
-	return appendRecipePrompt(BuildSupervisorPrompt(task, scope, gateSummary, priorFindings, schemaRef, taskRef), "reviewer", project)
+	out, _, err := BuildSupervisorPromptMeasured(project, task, scope, gateSummary, priorFindings, schemaRef, taskRef)
+	return out, err
 }
 
 // offlineInvocationMessage returns the owner-configured trusted project message

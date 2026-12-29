@@ -198,7 +198,7 @@ func renderFeedbackBlock(feedback []TaskReviewFeedback) string {
 
 // Reserve the full historical review envelope independently of the project
 // instructions and recipe. Gate evidence shares the envelope on mixed retries.
-const developerFeedbackReserve = 8192
+const reviewFeedbackReserve = 8192
 
 func developerFeedback(feedback []TaskReviewFeedback) *promptAssembler {
 	a := &promptAssembler{}
@@ -293,7 +293,7 @@ func buildDeveloperAssembler(task contracts.PlanTask, requirements []contracts.R
 	a.feedbackOffset = a.b.Len()
 	if len(feedback) > 0 {
 		block := developerFeedback(feedback).prompt()
-		if len(block) > developerFeedbackReserve {
+		if len(block) > reviewFeedbackReserve {
 			block = renderFeedbackBlock(feedback)
 		}
 		a.b.WriteString(block)
@@ -384,18 +384,32 @@ func composeWithRecipe(project, role string, a *promptAssembler) (string, Prompt
 // feedback reserve. Only the composer can insert feedback into this slot.
 func composeDeveloperWithBudget(project string, task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages []string, schemaRef, variant string, offline bool) (string, PromptMetrics, error) {
 	a := buildDeveloperAssembler(task, requirements, nil, baseMessages, schemaRef, variant, offline)
-	out, m, err := composeWithRecipe(project, "developer", a)
+	return composeWithReviewFeedback(project, "developer", a, developerFeedback(feedback))
+}
+
+// BuildSupervisorPromptMeasured keeps the persisted review outside recipe
+// selection and the base budget. No model text can act as a recipe marker.
+func BuildSupervisorPromptMeasured(project string, task contracts.PlanTask, scope []string, gateSummary, priorFindings, schemaRef, taskRef string) (string, PromptMetrics, error) {
+	base, offset := supervisorBase(task, scope, gateSummary, schemaRef, taskRef, priorFindings != "")
+	a := &promptAssembler{feedbackOffset: offset}
+	a.add("supervisor_contract", "orchestrator/supervisor", true, base)
+	f := &promptAssembler{}
+	f.add("supervisor_feedback", "reviews", true, priorFindings)
+	return composeWithReviewFeedback(project, "reviewer", a, f)
+}
+
+func composeWithReviewFeedback(project, role string, a, f *promptAssembler) (string, PromptMetrics, error) {
+	out, m, err := composeWithRecipe(project, role, a)
 	if err != nil {
 		return "", m, err
 	}
-	f := developerFeedback(feedback)
 	block := f.prompt()
-	m.FeedbackReserveBytes = developerFeedbackReserve
+	m.FeedbackReserveBytes = reviewFeedbackReserve
 	m.FeedbackBytes = len(block)
-	m.BudgetBytes += developerFeedbackReserve
+	m.BudgetBytes += reviewFeedbackReserve
 	m.Sections = append(m.Sections, f.sections...)
-	if len(block) > developerFeedbackReserve {
-		return "", m, f.budgetError(developerFeedbackReserve, recipe.ErrContextBudget)
+	if len(block) > reviewFeedbackReserve {
+		return "", m, f.budgetError(reviewFeedbackReserve, recipe.ErrContextBudget)
 	}
 	out = out[:a.feedbackOffset] + block + out[a.feedbackOffset:]
 	m.TotalBytes, m.TotalChars = promptSize(out)
