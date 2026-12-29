@@ -6,18 +6,20 @@ Measured read-only (2026-12-26): R69 retained tree 1.5 GiB for 2 slots
 apparent ~0.9 GiB/slot with hardlinked verifier-modcache counted once; package
 56 MiB, baselines 25 MiB, images 1.0 GiB; transient VM maximum configured disk
 20 GiB (sparse growth headroom budgeted 12 GiB before slot floor stop);
-SQLite/WAL/system margin 2 GiB. Five T20 slots: unique modcache/fixtures
-~5.5 GiB retained cap 10 GiB + transient growth 12 GiB + SQLite/system 2 GiB
-=> 24 GiB preflight floor; per-slot operational floor 16 GiB; offline prep
-2 GiB. Hardlinks count once by (dev, inode); never delete evidence to free."""
+SQLite/WAL/system margin 2 GiB. Keep the 16 GiB admission floor available
+after provisioning. The independent 10 GiB retained cap counts hardlinks
+once by (dev, inode). Offline preparation requires 2 GiB.
+"""
 import os, shutil
 GIB = 1024 ** 3
 OFFLINE_MIN_FREE_BYTES = 2 * GIB
-PREFLIGHT_MIN_FREE_BYTES = 24 * GIB
 SLOT_FLOOR_FREE_BYTES = 16 * GIB
 MAX_RETAINED_BYTES = 10 * GIB
 TRANSIENT_VM_HEADROOM_BYTES = 12 * GIB
 SQLITE_SYSTEM_MARGIN_BYTES = 2 * GIB
+PREFLIGHT_MIN_FREE_BYTES = (
+    SLOT_FLOOR_FREE_BYTES + TRANSIENT_VM_HEADROOM_BYTES + SQLITE_SYSTEM_MARGIN_BYTES
+)
 
 def free_bytes(path):
     return shutil.disk_usage(path).free
