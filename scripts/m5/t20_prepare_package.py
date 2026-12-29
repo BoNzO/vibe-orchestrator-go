@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[2]
 HOME = Path.home()
 BASE = HOME / "AIorchestrator"
 RUNTIME = BASE / "m5-runtime"
-PACKAGE = BASE / "m5-t20-package-r19"
+PACKAGE = BASE / "m5-t20-package-r20"
 BUILD = PACKAGE / "build"
 CONFIGS = PACKAGE / "configs"
 BASE_CONFIGS = RUNTIME / "measured-configs-r69-qualification"
@@ -59,7 +59,7 @@ def build_binaries(build_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--candidate-commit", default="ad3b737f4619946f5a29ce2768e7fcd5931512f7")
+    ap.add_argument("--candidate-commit", default="c2c5f459d7be1e91dc9e224304dade1dc94c9e09")
     ap.add_argument("--package-dir", default=str(PACKAGE))
     a = ap.parse_args()
     package = Path(a.package_dir)
@@ -104,7 +104,7 @@ def main():
         "replica_policy": {"max_per_slot": t20_policy.REPLICA_MAX_PER_SLOT, "max_per_campaign": t20_policy.REPLICA_MAX_PER_CAMPAIGN, "automatic": False},
         "binaries": binaries, "relay_sha256": rendered["relay_sha256"],
         "configs_manifest_sha256": rendered["manifest_sha256"], "configs_manifest_sha_file": rendered["manifest_sha_file"],
-        "run_order_sha256": sha(REPO / "tests/benchmark/m5/run-order-t20-diagnostic-r19-p5.csv"),
+        "run_order_sha256": sha(REPO / "tests/benchmark/m5/run-order-t20-diagnostic-r20-p5.csv"),
         "recipe_manifest_sha256": sha(REPO / "verification-recipes/manifest.json"),
         "policy_sha256": sha(Path(__file__).resolve().parent / "t20_policy.py"),
         "module_digests": {
@@ -118,7 +118,7 @@ def main():
             "evaluator": sha(Path(__file__).resolve().parent / "t20_evaluator.py"),
             "renderer": sha(Path(__file__).resolve().parent / "render_t20_diagnostic_configs.py"),
             "launcher": sha(Path(__file__).resolve().parent / "t20_launcher.py"),
-            "protocol": sha(REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R19.md"),
+            "protocol": sha(REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R20.md"),
         },
         "capacity_policy": __import__("t20_capacity").policy_snapshot(),
         "inputs": {name: sha(path) for name, path in expected_paths.items()},
