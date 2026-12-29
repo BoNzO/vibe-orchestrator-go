@@ -34,9 +34,9 @@
 | P4 | planner | 1000 | 1233 | +233 | true | true |
 | P4 | developer | 1692 | 1988 | +296 | true | true |
 | P4 | reviewer | 877 | 1128 | +251 | true | true |
-| P5 | planner | 1000 | 2107 | +1107 | true | true |
-| P5 | developer | 1692 | 2891 | +1199 | true | true |
-| P5 | reviewer | 877 | 2126 | +1249 | true | true |
+| P5 | planner | 1000 | 2434 | +1434 | true | true |
+| P5 | developer | 1692 | 3218 | +1526 | true | true |
+| P5 | reviewer | 877 | 2453 | +1576 | true | true |
 
 ## Limits
 

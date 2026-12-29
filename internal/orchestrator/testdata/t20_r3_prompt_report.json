@@ -3568,9 +3568,9 @@
     {
       "project": "P5",
       "scenario": "offline-initial",
-      "bytes": 6872,
-      "chars": 6864,
-      "estimated_tokens": 1716,
+      "bytes": 7199,
+      "chars": 7191,
+      "estimated_tokens": 1798,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -3686,10 +3686,10 @@
           "name": "recipe_p5",
           "required": true,
           "provenance": "verification-recipes/p5/recipe.json",
-          "original_bytes": 1159,
-          "included_bytes": 1159,
-          "original_chars": 1159,
-          "included_chars": 1159
+          "original_bytes": 1486,
+          "included_bytes": 1486,
+          "original_chars": 1486,
+          "included_chars": 1486
         },
         {
           "name": "recipe_checks",
@@ -3705,9 +3705,9 @@
     {
       "project": "P5",
       "scenario": "offline-rework",
-      "bytes": 7529,
-      "chars": 7521,
-      "estimated_tokens": 1881,
+      "bytes": 7856,
+      "chars": 7848,
+      "estimated_tokens": 1962,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -3823,10 +3823,10 @@
           "name": "recipe_p5",
           "required": true,
           "provenance": "verification-recipes/p5/recipe.json",
-          "original_bytes": 1159,
-          "included_bytes": 1159,
-          "original_chars": 1159,
-          "included_chars": 1159
+          "original_bytes": 1486,
+          "included_bytes": 1486,
+          "original_chars": 1486,
+          "included_chars": 1486
         },
         {
           "name": "recipe_checks",
@@ -3861,9 +3861,9 @@
     {
       "project": "P5",
       "scenario": "offline-gate-failure",
-      "bytes": 7506,
-      "chars": 7498,
-      "estimated_tokens": 1875,
+      "bytes": 7833,
+      "chars": 7825,
+      "estimated_tokens": 1957,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -3979,10 +3979,10 @@
           "name": "recipe_p5",
           "required": true,
           "provenance": "verification-recipes/p5/recipe.json",
-          "original_bytes": 1159,
-          "included_bytes": 1159,
-          "original_chars": 1159,
-          "included_chars": 1159
+          "original_bytes": 1486,
+          "included_bytes": 1486,
+          "original_chars": 1486,
+          "included_chars": 1486
         },
         {
           "name": "recipe_checks",
@@ -4016,9 +4016,9 @@
     {
       "project": "P5",
       "scenario": "offline-repair",
-      "bytes": 6916,
-      "chars": 6908,
-      "estimated_tokens": 1727,
+      "bytes": 7243,
+      "chars": 7235,
+      "estimated_tokens": 1809,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -4134,10 +4134,10 @@
           "name": "recipe_p5",
           "required": true,
           "provenance": "verification-recipes/p5/recipe.json",
-          "original_bytes": 1159,
-          "included_bytes": 1159,
-          "original_chars": 1159,
-          "included_chars": 1159
+          "original_bytes": 1486,
+          "included_bytes": 1486,
+          "original_chars": 1486,
+          "included_chars": 1486
         },
         {
           "name": "recipe_checks",
@@ -4153,9 +4153,9 @@
     {
       "project": "P5",
       "scenario": "standard-initial",
-      "bytes": 5740,
-      "chars": 5732,
-      "estimated_tokens": 1433,
+      "bytes": 6067,
+      "chars": 6059,
+      "estimated_tokens": 1515,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -4253,10 +4253,10 @@
           "name": "recipe_p5",
           "required": true,
           "provenance": "verification-recipes/p5/recipe.json",
-          "original_bytes": 1159,
-          "included_bytes": 1159,
-          "original_chars": 1159,
-          "included_chars": 1159
+          "original_bytes": 1486,
+          "included_bytes": 1486,
+          "original_chars": 1486,
+          "included_chars": 1486
         },
         {
           "name": "recipe_checks",
@@ -4272,9 +4272,9 @@
     {
       "project": "P5",
       "scenario": "standard-rework",
-      "bytes": 6397,
-      "chars": 6389,
-      "estimated_tokens": 1598,
+      "bytes": 6724,
+      "chars": 6716,
+      "estimated_tokens": 1679,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -4372,10 +4372,10 @@
           "name": "recipe_p5",
           "required": true,
           "provenance": "verification-recipes/p5/recipe.json",
-          "original_bytes": 1159,
-          "included_bytes": 1159,
-          "original_chars": 1159,
-          "included_chars": 1159
+          "original_bytes": 1486,
+          "included_bytes": 1486,
+          "original_chars": 1486,
+          "included_chars": 1486
         },
         {
           "name": "recipe_checks",
@@ -4410,45 +4410,45 @@
     {
       "project": "P5",
       "scenario": "planner",
-      "bytes": 5937,
-      "chars": 5935,
-      "estimated_tokens": 1484,
+      "bytes": 6264,
+      "chars": 6262,
+      "estimated_tokens": 1566,
       "budget_bytes": 10000,
       "within_budget": true
     },
     {
       "project": "P5",
       "scenario": "planner-staged-outline",
-      "bytes": 6577,
-      "chars": 6575,
-      "estimated_tokens": 1644,
+      "bytes": 6904,
+      "chars": 6902,
+      "estimated_tokens": 1726,
       "budget_bytes": 10000,
       "within_budget": true
     },
     {
       "project": "P5",
       "scenario": "planner-staged-details",
-      "bytes": 5512,
-      "chars": 5512,
-      "estimated_tokens": 1378,
+      "bytes": 5839,
+      "chars": 5839,
+      "estimated_tokens": 1460,
       "budget_bytes": 10000,
       "within_budget": true
     },
     {
       "project": "P5",
       "scenario": "reviewer",
-      "bytes": 5277,
-      "chars": 5265,
-      "estimated_tokens": 1317,
+      "bytes": 5604,
+      "chars": 5592,
+      "estimated_tokens": 1398,
       "budget_bytes": 10000,
       "within_budget": true
     },
     {
       "project": "P5",
       "scenario": "supervisor",
-      "bytes": 5275,
-      "chars": 5263,
-      "estimated_tokens": 1316,
+      "bytes": 5602,
+      "chars": 5590,
+      "estimated_tokens": 1398,
       "budget_bytes": 10000,
       "within_budget": true
     },

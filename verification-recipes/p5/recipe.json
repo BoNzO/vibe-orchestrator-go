@@ -1,6 +1,6 @@
 {
   "id": "p5",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "project": "P5",
   "baseline": "repo-public-v1",
   "public_requirements": [
@@ -8,18 +8,21 @@
   ],
   "roles": {
     "planner": [
+      "Reservation persistence: test real SQL migrations on fresh SQLite through the repository, not ORM-generated tables alone. Match table and column names. At the repository derive payload identity from canonical request fields; ignore caller PayloadHash. Test same key and hash with changed quantity: conflict without mutation.",
       "Include service, repository and test files needed for ownership/capacity/transition invariants and concurrency tests.",
       "Choose one boundary. Define the atomic port contract (lookup, conflict, existence and capacity before insert), implementation, mocks and transaction tests together; service depends on it and validates inputs and ownership. For multi-call writes include lookup ports and serialize through mutation. Name required service checks explicitly.",
       "Resolve idempotency before remaining-capacity rejection. Test the service on full stock: same key + same payload replays the original, changed payload conflicts, new key fails capacity; no further mutation.",
       "GET /api/v1/stocks/{id} must include numeric data.capacity, occupied, reserved and remaining even at zero. Preserve id, name and used_capacity (products only). A separate /balance route alone is insufficient. Include the existing ByID handler, DTO, balance service wiring and router tests in scope."
     ],
     "developer": [
+      "Reservation persistence: test real SQL migrations on fresh SQLite through the repository, not ORM-generated tables alone. Match table and column names. At the repository derive payload identity from canonical request fields; ignore caller PayloadHash. Test same key and hash with changed quantity: conflict without mutation.",
       "Enforce ownership, capacity, parent-stock ownership and state transitions in service methods; serialize multi-call critical sections; use unique UUID fixture IDs and close each resource once.",
       "Resolve idempotency before remaining-capacity rejection. Test the service on full stock: same key + same payload replays the original, changed payload conflicts, new key fails capacity; no further mutation.",
       "Verify actual struct fields first. Validate input and ownership first. Capacity checks apply to new writes only. Serialize lookup through mutation or delegate one atomic operation. For the latter enforce capacity before insert inside the transaction; retain explicit service prechecks. Match variadic mock arguments to actual calls.",
       "GET /api/v1/stocks/{id} must include numeric data.capacity, occupied, reserved and remaining even at zero. Preserve id, name and used_capacity (products only). A separate /balance route alone is insufficient. Use a consistent snapshot. Test the actual detail response before and after a reservation with product occupancy."
     ],
     "reviewer": [
+      "Reservation persistence: test real SQL migrations on fresh SQLite through the repository, not ORM-generated tables alone. Match table and column names. At the repository derive payload identity from canonical request fields; ignore caller PayloadHash. Test same key and hash with changed quantity: conflict without mutation.",
       "Check ownership/capacity/state transitions, atomicity/idempotency and SQLite fixture isolation within task scope.",
       "Resolve idempotency before remaining-capacity rejection. Test the service on full stock: same key + same payload replays the original, changed payload conflicts, new key fails capacity; no further mutation.",
       "Trace service early returns before repository lookup, even when repository tests pass. Trace the concrete transaction and tests in dependencies read-only. Require input and ownership validation, serialization, replay/conflict, existence and capacity before insert, rollback on failure. Never infer safety from a method name or mock. If proven, do not demand a separate lookup or split solely for delegation. Enforce explicit service prechecks and reject actual gaps.",

@@ -1,0 +1,52 @@
+// Offline R28 reproduction only. In an isolated git archive of either
+// candidate, copy to internal/out/database/sql/repository/handlers/stock/r28_test.go.
+// From the archive root run MIG=$PWD/internal/database/migrations go test -run TestR28 ./internal/out/database/sql/repository/handlers/stock
+package stock
+
+import (
+	"context"
+	"database/sql"
+	"github.com/rickferrdev/gostock/internal/core/domain"
+	"github.com/rickferrdev/gostock/internal/core/ports"
+	"github.com/stretchr/testify/require"
+	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect/sqlitedialect"
+	"github.com/uptrace/bun/driver/sqliteshim"
+	"os"
+	"testing"
+)
+
+func TestR28(t *testing.T) {
+	raw, e := sql.Open(sqliteshim.ShimName, ":memory:")
+	require.NoError(t, e)
+	raw.SetMaxOpenConns(1)
+	db := bun.NewDB(raw, sqlitedialect.New())
+	defer db.Close()
+	for _, name := range []string{"20260429142209_init", "20260501000000_stock_reservations"} {
+		b, e := os.ReadFile(os.Getenv("MIG") + "/" + name + ".up.sql")
+		require.NoError(t, e)
+		_, e = db.Exec(string(b))
+		require.NoError(t, e)
+	}
+	id := seedReservationStock(t, db, 5, 0)
+	repo, e := NewReservation(db)
+	require.NoError(t, e)
+	a := domain.Reservation{StockID: id, OrderID: "order", Quantity: 1, IdempotencyKey: "key", PayloadHash: "same"}
+	_, e = repo.Reserve(context.Background(), &a)
+	require.NoError(t, e)
+	first, e := repo.Reserve(context.Background(), &a)
+	require.NoError(t, e)
+	require.EqualValues(t, 1, first.Quantity)
+	a.Quantity = 2
+	_, e = repo.Reserve(context.Background(), &a)
+	require.Error(t, e, "quantity changed with same caller hash")
+	var conflict *ports.Error
+	require.ErrorAs(t, e, &conflict)
+	require.Equal(t, ports.CodeConflict, conflict.Code)
+	require.Equal(t, 1, countReservations(t, db, id))
+	a.Quantity = 1
+	replay, e := repo.Reserve(context.Background(), &a)
+	require.NoError(t, e)
+	require.Equal(t, first.ID, replay.ID)
+	require.EqualValues(t, 1, replay.Quantity)
+}
