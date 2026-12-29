@@ -32,6 +32,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
+var ErrCampaignBudgetExhausted = errors.New("campaign: budget exhausted")
 var ErrAccountingUnavailable = errors.New("gateway: accounting unavailable")
 var ErrUpstreamUncertain = errors.New("gateway: upstream request outcome uncertain")
 
@@ -397,6 +398,19 @@ func (g *Gateway) Close() {
 	g.byIntent = make(map[string]*grant)
 }
 
+// The relay accepts JSON and SSE only. A plain-text admission denial would
+// become a retryable 502. Never forward the underlying guard error or intent.
+func writeAdmissionDenial(w http.ResponseWriter, status int, cause error) {
+	body := `{"error":{"code":"request_denied","message":"Gateway request denied"}}`
+	if errors.Is(cause, ErrCampaignBudgetExhausted) {
+		body = `{"error":{"code":"campaign_budget_exhausted","message":"Campaign budget cannot cover the required reservation"}}`
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, body)
+}
+
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// One structured line per attempt makes a silent transport failure
 	// (nothing arrives) distinguishable from a rejected request.
@@ -404,7 +418,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	state, ctx, cancel, status := g.admit(r)
 	if status != 0 {
 		log.Printf("gateway: admit status %d", status)
-		http.Error(w, "gateway: request denied", status)
+		writeAdmissionDenial(w, status, nil)
 		return
 	}
 	defer cancel()
@@ -430,7 +444,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if guard != nil {
 		if state.limits.MaxRequestCostUSD <= 0 || math.IsNaN(state.limits.MaxRequestCostUSD) || math.IsInf(state.limits.MaxRequestCostUSD, 0) {
 			g.fail(state)
-			http.Error(w, "gateway: campaign request bound unavailable", http.StatusForbidden)
+			writeAdmissionDenial(w, http.StatusForbidden, nil)
 			return
 		}
 		var campaignErr error
@@ -438,7 +452,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if campaignErr != nil {
 			log.Printf("gateway: campaign reserve denied: %v", campaignErr)
 			g.fail(state)
-			http.Error(w, "gateway: request denied", http.StatusForbidden)
+			writeAdmissionDenial(w, http.StatusForbidden, campaignErr)
 			return
 		}
 		defer func() {
@@ -461,7 +475,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			log.Printf("gateway: reserve denied: %v", err)
 			g.fail(state)
-			http.Error(w, "gateway: request denied", http.StatusForbidden)
+			writeAdmissionDenial(w, http.StatusForbidden, nil)
 			return
 		}
 		recovery.Transition(ctx, "after.m2.gateway.reserve")

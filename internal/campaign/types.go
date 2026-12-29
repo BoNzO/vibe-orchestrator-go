@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/gateway"
 )
 
 var (
@@ -29,7 +31,7 @@ var (
 	ErrReconciliationRejected     = errors.New("campaign: authoritative reconciliation rejected")
 	ErrIntentNotFound             = errors.New("campaign: execution intent not found")
 	ErrCallPending                = errors.New("campaign: call accounting incomplete")
-	ErrBudgetExhausted            = errors.New("campaign: budget exhausted")
+	ErrBudgetExhausted            = gateway.ErrCampaignBudgetExhausted
 	ErrCostUnknown                = errors.New("campaign: unknown cost blocks admission")
 	ErrExecutionNotFound          = errors.New("campaign: execution domain not found")
 	ErrExecutionExists            = errors.New("campaign: execution domain already exists")
