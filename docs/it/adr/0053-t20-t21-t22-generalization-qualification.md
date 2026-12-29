@@ -1,8 +1,10 @@
-# ADR 0053 — Strategia T20/T21/T22 e qualificazione della generalizzazione (bozza, richiede approvazione owner)
+# ADR 0053 — Strategia T20/T21/T22 e qualificazione della generalizzazione
 
-Stato: **PROPOSTA — NON ACCETTATA**. Nessuna campagna live è autorizzata da
-questa bozza. Un GO separato dell'owner deve essere registrato prima di
-qualsiasi T20 diagnostico, T21 di qualificazione o T22 di generalizzazione.
+Stato: **ACCETTATA (2026-12-29)** — approvazione owner registrata in
+`docs/en/M5-OWNER-APPROVAL-T20-T21-T22-STRATEGY.md`. Ogni campagna live,
+inclusi T20 diagnostico, T21 di qualificazione e T22 di generalizzazione,
+richiede comunque un proprio GO esplicito separato dell'owner e pacchetto/root
+congelati.
 
 ## Contesto
 
@@ -14,7 +16,7 @@ criteri di progetti noti: da sola non prova la generalizzazione a
 repository mai visti, e le ricette di progetto non devono diventare guida
 preventiva per nuovi progetti.
 
-## Decisione (proposta)
+## Decisione
 
 1. **T20 — diagnosi e regressione su progetti noti.** T20 resta solo
    diagnostico/regressione sui cinque progetti di sviluppo P1–P5 con ricette

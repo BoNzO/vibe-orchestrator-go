@@ -1,8 +1,9 @@
-# ADR 0053 — T20/T21/T22 strategy and generalization qualification (draft, owner approval required)
+# ADR 0053 — T20/T21/T22 strategy and generalization qualification
 
-Status: **PROPOSED — NOT ACCEPTED**. No live campaign is authorized by this
-draft. Owner GO must be recorded separately before any T20 diagnostic, T21
-frozen-candidate qualification or T22 generalization run.
+Status: **ACCEPTED (2026-12-29)** — owner approval recorded in
+`docs/en/M5-OWNER-APPROVAL-T20-T21-T22-STRATEGY.md`. Each live campaign,
+including T20 diagnostics, T21 qualification and T22 generalization, still
+requires its own separate explicit owner GO and frozen package/root.
 
 ## Context
 
@@ -14,7 +15,7 @@ criteria only; it cannot by itself prove generalization to unseen
 repositories, and project-specific recipes must not be used as preventive
 guidance for new projects.
 
-## Decision (proposed)
+## Decision
 
 1. **T20 — diagnostic and regression on known projects.** T20 remains
    diagnostic/regression only on the five development projects P1–P5 with
@@ -62,4 +63,5 @@ guidance for new projects.
 - P1 contamination cleanup, functional coverage traceability, differentiated
   recovery and benchmark population manifests are prerequisites prepared
   offline before any new GO request.
-- This draft changes no live policy, score, budget or qualification status.
+- This accepted strategy alone starts no live campaign and changes no score,
+budget or qualification status without separate owner GO.

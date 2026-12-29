@@ -1,18 +1,17 @@
-# Owner approval request — T20/T21/T22 strategy (DRAFT, NOT APPROVED)
+# Owner approval — T20/T21/T22 strategy (APPROVED)
 
-This is a request for review, not a GO record. No campaign, provider call or
-qualification is authorized. The draft ADR is
+Status: **APPROVED — owner decision 2026-12-29** ("Procediamo").
+Owner: Francesco Marconi. Accepted ADR:
 `docs/en/adr/0053-t20-t21-t22-generalization-qualification.md`.
 
-Requested decision: approve or reject ADR 0053, which keeps T20 diagnostic
-on known projects, keeps T21 frozen-candidate qualification at ≥135/150
-signed plus release gates, and adds an independent T22 generalization test
-on unseen projects as an additional production-GO condition. The 135/150
-threshold alone remains insufficient.
+Approved strategy: T20 diagnostic/regression on known P1–P5 projects with
+frozen recipes; T21 frozen-candidate qualification at ≥135/150 signed plus
+release gates; T22 independent generalization test on unseen repositories as
+an additional production-GO condition, so 135/150 alone is insufficient.
+Development, validation and blind populations stay disjoint and the
+A/B/C0/C1/C2 comparison design is unchanged.
 
-Prepared prerequisites: general-layer contamination cleanup, functional
-coverage traceability, differentiated recovery policy, benchmark population
-manifest and frozen P5 development recipe. Historical R8–R30 packages,
-verdicts and unknown exposures remain untouched. A future live campaign
-(including any optional R31 verification) requires a separate explicit
-owner GO.
+This approval authorizes the strategy and the separately requested next step.
+Every live campaign (including any T20 verification such as R31, T21 or T22)
+still requires its own separate explicit owner GO, frozen package and dedicated root.
+Historical R8–R30 packages, verdicts and unknown exposures remain untouched.

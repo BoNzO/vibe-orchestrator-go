@@ -50,13 +50,13 @@ func TestBenchmarkPopulationsAreSeparatedAndBlindIsolationHolds(t *testing.T) {
 	}
 }
 
-func TestOwnerApprovalStrategyDraftIsNotAcceptedAndRequiresT22(t *testing.T) {
+func TestOwnerApprovalStrategyAcceptedAndRequiresT22(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "en", "adr", "0053-t20-t21-t22-generalization-qualification.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	for _, want := range []string{"PROPOSED", "NOT ACCEPTED", "T20", "T21", "T22", "135/150", "insufficient", "unseen"} {
+	for _, want := range []string{"ACCEPTED (2026-12-29)", "T20", "T21", "T22", "135/150", "insufficient", "unseen"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("ADR 0053 missing %q", want)
 		}
@@ -65,7 +65,7 @@ func TestOwnerApprovalStrategyDraftIsNotAcceptedAndRequiresT22(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(owner), "NOT APPROVED") || !strings.Contains(string(owner), "separate explicit") {
-		t.Fatal("owner approval request does not remain pending separate owner GO")
+	if !strings.Contains(string(owner), "APPROVED") || !strings.Contains(string(owner), "separate explicit") {
+		t.Fatal("owner approval does not record approved strategy and separate campaign GO")
 	}
 }
