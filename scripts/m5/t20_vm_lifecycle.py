@@ -24,6 +24,21 @@ def _run_external(cmd, **kw):
     return t20_subprocess.run_external(cmd, default_timeout=120, **kw)
 
 
+def _failure(result):
+    """Classify stderr without forwarding paths, environment or raw output."""
+    msg = str(getattr(result, "stderr", "")).lower()
+    reason = "unclassified"
+    if "operation not permitted" in msg or "permission denied" in msg:
+        reason = "lock_access_denied" if "lockfile" in msg or ".lock:" in msg else "access_denied"
+    elif "no space left on device" in msg:
+        reason = "no_space"
+    elif "already running" in msg or "already active" in msg:
+        reason = "vm_conflict"
+    elif "timeout" in msg or "timed out" in msg:
+        reason = "timeout"
+    return f"exit {getattr(result, 'returncode', '?')}, reason={reason}"
+
+
 def podman_machine_inventory(runner=None):
     runner = runner or _run_external
     try:
@@ -35,7 +50,7 @@ def podman_machine_inventory(runner=None):
     except Exception as exc:
         return None, f"podman machine list error: {exc}"
     if getattr(p, "returncode", 1) != 0:
-        return None, f"podman machine list exit {getattr(p, 'returncode', '?')}"
+        return None, f"podman machine list {_failure(p)}"
     if not isinstance(getattr(p, "stdout", None), str) or not p.stdout.strip():
         return None, "podman machine list empty output"
     try:
@@ -131,7 +146,7 @@ class VMLease:
             r = None
             init_err = str(exc)
         else:
-            init_err = f"exit {getattr(r, 'returncode', '?')}"
+            init_err = _failure(r)
         if r is None or getattr(r, "returncode", 1) != 0:
             inv, err = podman_machine_inventory(self.runner)
             if err or inv is None:
@@ -156,7 +171,7 @@ class VMLease:
             raise VMError("VM start refused without verified ownership")
         r = self.runner(["podman", "machine", "start", self.vm_name])
         if getattr(r, "returncode", 1) != 0:
-            raise VMError(f"podman machine start failed (exit {getattr(r, 'returncode', '?')})")
+            raise VMError(f"podman machine start failed ({_failure(r)})")
         self.states["vm_started"] = True
 
 
@@ -254,3 +269,26 @@ class VMLease:
                 self.teardown_error = self.teardown_error or "VM ownership uncertain; preserved"
             self.states["teardown_verified"] = False
         return dict(self.states)
+
+
+def host_preflight(runner=None):
+    """Check OS identity needed by SSH before querying the VM inventory."""
+    import os
+    import pwd
+    try:
+        if not pwd.getpwuid(os.getuid()).pw_name:
+            return None, "os_account_unavailable"
+    except (KeyError, OSError):
+        return None, "os_account_unavailable"
+    return podman_machine_inventory(runner)
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Check OS account and Podman inventory access, without starting a VM.")
+    parser.add_argument("--preflight", action="store_true", required=True)
+    parser.parse_args()
+    machines, error = host_preflight()
+    if error:
+        sys.exit(error)
+    print(f"Podman inventory accessible: {len(machines)} machine(s). VM start not tested.")

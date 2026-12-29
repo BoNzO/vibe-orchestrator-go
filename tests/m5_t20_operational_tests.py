@@ -1118,6 +1118,47 @@ def test_vm_lifecycle_contract():
     import types
     fails=[]
     vmmod=load_mod("t20_vm_lc", ROOT/"scripts/m5/t20_vm_lifecycle.py")
+    with patch("pwd.getpwuid", side_effect=KeyError("private")), patch.object(vmmod, "podman_machine_inventory") as inventory:
+        if vmmod.host_preflight() != (None, "os_account_unavailable") or inventory.called:
+            fails.append("missing OS identity should stop before Podman")
+    with patch("pwd.getpwuid", return_value=types.SimpleNamespace(pw_name="fixture")):
+        if vmmod.host_preflight(FakePodman62()) != ([], ""):
+            fails.append("valid OS identity and empty inventory rejected")
+    # Same exit status at different boundaries must not imply a stale lock.
+    secret = "/private/SENSITIVE.lock"
+    denied = f"Error: creating lockfile for VM: open {secret}: operation not permitted"
+    fake = FakePodman62()
+    def deny_inventory(cmd):
+        fake.commands.append(cmd)
+        return fake._res(125, "", denied)
+    try:
+        vmmod.VMLease(deny_inventory, "new-vm").precheck_absent()
+        fails.append("denied inventory accepted")
+    except vmmod.VMError as exc:
+        if "lock_access_denied" not in str(exc) or secret in str(exc) or len(fake.commands) != 1:
+            fails.append("inventory denial lost or leaked")
+    for stderr, reason in [(denied, "lock_access_denied"),
+                           ("permission denied", "access_denied"),
+                           ("no space left on device", "no_space"),
+                           ("another VM already running", "vm_conflict"),
+                           ("unexpected failure", "unclassified")]:
+        fake = FakePodman62({"foreign": "stopped"})
+        def fail_start(cmd):
+            if cmd[2] == "start":
+                fake.commands.append(cmd)
+                return fake._res(125, "", stderr + " " + secret)
+            return fake(cmd)
+        lease = vmmod.VMLease(fail_start, "test-vm")
+        lease.precheck_absent()
+        lease.init([])
+        try:
+            lease.start()
+            fails.append("start error accepted")
+        except vmmod.VMError as exc:
+            if reason not in str(exc) or secret in str(exc) or "125" not in str(exc):
+                fails.append("wrong sanitized start diagnosis: " + reason)
+        if not lease.teardown()["teardown_verified"] or fake.machines != {"foreign": "stopped"} or sum(c[2]=="start" for c in fake.commands)!=1:
+            fails.append("unexpected restart or cleanup")
     # 1. Podman 6.2.0 rm on absent VM returns 125.
     fake=FakePodman62()
     r=fake(["podman","machine","rm","-f","absent-vm"])
