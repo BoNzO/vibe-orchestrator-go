@@ -12,9 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity, t20_isolation, t20_evaluator, t20_vm_lifecycle, t20_subprocess
 
 REPO = Path(__file__).resolve().parents[2]
-ORDER = REPO / "tests/benchmark/m5/run-order-t20-diagnostic-r36.csv"
-PROTOCOL = REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R36.md"
-PACKAGE_DEFAULT = Path.home() / "AIorchestrator/m5-t20-package-r36"
+ORDER = REPO / "tests/benchmark/m5/run-order-t20-diagnostic-r37.csv"
+PROTOCOL = REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R37.md"
+PACKAGE_DEFAULT = Path.home() / "AIorchestrator/m5-t20-package-r37"
 HOME = Path.home()
 BASE = HOME / "AIorchestrator"
 R69_ROOT = BASE / "m5-measured-r69-qualification/20261224T222000Z"
@@ -82,7 +82,7 @@ def package_digest_checks(p, manifest, repo=REPO):
     def exp(name, actual, want, errs):
         if actual != want:
             errs.append(f"{name} digest mismatch: {actual} != {want}")
-    exp("run_order", sha(repo / "tests/benchmark/m5/run-order-t20-diagnostic-r36.csv"), manifest.get("run_order_sha256"), errors)
+    exp("run_order", sha(repo / "tests/benchmark/m5/run-order-t20-diagnostic-r37.csv"), manifest.get("run_order_sha256"), errors)
     exp("policy", sha(repo / "scripts/m5/t20_policy.py"), manifest.get("policy_sha256"), errors)
     exp("recipe_manifest", sha(repo / "verification-recipes/manifest.json"), manifest.get("recipe_manifest_sha256"), errors)
     for name, want in manifest.get("binaries", {}).items():
@@ -130,7 +130,7 @@ def package_digest_checks(p, manifest, repo=REPO):
         "evaluator": repo / "scripts/m5/t20_evaluator.py",
         "renderer": repo / "scripts/m5/render_t20_diagnostic_configs.py",
         "launcher": repo / "scripts/m5/t20_launcher.py",
-        "protocol": repo / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R36.md",
+        "protocol": repo / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R37.md",
     }
     for name, want in manifest.get("module_digests", {}).items():
         path = module_paths.get(name)
@@ -249,10 +249,10 @@ def load_owner_go(path, package_dir, repo=REPO):
     p, manifest = load_package(package_dir)
     actual = {
         "package_manifest_sha256": sha(p / "package-manifest.json"),
-        "protocol_sha256": sha(Path(repo) / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R36.md"),
+        "protocol_sha256": sha(Path(repo) / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R37.md"),
         "runner_sha256": sha(Path(repo) / "scripts/m5/run_t20_diagnostic.py"),
         "policy_sha256": sha(Path(repo) / "scripts/m5/t20_policy.py"),
-        "run_order_sha256": sha(Path(repo) / "tests/benchmark/m5/run-order-t20-diagnostic-r36.csv"),
+        "run_order_sha256": sha(Path(repo) / "tests/benchmark/m5/run-order-t20-diagnostic-r37.csv"),
         "configs_manifest_sha256": sha(p / "configs/manifest.json"),
         "candidate_commit": manifest.get("candidate_commit"),
     }
@@ -778,7 +778,7 @@ class LiveDependencies(Dependencies):
         if errors:
             return {"ok": False, "errors": errors}
         expected_protocol = sha(PROTOCOL) if PROTOCOL.is_file() else ""
-        order_path = self.repo / "tests/benchmark/m5/run-order-t20-diagnostic-r36.csv"
+        order_path = self.repo / "tests/benchmark/m5/run-order-t20-diagnostic-r37.csv"
         expected_order = sha(order_path) if order_path.is_file() else ""
         if phase == "pre_init":
             errors += t20_isolation.check_pre_init(root, package, R69_ROOT, ps_text=ps, machines=machines)
@@ -820,7 +820,7 @@ class LiveDependencies(Dependencies):
     def _slot_run_id(self, s):
         return f"t20-s{s['slot']:02d}-{s['project'].lower()}-r{s['repetition']}-{s['arm'].lower()}"
     def _vm_name(self, slot):
-        return f"vibe-m5t20-r36-s{slot:02d}"
+        return f"vibe-m5t20-r37-s{slot:02d}"
     def run_slot(self, root, package, s, run_id):
         root, package = Path(root), Path(package)
         slot_dir = root / "slots" / run_id
