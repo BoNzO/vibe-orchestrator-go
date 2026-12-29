@@ -1,9 +1,13 @@
 package orchestrator
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
 // RecoveryClass is the controller-owned failure class used to choose a
@@ -173,4 +177,28 @@ func DecideRecovery(req RecoveryRequest) (RecoveryDecision, error) {
 	default:
 		return finish(RecoveryEscalateOwner, "unclassified_recovery_class", true, true, false)
 	}
+}
+
+// RecoveryDecisionFor classifies a typed error and returns its bounded
+// decision without persistence. Free text is never inspected.
+func RecoveryDecisionFor(err error, req RecoveryRequest) (RecoveryDecision, error) {
+	req.Class = ClassifyRecovery(err)
+	return DecideRecovery(req)
+}
+
+// RecordRecoveryDecision persists one reconstructible recovery decision audit
+// event. It never executes an action or bypasses budget/quarantine authority.
+func RecordRecoveryDecision(ctx context.Context, db *storage.DB, runID, taskID, corrID string, cause error, req RecoveryRequest) (RecoveryDecision, error) {
+	dec, err := RecoveryDecisionFor(cause, req)
+	if err != nil {
+		return RecoveryDecision{}, err
+	}
+	payload, err := json.Marshal(dec)
+	if err != nil {
+		return RecoveryDecision{}, err
+	}
+	if err := db.AppendEvent(ctx, db, runID, taskID, "execution.recovery_decision", ActorOrchestrator, string(payload), corrID); err != nil {
+		return RecoveryDecision{}, err
+	}
+	return dec, nil
 }

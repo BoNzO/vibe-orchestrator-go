@@ -1,7 +1,7 @@
 # Politica di recupero differenziata
 
-Stato: implementata offline; non implica campagne live né chiamate al
-provider.
+Stato: implementata offline e collegata al recupero produttivo degli abort
+contenuti; non implica campagne live né chiamate al provider.
 
 `internal/orchestrator/recovery_policy.go` classifica errori tipizzati in
 dieci classi di recupero e associa a ciascuna una sola azione circoscritta
@@ -19,7 +19,21 @@ con traccia deterministica:
 9. chiamata provider incerta → stop/quarantena, mai retry o replan;
 10. requisiti ambigui → escalation all'owner, nessun replan automatico.
 
-La classificazione usa errori sentinella wrappati, mai analisi di testo
-libero. Budget di tentativi o replan esauriti producono escalation senza
-aggirarli; il replan per task troppo grande porta vincoli espliciti di split
-e preservazione più una traccia.
+## Integrazione produttiva (F2)
+
+- `finishOfflineAbort` classifica gli abort contenuti per lunghezza worker
+  tramite `RecoveryDecisionFor`/`ClassifyRecovery` e persiste la decisione come
+  evento `execution.recovery_decision` con classe, azione, vincoli e traccia
+  prima di scegliere rework o blocco. I cap di tentativi esistenti restano
+  invariati; a budget esaurito si escalation e blocca senza requeue.
+- La contabilità degli abort resta idempotente: una chiamata ripetuta per lo
+  stesso tentativo non scrive eventi di recovery duplicati e non riprova due
+  volte.
+- `RecordRecoveryDecision` espone la stessa classificazione tipizzata e
+  l'evento audit durevole a qualsiasi chiamante produttivo senza eseguire
+  l'azione.
+- I controlli equivalenti esistenti restano autoritativi: retry planner,
+  batching per lunghezza worker, rifiuto diff fuori scope, verdetti review,
+  stop/quarantena provider unknown e controlli di readiness remediation.
+  Nessun budget, max-attempt, quarantena o autorità di esecuzione è stato
+  allentato.

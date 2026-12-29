@@ -377,7 +377,31 @@ func finishOfflineAbort(ctx context.Context, db *storage.DB, runID string, task 
 		if err := c.QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN status<>'unknown' THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END),0) FROM attempts WHERE task_id=?`, task.ID).Scan(&productive, &contained); err != nil {
 			return err
 		}
-		if maxAttempts > 1 && productive < maxAttempts && contained <= maxAttempts {
+		reworkAllowed := maxAttempts > 1 && productive < maxAttempts && contained <= maxAttempts
+		if workerLength {
+			used := contained - 1
+			if used < 0 {
+				used = 0
+			}
+			decision, derr := RecoveryDecisionFor(ErrLongOutput, RecoveryRequest{
+				TaskID: task.ID, AttemptsUsed: used, MaxAttempts: maxAttempts,
+				ReplansUsed: 0, MaxReplans: 0, EvidenceRef: intentID,
+			})
+			if derr != nil {
+				return derr
+			}
+			payload, merr := json.Marshal(decision)
+			if merr != nil {
+				return merr
+			}
+			if err := db.AppendEvent(ctx, c, runID, task.ID, "execution.recovery_decision", ActorOrchestrator, string(payload), corrID); err != nil {
+				return err
+			}
+			if decision.Stop || decision.Escalate || decision.Replan {
+				reworkAllowed = false
+			}
+		}
+		if reworkAllowed {
 			if err := TransitionTask(TaskRunning, TaskRework); err != nil {
 				return err
 			}
