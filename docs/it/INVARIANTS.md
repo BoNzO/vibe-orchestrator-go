@@ -325,6 +325,8 @@ codice.
 | I266 | budget | Il preflight T20 richiede 16 GiB per la soglia operativa, 12 GiB per la VM e 2 GiB di margine di sistema. Il limite di 10 GiB per i dati conservati resta indipendente. | `scripts/m5/t20_capacity.py` | `TestT20PreflightReservesSlotAndVM` |
 | I267 | gate | Il gate conserva le cinque directory private concluse più recenti. Esclude dalla rotazione log attivi, storici senza marcatore, estranei o con contenuti inattesi. | `scripts/check`, `scripts/rotate_check_logs.py` | `TestCheckLogRotation` |
 
+| I268 | gate | R25 è una campagna mirata C-only su un singolo slot (`m5-t20-diagnostic-r25`) su P5 (slot 1, blocco P5-R1) che preserva R8-R24, le evidenze storiche e i verdetti originali senza resume/replay; il candidato `2448ccd448f2018ce0f1043c753bed5888d22842` implementa I266 con riserva preflight di capacità 30 GiB e I267 con rotazione dei log privati di gate conclusi, usando il bridge evaluator corretto; package congelato con il solo slot P5, cap 5,00/1,00 USD, deadline 5h, quota TTL 900s/margine 10%, lock monouso e launcher Standard QoS, timeout verifier 600s, quarantena fail-closed e nessun trasferimento diagnostica a T21. | `scripts/m5/t20_capacity.py`, `scripts/m5/t20_evaluator.py`, `scripts/m5/t20_policy.py`, `scripts/m5/t20_prepare_package.py`, `scripts/m5/run_t20_diagnostic.py`, `tests/benchmark/m5/run-order-t20-diagnostic-r25-p5.csv`, `docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R25.md`, `docs/en/M5-FREEZE-T20-DIAGNOSTIC-R25.md` | `TestM5T20PackageFrozenPolicyOrderAndDocs`, `TestM5T20RunnerHermeticExecutionPath`, `TestM5T20OperationalLiveDependenciesIntegration` |
+
 ## Come si usa questa lista
 
 - Un finding di review è **azionabile** solo se nomina l'invariante
