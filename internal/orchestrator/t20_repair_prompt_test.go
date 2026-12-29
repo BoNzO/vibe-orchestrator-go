@@ -74,9 +74,10 @@ func TestT20R5RepairPromptDuplicationAndBudget(t *testing.T) {
 		t.Fatalf("duplicate repair_context section still present: %d bytes", repairContextBytes)
 	}
 	// Removing the second full copy must recover the R5 1719-byte description
-	// plus its newline (1720 bytes); recipe v1.2 adds 26 bytes net to the v1.1 fixture.
-	// R16 compacts the shared developer instructions.
-	const expected = 9579 + 26 - (1672 - 1265)
+	// plus its newline (1720 bytes); go-general v1.3 trims 36 bytes net from v1.2
+	// (26 - 36 = -10 net against the v1.1 fixture). R16 compacts the shared
+	// developer instructions.
+	const expected = 9579 - 10 - (1672 - 1265)
 	if metrics.TotalBytes != expected {
 		t.Fatalf("fixed R5 repair prompt bytes = %d, want %d", metrics.TotalBytes, expected)
 	}

@@ -13,10 +13,10 @@ import (
 // call bash and never to retry a rejected or unavailable tool.
 func TestOfflineDeveloperPromptForbidsUnavailableShellTools(t *testing.T) {
 	task := contracts.PlanTask{
-		ID: "T1", Title: "Rooms", Description: "Add room checks.",
+		ID: "T1", Title: "Checks", Description: "Add validation checks.",
 		RequirementIDs:     []string{"FR-01"},
-		AcceptanceCriteria: []string{"Room conflicts are rejected."},
-		ExpectedFiles:      []string{"internal/booking/store.go"},
+		AcceptanceCriteria: []string{"Invalid transitions are rejected."},
+		ExpectedFiles:      []string{"pkg/store/store.go"},
 		Verification:       []string{"go test ./..."},
 	}
 	prompt := buildOfflineTaskPrompt(task, nil, nil)
@@ -44,25 +44,25 @@ func TestOfflineDeveloperPromptForbidsUnavailableShellTools(t *testing.T) {
 }
 
 func TestOfflineDeveloperPromptOmitsEmptyBaseMessage(t *testing.T) {
-	task := contracts.PlanTask{ID: "T1", Title: "Rooms", AcceptanceCriteria: []string{"ok"}, ExpectedFiles: []string{"a.go"}}
+	task := contracts.PlanTask{ID: "T1", Title: "Checks", AcceptanceCriteria: []string{"ok"}, ExpectedFiles: []string{"a.go"}}
 	prompt := buildOfflineTaskPrompt(task, nil, nil, "   \n")
 	if strings.Contains(prompt, "Project-level instructions and visible public PRD checks") {
 		t.Fatalf("empty base message added context block:\n%s", prompt)
 	}
 }
 
-// TestDeveloperPromptExactSemantics pins I195 and the R58 P5 blocker:
-// primary-key updates/deletes/releases must not OR-match another column, and
-// test resources must be closed exactly once. Transversal correctness and
-// security rules stay in the global developer prompt; stack-specific CLI,
-// SQLite and service-invariant rules are injected by the versioned go-general
-// recipe through the shared production composer.
+// TestDeveloperPromptExactSemantics pins I195: primary-key mutations must not
+// OR-match another column, and test resources must be closed exactly once.
+// Transversal correctness and security rules stay in the global developer
+// prompt; stack-specific CLI, storage and service-invariant rules are injected
+// by the versioned go-general recipe through the shared production composer.
+// Domain nouns from benchmark projects never enter either layer.
 func TestDeveloperPromptExactSemantics(t *testing.T) {
 	task := contracts.PlanTask{
-		ID: "T1", Title: "Reservations", Description: "Implement release.",
+		ID: "T1", Title: "State", Description: "Implement state transition.",
 		RequirementIDs:     []string{"FR-01"},
-		AcceptanceCriteria: []string{"Release restores capacity once."},
-		ExpectedFiles:      []string{"reservation.go"},
+		AcceptanceCriteria: []string{"Transition restores the invariant once."},
+		ExpectedFiles:      []string{"state.go"},
 		Verification:       []string{"go test ./..."},
 	}
 	transversal := []string{
@@ -85,10 +85,10 @@ func TestDeveloperPromptExactSemantics(t *testing.T) {
 	moved := []string{
 		"match Go flag package actual output (-flag and --flag forms)",
 		"verify a CLI subcommand is registered in this repository before using it in a test",
-		"unique UUID fixture IDs for rows inserted there",
-		"shared SQLite tables",
-		"Enforce acceptance invariants at the current layer before delegating",
-		"validate capacity, resource ownership, parent-stock ownership and state transitions in service methods",
+		"unique fixture IDs for rows inserted there",
+		"shared database tables",
+		"Enforce acceptance invariants at the state-owning layer before delegating",
+		"validate capacity, ownership and state transitions in service methods",
 		"serialize the whole critical section with a mutex or a single atomic repository operation",
 		"add a mock-only concurrent test with goroutines",
 		"never leave an unsynchronized read-then-write",

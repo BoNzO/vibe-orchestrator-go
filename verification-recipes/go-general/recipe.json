@@ -1,6 +1,6 @@
 {
   "id": "go-general",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "project": "go-general",
   "baseline": "repo-public-v1",
   "public_requirements": [
@@ -9,19 +9,19 @@
   "roles": {
     "planner": [
       "Plan the minimum tasks that keep build and repository tests green with exact expected_files; do not assign work outside the task scope.",
-      "For CLI plans, inspect the real router and global flag parser, never reuse a flag the router consumes before command dispatch, and require tests through the real router; for storage/service work require capacity, ownership, state-transition and serialized critical-section checks.",
+      "For CLI plans, inspect the real command router and global flag parser, never reuse a flag the parser consumes before command dispatch, and require tests through the real router; for stateful storage or service work require capacity, ownership, state-transition and serialized critical-section checks.",
       "Identify existing contracts and test seams before planning replacements."
     ],
     "developer": [
       "Stay in scope with approved tools. Preserve callers, context values, cancellation, deadlines and typed errors. Prefer selective APIs over blanket overrides. Honor mock-only tests.",
       "For CLI tasks, match Go flag package actual output (-flag and --flag forms), exercise real parsing through the router, and verify a CLI subcommand is registered in this repository before using it in a test.",
-      "When the task touches shared SQLite tables, use unique UUID fixture IDs for rows inserted there so they never collide with seeded or helper rows; do not apply SQLite rules to unrelated tasks.",
-      "Enforce acceptance invariants at the current layer before delegating: validate capacity, resource ownership, parent-stock ownership and state transitions in service methods even if the repository also checks, so a direct caller cannot violate a balance equation or release another owner's resource; add mock-only tests for these cases.",
+      "When the task touches shared database tables, use unique fixture IDs for rows inserted there so they never collide with seeded or helper rows; do not apply database rules to unrelated tasks.",
+      "Enforce acceptance invariants at the state-owning layer before delegating: validate capacity, ownership and state transitions in service methods even if the repository also checks, so a direct caller cannot violate an invariant or modify another owner's resource; add mock-only tests for these cases.",
       "For service read-check-write, serialize the whole critical section with a mutex or a single atomic repository operation and add a mock-only concurrent test with goroutines. Keep lookup through mutation together; never leave an unsynchronized read-then-write."
     ],
     "reviewer": [
       "Evaluate only the task scope and available evidence; require observable diagnostics, focused tests and no unrelated changes.",
-      "Check applicable CLI/router, SQLite fixture, resource-ownership, state-transition and concurrency-invariant constraints without applying irrelevant stack rules.",
+      "Check applicable CLI/router, fixture-isolation, ownership, state-transition and concurrency-invariant constraints without applying irrelevant stack rules.",
       "Check context propagation, typed errors and preservation of existing behavior."
     ]
   },

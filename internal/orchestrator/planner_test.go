@@ -1147,10 +1147,10 @@ func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
 	for name, prompt := range map[string]string{"full": full, "outline": outline} {
 		for _, want := range []string{
 			"Every task must keep the full repository build and tests green using only its own expected_files",
-			"search the repository for and include every existing caller and test (including internal/cli/*_test.go, cmd/*/main_test.go and end-to-end tests)",
+			"search the repository for and include every existing caller and test (including unit, CLI-entry and end-to-end tests)",
 			"preserve the legacy behavior until the task that updates those callers",
 			"inspect the real router and global flag parser",
-			"never reuse a flag the router consumes before command dispatch (such as a global --config)",
+			"never reuse an option the parser consumes before command dispatch",
 			"include router or entry files in expected_files when they must change",
 			"cover CLI behavior through the real router",
 			"serialize the service critical section from lookup through mutation (mutex or single atomic repository operation)",
@@ -1171,7 +1171,7 @@ func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
 		"CLI criteria must be exercised through the real router, not only a locally constructed FlagSet",
 		"closing each resource once",
 		"Each criterion must be enforceable at the layer that owns the state",
-		"validate capacity, ownership and state transitions before delegating or persisting",
+		"validate the invariant and state transitions before delegating or persisting",
 		"mock-only self-contained tests",
 		"require the service critical section from lookup through mutation to be serialized (mutex or single atomic repository operation) with a mock-only concurrent test",
 		"an unsynchronized read-then-write is not acceptable",
@@ -1182,6 +1182,14 @@ func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
 	} {
 		if !strings.Contains(details, want) {
 			t.Fatalf("detail planner prompt missing %q:\n%s", want, details)
+		}
+	}
+	for name, prompt := range map[string]string{"full": full, "outline": outline, "details": details} {
+		lower := strings.ToLower(prompt)
+		for _, forbidden := range []string{"gostock", "parent-stock", "duplicate_input", "reservation"} {
+			if strings.Contains(lower, forbidden) {
+				t.Fatalf("%s planner prompt contaminated by project domain term %q", name, forbidden)
+			}
 		}
 	}
 }

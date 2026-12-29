@@ -112,3 +112,41 @@ func TestGenericProjectRecipeNotTiedToBenchmarkNames(t *testing.T) {
 		}
 	}
 }
+
+func TestGoGeneralRecipeAndGenericPromptsContainNoBenchmarkDomainTerms(t *testing.T) {
+	lib, err := recipe.Load(recipeRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forbidden := []string{
+		"gostock", "parent-stock", "parent stock", "stylist", "barber", "room_id",
+		"duplicate_input", "fail-on-duplicates", "go-migration", "config:upgrade",
+		"reconify", "salary", "saldo", "reservation_id", "used_capacity",
+	}
+	raw := ""
+	for _, role := range []string{"planner", "developer", "reviewer"} {
+		out, meta, err := lib.ExtendPrompt("GLOBAL CONTRACT\nRole: "+role, role, "generic-ledger")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(meta.RecipeIDs) != 1 || meta.RecipeIDs[0] != "go-general" {
+			t.Fatalf("generic project got extra recipes: %+v", meta.RecipeIDs)
+		}
+		raw += "\n" + out
+	}
+	lower := strings.ToLower(raw)
+	for _, term := range forbidden {
+		if strings.Contains(lower, term) {
+			t.Fatalf("general prompt layer carries benchmark domain term %q", term)
+		}
+	}
+	// Transferable capability language must remain present after cleanup.
+	for _, want := range []string{
+		"serialized critical-section", "mock-only concurrent test",
+		"state transitions", "real command router", "fixture ids",
+	} {
+		if !strings.Contains(lower, want) && !strings.Contains(lower, strings.ToLower(want)) {
+			t.Fatalf("general prompt lost transferable capability %q", want)
+		}
+	}
+}
