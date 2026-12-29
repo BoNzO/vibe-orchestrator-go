@@ -216,15 +216,32 @@ const (
 	offlineLengthRetryFinal = "offline-length-retry-final"
 )
 
-// Retry instructions replace the initial workflow within its preflight budget.
-func offlineWorkflow(variant string) string {
-	strategy := "Start with the smallest safe change. Aim for at most 3 targeted reads before editing. "
+// Keep the full ordered scope in one invocation. A batch is an editing
+// sequence, never a partial submission or a new execution authority.
+func offlineWorkflow(variant string, paths []string) (string, string) {
+	width, reads, lines := 0, "", 0
 	switch variant {
 	case offlineLengthRetry:
-		strategy = "Prior turn hit length. Aim for 2 targeted reads, then edit one small unit. "
+		width, reads, lines = 2, "2 targeted reads", 40
 	case offlineLengthRetryFinal:
-		strategy = "Repeated length stops. Aim for 1 targeted read, then edit one unit. "
+		width, reads, lines = 1, "1 targeted read", 16
+	default:
+		return "Modify only these expected files: " + strings.Join(paths, ", ") + ".\n", initialWorkflow()
 	}
+	var scope strings.Builder
+	scope.WriteString("Modify only these expected files, one batch per line:\n")
+	for len(paths) > 0 {
+		n := min(width, len(paths))
+		scope.WriteString(strings.Join(paths[:n], ", "))
+		scope.WriteByte('\n')
+		paths = paths[n:]
+	}
+	workflow := fmt.Sprintf("Length recovery. Complete ALL batches. Per batch aim for %s (limit %d lines each), edit one hunk per call. Split writes. Skip rejected tools; keep reasoning and each tool call concise; make your first edit before spending a long reasoning-only turn. Implement only this task's description and acceptance criteria within the expected files. Brief status only.\n", reads, lines)
+	return scope.String(), workflow
+}
+
+func initialWorkflow() string {
+	strategy := "Start with the smallest safe change. Aim for at most 3 targeted reads before editing. "
 	return strategy + "Use grep and read offset/limit for signatures, not entire mock or test files. Alternate small edits and focused reads; keep reasoning and each tool call concise; make your first edit before spending a long reasoning-only turn. Implement only this task's description and acceptance criteria within the expected files. If a tool is unavailable or rejected, do not call it again; continue with the other available file tools.\n"
 }
 
@@ -248,7 +265,8 @@ func buildDeveloperAssembler(task contracts.PlanTask, requirements []contracts.R
 		criteria.WriteString("- " + ac + "\n")
 	}
 	a.add("acceptance_criteria", "task.plan", true, criteria.String())
-	a.add("metadata", "task.plan", true, "Requirement IDs: "+strings.Join(task.RequirementIDs, ", ")+".\nModify only these expected files: "+strings.Join(task.ExpectedFiles, ", ")+".\n")
+	scope, workflow := offlineWorkflow(variant, task.ExpectedFiles)
+	a.add("metadata", "task.plan", true, "Requirement IDs: "+strings.Join(task.RequirementIDs, ", ")+".\n"+scope)
 	var verification strings.Builder
 	for _, v := range task.Verification {
 		verification.WriteString("- " + v + "\n")
@@ -300,7 +318,7 @@ func buildDeveloperAssembler(task contracts.PlanTask, requirements []contracts.R
 	}
 	a.add("global_instructions", "orchestrator/developer-core", true, coreDeveloperInstructions())
 	if offline {
-		a.add("role_instructions", "orchestrator/offline-workflow", true, offlineWorkflow(variant))
+		a.add("role_instructions", "orchestrator/offline-workflow", true, workflow)
 	}
 	for _, base := range baseMessages {
 		if strings.TrimSpace(base) == "" {
