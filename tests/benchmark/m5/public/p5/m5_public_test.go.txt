@@ -57,16 +57,21 @@ func TestPublicStockBalanceByID(t *testing.T) {
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
 			t.Fatalf("%s %s: %d", method, path, res.StatusCode)
 		}
-		if method == "POST" && path != "stocks" {
+		if path == "products" {
 			return nil
 		}
-		var result struct {
-			Data map[string]any `json:"data"`
-		}
+		var result map[string]any
 		if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
 			t.Fatal(err)
 		}
-		return result.Data
+		if data, ok := result["data"].(map[string]any); ok {
+			return data
+		}
+		if method == "POST" && strings.HasSuffix(path, "/reservations") {
+			return result
+		}
+		t.Fatalf("%s %s: missing data", method, path)
+		return nil
 	}
 	id, _ := call("POST", "stocks", `{"name":"Public warehouse","capacity":17}`)["id"].(string)
 	if id == "" {
@@ -85,6 +90,33 @@ func TestPublicStockBalanceByID(t *testing.T) {
 	check(0, 0)
 	call("POST", "products", fmt.Sprintf(`{"name":"Widget","qtd":3,"price":25,"stock_id":%q}`, id))
 	check(3, 0)
-	call("POST", path+"/reservations", `{"order_id":"order-public","quantity":5,"idempotency_key":"key-public"}`)
+	reservation := call("POST", path+"/reservations", `{"order_id":"order-public","quantity":5,"idempotency_key":"key-public"}`)
 	check(3, 5)
+	rid, _ := reservation["id"].(string)
+	if rid == "" || strings.ContainsAny(rid, "/?#") {
+		t.Fatal("missing or invalid reservation id")
+	}
+	release := func(parent string, wantSuccess bool) {
+		t.Helper()
+		req := httptest.NewRequest("DELETE", "/api/v1/stocks/"+parent+"/reservations/"+rid, nil)
+		res, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		code := res.StatusCode
+		if wantSuccess && code/100 != 2 || !wantSuccess && code/100 != 4 {
+			t.Fatalf("release reservation: status=%d, want success=%t", code, wantSuccess)
+		}
+	}
+	other, _ := call("POST", "stocks", `{"name":"Second warehouse","capacity":8}`)["id"].(string)
+	if other == "" || other == id {
+		t.Fatal("missing distinct second stock")
+	}
+	release(other, false)
+	check(3, 5)
+	release(id, true)
+	check(3, 0)
+	release(id, false)
+	check(3, 0)
 }

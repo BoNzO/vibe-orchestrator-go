@@ -19,7 +19,9 @@ def bind_p3_check(cfg, entry):
 def bind_p5_check(cfg, entry):
     rule = ("Public stock detail check: GET /api/v1/stocks/{id} must return numeric "
             "capacity, occupied, reserved and remaining inside data, including zeros. "
-            "Keep used_capacity equal to product occupancy. Test via the router.")
+            "Keep used_capacity equal to product occupancy. Test via the router. "
+            "Return reservation id on create. DELETE /api/v1/stocks/{id}/reservations/{reservation_id} "
+            "restores capacity once (2xx). Wrong stock or repeated release must return 4xx without mutation.")
     bind_run_check(cfg, entry, "p5", t20_policy.P5_PUBLIC_CHECK, rule)
 
 

@@ -25,6 +25,7 @@ for _ in range(2):
 assert cfg["policy"]["protected_paths"]==cfg["policy"]["run_only_protected_paths"]==[target]
 assert entry["public_test_sha256"]==digest and entry["public_test_path"]==target
 assert cfg["message"].count("GET /api/v1/stocks/{id}")==1
+assert cfg["message"].count("DELETE /api/v1/stocks/{id}/reservations/{reservation_id}")==1
 for key,value in (("scope","task"),("mandatory",False),("id","p5-task-test")):
     cfg["policy"]["checks"]=[dict(check,**{key:value})]
     try: renderer.bind_p5_check(cfg,entry)

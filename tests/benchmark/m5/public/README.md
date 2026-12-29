@@ -28,3 +28,10 @@ including zero values. Legacy used_capacity counts products only. The test
 uses Fiber in process and temporary SQLite with project migrations. It
 checks an empty stock, product occupancy and an active reservation. A
 separate balance endpoint can coexist with the detail route.
+
+After R30, P5 makes the FR-01 release operation explicit. Creation returns
+a reservation id. The public check calls
+`DELETE /api/v1/stocks/{id}/reservations/{reservation_id}` through the router.
+A wrong parent and a repeated release must return 4xx without changing the
+balance. Only the first matching release returns 2xx and restores capacity.
+The check reads the balance after each request with product occupancy present.
