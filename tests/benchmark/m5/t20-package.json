@@ -1,12 +1,12 @@
 {
   "binaries": {
-    "m5-quota-probe": "be62294dc4cd1648b643d9f1f5047e54d182d2df57859daef784d082cb4f2454",
-    "vibe": "b86a0389da16c0297be123761bcaf53b02f0ac3f18fc661a44ab032161e096b8",
-    "vibe-m2-relay": "b20c0359a69b0db5aff4acae7610569ac0ab4250b5008ad88bc000259eb32587",
-    "vibe-phaseb-linux-arm64": "eee63e32a2aa4254ab7dda16915e837caa87d4199576c8713af1b3a90e35e605"
+    "m5-quota-probe": "c96e9693b5c822eb9bbcb1675338ecd661a95a0e9625a941cb78ec9fafbceb83",
+    "vibe": "c39ba6afee8850f4b8048fe70cbbd0a00e1aed348ab6d4eb325e05b4f32ece5f",
+    "vibe-m2-relay": "32d1900aeff90c45729c44b8f3a729ba1496c62abad579ed2983239986319272",
+    "vibe-phaseb-linux-arm64": "e2f5d7368128f7dff16a9fef29c128fe74ef90347489c8b8e8a1dd0bd9039d00"
   },
-  "campaign_id": "m5-t20-diagnostic-r29",
-  "candidate_commit": "149c1377c7f89a86e2a7c8412a24702d4fa08af1",
+  "campaign_id": "m5-t20-diagnostic-r30",
+  "candidate_commit": "68502b9952a23dbb36ed8de7a1b06ab80b3ef648",
   "capacity_policy": {
     "max_retained_bytes": 10737418240,
     "offline_min_free_bytes": 2147483648,
@@ -20,8 +20,8 @@
     "global_usd": 5.0,
     "per_run_usd": 1.0
   },
-  "configs_manifest_sha256": "1b8542a924aef24ff3b363d9db0858a448cd9bcd35538b93e9cdee4b2178dd31",
-  "configs_manifest_sha_file": "0a91d51c6ed1f35da1fbbc82c7aa85c56e369cfe8a1925d12c5e545ffb2acbb9",
+  "configs_manifest_sha256": "7a0fe848ad103b165d9f9a9e96e380fdcf34aacbbe31c04715f57fb38e3893b6",
+  "configs_manifest_sha_file": "69cc57f4278290c4929f6754591eb0fe3cf3f04d47f3675568d71c6e76dd5a42",
   "inputs": {
     "helper": "8b1bbf684da3178a5292108d0315d2ec7b8fd09e70441af6768663c65cbc1049",
     "image_golang": "f045696c93430bbcebc8728a958be316b66f3bc03bb56d64aa5c55b402327d56",
@@ -31,19 +31,19 @@
   },
   "module_digests": {
     "capacity": "2e3877ed1cd1a885e6b3ab6fce25977f1064ceadc35755bbce8ae677ad36bd73",
-    "evaluator": "061d23f2c188c13bd67547a9e89fe4e72b178e22ca3339bae077a86e54d71300",
-    "isolation": "d4d4bdcff88f7d2720e1a40188721600a57b461f2cf1686806bfe7c6aa0f4e8b",
+    "evaluator": "1b23446294031629fbf23447422fb64a32cbbf209926bb45712543ba5fafda3f",
+    "isolation": "1079ecb81e03de0f2547898b2c74d79eeaf0454dc8a844307b0985f03daee908",
     "launcher": "378326e8abdb015095e80937a1db37bf2480c4b9c9f7948b395cf26bb81d4ef1",
-    "policy": "cd617a71d719af0060574ca3cc50019485a782bd63ea506379651d8f84427ead",
-    "preflight": "73222d885292b2fac5e27df0f9ac4caec906a5c1c1257265f4eba6e5dc1d6fd8",
-    "protocol": "1e62916ca5849e27c32ae28dd264dcb0aea2bc87054959f2a3ce313cadb4ad28",
+    "policy": "5c3e0162721bf09d20514691b94a8c6071775d9fbdaef01272be13178822bb29",
+    "preflight": "658a59735c71a1be19c01133919d74f4dd2b448216b495a0aef2b7de0c909710",
+    "protocol": "cca5369112ff14a7011fd3ff3cdf48488caa97f895e06b6ca9a00612a2ae99e9",
     "renderer": "6487f7586f7d50efffe2bde0e5e2c9030f02cc603ca51c444a513ed9ce453a95",
-    "runner": "0db5d2041373c823d4bc98ecd7f6d975d84c08f4d2d6ce82aaa9ad90a767f1f2",
+    "runner": "6376d5bb91282dc36f2db10b9ea70324eae839e877337de5017f3c96f3cabf43",
     "subprocess": "00993beb331efabb36260621743b580a853b316ea9ac973ce20cde1a3d29dc48",
     "vm_lifecycle": "d3ba5dcbac93347cbdff6ad9b5607069a8b6c3586ae78b76822d9aa8ad40f2c5"
   },
-  "packaging_head": "149c1377c7f89a86e2a7c8412a24702d4fa08af1",
-  "policy_sha256": "cd617a71d719af0060574ca3cc50019485a782bd63ea506379651d8f84427ead",
+  "packaging_head": "68502b9952a23dbb36ed8de7a1b06ab80b3ef648",
+  "policy_sha256": "5c3e0162721bf09d20514691b94a8c6071775d9fbdaef01272be13178822bb29",
   "protocol_version": "M5-T20-DIAGNOSTIC",
   "quota_policy": {
     "min_free_percent": 10,
@@ -51,7 +51,7 @@
     "ttl_seconds": 900
   },
   "recipe_manifest_sha256": "03a4e1d3ec3d6cf3f93189ff401294ab8dc9384f2792ed73271c4d33d162bb6b",
-  "relay_sha256": "b20c0359a69b0db5aff4acae7610569ac0ab4250b5008ad88bc000259eb32587",
+  "relay_sha256": "32d1900aeff90c45729c44b8f3a729ba1496c62abad579ed2983239986319272",
   "replica_policy": {
     "automatic": false,
     "max_per_campaign": 2,
