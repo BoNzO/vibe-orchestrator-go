@@ -10,7 +10,7 @@ import io, sqlite3, tarfile, tempfile
 from contextlib import closing
 import argparse, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
-CAMPAIGN = "m5-t20-diagnostic-r30"
+CAMPAIGN = "m5-t20-diagnostic-r32"
 PROTOCOL = "M5-T20-DIAGNOSTIC"
 EXPECTED_SLOTS = [(1, "P5", 1, "C", "P5-R1")]
 REQUIRED_RESULT_KEYS = {

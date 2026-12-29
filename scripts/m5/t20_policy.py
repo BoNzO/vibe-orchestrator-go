@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Frozen T20 diagnostic C-only policy (offline package; no live execution).
 
-T20 diagnostic R30: exactly 1 targeted logical C slot P5-R1 once, frozen
+T20 diagnostic R32: exactly 1 targeted logical C slot P5-R1 once, frozen
 candidate, no A/B/no P1-P4, no reuse of historical campaigns/requests/DB/journal/
 VM/budget, separate 5.00 USD global / 1.00 USD per-run caps, 5-hour deadline,
 provider quota policy mandatory, ADR 0050 replica bounds, fail-closed stop rules.
 """
 import math
 
-CAMPAIGN = "m5-t20-diagnostic-r30"
+CAMPAIGN = "m5-t20-diagnostic-r32"
 PROTOCOL_VERSION = "M5-T20-DIAGNOSTIC"
 GLOBAL_CAP_USD = 5.00
 PER_RUN_CAP_USD = 1.00
