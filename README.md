@@ -4,7 +4,7 @@ Go project boilerplate for AI-assisted development with OpenCode.
 Opinionated defaults: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 hermetic tests, bilingual docs (EN/IT).
 
-[Italiano](README.it.md) · Last updated: 2026-12-28
+[Italiano](README.it.md) · Last updated: 2026-12-29
 
 Rework starts in a fresh workspace from an eligible previous candidate. The original checkpoint remains the basis for validation and approval. See I232 and I233.
 

@@ -1,6 +1,7 @@
 package podmanruntime
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -439,7 +440,7 @@ esac
 		t.Fatal(err)
 	}
 	cfg := opencode.RunConfig{Agent: "plan", Model: "vibe-fixture/coder", Message: "plan", Timeout: 5 * time.Second, MaxOutputBytes: 1 << 20}
-	if _, err := l.LaunchReadOnly(context.Background(), i, ReadOnlyPlanner, stage, cfg); err == nil || !strings.Contains(err.Error(), "invalid event stream") {
+	if _, err := l.LaunchReadOnly(context.Background(), i, ReadOnlyPlanner, stage, cfg); err == nil || !strings.Contains(err.Error(), "invalid event stream: incomplete") {
 		t.Fatalf("malformed read-only stream not refused: %v", err)
 	}
 	logged, err := os.ReadFile(filepath.Join(dir, "cmd.log"))
@@ -448,5 +449,21 @@ esac
 	}
 	if !strings.Contains(string(logged), "stop --time=3 "+relayID) || !strings.Contains(string(logged), "rm "+relayID) {
 		t.Fatalf("contained read-only failure left relay behind:\n%s", logged)
+	}
+}
+
+func TestReadOnlyStreamCauseR20(t *testing.T) {
+	const event = `{"type":"step_finish","sessionID":"s","part":{"type":"step-finish","reason":"length"}}`
+	for raw, want := range map[string]string{
+		event: "length",
+		strings.Replace(event, "length", "stop", 1):                "",
+		strings.Replace(event, "length", "UNTRUSTED", 1):           "incomplete",
+		event + "\n" + strings.Replace(event, `"s"`, `"other"`, 1): "invalid framing or session",
+		event + "\n{": "invalid framing or session",
+	} {
+		result, err := opencode.ParseStream(bytes.NewReader([]byte(raw)), 4096)
+		if got := readOnlyStreamCause([]byte(raw), result, err); got != want {
+			t.Errorf("got %q want %q", got, want)
+		}
 	}
 }

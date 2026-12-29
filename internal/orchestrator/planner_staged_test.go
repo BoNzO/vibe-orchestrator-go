@@ -30,7 +30,7 @@ var p5StagedDetails = `[{"id":"rcjM3LXMwMy1wNS1yMS1j.v1.tVDE","description":"Cre
 // TestPlanRunStagedFallbackOnInvalidStreamBounded pins I182: one complete-plan
 // call that hits the contained read-only stream failure switches to bounded
 // staged construction with at most one outline stage and bounded detail
-// chunks; each stage retries at most once, no partial plan is persisted, and
+// chunks; each stage retries at most twice, no partial plan is persisted, and
 // other planner errors are not retried.
 func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 	t.Parallel()
@@ -38,7 +38,34 @@ func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 	validOutline := `{"schema_version":1,"tasks":[{"id":"t1","title":"T","depends_on":[],"requirement_ids":["FR-01","FR-02"],"expected_files":["a.txt"],"verification":["go version"]}]}`
 	validDetails := `{"schema_version":1,"tasks":[{"id":"t1","description":"do it","acceptance_criteria":["works"]}]}`
 
-	t.Run("outline retries once then fails closed", func(t *testing.T) {
+	t.Run("R20 distinct bounded outline retries", func(t *testing.T) {
+		db := plannerDB(t)
+		seen := map[string]bool{}
+		runner := opencode.FuncRunner(func(_ context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
+			if strings.Contains(cfg.Message, "plan.outline.md") {
+				raw, err := os.ReadFile(extractPromptPath(t, cfg.Message))
+				if err != nil {
+					t.Fatal(err)
+				}
+				prompt := string(raw)
+				if seen[prompt] || strings.Contains(prompt, "UNTRUSTED_R20") {
+					t.Fatal("repeated or contaminated outline")
+				}
+				seen[prompt] = true
+				if len(seen) == 3 {
+					return okOutcome(validOutline), nil
+				}
+			} else if len(seen) == 3 {
+				return okOutcome(validDetails), nil
+			}
+			return opencode.Outcome{}, errors.New("read-only launcher: invalid event stream: UNTRUSTED_R20")
+		})
+		if _, err := orchestrator.PlanRun(context.Background(), db, runner, plannerReq(t.TempDir())); err != nil || len(seen) != 3 {
+			t.Fatalf("outlines=%d err=%v", len(seen), err)
+		}
+	})
+
+	t.Run("outline retries twice then fails closed", func(t *testing.T) {
 		db := plannerDB(t)
 		calls := 0
 		runner := opencode.FuncRunner(func(_ context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
@@ -55,7 +82,7 @@ func TestPlanRunStagedFallbackOnInvalidStreamBounded(t *testing.T) {
 		assertNoPartialPlan(t, db)
 	})
 
-	t.Run("detail retries once then fails closed", func(t *testing.T) {
+	t.Run("detail retries twice then fails closed", func(t *testing.T) {
 		db := plannerDB(t)
 		calls := 0
 		runner := opencode.FuncRunner(func(_ context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {

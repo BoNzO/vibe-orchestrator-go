@@ -4,7 +4,7 @@ Boilerplate Go per sviluppo assistito da AI con OpenCode.
 Default: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 test ermetici, docs bilingui (EN/IT).
 
-[English](README.md) · Ultimo aggiornamento: 2026-12-28
+[English](README.md) · Ultimo aggiornamento: 2026-12-29
 
 Il rework parte in un ambiente nuovo dal candidato precedente idoneo. Il checkpoint originale resta la base per la verifica e l’approvazione. Vedi I232 e I233.
 

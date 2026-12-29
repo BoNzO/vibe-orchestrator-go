@@ -149,6 +149,13 @@ Retry format: description (max %d characters). Aim for 240 characters or fewer a
 			return out, hash, err
 		}
 		correction = stageCorrection(err)
+		if isContainedReadOnlyStreamError(err) {
+			// Never quote untrusted event data in a privileged planner prompt.
+			correction = "\nStream retry: use targeted symbol searches and short read ranges. Return only compact JSON matching the requested schema. Preserve all requirements, file scope and checks.\n"
+			if attempt > 0 {
+				correction += "Final retry: locate declarations and affected tests by path first. Read only matching snippets. Use the shortest unambiguous wording. Omit commentary and repeated PRD text.\n"
+			}
+		}
 	}
 	return out, hash, err
 }

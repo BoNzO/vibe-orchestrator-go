@@ -164,8 +164,8 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 		return out, errors.New("read-only launcher: exit not confirmed successful")
 	}
 	result, err := opencode.ParseStream(bytes.NewReader(stdout.buf.Bytes()), max)
-	if err != nil || result.MalformedLines != 0 || result.SessionID == "" || !oneSession(stdout.buf.Bytes(), result.SessionID) {
-		return out, errors.New("read-only launcher: invalid event stream")
+	if cause := readOnlyStreamCause(stdout.buf.Bytes(), result, err); cause != "" {
+		return out, errors.New("read-only launcher: invalid event stream: " + cause)
 	}
 	digest := sha256.Sum256(stdout.buf.Bytes())
 	hash := hex.EncodeToString(digest[:])
@@ -248,4 +248,21 @@ func (l *OfflineLauncher) configEnvState(ctx context.Context, cid string) string
 		return " config_env=present"
 	}
 	return " config_env=absent"
+}
+
+// Only fixed labels may leave the launcher. Never infer length from token usage.
+func readOnlyStreamCause(raw []byte, result opencode.Result, err error) string {
+	var failure *opencode.RunFailure
+	switch {
+	case result.MalformedLines != 0 || result.SessionID == "" || !oneSession(raw, result.SessionID):
+		return "invalid framing or session"
+	case len(result.Errors) > 0:
+		return "agent error"
+	case err == nil:
+		return ""
+	case errors.As(err, &failure) && failure.TerminalReason == "length":
+		return "length"
+	default:
+		return "incomplete"
+	}
 }
