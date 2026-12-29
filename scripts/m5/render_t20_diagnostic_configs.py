@@ -10,19 +10,29 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 def bind_p3_check(cfg, entry):
-    target, digest = t20_policy.P3_PUBLIC_CHECK
-    source = Path(__file__).resolve().parents[2] / "tests/benchmark/m5/public/p3/m5_public_test.go.txt"
-    policy = cfg["policy"]
-    checks = [c for c in policy["checks"] if c["id"] == "p3-go-test"]
-    if (len(checks) != 1 or checks[0]["scope"] != "run"
-            or checks[0]["mandatory"] is not True or sha(source) != digest):
-        raise RuntimeError("invalid P3 public reindex check")
-    for key in ("protected_paths", "run_only_protected_paths"):
-        policy[key] = list(dict.fromkeys([*policy.get(key, []), target]))
-    # Keep the prompt bounded. The host injects the test only at run scope.
     rule = ("Public CLI check: reindex --json and idx must report incremental counts "
             "like text output. Same-size same-mtime edits count as updated, unchanged "
             "notes as neither added nor updated. Check CLI and binary tests.")
+    bind_run_check(cfg, entry, "p3", t20_policy.P3_PUBLIC_CHECK, rule)
+
+
+def bind_p5_check(cfg, entry):
+    rule = ("Public stock detail check: GET /api/v1/stocks/{id} must return numeric "
+            "capacity, occupied, reserved and remaining inside data, including zeros. "
+            "Keep used_capacity equal to product occupancy. Test via the router.")
+    bind_run_check(cfg, entry, "p5", t20_policy.P5_PUBLIC_CHECK, rule)
+
+
+def bind_run_check(cfg, entry, project, binding, rule):
+    target, digest = binding
+    source = Path(__file__).resolve().parents[2] / "tests/benchmark/m5/public" / project / "m5_public_test.go.txt"
+    policy = cfg["policy"]
+    checks = [c for c in policy["checks"] if c["id"] == f"{project}-go-test"]
+    if (len(checks) != 1 or checks[0]["scope"] != "run"
+            or checks[0]["mandatory"] is not True or sha(source) != digest):
+        raise RuntimeError(f"invalid {project} public run check")
+    for key in ("protected_paths", "run_only_protected_paths"):
+        policy[key] = list(dict.fromkeys([*policy.get(key, []), target]))
     if rule not in cfg["message"]:
         cfg["message"] = cfg["message"].rstrip() + "\n" + rule
     entry.update(public_test_path=target, public_test_sha256=digest, public_check_scope="run",
@@ -51,6 +61,8 @@ def render(base_dir, out_dir, relay_binary, baseline_root=None):
         cfg["max_replans"] = t20_policy.MAX_REPLANS
         if project == "P3":
             bind_p3_check(cfg, manifest["projects"][project])
+        if project == "P5":
+            bind_p5_check(cfg, manifest["projects"][project])
         data = json.dumps(cfg, indent=2, sort_keys=True) + "\n"
         path.write_text(data)
         manifest["projects"][project]["config_sha256"] = hashlib.sha256(data.encode()).hexdigest()

@@ -20,3 +20,11 @@ Controls and green-branch verification:
 - In the hardened C cycle, public checks run in task and run scope from trusted
   copies; failed findings reach the next developer prompt and block approval
   or completion. See [M5-PUBLIC-PRD-CHECKS](../../../../docs/en/M5-PUBLIC-PRD-CHECKS.md).
+
+For T20 after R25, P5 uses a run-only check in `cmd/api/m5_public_test.go`.
+FR-01 and FR-02 are interpreted together. The existing GET stock detail
+returns numeric capacity, occupied, reserved and remaining under data,
+including zero values. Legacy used_capacity counts products only. The test
+uses Fiber in process and temporary SQLite with project migrations. It
+checks an empty stock, product occupancy and an active reservation. A
+separate balance endpoint can coexist with the detail route.

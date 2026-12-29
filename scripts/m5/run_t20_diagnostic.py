@@ -25,6 +25,7 @@ IMAGES = BASE / "m5-runtime/images"
 BASELINES_ROOT = Path(baseline_preflight.PERSISTENT_BASELINE_ROOT)
 BASELINE_COMMITS = {p: s["commit"] for p, s in baseline_preflight.BASELINE_SPECS.items()}
 PUBLIC_CHECKS = {
+    "P5": t20_policy.P5_PUBLIC_CHECK,
     "P3": t20_policy.P3_PUBLIC_CHECK,
     "P1": ("internal/cli/m5_public_test.go", "e6059cdd7b1dfb400f4735eeaf322f6fe784441b5877bc78c317f6e7af187295"),
     "P2": ("internal/api/m5_public_test.go", "d9a6b213521b85ba0b97f9dea632bb5bd81b590f465f9dc13f8ddf20dea0a02a"),

@@ -69,6 +69,7 @@ def make_fixture(tmp):
     shutil.copy2(ROOT/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R25.md", repo/"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R25.md")
     shutil.copy2(ROOT/"tests/benchmark/m5/run-order-t20-diagnostic-r25-p5.csv", repo/"tests/benchmark/m5/run-order-t20-diagnostic-r25-p5.csv")
     shutil.copytree(ROOT/"tests/benchmark/m5/public/p3",repo/"tests/benchmark/m5/public/p3")
+    shutil.copytree(ROOT/"tests/benchmark/m5/public/p5",repo/"tests/benchmark/m5/public/p5")
     (repo/"verification-recipes/manifest.json").write_text(json.dumps({"recipes":[]}))
     subprocess.run(["git","init","-q"],cwd=repo,check=True)
     subprocess.run(["git","config","user.name","fixture"],cwd=repo,check=True)
