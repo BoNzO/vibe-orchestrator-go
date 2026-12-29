@@ -469,11 +469,11 @@ func TestCopyChatBoundedKeepsRawAndNormalizedCeilingsSeparate(t *testing.T) {
 	block := []byte("data: {\"choices\":[{\"delta\":{},\"finish_reason\":null}],\"usage\":{\"prompt_tokens\":1}}\n\n")
 	stream := bytes.Repeat(block, 4)
 	rawRec := httptest.NewRecorder()
-	if _, err := copyChatBoundedWithRawLimit(rawRec, bytes.NewReader(stream), 1<<20, int64(len(block)+1)); err == nil || !strings.Contains(err.Error(), "response limit: raw=") {
+	if _, err := copyChatBoundedWithRawLimit(rawRec, bytes.NewReader(stream), 1<<20, int64(len(block)+1), nil); err == nil || !strings.Contains(err.Error(), "response limit: raw=") {
 		t.Fatalf("raw ceiling was not enforced independently: %v", err)
 	}
 	normRec := httptest.NewRecorder()
-	if _, err := copyChatBoundedWithRawLimit(normRec, bytes.NewReader(stream), 8, 1<<20); err == nil || !strings.Contains(err.Error(), "response limit: normalized=") {
+	if _, err := copyChatBoundedWithRawLimit(normRec, bytes.NewReader(stream), 8, 1<<20, nil); err == nil || !strings.Contains(err.Error(), "response limit: normalized=") {
 		t.Fatalf("normalized ceiling was not enforced independently: %v", err)
 	}
 }
@@ -715,12 +715,12 @@ func TestCopyChatBoundedAcceptsNormalizedStreamAtNewMeasuredCeiling(t *testing.T
 	content := strings.Repeat("x", (1<<20)+128)
 	stream := []byte("data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"" + content + "\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n")
 	rec := httptest.NewRecorder()
-	retained, err := copyChatBounded(rec, bytes.NewReader(stream), 2<<20)
+	retained, err := copyChatBounded(rec, bytes.NewReader(stream), 2<<20, nil)
 	if err != nil || len(retained) <= 1<<20 || len(retained) > 2<<20 {
 		t.Fatalf("normalized stream at prospective ceiling: len=%d err=%v", len(retained), err)
 	}
 	rec2 := httptest.NewRecorder()
-	if _, err := copyChatBounded(rec2, bytes.NewReader(stream), 1<<20); err == nil || !strings.Contains(err.Error(), "response limit") {
+	if _, err := copyChatBounded(rec2, bytes.NewReader(stream), 1<<20, nil); err == nil || !strings.Contains(err.Error(), "response limit") {
 		t.Fatalf("stream over old cap did not fail closed: %v", err)
 	}
 }

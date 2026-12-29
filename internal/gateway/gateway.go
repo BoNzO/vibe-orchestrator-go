@@ -439,6 +439,16 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ordinal := 0
 	guard := g.campaignGuard()
+	chat := state.route.Path == "/openai/v1/chat/completions" || state.route.Path == "/v1/chat/completions"
+	streaming := requestStreams(raw)
+	if guard != nil && chat && streaming {
+		raw, err = campaignChatUsage(raw, state.limits.MaxRequestBytes)
+		if err != nil {
+			g.fail(state)
+			http.Error(w, "gateway: invalid chat usage options or request size", http.StatusBadRequest)
+			return
+		}
+	}
 	var campaignCall string
 	campaignObserved := false
 	if guard != nil {
@@ -489,7 +499,6 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	upReq.Header.Set("Content-Type", "application/json")
-	streaming := requestStreams(raw)
 	if streaming {
 		upReq.Header.Set("Accept", "text/event-stream")
 	} else {
@@ -587,8 +596,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	var stream []byte
-	if state.route.Path == "/openai/v1/chat/completions" || state.route.Path == "/v1/chat/completions" {
-		stream, err = copyChatBounded(w, response.Body, state.limits.MaxResponseBytes)
+	var stripped int
+	if chat {
+		stream, err = copyChatBounded(w, response.Body, state.limits.MaxResponseBytes, &stripped)
 	} else {
 		stream, err = copyBounded(w, response.Body, state.limits.MaxResponseBytes)
 	}
@@ -612,7 +622,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		dumpFailureStream(stream)
 		diag := ClassifyStreamFailure(true, err)
-		log.Printf("gateway: stream usage unavailable class=%s %s", diag.Class, streamDiag(stream, state.route.Path))
+		log.Printf("gateway: stream usage unavailable class=%s %s usage_requested=%t stripped_chunks=%d", diag.Class, streamDiag(stream, state.route.Path), guard != nil && chat && streaming, stripped)
 		g.fail(state)
 		return
 	}
@@ -976,6 +986,42 @@ func upstreamErrorSummary(body []byte) string {
 	return fmt.Sprintf("type=%q code=%v message=%q", payload.Error.Type, payload.Error.Code, message)
 }
 
+// campaignChatUsage runs after body validation and before either reservation.
+// Request a final usage chunk even when the worker omits or disables it.
+// Only observed provider usage can settle a call.
+func campaignChatUsage(raw []byte, limit int64) ([]byte, error) {
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &body); err != nil || body == nil {
+		return nil, errors.New("invalid chat body")
+	}
+	options := make(map[string]json.RawMessage)
+	if v, ok := body["stream_options"]; ok && string(v) != "null" {
+		if err := json.Unmarshal(v, &options); err != nil {
+			return nil, err
+		}
+		if string(options["include_usage"]) == "true" {
+			return raw, nil
+		}
+	}
+	options["include_usage"] = json.RawMessage("true")
+	encoded, err := json.Marshal(options)
+	if err != nil {
+		return nil, err
+	}
+	body["stream_options"] = encoded
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(body); err != nil {
+		return nil, err
+	}
+	out := bytes.TrimSpace(buf.Bytes())
+	if int64(len(out)) > limit {
+		return nil, errors.New("chat usage exceeds request limit")
+	}
+	return out, nil
+}
+
 func requestStreams(raw []byte) bool {
 	var body struct {
 		Stream bool `json:"stream"`
@@ -998,19 +1044,22 @@ func parseJSONUsage(body []byte) (Usage, error) {
 // copyChatBounded strips repeated intermediate usage objects from chat
 // completion SSE chunks before forwarding and retaining the normalized stream.
 // The final usage chunk and finish-reason chunk remain intact for accounting.
-func copyChatBounded(dst http.ResponseWriter, src io.Reader, limit int64) ([]byte, error) {
-	return copyChatBoundedWithRawLimit(dst, src, limit, 64<<20)
+func copyChatBounded(dst http.ResponseWriter, src io.Reader, limit int64, stripped *int) ([]byte, error) {
+	return copyChatBoundedWithRawLimit(dst, src, limit, 64<<20, stripped)
 }
 
 // copyChatBoundedWithRawLimit separates the normalized chat ceiling from the
 // independent raw provider byte ceiling. Production always passes 64 MiB; the
 // helper exists so the two bounds remain independently testable.
-func copyChatBoundedWithRawLimit(dst http.ResponseWriter, src io.Reader, limit, rawLimit int64) ([]byte, error) {
+func copyChatBoundedWithRawLimit(dst http.ResponseWriter, src io.Reader, limit, rawLimit int64, stripped *int) ([]byte, error) {
 	reader := bufio.NewReader(src)
 	var retained, block bytes.Buffer
 	var rawBytes int64
 	writeBlock := func(b []byte) error {
 		cleaned := normalizeChatBlock(b)
+		if stripped != nil && !bytes.Equal(cleaned, b) {
+			(*stripped)++
+		}
 		if int64(retained.Len()+len(cleaned)) > limit {
 			return fmt.Errorf("gateway: response limit: normalized=%d limit=%d raw=%d", retained.Len()+len(cleaned), limit, rawBytes)
 		}
