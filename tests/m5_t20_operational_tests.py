@@ -4,6 +4,7 @@ implementations with only external boundaries simulated (Podman/VM/provider/
 remote transport/external evaluator/signing keys in temp fixtures)."""
 import argparse, csv, hashlib, importlib.util, json, os, shutil, sqlite3, stat, subprocess, sys, tempfile, time, types
 from pathlib import Path
+from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts/m5"))
 def sha_file(p):
@@ -490,7 +491,17 @@ def test_live_dependencies_integration():
         # Fake external evaluator process writes git-archive-bound results signed with temp key.
         deps.evaluator_command=[sys.executable, str(Path(__file__).resolve()), "--fake-eval-git"]
         root=base_dir/"campaign-root"
-        result=r.execute_campaign(pkg, go_ok, deps, root, repo=repo)
+        # VM allocation is simulated. Pin the external disk reading, keeping
+        # the production policy and the CLI admission check on real SQLite.
+        threshold = r.t20_capacity.PREFLIGHT_MIN_FREE_BYTES
+        with patch.object(r.t20_capacity, "free_bytes", return_value=threshold - 1):
+            low = r.execute_campaign(pkg, go_ok, deps, root, repo=repo)
+            if low.get("status") != "BLOCKED_PREFLIGHT" or root.exists() or not any(
+                "insufficient preflight disk" in e for e in low.get("errors", [])
+            ):
+                fails.append("low disk must block before init")
+        with patch.object(r.t20_capacity, "free_bytes", return_value=threshold):
+            result=r.execute_campaign(pkg, go_ok, deps, root, repo=repo)
         if result.get("verdict")!="GO_DIAGNOSTIC":
             detail=json.dumps(result)[:1200]
             for sl in result.get("slots",[]):
@@ -501,7 +512,8 @@ def test_live_dependencies_integration():
         # negative: run again on existing root must block preflight with no probe/init
         calls=[]
         deps2=r.LiveDependencies(ROOT); deps2.run_external=fake_run
-        res2=r.execute_campaign(pkg, go_ok, deps2, root, repo=repo)
+        with patch.object(r.t20_capacity, "free_bytes", return_value=threshold):
+            res2=r.execute_campaign(pkg, go_ok, deps2, root, repo=repo)
         if res2.get("status")!="BLOCKED_PREFLIGHT": fails.append("restart existing root not blocked")
         # negative: five empty records cannot pass
         empty=deps.evaluate_diagnostic(tmp/"missing",pkg,{"slots":[{}]})
