@@ -39,10 +39,10 @@
     },
     {
       "id": "p5",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "project": "P5",
       "path": "p5/recipe.json",
-      "sha256": "67b1a29280b2eed53f505d1fd7593318d5e839c5ee67f46608df46a7acdef81c"
+      "sha256": "d4f58526e33a6dc900c5f825ba1a2a60849581fe5befcc5f9d3dac87d94e1277"
     }
   ]
 }

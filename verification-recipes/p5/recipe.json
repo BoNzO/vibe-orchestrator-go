@@ -1,6 +1,6 @@
 {
   "id": "p5",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "project": "P5",
   "baseline": "repo-public-v1",
   "public_requirements": [
@@ -31,6 +31,6 @@
       "race tests and mandatory host gate"
     ]
   },
-  "context_budget_chars": 7700,
+  "context_budget_chars": 10000,
   "context_budget_unit": "utf8_bytes"
 }

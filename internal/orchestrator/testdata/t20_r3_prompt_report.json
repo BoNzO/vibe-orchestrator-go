@@ -3571,7 +3571,7 @@
       "bytes": 6003,
       "chars": 5995,
       "estimated_tokens": 1499,
-      "budget_bytes": 15892,
+      "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
         {
@@ -3708,7 +3708,7 @@
       "bytes": 6660,
       "chars": 6652,
       "estimated_tokens": 1663,
-      "budget_bytes": 15892,
+      "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
         {
@@ -3864,7 +3864,7 @@
       "bytes": 6637,
       "chars": 6629,
       "estimated_tokens": 1658,
-      "budget_bytes": 15892,
+      "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
         {
@@ -4019,7 +4019,7 @@
       "bytes": 6047,
       "chars": 6039,
       "estimated_tokens": 1510,
-      "budget_bytes": 15892,
+      "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
         {
@@ -4156,7 +4156,7 @@
       "bytes": 4871,
       "chars": 4863,
       "estimated_tokens": 1216,
-      "budget_bytes": 15892,
+      "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
         {
@@ -4275,7 +4275,7 @@
       "bytes": 5528,
       "chars": 5520,
       "estimated_tokens": 1380,
-      "budget_bytes": 15892,
+      "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
         {
@@ -4413,7 +4413,7 @@
       "bytes": 5086,
       "chars": 5084,
       "estimated_tokens": 1271,
-      "budget_bytes": 7700,
+      "budget_bytes": 10000,
       "within_budget": true
     },
     {
@@ -4422,7 +4422,7 @@
       "bytes": 5726,
       "chars": 5724,
       "estimated_tokens": 1431,
-      "budget_bytes": 7700,
+      "budget_bytes": 10000,
       "within_budget": true
     },
     {
@@ -4431,7 +4431,7 @@
       "bytes": 4661,
       "chars": 4661,
       "estimated_tokens": 1166,
-      "budget_bytes": 7700,
+      "budget_bytes": 10000,
       "within_budget": true
     },
     {
@@ -4440,7 +4440,7 @@
       "bytes": 4280,
       "chars": 4268,
       "estimated_tokens": 1067,
-      "budget_bytes": 7700,
+      "budget_bytes": 10000,
       "within_budget": true
     },
     {
@@ -4449,7 +4449,7 @@
       "bytes": 4278,
       "chars": 4266,
       "estimated_tokens": 1067,
-      "budget_bytes": 7700,
+      "budget_bytes": 10000,
       "within_budget": true
     },
     {
