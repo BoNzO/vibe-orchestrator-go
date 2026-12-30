@@ -394,7 +394,15 @@ func (j *LocalLoopJournal) RepairRun(ctx context.Context, cfg LoopConfig) (bool,
 		if err := json.Unmarshal([]byte(raw), &manifest); err != nil {
 			return fmt.Errorf("orchestrator: repair manifest: %w", err)
 		}
-		if manifest.Status != verification.StatusFailed {
+		if manifest.Status != verification.StatusFailed || manifest.Scope != verification.ScopeRun ||
+			manifest.RunID != run.ID || manifest.ID == "" || !run.Hardened {
+			return nil
+		}
+		head, err := j.db.IntegratedHead(ctx, conn, run.ID)
+		if err != nil {
+			return err
+		}
+		if head.Commit != manifest.CandidateCommit {
 			return nil
 		}
 		tasks, err := j.db.ListTasks(ctx, conn, cfg.RunID)
@@ -409,6 +417,9 @@ func (j *LocalLoopJournal) RepairRun(ctx context.Context, cfg LoopConfig) (bool,
 		for _, task := range tasks {
 			if task.PlanVersionID != run.PlanVersionID {
 				continue
+			}
+			if task.Status != string(TaskApproved) && task.Status != string(TaskSkipped) {
+				return nil
 			}
 			if strings.HasPrefix(task.ID, runRepairTaskPrefix) {
 				count++
@@ -451,7 +462,13 @@ func (j *LocalLoopJournal) RepairRun(ctx context.Context, cfg LoopConfig) (bool,
 		if err := j.db.CreateEngineTask(ctx, conn, cfg.RunID, run.PlanVersionID, maxSeq+1, task, string(TaskPending)); err != nil {
 			return err
 		}
-		body, rerr := json.Marshal(map[string]any{"task_id": taskID, "repair_number": count + 1, "finding": finding})
+		// ADR 0016 applied to one new engine task. Do not renew unused
+		// headroom or any wall, provider, replan or per-task allowance.
+		cap, err := j.reserveRepairAttempts(ctx, conn, cfg, manifest.ID)
+		if err != nil {
+			return err
+		}
+		body, rerr := json.Marshal(map[string]any{"task_id": taskID, "repair_number": count + 1, "finding": finding, "manifest_id": manifest.ID, "run_attempt_cap": cap})
 		if rerr != nil {
 			return rerr
 		}
@@ -481,4 +498,36 @@ func (j *LocalLoopJournal) CompleteRun(ctx context.Context, cfg LoopConfig, acto
 		Command: cfg.GateCommand, WorkDir: cfg.WorkDir,
 		Timeout: cfg.TimeoutGate, Env: cfg.Env,
 	}, actor, corrID)
+}
+
+// reserveRepairAttempts runs in the task creation transaction. A replay of
+// the same failed manifest cannot authorize another task or another grant.
+func (j *LocalLoopJournal) reserveRepairAttempts(ctx context.Context, conn storage.Conn, cfg LoopConfig, manifestID string) (int64, error) {
+	var fingerprint string
+	var replay bool
+	err := conn.QueryRowContext(ctx, `SELECT fingerprint, EXISTS (
+ SELECT 1 FROM events WHERE run_id=? AND type='run.repair_requested'
+ AND json_extract(payload_json,'$.manifest_id')=?) FROM run_configs WHERE run_id=?`, cfg.RunID, manifestID, cfg.RunID).Scan(&fingerprint, &replay)
+	if err != nil {
+		return 0, err
+	}
+	if replay || cfg.MaxAttempts < 1 || fingerprint != ConfigFingerprint(cfg) {
+		return 0, fmt.Errorf("orchestrator: invalid repair budget binding")
+	}
+	b, err := j.db.GetBudget(ctx, conn, cfg.RunID)
+	if err != nil {
+		return 0, err
+	}
+	used, err := j.db.CountRunAttempts(ctx, conn, cfg.RunID)
+	if err != nil {
+		return 0, err
+	}
+	target := int64(used) + int64(cfg.MaxAttempts)
+	if target <= int64(used) || b.MaxAttempts <= 0 || int64(used) > b.MaxAttempts {
+		return 0, fmt.Errorf("orchestrator: invalid repair attempt cap")
+	}
+	if target <= b.MaxAttempts {
+		return b.MaxAttempts, nil
+	}
+	return target, j.db.BumpAttemptCap(ctx, conn, cfg.RunID, target)
 }

@@ -20,7 +20,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 )
 
-func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails bool) (orchestrator.LoopResult, *storage.DB, *hardenedLauncher, error) {
+func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails, rework bool) (orchestrator.LoopResult, *storage.DB, *hardenedLauncher, error) {
 	t.Helper()
 	ctx := context.Background()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -136,6 +136,9 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails bool) (orchestr
 		}
 		switch r.Command[0] {
 		case "task-build":
+			if rework && launcher.launches == 1 {
+				return verification.RuntimeOutcome{ExitCode: 1, Stdout: "initial task check failed"}, nil
+			}
 			if _, err := os.ReadFile(filepath.Join(r.WorkDir, "b.txt")); err != nil {
 				return verification.RuntimeOutcome{ExitCode: 1, Stdout: "b missing"}, nil
 			}
@@ -160,6 +163,11 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails bool) (orchestr
 		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-run-repair-1", map[string]string{"FR-01": "repair1"}),
 		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-run-repair-2", map[string]string{"FR-01": "repair2"}),
 	}}
+	if rework {
+		launcher.bVersions = []string{"B-broken\n", "B-stub\n", "B-mid\n", "B-partial\n", "B-repair1\n"}
+		review.outcomes[3] = review.outcomes[2]
+		review.outcomes[2] = reviewOutcomeFor(t, contracts.VerdictRework, "run-repair-run-repair-1", nil)
+	}
 	cfg := orchestrator.LoopConfig{
 		Project: "P1",
 		RunID:   "run-repair", RunDir: runDir, WorkspaceRoot: repoRoot, WorkDir: source,
@@ -177,7 +185,7 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails bool) (orchestr
 
 func TestHardenedRunRepairShowsFindingAndCompletesAfterGreen(t *testing.T) {
 	ctx := context.Background()
-	out, db, launcher, err := runHardenedRunRepairScenario(t, false)
+	out, db, launcher, err := runHardenedRunRepairScenario(t, false, false)
 	if err != nil {
 		t.Fatalf("repaired loop: %v", err)
 	}
@@ -227,7 +235,7 @@ func TestHardenedRunRepairShowsFindingAndCompletesAfterGreen(t *testing.T) {
 
 func TestHardenedRunRepairExhaustedNeverCompletes(t *testing.T) {
 	ctx := context.Background()
-	out, db, _, err := runHardenedRunRepairScenario(t, true)
+	out, db, _, err := runHardenedRunRepairScenario(t, true, false)
 	if err != nil {
 		t.Fatalf("unrepaired loop error: %v", err)
 	}
@@ -240,5 +248,21 @@ func TestHardenedRunRepairExhaustedNeverCompletes(t *testing.T) {
 	}
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE run_id='run-repair' AND type='run.repair_requested'`).Scan(&repairs); err != nil || repairs != 2 {
 		t.Fatalf("repair requests = %d err=%v, want bounded 2", repairs, err)
+	}
+}
+
+func TestHardenedRunRepairReworkAfterThreeProductiveAttempts(t *testing.T) {
+	out, db, launcher, err := runHardenedRunRepairScenario(t, false, true)
+	if err != nil || !out.Completed || launcher.launches != 5 {
+		t.Fatalf("repair rework stopped: %+v launches=%d err=%v", out, launcher.launches, err)
+	}
+	ctx := context.Background()
+	b, err := db.GetBudget(ctx, db, "run-repair")
+	if err != nil || b.MaxAttempts != 5 {
+		t.Fatalf("expected 3 spent + 2 repair attempts: %+v %v", b, err)
+	}
+	manifest, err := verification.LatestManifestForRun(ctx, db, "run-repair")
+	if err != nil || manifest.Status != verification.StatusPassed {
+		t.Fatalf("missing final green verification: %v", err)
 	}
 }
