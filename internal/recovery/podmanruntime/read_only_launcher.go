@@ -165,7 +165,7 @@ func (l *OfflineLauncher) LaunchReadOnly(ctx context.Context, i recovery.Intent,
 	}
 	result, err := opencode.ParseStream(bytes.NewReader(stdout.buf.Bytes()), max)
 	if cause := readOnlyStreamCause(stdout.buf.Bytes(), result, err); cause != "" {
-		return out, errors.New("read-only launcher: invalid event stream: " + cause)
+		return out, fmt.Errorf("read-only launcher: %w: %s", opencode.ErrInvalidStream, cause)
 	}
 	digest := sha256.Sum256(stdout.buf.Bytes())
 	hash := hex.EncodeToString(digest[:])

@@ -100,14 +100,16 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		out, err = launcher.LaunchReadOnly(ctx, intent, role, stage, cfg)
 		if err != nil {
 			_ = orchestrator.RecordFailureClass(ctx, db, c.RunID, "", intentID, err)
-			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "agent launch failed")
+			if settlementErr := settleAbortedReadOnlyIntent(ctx, db, intentID, c.RunID, "agent launch failed"); settlementErr != nil {
+				return opencode.Outcome{}, errors.Join(err, settlementErr)
+			}
 			return opencode.Outcome{}, err
 		}
 		// The read-only output is the verified artifact: the controller decodes
 		// the role contract before closing, then completes through the same
 		// audited result protocol as the worker (settle -> bind -> verify).
 		if err := verifyReadOnlyResult(role, cfg.Message, out.Result); err != nil {
-			return opencode.Outcome{}, rejectReadOnlyResult(ctx, db, intentID, err)
+			return opencode.Outcome{}, rejectReadOnlyResult(ctx, db, c.RunID, intentID, err)
 		}
 		if role == podmanruntime.ReadOnlyPlanner {
 			// A planner produces no repository change: there is no candidate
@@ -366,10 +368,30 @@ func recordIsolatedCheckpoint(ctx context.Context, db *storage.DB, source, runID
 	return cp.Ref, cp.Commit, nil
 }
 
+// Settle an authorized read-only intent aborted and prove the authoritative
+// journal state before any caller may consider a retry.
+func settleAbortedReadOnlyIntent(ctx context.Context, db *storage.DB, id, runID, evidence string) error {
+	if _, err := db.SettleExecutionIntent(context.WithoutCancel(ctx), id, 3, "authorized", "aborted", evidence); err != nil {
+		return fmt.Errorf("%w: %v", opencode.ErrExecutionSettlementUncertain, err)
+	}
+	return confirmSettledAbort(ctx, db, id, runID)
+}
+
+func confirmSettledAbort(ctx context.Context, db *storage.DB, id, runID string) error {
+	intent, err := db.GetExecutionIntent(ctx, id)
+	if err != nil {
+		return fmt.Errorf("%w: %v", opencode.ErrExecutionSettlementUncertain, err)
+	}
+	if intent.ID != id || intent.RunID != runID || intent.Phase != "settled" || intent.Outcome != "aborted" {
+		return fmt.Errorf("%w: intent=%s run=%s phase=%s outcome=%s", opencode.ErrExecutionSettlementUncertain, intent.ID, intent.RunID, intent.Phase, intent.Outcome)
+	}
+	return nil
+}
+
 // Never advertise a retryable format error until the prior intent is settled.
-func rejectReadOnlyResult(ctx context.Context, db *storage.DB, id string, rejection error) error {
-	if _, err := db.SettleExecutionIntent(context.WithoutCancel(ctx), id, 3, "authorized", "aborted", "role contract rejected"); err != nil {
-		return fmt.Errorf("phaseb: rejected output settlement failed: %w", err)
+func rejectReadOnlyResult(ctx context.Context, db *storage.DB, runID, id string, rejection error) error {
+	if settlementErr := settleAbortedReadOnlyIntent(ctx, db, id, runID, "role contract rejected"); settlementErr != nil {
+		return errors.Join(rejection, settlementErr)
 	}
 	return rejection
 }

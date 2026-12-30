@@ -389,16 +389,19 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 			if runErr == nil {
 				break
 			}
-			if attempt >= 2 {
+			if attempt >= 2 || errors.Is(runErr, opencode.ErrExecutionSettlementUncertain) {
 				return contracts.Review{}, runErr
 			}
 			correctable := errors.Is(runErr, ErrReviewFormat) || errors.Is(runErr, ErrReviewSchema)
-			if correctable && !corrected {
+			if correctable {
+				if corrected {
+					return contracts.Review{}, runErr
+				}
 				corrected = true
 				message += reviewFormatCorrection
 				continue
 			}
-			if strings.Contains(runErr.Error(), "read-only launcher: invalid event stream") {
+			if errors.Is(runErr, opencode.ErrInvalidStream) {
 				continue
 			}
 			return contracts.Review{}, runErr

@@ -825,14 +825,14 @@ func TestReviewTerminalOutputAndSettlement(t *testing.T) {
 	if _, err := db.AuthorizeExecutionIntent(ctx, "i", 2); err != nil {
 		t.Fatal(err)
 	}
-	if err := rejectReadOnlyResult(ctx, db, "i", rejected); !errors.Is(err, orchestrator.ErrAmbiguousReview) {
+	if err := rejectReadOnlyResult(ctx, db, "r", "i", rejected); !errors.Is(err, orchestrator.ErrAmbiguousReview) {
 		t.Fatal(err)
 	}
 	i, err := db.GetExecutionIntent(ctx, "i")
 	if err != nil || i.Phase != "settled" || i.Outcome != "aborted" {
 		t.Fatalf("unsettled intent: %+v %v", i, err)
 	}
-	if err := rejectReadOnlyResult(ctx, db, "i", rejected); err == nil || errors.Is(err, orchestrator.ErrReviewFormat) || errors.Is(err, orchestrator.ErrAmbiguousReview) {
-		t.Fatal("failed settlement must block")
+	if err := rejectReadOnlyResult(ctx, db, "r", "i", rejected); !errors.Is(err, opencode.ErrExecutionSettlementUncertain) {
+		t.Fatal("failed settlement must block with typed uncertainty")
 	}
 }

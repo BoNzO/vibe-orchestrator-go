@@ -2,7 +2,6 @@ package orchestrator_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -665,7 +664,7 @@ type flakyReviewRunner struct {
 func (f *flakyReviewRunner) Run(_ context.Context, _ opencode.RunConfig) (opencode.Outcome, error) {
 	f.calls++
 	if f.calls == 1 {
-		return opencode.Outcome{}, errors.New("agent run failed: read-only launcher: invalid event stream")
+		return opencode.Outcome{}, fmt.Errorf("agent run failed: %w", opencode.ErrInvalidStream)
 	}
 	doc := `{"schema_version":1,"task_id":"t1","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"gate green"},"rationale":"ok"}`
 	return opencode.Outcome{SessionID: "ses", Result: opencode.Result{Texts: []string{doc}, TerminalReason: "stop"}}, nil

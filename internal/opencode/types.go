@@ -11,6 +11,12 @@ import (
 	"strings"
 )
 
+// Typed boundary failures. Callers use errors.Is instead of inspecting text.
+var (
+	ErrInvalidStream                = errors.New("invalid event stream")
+	ErrExecutionSettlementUncertain = errors.New("execution settlement uncertain")
+)
+
 // Event types observed on `opencode run --format json` stdout.
 const (
 	EventStepStart  = "step_start"
