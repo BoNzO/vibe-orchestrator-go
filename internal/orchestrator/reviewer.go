@@ -17,17 +17,35 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
-// ErrReviewFormat signals malformed answer framing, not a task, verdict or schema disagreement.
-var ErrReviewFormat = errors.New("review: expected a single JSON object")
+// Typed review failures. Classification is produced where the evidence lives,
+// never by searching rendered model text.
+var (
+	ErrReviewFormat           = errors.New("review: malformed JSON framing")
+	ErrReviewSchema           = errors.New("review: schema invalid")
+	ErrReviewTargetMismatch   = errors.New("review: target mismatch")
+	ErrReviewRuntimeUncertain = errors.New("review: runtime outcome uncertain")
+)
+
+const reviewFormatCorrection = " Format correction: return exactly one complete JSON object matching the schema, without commentary, markdown fences or a second object."
 
 // DecodeReviewAnswer applies the same strict contract in Phase B and the journal.
 func DecodeReviewAnswer(text string) (contracts.Review, error) {
 	review, err := contracts.DecodeReviewStrict([]byte(text))
 	if err != nil {
-		if kind, ok := contracts.ReviewErrorKind(err); ok && kind == contracts.ReviewErrorSchema {
-			return contracts.Review{}, err
+		kind, ok := contracts.ReviewErrorKind(err)
+		if !ok {
+			return contracts.Review{}, fmt.Errorf("%w: %v", ErrReviewRuntimeUncertain, err)
 		}
-		return contracts.Review{}, ErrReviewFormat
+		switch kind {
+		case contracts.ReviewErrorAmbiguous:
+			return contracts.Review{}, fmt.Errorf("%w: %v", ErrAmbiguousReview, err)
+		case contracts.ReviewErrorSchema:
+			return contracts.Review{}, fmt.Errorf("%w: %v", ErrReviewSchema, err)
+		case contracts.ReviewErrorFormat:
+			return contracts.Review{}, fmt.Errorf("%w: %v", ErrReviewFormat, err)
+		default:
+			return contracts.Review{}, fmt.Errorf("%w: %v", ErrReviewRuntimeUncertain, err)
+		}
 	}
 	return review, nil
 }
@@ -364,7 +382,7 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 			if runErr == nil {
 				text, textErr := outcome.Result.ReviewText()
 				if textErr != nil {
-					return contracts.Review{}, textErr
+					return contracts.Review{}, fmt.Errorf("%w: %v", ErrReviewRuntimeUncertain, textErr)
 				}
 				review, runErr = DecodeReviewAnswer(text)
 			}
@@ -374,17 +392,19 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 			if attempt >= 2 {
 				return contracts.Review{}, runErr
 			}
-			switch {
-			case errors.Is(runErr, ErrReviewFormat) && !corrected:
+			correctable := errors.Is(runErr, ErrReviewFormat) || errors.Is(runErr, ErrReviewSchema)
+			if correctable && !corrected {
 				corrected = true
-				message += " Format correction: previous answer was malformed or ambiguous. Return exactly one complete JSON object, without commentary, fences or a second object."
-			case strings.Contains(runErr.Error(), "read-only launcher: invalid event stream"):
-			default:
-				return contracts.Review{}, runErr
+				message += reviewFormatCorrection
+				continue
 			}
+			if strings.Contains(runErr.Error(), "read-only launcher: invalid event stream") {
+				continue
+			}
+			return contracts.Review{}, runErr
 		}
 		if review.TaskID != req.TaskID {
-			return contracts.Review{}, fmt.Errorf("review targets task %q, want %q", review.TaskID, req.TaskID)
+			return contracts.Review{}, fmt.Errorf("%w: review targets task %q, want %q", ErrReviewTargetMismatch, review.TaskID, req.TaskID)
 		}
 		rid, err := ids.New("rev")
 		if err != nil {

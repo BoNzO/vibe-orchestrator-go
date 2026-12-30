@@ -53,8 +53,8 @@ func TestReviewCorrectionBounded(t *testing.T) {
 		calls, stored int
 		approved      bool
 	}{
-		{"corrected", []string{persistedDocRework + persistedDocApprove, persistedDocApprove, persistedDocApprove}, 3, 2, true},
-		{"ambiguous", []string{persistedDocApprove + persistedDocRework, persistedDocApprove + persistedDocApprove}, 2, 0, false},
+		{"contradictory", []string{persistedDocRework + persistedDocApprove, persistedDocApprove, persistedDocApprove}, 1, 0, false},
+		{"ambiguous", []string{persistedDocApprove + persistedDocRework, persistedDocApprove + persistedDocApprove}, 1, 0, false},
 		{"supervisor", []string{persistedDocApprove, "{", persistedDocApprove}, 3, 2, true},
 		{"wrong-target", []string{strings.Replace(persistedDocApprove, "t1", "t2", 1)}, 1, 0, false},
 		{"missing", []string{"", ""}, 2, 0, false},
