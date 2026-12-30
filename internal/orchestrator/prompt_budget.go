@@ -220,6 +220,8 @@ const (
 	offlineLengthRetryFinal = "offline-length-retry-final"
 )
 
+const candidateBoundary = "Only listed edits reach gates. Test current behavior directly without future wiring. "
+
 // Keep the full ordered scope in one invocation. A batch is an editing
 // sequence, never a partial submission or a new execution authority.
 func offlineWorkflow(variant string, paths []string) (string, string) {
@@ -240,13 +242,13 @@ func offlineWorkflow(variant string, paths []string) (string, string) {
 		scope.WriteByte('\n')
 		paths = paths[n:]
 	}
-	workflow := fmt.Sprintf("Length recovery. Complete ALL batches. Per batch aim for %s (limit %d lines each), edit one hunk per call. Split writes. Skip rejected tools; keep reasoning and each tool call concise; make your first edit before spending a long reasoning-only turn. Implement only this task's description and acceptance criteria within the expected files. Brief status only.\n", reads, lines)
+	workflow := fmt.Sprintf("All batches: %s (%d lines each). Split edits; skip rejected tools; keep reasoning and each tool call concise; make your first edit before spending a long reasoning-only turn. "+candidateBoundary+"Implement only this task's description and acceptance criteria within the expected files.\n", reads, lines)
 	return scope.String(), workflow
 }
 
 func initialWorkflow() string {
-	strategy := "Start with the smallest safe change. Aim for at most 3 targeted reads before editing. "
-	return strategy + "Use grep and read offset/limit for signatures, not entire mock or test files. Alternate small edits and focused reads; keep reasoning and each tool call concise; make your first edit before spending a long reasoning-only turn. Implement only this task's description and acceptance criteria within the expected files. If a tool is unavailable or rejected, do not call it again; continue with the other available file tools.\n"
+	strategy := candidateBoundary + "Keep edits small. Aim for 3 targeted reads before editing. "
+	return strategy + "Use grep and bounded reads. Alternate small edits and reads; keep reasoning and each tool call concise; make your first edit before spending a long reasoning-only turn. Implement only this task's description and acceptance criteria within the expected files. If a tool is unavailable or rejected, do not call it again; continue with the other available file tools.\n"
 }
 
 func buildDeveloperAssembler(task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages []string, schemaRef, variant string, offline bool) *promptAssembler {
