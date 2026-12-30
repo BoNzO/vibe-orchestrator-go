@@ -1,14 +1,24 @@
-// Package traceability verifies functional coverage before delivery.
-//
-// Every PRD requirement must trace through a public interface, an
-// implementation file in task scope and an independently observed proof.
-// Missing or failed links produce targeted verification/repair actions
-// instead of a silent pass.
+// Package traceability verifies functional coverage before approval and
+// delivery. A requirement is VERIFIED only through an explicit chain:
+// contract digest -> interface -> implementation reference -> explicit proof
+// -> observed result/manifest -> candidate and provenance. No title, expected
+// file or aggregate green gate is treated as proof.
 package traceability
 
 import (
 	"fmt"
+	"path"
 	"strings"
+)
+
+// Status is the explicit evidence state of a requirement or proof.
+type Status string
+
+const (
+	StatusUnverified Status = "UNVERIFIED"
+	StatusVerified   Status = "VERIFIED"
+	StatusFailed     Status = "FAILED"
+	StatusInvalid    Status = "INVALID"
 )
 
 // Requirement is one PRD requirement accepted as input.
@@ -22,32 +32,48 @@ type Requirement struct {
 type Task struct {
 	ID                 string   `json:"id"`
 	RequirementIDs     []string `json:"requirement_ids"`
+	AttemptID          string   `json:"attempt_id,omitempty"`
 	ExpectedFiles      []string `json:"expected_files"`
 	AcceptanceCriteria []string `json:"acceptance_criteria,omitempty"`
 }
 
-// Artifact declares one public interface backed by one implementation file.
+// Artifact declares one explicit public interface backed by one implementation
+// file and a verifiable implementation reference in the candidate.
 type Artifact struct {
-	RequirementID   string `json:"requirement_id"`
-	PublicInterface string `json:"public_interface"`
-	Implementation  string `json:"implementation"`
-	RequiredProof   string `json:"required_proof"`
-	TaskID          string `json:"task_id,omitempty"`
+	RequirementID        string `json:"requirement_id"`
+	ContractDigest       string `json:"contract_digest,omitempty"`
+	PublicInterface      string `json:"public_interface"`
+	Implementation       string `json:"implementation"`
+	ImplementationRef    string `json:"implementation_ref"`
+	ImplementationDigest string `json:"implementation_digest"`
+	RequiredProof        string `json:"required_proof"`
+	TaskID               string `json:"task_id,omitempty"`
 }
 
 // Observation is independent proof evidence for one requirement and proof.
+// Every field is required for VERIFIED; candidate and provenance mismatches
+// are INVALID rather than unverified.
 type Observation struct {
-	RequirementID   string `json:"requirement_id"`
-	TestName        string `json:"test_name"`
-	TestFile        string `json:"test_file"`
-	EvidenceRef     string `json:"evidence_ref"`
-	CandidateCommit string `json:"candidate_commit,omitempty"`
-	Passed          bool   `json:"passed"`
-	Observed        bool   `json:"observed"`
+	RequirementID        string `json:"requirement_id"`
+	TestName             string `json:"test_name"`
+	TestFile             string `json:"test_file"`
+	EvidenceRef          string `json:"evidence_ref"`
+	EvidenceDigest       string `json:"evidence_digest"`
+	ManifestID           string `json:"manifest_id,omitempty"`
+	ImplementationDigest string `json:"implementation_digest"`
+	RunID                string `json:"run_id,omitempty"`
+	TaskID               string `json:"task_id,omitempty"`
+	AttemptID            string `json:"attempt_id,omitempty"`
+	AdmissionID          string `json:"admission_id,omitempty"`
+	ProofOrigin          string `json:"proof_origin,omitempty"`
+	CandidateCommit      string `json:"candidate_commit,omitempty"`
+	Passed               bool   `json:"passed"`
+	Observed             bool   `json:"observed"`
 }
 
 // Input is the complete functional-coverage claim to verify.
 type Input struct {
+	ContractDigest  string        `json:"contract_digest"`
 	Requirements    []Requirement `json:"requirements"`
 	Tasks           []Task        `json:"tasks"`
 	Artifacts       []Artifact    `json:"artifacts"`
@@ -55,19 +81,24 @@ type Input struct {
 	CandidateCommit string        `json:"candidate_commit,omitempty"`
 }
 
-// FindingKind names a missing traceability link.
+// FindingKind names a missing or invalid traceability link.
 type FindingKind string
 
 const (
-	MissingRequirement    FindingKind = "missing_requirement"
-	MissingInterface      FindingKind = "missing_interface"
-	MissingImplementation FindingKind = "missing_implementation"
-	InterfaceOutOfScope   FindingKind = "interface_out_of_scope"
-	MissingProof          FindingKind = "missing_proof"
-	ProofFailed           FindingKind = "proof_failed"
-	ProofUnobserved       FindingKind = "proof_unobserved"
-	ProofReferenceMissing FindingKind = "proof_reference_missing"
-	ProofWrongCandidate   FindingKind = "proof_wrong_candidate"
+	MissingRequirement             FindingKind = "missing_requirement"
+	MissingContract                FindingKind = "missing_contract_digest"
+	MissingInterface               FindingKind = "missing_interface"
+	MissingImplementation          FindingKind = "missing_implementation"
+	MissingImplementationReference FindingKind = "missing_implementation_reference"
+	InterfaceOutOfScope            FindingKind = "interface_out_of_scope"
+	MissingProof                   FindingKind = "missing_proof"
+	ProofFailed                    FindingKind = "proof_failed"
+	ProofUnobserved                FindingKind = "proof_unobserved"
+	ProofReferenceMissing          FindingKind = "proof_reference_missing"
+	ProofWrongCandidate            FindingKind = "proof_wrong_candidate"
+	ProofWrongAttempt              FindingKind = "proof_wrong_attempt"
+	ProofTampered                  FindingKind = "proof_tampered"
+	ImplementationChanged          FindingKind = "implementation_changed_requires_fresh_proof"
 )
 
 // Finding is one missing or invalid traceability link.
@@ -88,11 +119,21 @@ type RepairAction struct {
 
 // Proof is one verified observation for a required proof name.
 type Proof struct {
-	TestName    string `json:"test_name"`
-	TestFile    string `json:"test_file"`
-	EvidenceRef string `json:"evidence_ref"`
-	Passed      bool   `json:"passed"`
-	Observed    bool   `json:"observed"`
+	TestName             string `json:"test_name"`
+	TestFile             string `json:"test_file"`
+	EvidenceRef          string `json:"evidence_ref"`
+	EvidenceDigest       string `json:"evidence_digest,omitempty"`
+	ManifestID           string `json:"manifest_id,omitempty"`
+	ImplementationDigest string `json:"implementation_digest,omitempty"`
+	RunID                string `json:"run_id,omitempty"`
+	TaskID               string `json:"task_id,omitempty"`
+	AttemptID            string `json:"attempt_id,omitempty"`
+	AdmissionID          string `json:"admission_id,omitempty"`
+	ProofOrigin          string `json:"proof_origin,omitempty"`
+	CandidateCommit      string `json:"candidate_commit,omitempty"`
+	Status               Status `json:"status"`
+	Passed               bool   `json:"passed"`
+	Observed             bool   `json:"observed"`
 }
 
 // Row is one requirement's traceability matrix entry.
@@ -103,6 +144,7 @@ type Row struct {
 	Implementations []string `json:"implementations"`
 	RequiredProofs  []string `json:"required_proofs"`
 	Proofs          []Proof  `json:"proofs"`
+	Status          Status   `json:"status"`
 	Satisfied       bool     `json:"satisfied"`
 	Findings        []string `json:"findings,omitempty"`
 }
@@ -115,9 +157,19 @@ type Matrix struct {
 	Complete        bool           `json:"complete"`
 }
 
-// Verify builds the functional coverage matrix. A requirement is satisfied
-// only when it maps to a task, a public interface, an implementation file in
-// that task's expected_files, and an observed passing proof with a reference.
+func hex64(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// Verify builds the functional coverage matrix with explicit evidence states.
 func Verify(in Input) Matrix {
 	out := Matrix{Complete: true}
 	tasksByReq := map[string][]Task{}
@@ -143,105 +195,183 @@ func Verify(in Input) Matrix {
 		addFinding(Finding{Kind: MissingRequirement, Detail: "no requirements supplied"})
 	}
 	for _, req := range in.Requirements {
-		row := Row{RequirementID: req.ID, Text: req.Text}
+		row := Row{RequirementID: req.ID, Text: req.Text, Status: StatusUnverified}
 		rowFindings := []string{}
+		invalid, failed, unverified := false, false, false
+		mark := func(kind FindingKind, detail string, status Status) {
+			f := Finding{RequirementID: req.ID, Kind: kind, Detail: detail}
+			addFinding(f)
+			rowFindings = append(rowFindings, detail)
+			switch status {
+			case StatusInvalid:
+				invalid = true
+			case StatusFailed:
+				failed = true
+			default:
+				unverified = true
+			}
+		}
+		if strings.TrimSpace(in.ContractDigest) == "" {
+			mark(MissingContract, "missing contract digest", StatusUnverified)
+		}
 		tasks := tasksByReq[req.ID]
 		if len(tasks) == 0 {
-			f := Finding{RequirementID: req.ID, Kind: MissingRequirement, Detail: "requirement has no mapped task"}
-			addFinding(f)
-			rowFindings = append(rowFindings, f.Detail)
+			mark(MissingRequirement, "requirement has no mapped task", StatusUnverified)
 		}
 		scope := map[string]bool{}
+		taskByID := map[string]Task{}
 		for _, t := range tasks {
+			taskByID[t.ID] = t
 			for _, p := range t.ExpectedFiles {
-				scope[p] = true
+				scope[path.Clean(p)] = true
 			}
 		}
 		arts := artifactsByReq[req.ID]
 		if len(arts) == 0 {
-			f := Finding{RequirementID: req.ID, Kind: MissingInterface, Detail: "requirement has no public interface artifact"}
-			addFinding(f)
-			rowFindings = append(rowFindings, f.Detail)
+			mark(MissingInterface, "requirement has no explicit interface artifact", StatusUnverified)
 		}
 		requiredProofs := map[string]bool{}
+		proofTask := map[string]string{}
+		proofImplDigest := map[string]string{}
 		for _, a := range arts {
 			iface := strings.TrimSpace(a.PublicInterface)
 			impl := strings.TrimSpace(a.Implementation)
+			ref := strings.TrimSpace(a.ImplementationRef)
 			proof := strings.TrimSpace(a.RequiredProof)
 			if iface == "" {
-				f := Finding{RequirementID: req.ID, Kind: MissingInterface, Detail: "artifact has empty public interface"}
-				addFinding(f)
-				rowFindings = append(rowFindings, f.Detail)
+				mark(MissingInterface, "artifact has empty explicit public interface", StatusUnverified)
 			} else {
 				row.PublicInterface = appendUnique(row.PublicInterface, iface)
 			}
 			if impl == "" {
-				f := Finding{RequirementID: req.ID, Kind: MissingImplementation, Detail: "artifact has empty implementation path"}
-				addFinding(f)
-				rowFindings = append(rowFindings, f.Detail)
+				mark(MissingImplementation, "artifact has empty implementation path", StatusUnverified)
 			} else {
 				row.Implementations = appendUnique(row.Implementations, impl)
-				if len(scope) > 0 && !scope[impl] {
-					f := Finding{RequirementID: req.ID, Kind: InterfaceOutOfScope, Detail: "implementation " + impl + " is outside mapped task expected_files"}
-					addFinding(f)
-					rowFindings = append(rowFindings, f.Detail)
+				if !scope[path.Clean(impl)] {
+					mark(InterfaceOutOfScope, "implementation "+impl+" is outside mapped task expected_files", StatusUnverified)
+				}
+				if strings.HasSuffix(impl, "_test.go") {
+					mark(MissingImplementation, "implementation "+impl+" is a test file, not production implementation", StatusUnverified)
+				}
+			}
+			if ref == "" {
+				mark(MissingImplementationReference, "artifact has no explicit implementation reference", StatusUnverified)
+			}
+			if !hex64(a.ImplementationDigest) {
+				mark(MissingImplementationReference, "artifact has no candidate-bound implementation digest", StatusUnverified)
+			}
+			if a.TaskID != "" {
+				if _, ok := taskByID[a.TaskID]; !ok {
+					mark(MissingRequirement, "artifact task "+a.TaskID+" is not mapped to requirement", StatusUnverified)
 				}
 			}
 			if proof == "" {
-				f := Finding{RequirementID: req.ID, Kind: MissingProof, Detail: "artifact has no required proof"}
-				addFinding(f)
-				rowFindings = append(rowFindings, f.Detail)
+				mark(MissingProof, "artifact has no explicit required proof", StatusUnverified)
 			} else {
 				requiredProofs[proof] = true
 				row.RequiredProofs = appendUnique(row.RequiredProofs, proof)
+				if a.TaskID != "" {
+					proofTask[proof] = a.TaskID
+				}
+				if a.ImplementationDigest != "" {
+					proofImplDigest[proof] = a.ImplementationDigest
+				}
+			}
+		}
+		for _, t := range tasks {
+			found := false
+			for _, a := range arts {
+				if a.TaskID == t.ID && strings.TrimSpace(a.Implementation) != "" {
+					found = true
+					break
+				}
+			}
+			if !found {
+				mark(MissingImplementation, "task "+t.ID+" has no explicit artifact for requirement", StatusUnverified)
 			}
 		}
 		observations := obsByReq[req.ID]
+		verifiedProofs := 0
 		for proofName := range requiredProofs {
-			found := false
+			matched := false
 			for _, o := range observations {
 				if o.TestName != proofName {
 					continue
 				}
-				found = true
+				matched = true
+				status := StatusVerified
 				if !o.Observed {
-					f := Finding{RequirementID: req.ID, Kind: ProofUnobserved, Detail: "proof " + proofName + " was not observed"}
-					addFinding(f)
-					rowFindings = append(rowFindings, f.Detail)
-					continue
+					mark(ProofUnobserved, "proof "+proofName+" was not observed", StatusUnverified)
+					status = StatusUnverified
+				} else if strings.TrimSpace(o.TestFile) == "" {
+					mark(ProofReferenceMissing, "proof "+proofName+" lacks explicit test file", StatusUnverified)
+					status = StatusUnverified
+				} else if strings.TrimSpace(o.EvidenceRef) == "" {
+					mark(ProofReferenceMissing, "proof "+proofName+" lacks evidence reference", StatusUnverified)
+					status = StatusUnverified
+				} else if strings.TrimSpace(o.ProofOrigin) == "" || strings.TrimSpace(o.RunID) == "" || strings.TrimSpace(o.TaskID) == "" || strings.TrimSpace(o.AttemptID) == "" {
+					mark(ProofReferenceMissing, "proof "+proofName+" lacks provenance", StatusUnverified)
+					status = StatusUnverified
+				} else if o.ProofOrigin == "verification_manifest" && strings.TrimSpace(o.AdmissionID) == "" {
+					mark(ProofReferenceMissing, "proof "+proofName+" from manifest lacks admission", StatusUnverified)
+					status = StatusUnverified
+				} else if wantTask := proofTask[proofName]; wantTask != "" && o.TaskID != wantTask {
+					mark(ProofWrongAttempt, "proof "+proofName+" belongs to another task", StatusInvalid)
+					status = StatusInvalid
+				} else if strings.TrimSpace(o.CandidateCommit) == "" {
+					mark(ProofWrongCandidate, "proof "+proofName+" lacks candidate commit", StatusUnverified)
+					status = StatusUnverified
+				} else if in.CandidateCommit != "" && o.CandidateCommit != in.CandidateCommit {
+					mark(ProofWrongCandidate, "proof "+proofName+" is bound to another candidate", StatusInvalid)
+					status = StatusInvalid
+				} else if o.AttemptID != taskAttempt(taskByID, o.TaskID) && taskAttempt(taskByID, o.TaskID) != "" {
+					mark(ProofWrongAttempt, "proof "+proofName+" belongs to another attempt", StatusInvalid)
+					status = StatusInvalid
+				} else if !hex64(o.EvidenceDigest) {
+					mark(ProofTampered, "proof "+proofName+" has invalid evidence digest", StatusInvalid)
+					status = StatusInvalid
+				} else if !hex64(o.ImplementationDigest) || (proofImplDigest[proofName] != "" && o.ImplementationDigest != proofImplDigest[proofName]) {
+					mark(ImplementationChanged, "proof "+proofName+" does not match current implementation digest", StatusInvalid)
+					status = StatusInvalid
+				} else if !o.Passed {
+					mark(ProofFailed, "proof "+proofName+" was observed and failed", StatusFailed)
+					status = StatusFailed
 				}
-				if strings.TrimSpace(o.TestFile) == "" || strings.TrimSpace(o.EvidenceRef) == "" {
-					f := Finding{RequirementID: req.ID, Kind: ProofReferenceMissing, Detail: "proof " + proofName + " lacks test file or evidence reference"}
-					addFinding(f)
-					rowFindings = append(rowFindings, f.Detail)
-					continue
+				if status == StatusVerified {
+					verifiedProofs++
+					row.Proofs = append(row.Proofs, Proof{
+						TestName: o.TestName, TestFile: o.TestFile, EvidenceRef: o.EvidenceRef,
+						EvidenceDigest: o.EvidenceDigest, ManifestID: o.ManifestID,
+						ImplementationDigest: o.ImplementationDigest, RunID: o.RunID,
+						TaskID: o.TaskID, AttemptID: o.AttemptID, AdmissionID: o.AdmissionID,
+						ProofOrigin: o.ProofOrigin, CandidateCommit: o.CandidateCommit,
+						Status: status, Passed: o.Passed, Observed: o.Observed,
+					})
 				}
-				if !o.Passed {
-					f := Finding{RequirementID: req.ID, Kind: ProofFailed, Detail: "proof " + proofName + " failed"}
-					addFinding(f)
-					rowFindings = append(rowFindings, f.Detail)
-					continue
-				}
-				if in.CandidateCommit != "" && o.CandidateCommit != "" && o.CandidateCommit != in.CandidateCommit {
-					f := Finding{RequirementID: req.ID, Kind: ProofWrongCandidate, Detail: "proof " + proofName + " is bound to another candidate"}
-					addFinding(f)
-					rowFindings = append(rowFindings, f.Detail)
-					continue
-				}
-				row.Proofs = append(row.Proofs, Proof{TestName: o.TestName, TestFile: o.TestFile, EvidenceRef: o.EvidenceRef, Passed: true, Observed: true})
 			}
-			if !found {
-				f := Finding{RequirementID: req.ID, Kind: MissingProof, Detail: "required proof " + proofName + " has no observation"}
-				addFinding(f)
-				rowFindings = append(rowFindings, f.Detail)
+			if !matched {
+				mark(MissingProof, "required proof "+proofName+" has no explicit observation", StatusUnverified)
 			}
 		}
 		row.Findings = rowFindings
-		row.Satisfied = len(rowFindings) == 0 && len(row.PublicInterface) > 0 && len(row.Implementations) > 0 && len(row.Proofs) > 0
+		switch {
+		case invalid:
+			row.Status = StatusInvalid
+		case failed:
+			row.Status = StatusFailed
+		case unverified || len(requiredProofs) == 0 || verifiedProofs == 0:
+			row.Status = StatusUnverified
+		default:
+			row.Status = StatusVerified
+		}
+		row.Satisfied = row.Status == StatusVerified && len(row.PublicInterface) > 0 && len(row.Implementations) > 0 && len(row.Proofs) > 0
 		if !row.Satisfied {
 			out.Complete = false
 		}
 		out.Rows = append(out.Rows, row)
+	}
+	if len(out.Findings) > 0 || len(out.Rows) == 0 {
+		out.Complete = false
 	}
 	if len(out.Findings) == 0 && len(out.Rows) > 0 {
 		for _, row := range out.Rows {
@@ -254,12 +384,21 @@ func Verify(in Input) Matrix {
 	return out
 }
 
+func taskAttempt(tasks map[string]Task, id string) string {
+	if t, ok := tasks[id]; ok {
+		return t.AttemptID
+	}
+	return ""
+}
+
 func targeted(f Finding) RepairAction {
 	switch f.Kind {
-	case MissingInterface, MissingImplementation, InterfaceOutOfScope:
+	case MissingInterface, MissingImplementation, MissingImplementationReference, InterfaceOutOfScope:
 		return RepairAction{RequirementID: f.RequirementID, Action: "repair", Target: "plan_or_implementation_scope", Reason: f.Detail}
 	case MissingRequirement:
 		return RepairAction{RequirementID: f.RequirementID, Action: "repair", Target: "requirement_task_mapping", Reason: f.Detail}
+	case MissingContract:
+		return RepairAction{RequirementID: f.RequirementID, Action: "repair", Target: "contract_digest", Reason: f.Detail}
 	default:
 		return RepairAction{RequirementID: f.RequirementID, Action: "verify", Target: "required_proof", Reason: f.Detail}
 	}

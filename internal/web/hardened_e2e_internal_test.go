@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -190,7 +191,8 @@ func TestHardenedEndToEndSyntheticBoundaries(t *testing.T) {
 	if err := db.CreateGateResult(ctx, db, storage.GateResult{ID: "g-e2e", RunID: "run-e2e", TaskID: "t1", AttemptID: "att-e2e", CommandJSON: `["go","version"]`, Passed: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.CreateReview(ctx, db, "rev-e2e", "run-e2e", "t1", "att-e2e", "architect", contracts.Review{SchemaVersion: contracts.SchemaVersion, TaskID: "t1", Verdict: contracts.VerdictApprove, RequirementEvidence: map[string]string{"FR-1": "gate green"}, Rationale: "ok"}); err != nil {
+	claimRaw, _ := json.Marshal(map[string]any{"version": 1, "interface": "Produce app", "implementation": "app.txt", "implementation_ref": "ref:app.txt", "proof": "trusted", "test_file": "app_test.go"})
+	if err := db.CreateReview(ctx, db, "rev-e2e", "run-e2e", "t1", "att-e2e", "architect", contracts.Review{SchemaVersion: contracts.SchemaVersion, TaskID: "t1", Verdict: contracts.VerdictApprove, RequirementEvidence: map[string]string{"FR-1": string(claimRaw)}, Rationale: "ok"}); err != nil {
 		t.Fatal(err)
 	}
 	// Task approval through the real lifecycle.

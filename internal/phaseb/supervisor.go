@@ -50,9 +50,26 @@ func (r syntheticSupervisor) Run(ctx context.Context, _ opencode.RunConfig) (ope
 	if err != nil {
 		return opencode.Outcome{}, err
 	}
+	proofID := ""
+	for _, result := range manifest.Results {
+		if result.Passed {
+			proofID = result.ID
+			break
+		}
+	}
+	if proofID == "" {
+		return opencode.Outcome{}, fmt.Errorf("phaseb: controller marker manifest has no passed proof")
+	}
+	claimRaw, err := json.Marshal(map[string]any{
+		"version": 1, "interface": "controller marker", "implementation": task.ExpectedFiles[0],
+		"implementation_ref": "ref:" + task.ExpectedFiles[0], "proof": proofID, "test_file": "app_test.go",
+	})
+	if err != nil {
+		return opencode.Outcome{}, err
+	}
 	evidence := make(map[string]string, len(task.RequirementIDs))
 	for _, id := range task.RequirementIDs {
-		evidence[id] = "verified controller marker; manifest=" + manifest.ID + " candidate=" + candidate.Commit
+		evidence[id] = string(claimRaw)
 	}
 	review := contracts.Review{SchemaVersion: contracts.SchemaVersion, TaskID: task.ID, Verdict: contracts.VerdictApprove, Findings: []contracts.Finding{}, RequirementEvidence: evidence, Rationale: "exact controller marker independently verified"}
 	body, err := json.Marshal(review)

@@ -208,7 +208,7 @@ func setE2E(t *testing.T, verdict string) {
 	t.Setenv("FAKECLI_E2E", "1")
 	t.Setenv("FAKECLI_PLAN", e2ePlan)
 	t.Setenv("FAKECLI_REVIEW_VERDICT", verdict)
-	t.Setenv("FAKECLI_REVIEW_EVIDENCE", `{"FR-01":"e2e.txt implements FR-01"}`)
+	t.Setenv("FAKECLI_REVIEW_EVIDENCE", `{"FR-01":"{\"version\":1,\"interface\":\"E2E\",\"implementation\":\"e2e.txt\",\"implementation_ref\":\"ref:e2e.txt\",\"proof\":\"gate:command:[\\\"./scripts/check\\\"]\",\"test_file\":\"e2e_test.go\"}"}`)
 	t.Setenv("FAKECLI_WRITE", "e2e.txt")
 }
 

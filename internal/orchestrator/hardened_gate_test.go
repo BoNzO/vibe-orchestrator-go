@@ -52,10 +52,17 @@ func setupHardenedGateRun(t *testing.T, mode hardenedGateMode) (*storage.DB, con
 		t.Fatal(err)
 	}
 	check := verification.Check{ID: "run-check", Command: []string{"trusted-run"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeRun}
-	if mode == gateManifestFailed {
+	switch mode {
+	case gateManifestFailed:
 		check = verification.Check{ID: "task-check", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask}
+	case gateManifestPassedWithNoTaskChecks:
+		// keep the run-scope check and add an explicit task-scope proof
 	}
-	policy, err := verification.SavePolicy(ctx, db, "run-1", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: []verification.Check{check}, ProtectedTestsHash: verification.HashBytes([]byte("p")), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1"})
+	checks := []verification.Check{check}
+	if mode == gateManifestPassedWithNoTaskChecks {
+		checks = append(checks, verification.Check{ID: "task-functional", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask})
+	}
+	policy, err := verification.SavePolicy(ctx, db, "run-1", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: checks, ProtectedTestsHash: verification.HashBytes([]byte("p")), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,9 +76,12 @@ func setupHardenedGateRun(t *testing.T, mode hardenedGateMode) (*storage.DB, con
 		taskAdm := orchAdmission(t, db, verification.ScopeTask, "t1", "att-1")
 		results := []verification.CheckResult(nil)
 		status := verification.StatusPassed
-		if mode == gateManifestFailed {
+		switch mode {
+		case gateManifestFailed:
 			results = []verification.CheckResult{{ID: "task-check", CommandHash: verification.CommandHash(check.Command), ExitCode: 1, Passed: false}}
 			status = verification.StatusFailed
+		case gateManifestPassedWithNoTaskChecks:
+			results = []verification.CheckResult{{ID: "task-functional", CommandHash: verification.CommandHash(checks[1].Command), ExitCode: 0, Passed: true}}
 		}
 		manifest, err = verification.SaveManifest(ctx, db, verification.Manifest{
 			AdmissionID: taskAdm.ID, Scope: taskAdm.Scope, RunID: "run-1", TaskID: "t1", AttemptID: "att-1",
@@ -115,7 +125,7 @@ func hardenedReviewReq(runDir, workDir, attemptID string) orchestrator.ReviewReq
 
 func TestHardenedTaskWithNoTaskChecksUsesPassedManifestForReviewAndApproval(t *testing.T) {
 	db, ctx, manifest, workDir, runDir := setupHardenedGateRun(t, gateManifestPassedWithNoTaskChecks)
-	stub := &queueStub{outcomes: []opencode.Outcome{reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "manifest gate green"})}}
+	stub := &queueStub{outcomes: []opencode.Outcome{reviewOutcomeFor(t, contracts.VerdictApprove, "t1", claimEvidence("Setup", "vibe.yaml", "ref:vibe.yaml", "task-functional", "vibe_test.go"))}}
 	res, err := orchestrator.RunTaskReviews(ctx, db, stub, hardenedReviewReq(runDir, workDir, "att-1"))
 	if err != nil {
 		t.Fatal(err)

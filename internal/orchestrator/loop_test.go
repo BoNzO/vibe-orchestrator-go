@@ -14,7 +14,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
-func seedVerifyingTask(t *testing.T, db *storage.DB, plan contracts.Plan, planID string) {
+func seedVerifyingTask(t *testing.T, db *storage.DB, plan contracts.Plan, planID string) string {
 	t.Helper()
 	ctx := context.Background()
 	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
@@ -56,6 +56,11 @@ func seedVerifyingTask(t *testing.T, db *storage.DB, plan contracts.Plan, planID
 	if err != nil {
 		t.Fatal(err)
 	}
+	var gate string
+	if err := db.QueryRowContext(ctx, `SELECT id FROM gate_results WHERE attempt_id='att-1' ORDER BY rowid DESC LIMIT 1`).Scan(&gate); err != nil {
+		t.Fatal(err)
+	}
+	return gate
 }
 
 func TestLoopResumesVerifyingTask(t *testing.T) {
@@ -64,9 +69,9 @@ func TestLoopResumesVerifyingTask(t *testing.T) {
 	workDir := initTaskRepo(t)
 	db := plannerDB(t)
 	plan := devTaskPlan()
-	seedVerifyingTask(t, db, plan, "pv-1")
+	gate := seedVerifyingTask(t, db, plan, "pv-1")
 	stub := &queueStub{outcomes: []opencode.Outcome{
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence("gate:"+gate)),
 	}}
 	cfg := orchestrator.LoopConfig{
 		RunID: "run-1", RunDir: t.TempDir(), WorkspaceRoot: workDir, WorkDir: workDir,

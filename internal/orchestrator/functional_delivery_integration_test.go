@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,6 +43,11 @@ func functionalDeliverySetup(t *testing.T, taskStatuses []string) *storage.DB {
 					return err
 				}
 				if err := db.CreateGateResult(ctx, conn, storage.GateResult{ID: "g-" + task.ID, RunID: "run-1", TaskID: task.ID, AttemptID: att, CommandJSON: `["go","test","./..."]`, Passed: true, OutputHash: "hash-" + task.ID}); err != nil {
+					return err
+				}
+				impl := task.ExpectedFiles[0]
+				raw, _ := json.Marshal(map[string]any{"version": 1, "interface": task.Title, "implementation": impl, "implementation_ref": "ref:" + impl, "proof": "gate:g-" + task.ID, "test_file": impl + ".test"})
+				if err := db.CreateReview(ctx, conn, "rev-"+task.ID, "run-1", task.ID, att, "architect", contracts.Review{SchemaVersion: contracts.SchemaVersion, TaskID: task.ID, Verdict: contracts.VerdictApprove, RequirementEvidence: map[string]string{"FR-01": string(raw)}, Rationale: "ok"}); err != nil {
 					return err
 				}
 				if _, err := conn.ExecContext(ctx, `UPDATE tasks SET attempt_count=1 WHERE id=?`, task.ID); err != nil {

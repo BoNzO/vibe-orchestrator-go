@@ -180,7 +180,8 @@ const syntheticPlanJSON = `{"schema_version":1,"requirements":[{"id":"FR-01","te
 
 // syntheticReview approves the fixture task; REPLAN stays fail-closed.
 func syntheticReview(taskID string) string {
-	return `{"schema_version":1,"task_id":"` + taskID + `","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"candidate marker verified"},"rationale":"fixture review"}`
+	claim := `{\"version\":1,\"interface\":\"controller marker\",\"implementation\":\"app.txt\",\"implementation_ref\":\"ref:app.txt\",\"proof\":\"trusted-task\",\"test_file\":\"app_test.go\"}`
+	return `{"schema_version":1,"task_id":"` + taskID + `","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"` + claim + `"},"rationale":"fixture review"}`
 }
 
 var reviewFileID = regexp.MustCompile(`review-(.+?)-\d+-`)

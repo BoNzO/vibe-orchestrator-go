@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,7 +42,8 @@ func reviewOutcomeFor(t *testing.T, verdict contracts.Verdict, taskID string, ev
 	}
 	ev := "{}"
 	if len(evidence) > 0 {
-		ev = `{"FR-01":"gate green"}`
+		raw, _ := json.Marshal(evidence)
+		ev = string(raw)
 	}
 	doc := fmt.Sprintf(`{"schema_version":1,"task_id":%q,"verdict":%q,"findings":%s,"requirement_evidence":%s,"rationale":"reviewed"}`,
 		taskID, string(verdict), findings, ev)
@@ -52,6 +54,18 @@ func reviewOutcomeFor(t *testing.T, verdict contracts.Verdict, taskID string, ev
 			TerminalReason: "stop",
 		},
 	}
+}
+
+func claimEvidence(iface, impl, ref, proof, testFile string) map[string]string {
+	raw, _ := json.Marshal(map[string]any{
+		"version": 1, "interface": iface, "implementation": impl,
+		"implementation_ref": ref, "proof": proof, "test_file": testFile,
+	})
+	return map[string]string{"FR-01": string(raw)}
+}
+
+func devClaimEvidence(proof string) map[string]string {
+	return claimEvidence("Write Y", "y.txt", "ref:y.txt", proof, "y_test.go")
 }
 
 func setupReviewRun(t *testing.T, db *storage.DB, workDir string, status string) {
@@ -128,8 +142,8 @@ func TestRunTaskReviewsApprove(t *testing.T) {
 	workDir := initTaskRepo(t)
 	setupReviewRun(t, db, workDir, "verifying")
 	stub := &queueStub{outcomes: []opencode.Outcome{
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}),
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence("gate:g-1")),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence("gate:g-1")),
 	}}
 	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
 	if err != nil {
@@ -237,7 +251,7 @@ func TestRunTaskReviewsRejectsReviewerWorktreeChanges(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(workDir, "tampered.go"), []byte("package tampered\n"), 0o644); err != nil {
 			return opencode.Outcome{}, err
 		}
-		return reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}), nil
+		return reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence("gate:g-1")), nil
 	})
 	res, err := orchestrator.RunTaskReviews(context.Background(), db, runner, reviewReq(t.TempDir(), workDir))
 	if err != nil || res.Action != orchestrator.ReviewActionBlocked {
@@ -268,8 +282,8 @@ func TestRunTaskReviewsAuditsIgnoredFiles(t *testing.T) {
 			}
 			setupReviewRun(t, db, workDir, "verifying")
 			stub := &queueStub{outcomes: []opencode.Outcome{
-				reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}),
-				reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}),
+				reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence("gate:g-1")),
+				reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence("gate:g-1")),
 			}}
 			stub.onRun = func(call int) {
 				if call == 1 && tc.write != "" {
@@ -351,7 +365,7 @@ func TestRunTaskReviewsWithoutReviewer(t *testing.T) {
 	workDir := initTaskRepo(t)
 	setupReviewRun(t, db, workDir, "verifying")
 	stub := &queueStub{outcomes: []opencode.Outcome{
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence("gate:g-1")),
 	}}
 	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReqNoR(t.TempDir(), workDir))
 	if err != nil {
@@ -470,8 +484,20 @@ func seedPersistedReview(t *testing.T, db *storage.DB, id, reviewer, doc string)
 	}
 }
 
-const persistedDocApprove = `{"schema_version":1,"task_id":"t1","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"gate green"},"rationale":"already judged"}`
-const persistedDocRework = `{"schema_version":1,"task_id":"t1","verdict":"REWORK","findings":[{"severity":"major","file":"a.go","line":1,"scenario":"bug","remediation":"fix"}],"requirement_evidence":{"FR-01":"partial"},"rationale":"already judged"}`
+func persistedReviewDoc(verdict contracts.Verdict, findings string) string {
+	body := map[string]any{
+		"schema_version": 1, "task_id": "t1", "verdict": verdict, "findings": json.RawMessage(findings),
+		"requirement_evidence": devClaimEvidence("gate:g-1"), "rationale": "already judged",
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		panic(err)
+	}
+	return string(raw)
+}
+
+var persistedDocApprove = persistedReviewDoc(contracts.VerdictApprove, `[]`)
+var persistedDocRework = persistedReviewDoc(contracts.VerdictRework, `[{"severity":"major","file":"a.go","line":1,"scenario":"bug","remediation":"fix"}]`)
 
 func reviewCount(t *testing.T, db *storage.DB) int {
 	t.Helper()
@@ -547,7 +573,7 @@ func TestRunTaskReviewsOnlyRunsMissingSupervisor(t *testing.T) {
 	setupReviewRun(t, db, workDir, "verifying")
 	seedPersistedReview(t, db, "rev-r", "reviewer", persistedDocRework)
 	stub := &queueStub{outcomes: []opencode.Outcome{
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence("gate:g-1")),
 	}}
 	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
 	if err != nil {
@@ -580,8 +606,8 @@ func TestRunTaskReviewsIgnoresOutOfScopeDirt(t *testing.T) {
 	}
 	runDir := t.TempDir()
 	stub := &queueStub{outcomes: []opencode.Outcome{
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}),
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence("gate:g-1")),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence("gate:g-1")),
 	}}
 	if _, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(runDir, workDir)); err != nil {
 		t.Fatal(err)
@@ -666,8 +692,7 @@ func (f *flakyReviewRunner) Run(_ context.Context, _ opencode.RunConfig) (openco
 	if f.calls == 1 {
 		return opencode.Outcome{}, fmt.Errorf("agent run failed: %w", opencode.ErrInvalidStream)
 	}
-	doc := `{"schema_version":1,"task_id":"t1","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"gate green"},"rationale":"ok"}`
-	return opencode.Outcome{SessionID: "ses", Result: opencode.Result{Texts: []string{doc}, TerminalReason: "stop"}}, nil
+	return opencode.Outcome{SessionID: "ses", Result: opencode.Result{Texts: []string{persistedDocApprove}, TerminalReason: "stop"}}, nil
 }
 
 func TestRunTaskReviewsRetriesReadOnlyInvalidStream(t *testing.T) {
@@ -714,7 +739,7 @@ func TestReviewPriorGateCompatibility(t *testing.T) {
 	dir := t.TempDir()
 	req := reviewReq(dir, work)
 	req.AttemptID = "att-3"
-	ok := reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"})
+	ok := reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence("gate:current"))
 	out, err := orchestrator.RunTaskReviews(ctx, db, &queueStub{outcomes: []opencode.Outcome{ok, ok}}, req)
 	if err != nil || out.Action != orchestrator.ReviewActionApprove {
 		t.Fatalf("%+v %v", out, err)

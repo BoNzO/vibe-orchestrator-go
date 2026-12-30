@@ -567,7 +567,7 @@ func TestPhaseBProductRunCompletesAfterApproval(t *testing.T) {
 }
 
 func TestHermeticPositiveReviewApprovalDeliveryCompletion(t *testing.T) {
-	runHermeticGuestProcessWithTaskCheck(t, true, false, false)
+	runHermeticGuestProcessWithTaskCheck(t, true, false, true)
 }
 
 func TestHermeticReworkSecondAttemptCompletes(t *testing.T) {

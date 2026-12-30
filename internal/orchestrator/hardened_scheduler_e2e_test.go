@@ -304,8 +304,8 @@ func checkHardenedScheduler(t *testing.T, scenario string) {
 		return verification.RuntimeOutcome{ExitCode: 0}, nil
 	}}
 	review := &queueStub{outcomes: []opencode.Outcome{
-		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[0], map[string]string{"FR-01": "trusted-a"}),
-		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[1], map[string]string{"FR-01": "trusted-b"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[0], claimEvidence("A", "a.txt", "ref:a.txt", "trusted-a", "a_test.go")),
+		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[1], claimEvidence("B", "b.txt", "ref:b.txt", "trusted-a", "b_test.go")),
 	}}
 	if blocked {
 		review.outcomes = []opencode.Outcome{reviewOutcomeFor(t, contracts.VerdictRework, planned.Order[0], map[string]string{"FR-01": "partial"})}

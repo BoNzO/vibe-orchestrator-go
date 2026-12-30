@@ -39,7 +39,7 @@ func taskGateProofTx(ctx context.Context, db *storage.DB, conn storage.Conn, tas
 				status = "FAIL"
 				passed = false
 			}
-			fmt.Fprintf(&summary, "- %s: %s (exit %d)\n", g.CommandJSON, status, g.ExitCode)
+			fmt.Fprintf(&summary, "- gate:%s %s: %s (exit %d)\n", g.ID, g.CommandJSON, status, g.ExitCode)
 			if !g.Passed && strings.TrimSpace(g.OutputExcerpt) != "" {
 				finding := truncateRunes(logging.Redact(strings.TrimSpace(g.OutputExcerpt)), 2048)
 				for _, line := range strings.Split(finding, "\n") {
@@ -60,8 +60,16 @@ func taskGateProofTx(ctx context.Context, db *storage.DB, conn storage.Conn, tas
 	if m.Status != verification.StatusPassed {
 		return gateProof{}, fmt.Errorf("verification manifest %s is %s", m.ID, m.Status)
 	}
+	proofs := make([]string, 0, len(m.Results))
+	for _, r := range m.Results {
+		state := "FAIL"
+		if r.Passed {
+			state = "pass"
+		}
+		proofs = append(proofs, fmt.Sprintf("%s:%s", r.ID, state))
+	}
 	return gateProof{
 		Passed:  true,
-		Summary: fmt.Sprintf("- trusted verification manifest %s: pass (scope=%s, evidence=%s, manifest=%s)\n", m.ID, m.Scope, m.EvidenceHash, m.ManifestHash),
+		Summary: fmt.Sprintf("- trusted verification manifest %s: pass (scope=%s, evidence=%s, manifest=%s, proofs=[%s])\n", m.ID, m.Scope, m.EvidenceHash, m.ManifestHash, strings.Join(proofs, ",")),
 	}, nil
 }

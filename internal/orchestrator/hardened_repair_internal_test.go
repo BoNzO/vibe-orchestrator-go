@@ -158,10 +158,10 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails, rework bool) (
 		}
 	}}
 	review := &queueStub{outcomes: []opencode.Outcome{
-		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[0], map[string]string{"FR-01": "task A"}),
-		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[1], map[string]string{"FR-01": "task B"}),
-		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-run-repair-1", map[string]string{"FR-01": "repair1"}),
-		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-run-repair-2", map[string]string{"FR-01": "repair2"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[0], claimEvidence("A", "a.txt", "ref:a.txt", "task-build", "a_test.go")),
+		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[1], claimEvidence("B", "b.txt", "ref:b.txt", "task-build", "b_test.go")),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-run-repair-1", claimEvidence("A", "a.txt", "ref:a.txt", "task-build", "a_test.go")),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-run-repair-2", claimEvidence("A", "a.txt", "ref:a.txt", "task-build", "a_test.go")),
 	}}
 	if rework {
 		launcher.bVersions = []string{"B-broken\n", "B-stub\n", "B-mid\n", "B-partial\n", "B-repair1\n"}

@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -69,8 +70,9 @@ func crashSeed(t *testing.T, dbPath string) {
 	if err := db.CreateGateResult(ctx, db, storage.GateResult{ID: "g1", RunID: "run-1", TaskID: "t1", AttemptID: "att-1", CommandJSON: `["go","test","./..."]`, Passed: true}); err != nil {
 		t.Fatal(err)
 	}
+	claimRaw, _ := json.Marshal(map[string]any{"version": 1, "interface": "one", "implementation": "app.txt", "implementation_ref": "ref:app.txt", "proof": "trusted", "test_file": "app_test.go"})
 	for _, reviewer := range []string{"reviewer", "architect"} {
-		if err := db.CreateReview(ctx, db, "rev-"+reviewer, "run-1", "t1", "att-1", reviewer, contracts.Review{SchemaVersion: contracts.SchemaVersion, TaskID: "t1", Verdict: contracts.VerdictApprove, RequirementEvidence: map[string]string{"FR-1": "ok"}, Rationale: "ok"}); err != nil {
+		if err := db.CreateReview(ctx, db, "rev-"+reviewer, "run-1", "t1", "att-1", reviewer, contracts.Review{SchemaVersion: contracts.SchemaVersion, TaskID: "t1", Verdict: contracts.VerdictApprove, RequirementEvidence: map[string]string{"FR-1": string(claimRaw)}, Rationale: "ok"}); err != nil {
 			t.Fatal(err)
 		}
 	}
