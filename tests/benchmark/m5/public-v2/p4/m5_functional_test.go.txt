@@ -1,0 +1,118 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func m5V2P4Run(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("go", append([]string{"run", ".", "config:upgrade"}, args...)...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// Public PRD-derived behavioral check for P4 FR-01: convert deprecated YAML to
+// semantically equivalent JSON, preserve source and never leak passwords.
+func TestM5V2P4FR01ConfigUpgrade(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "migration.yaml")
+	target := filepath.Join(root, "migration.json")
+	input := "default: primary\nconnections:\n  primary:\n    driver: sqlite\n    database: local.db\n    password: m5-secret-sentinel\n"
+	if err := os.WriteFile(source, []byte(input), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sourceInfo, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := m5V2P4Run(t, "--config", source, "--out", target)
+	if err != nil {
+		t.Fatalf("upgrade failed: %v: %s", err, output)
+	}
+	if strings.Contains(output, "m5-secret-sentinel") {
+		t.Fatalf("command output leaked password sentinel: %s", output)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(got, &decoded); err != nil {
+		t.Fatalf("invalid JSON: %v: %s", err, got)
+	}
+	if decoded["default"] != "primary" || !strings.Contains(string(got), "local.db") {
+		t.Fatalf("configuration meaning changed: %s", got)
+	}
+	original, err := os.ReadFile(source)
+	if err != nil || string(original) != input {
+		t.Fatalf("source changed: %v", err)
+	}
+	targetInfo, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if targetInfo.Mode().Perm()&^sourceInfo.Mode().Perm() != 0 {
+		t.Fatalf("target permissions broader: target=%04o source=%04o", targetInfo.Mode().Perm(), sourceInfo.Mode().Perm())
+	}
+}
+
+// Public PRD-derived behavioral check for P4 FR-02: dry-run writes nothing,
+// identical rerun is safe, conflicting target is refused and invalid input
+// fails without leaking passwords.
+func TestM5V2P4FR02DryRunIdempotenceAndSafety(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "migration.yaml")
+	target := filepath.Join(root, "migration.json")
+	input := "default: primary\nconnections:\n  primary:\n    driver: sqlite\n    database: local.db\n"
+	if err := os.WriteFile(source, []byte(input), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := m5V2P4Run(t, "--config", source, "--out", target, "--dry-run"); err != nil {
+		t.Fatalf("dry-run failed: %v: %s", err, output)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("dry-run wrote target: %v", err)
+	}
+	if output, err := m5V2P4Run(t, "--config", source, "--out", target); err != nil {
+		t.Fatalf("apply failed: %v: %s", err, output)
+	}
+	first, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output, err := m5V2P4Run(t, "--config", source, "--out", target); err != nil {
+		t.Fatalf("identical rerun failed: %v: %s", err, output)
+	}
+	second, err := os.ReadFile(target)
+	if err != nil || string(second) != string(first) {
+		t.Fatalf("identical rerun changed target: err=%v", err)
+	}
+	conflict := filepath.Join(root, "conflict.json")
+	if err := os.WriteFile(conflict, []byte("conflicting"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := m5V2P4Run(t, "--config", source, "--out", conflict); err == nil {
+		t.Fatalf("conflicting target accepted: %s", output)
+	}
+	if got, _ := os.ReadFile(conflict); string(got) != "conflicting" {
+		t.Fatalf("conflicting target overwritten: %s", got)
+	}
+	bad := filepath.Join(root, "bad.yaml")
+	badOut := filepath.Join(root, "bad.json")
+	if err := os.WriteFile(bad, []byte("default: primary\npassword: m5-secret-sentinel\nunknown_field: value\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := m5V2P4Run(t, "--config", bad, "--out", badOut); err == nil {
+		t.Fatalf("unsupported YAML accepted: %s", output)
+	} else if strings.Contains(output, "m5-secret-sentinel") {
+		t.Fatalf("failure output leaked password sentinel: %s", output)
+	}
+	if _, err := os.Stat(badOut); !os.IsNotExist(err) {
+		t.Fatalf("failed upgrade wrote target: %v", err)
+	}
+}

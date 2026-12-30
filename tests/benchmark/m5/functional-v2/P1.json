@@ -1,0 +1,120 @@
+{
+  "checks": [
+    {
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "covers": [
+        "C1"
+      ],
+      "id": "p1-go-test",
+      "mandatory": true,
+      "scope": "run",
+      "timeout_seconds": 600
+    },
+    {
+      "command": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "covers": [
+        "C1"
+      ],
+      "id": "p1-task-build",
+      "mandatory": true,
+      "scope": "task",
+      "timeout_seconds": 600
+    },
+    {
+      "command": [
+        "go",
+        "vet",
+        "./..."
+      ],
+      "covers": [
+        "C1"
+      ],
+      "id": "p1-task-vet",
+      "mandatory": true,
+      "scope": "task",
+      "timeout_seconds": 600
+    },
+    {
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "covers": [
+        "C1"
+      ],
+      "id": "p1-task-test",
+      "mandatory": true,
+      "scope": "task",
+      "timeout_seconds": 600
+    },
+    {
+      "command": [
+        "go",
+        "test",
+        "-v",
+        "-count=1",
+        "-run",
+        "^TestM5V2P1FR01StrictDuplicateRefusal$",
+        "./internal/cli"
+      ],
+      "covers": [
+        "C1"
+      ],
+      "id": "p1-task-functional-fr01",
+      "mandatory": true,
+      "scope": "task",
+      "timeout_seconds": 600
+    },
+    {
+      "command": [
+        "go",
+        "test",
+        "-v",
+        "-count=1",
+        "-run",
+        "^TestM5V2P1FR02DuplicateFreeParity$",
+        "./internal/cli"
+      ],
+      "covers": [
+        "C1"
+      ],
+      "id": "p1-task-functional-fr02",
+      "mandatory": true,
+      "scope": "task",
+      "timeout_seconds": 600
+    }
+  ],
+  "criteria_version": 1,
+  "dependency_identity": "",
+  "functional_binding_version": 1,
+  "functional_bindings": [
+    {
+      "check_id": "p1-task-functional-fr01",
+      "requirement_id": "FR-01",
+      "test_file": "internal/cli/m5_functional_v2_test.go",
+      "test_name": "TestM5V2P1FR01StrictDuplicateRefusal"
+    },
+    {
+      "check_id": "p1-task-functional-fr02",
+      "requirement_id": "FR-02",
+      "test_file": "internal/cli/m5_functional_v2_test.go",
+      "test_name": "TestM5V2P1FR02DuplicateFreeParity"
+    }
+  ],
+  "protected_paths": [
+    "internal/cli/m5_functional_v2_test.go"
+  ],
+  "protected_tests_hash": "",
+  "run_only_protected_paths": [],
+  "runtime_identity": "",
+  "version": 2
+}
