@@ -107,14 +107,18 @@ def apply_functional_v2(cfg, entry, project, pkg):
         "functional_binding_version": v2["functional_binding_version"],
         "functional_bindings": copy.deepcopy(v2["functional_bindings"]),
     }
-    test_text = pkg["test_text"]
-    marker = "\n\nVisible public functional PRD behavioral check (enforced by trusted task verification):\n```go\n"
-    if marker not in cfg["message"]:
-        cfg["message"] = cfg["message"].rstrip() + marker + test_text.rstrip() + "\n```\n"
     bindings = v2["functional_bindings"]
     names = ", ".join(f"{b['requirement_id']}->{b['check_id']}:{b['test_name']}" for b in bindings)
-    rule = (f"Task-scope functional verification binds {names} to protected test file {new_target}; "
-            f"requirement_evidence must use the authorized proof check ID (or its trusted gate ID) and test_file {new_target}.")
+    # Keep the task prompt proportional to the requirement contract. The exact
+    # public test source is delivered and verified through protected paths and
+    # the versioned policy, so embedding its full source here duplicates bytes
+    # without strengthening the authoritative check.
+    rule = (f"Functional requirements are verified by the protected task checks {names}. "
+            f"For each requirement, inspect the PRD and implement its behavior. "
+            f"The exact behavioral tests are in protected file {new_target}, "
+            f"bound by the versioned policy and digest; do not alter or reproduce them. "
+            f"requirement_evidence must cite its authorized check ID (or trusted gate ID) "
+            f"and test_file {new_target}.")
     if rule not in cfg["message"]:
         cfg["message"] = cfg["message"].rstrip() + "\n" + rule
     entry.update({
@@ -150,8 +154,13 @@ def validate_rendered_functional_configs(config_dir, repo=REPO):
             errors.append(f"{project}: rendered target test not protected: {target}")
         if target in (policy.get("run_only_protected_paths") or []):
             errors.append(f"{project}: rendered target test must not be run-only: {target}")
-        if pkg[project]["test_text"].strip() not in cfg.get("message", ""):
-            errors.append(f"{project}: rendered message does not expose functional v2 test")
+        message = cfg.get("message", "")
+        if pkg[project]["test_text"].strip() in message:
+            errors.append(f"{project}: rendered message embeds functional v2 test source")
+        for binding in policy.get("functional_bindings", []):
+            summary = f"{binding['requirement_id']}->{binding['check_id']}:{binding['test_name']}"
+            if summary not in message:
+                errors.append(f"{project}: rendered message omits binding summary {summary}")
         if cfg.get("campaign_id") != t20_policy.CAMPAIGN:
             errors.append(f"{project}: rendered campaign mismatch")
     return errors

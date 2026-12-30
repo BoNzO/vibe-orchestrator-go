@@ -1656,20 +1656,40 @@ def test_functional_v2_binding_contract():
             return ["functional v2 manifest invalid: " + "; ".join(errors)]
         if manifest.get("package_identity") != "m5-functional-v2":
             return ["functional v2 package identity mismatch"]
+        import t20_policy
+        cfgs = {}
         for project in ("P1", "P2", "P3", "P4", "P5"):
             entry = pkg[project]["entry"]
             target = entry["target_test_file"]
             if not target.endswith("_functional_v2_test.go"):
                 return [f"{project}: unexpected functional target {target}"]
-            cfg = {"campaign_id": __import__("t20_policy").CAMPAIGN, "message": "", "policy": {"criteria_version": 1, "checks": [], "protected_paths": [], "run_only_protected_paths": []}}
+            cfg = {"campaign_id": t20_policy.CAMPAIGN, "message": "", "policy": {"criteria_version": 1, "checks": [], "protected_paths": [], "run_only_protected_paths": []}}
             meta = {}
             renderer.apply_functional_v2(cfg, meta, project, pkg[project])
-            errors = renderer.validate_rendered_functional_configs  # available
             bind_errors = functional_preflight.validate_bindings(cfg["policy"], entry["requirements"], {target: pkg[project]["test_text"]}, target)
             if bind_errors:
                 return [f"{project}: {e}" for e in bind_errors]
             if target not in cfg["policy"]["protected_paths"] or target in cfg["policy"]["run_only_protected_paths"]:
                 return [f"{project}: target protected/run-only invalid"]
+            if pkg[project]["test_text"].strip() in cfg["message"]:
+                return [f"{project}: full functional v2 test source embedded in prompt message"]
+            for binding in cfg["policy"]["functional_bindings"]:
+                summary = f"{binding['requirement_id']}->{binding['check_id']}:{binding['test_name']}"
+                if summary not in cfg["message"]:
+                    return [f"{project}: binding summary missing from prompt message"]
+            cfgs[project] = cfg
+        with tempfile.TemporaryDirectory() as td:
+            for project, cfg in cfgs.items():
+                write(Path(td) / f"{project}.json", json.dumps(cfg, sort_keys=True) + "\n")
+            errors = renderer.validate_rendered_functional_configs(Path(td), ROOT)
+            if errors:
+                return ["compact rendered configs rejected: " + "; ".join(errors)]
+            bad = json.loads(json.dumps(cfgs["P1"]))
+            bad["message"] += "\n" + pkg["P1"]["test_text"]
+            write(Path(td) / "P1.json", json.dumps(bad, sort_keys=True) + "\n")
+            errors = renderer.validate_rendered_functional_configs(Path(td), ROOT)
+            if not any("embeds functional v2 test source" in e for e in errors):
+                return ["embedded functional v2 test source was not rejected"]
         return []
     except Exception as exc:
         return ["functional v2 contract test error: " + str(exc)]
