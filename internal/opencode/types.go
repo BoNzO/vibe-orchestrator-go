@@ -5,7 +5,11 @@
 // ever trusted as a state transition: the orchestrator decides.
 package opencode
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+)
 
 // Event types observed on `opencode run --format json` stdout.
 const (
@@ -116,14 +120,16 @@ type SessionError struct {
 
 // Result is the reconstructed outcome of one CLI run.
 type Result struct {
-	SessionID      string
-	Texts          []string
-	TerminalReason string
-	Tokens         Totals
-	Cost           float64
-	Errors         []SessionError
-	MalformedLines int
-	BytesRead      int64
+	reviewStart           int
+	invalidReviewSequence bool
+	SessionID             string
+	Texts                 []string
+	TerminalReason        string
+	Tokens                Totals
+	Cost                  float64
+	Errors                []SessionError
+	MalformedLines        int
+	BytesRead             int64
 }
 
 // Text joins the model text chunks in stream order.
@@ -133,4 +139,13 @@ func (r Result) Text() string {
 		out += t
 	}
 	return out
+}
+
+// ReviewText isolates the whole final step, never just the last text chunk.
+// Tool-step commentary remains in Text() and the original evidence.
+func (r Result) ReviewText() (string, error) {
+	if r.TerminalReason != "stop" || r.invalidReviewSequence || r.MalformedLines != 0 || len(r.Errors) != 0 || r.reviewStart > len(r.Texts) {
+		return "", errors.New("opencode: invalid review step sequence")
+	}
+	return strings.Join(r.Texts[r.reviewStart:], ""), nil
 }

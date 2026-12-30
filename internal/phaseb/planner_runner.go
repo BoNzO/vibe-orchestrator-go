@@ -106,9 +106,8 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		// The read-only output is the verified artifact: the controller decodes
 		// the role contract before closing, then completes through the same
 		// audited result protocol as the worker (settle -> bind -> verify).
-		if err := verifyRoleOutput(role, cfg.Message, out.Result.Text()); err != nil {
-			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "role contract rejected")
-			return opencode.Outcome{}, err
+		if err := verifyReadOnlyResult(role, cfg.Message, out.Result); err != nil {
+			return opencode.Outcome{}, rejectReadOnlyResult(ctx, db, intentID, err)
 		}
 		if role == podmanruntime.ReadOnlyPlanner {
 			// A planner produces no repository change: there is no candidate
@@ -367,6 +366,25 @@ func recordIsolatedCheckpoint(ctx context.Context, db *storage.DB, source, runID
 	return cp.Ref, cp.Commit, nil
 }
 
+// Never advertise a retryable format error until the prior intent is settled.
+func rejectReadOnlyResult(ctx context.Context, db *storage.DB, id string, rejection error) error {
+	if _, err := db.SettleExecutionIntent(context.WithoutCancel(ctx), id, 3, "authorized", "aborted", "role contract rejected"); err != nil {
+		return fmt.Errorf("phaseb: rejected output settlement failed: %w", err)
+	}
+	return rejection
+}
+
+func verifyReadOnlyResult(role podmanruntime.ReadOnlyRole, message string, result opencode.Result) error {
+	if role == podmanruntime.ReadOnlyReviewer {
+		text, err := result.ReviewText()
+		if err != nil {
+			return err
+		}
+		return verifyRoleOutput(role, message, text)
+	}
+	return verifyRoleOutput(role, message, result.Text())
+}
+
 // verifyRoleOutput is the controller-side verification for a read-only intent:
 // the planner must return a schema-valid plan and the reviewer a valid review.
 func verifyRoleOutput(role podmanruntime.ReadOnlyRole, message, output string) error {
@@ -393,7 +411,7 @@ func verifyRoleOutput(role podmanruntime.ReadOnlyRole, message, output string) e
 			return fmt.Errorf("phaseb: planner contract rejected: %s: %w", name, err)
 		}
 	case podmanruntime.ReadOnlyReviewer:
-		if _, err := contracts.DecodeReview([]byte(output)); err != nil {
+		if _, err := orchestrator.DecodeReviewAnswer(output); err != nil {
 			return fmt.Errorf("phaseb: reviewer output is not a valid review: %w", err)
 		}
 	default:

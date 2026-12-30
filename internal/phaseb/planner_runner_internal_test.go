@@ -768,3 +768,71 @@ func TestR14PlannerDetailRetryContract(t *testing.T) {
 		t.Fatal("combined limit bypassed")
 	}
 }
+
+func TestReviewTerminalOutputAndSettlement(t *testing.T) {
+	ctx := context.Background()
+	stream := `{"type":"step_start"}
+{"type":"text","part":{"text":"example {\"id\":1}"}}
+{"type":"step_finish","part":{"reason":"tool-calls"}}
+{"type":"step_start"}
+`
+	text := func(s string) string {
+		b, _ := json.Marshal(s)
+		return `{"type":"text","part":{"text":` + string(b) + "}}\n"
+	}
+	stop := "{\"type\":\"step_finish\",\"part\":{\"reason\":\"stop\"}}\n"
+	check := func(s string) error {
+		r, err := opencode.ParseStream(strings.NewReader(s), 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return verifyReadOnlyResult(podmanruntime.ReadOnlyReviewer, "", r)
+	}
+	doc := syntheticReview("task")
+	if err := check(stream + text(doc) + stop); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(stream + text("{}") + stop); err == nil || errors.Is(err, orchestrator.ErrReviewFormat) {
+		t.Fatal("schema violation became a framing retry")
+	}
+	for _, s := range []string{stream + text(doc) + stop + text(doc), stream + text(doc) + stop + stop, stream + "{broken\n" + text(doc) + stop} {
+		if err := check(s); err == nil || errors.Is(err, orchestrator.ErrReviewFormat) {
+			t.Fatalf("invalid stream accepted or retried: %v", err)
+		}
+	}
+	rejected := check(stream + text(doc) + text(doc) + stop)
+	if !errors.Is(rejected, orchestrator.ErrReviewFormat) {
+		t.Fatalf("ambiguous response: %v", rejected)
+	}
+	dir := t.TempDir()
+	db, err := storage.Open(filepath.Join(dir, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "r", "running", "h", "p"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PrepareExecutionIntent(ctx, "i", "r", dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RecordIntentCheckpoint(ctx, "i", 1, "refs/vibe/checkpoints/i", strings.Repeat("a", 40)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AuthorizeExecutionIntent(ctx, "i", 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := rejectReadOnlyResult(ctx, db, "i", rejected); !errors.Is(err, orchestrator.ErrReviewFormat) {
+		t.Fatal(err)
+	}
+	i, err := db.GetExecutionIntent(ctx, "i")
+	if err != nil || i.Phase != "settled" || i.Outcome != "aborted" {
+		t.Fatalf("unsettled intent: %+v %v", i, err)
+	}
+	if err := rejectReadOnlyResult(ctx, db, "i", rejected); err == nil || errors.Is(err, orchestrator.ErrReviewFormat) {
+		t.Fatal("failed settlement must block")
+	}
+}

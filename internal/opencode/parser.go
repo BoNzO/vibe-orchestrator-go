@@ -137,6 +137,9 @@ func ingestLine(line []byte, res *Result, hook func(Activity)) {
 			hook(a)
 		}
 	}
+	if res.TerminalReason == "stop" && (ev.Type == EventText || ev.Type == EventStepStart || ev.Type == EventStepFinish || ev.Type == EventToolUse) {
+		res.invalidReviewSequence = true
+	}
 	switch ev.Type {
 	case EventStepStart:
 		// Boundary marker only; steps are counted on finish.
@@ -164,6 +167,13 @@ func ingestLine(line []byte, res *Result, hook func(Activity)) {
 		if err := json.Unmarshal(ev.Part, &p); err != nil {
 			res.MalformedLines++
 			return
+		}
+		switch p.Reason {
+		case "tool-calls":
+			res.reviewStart = len(res.Texts)
+		case "stop":
+		default:
+			res.invalidReviewSequence = true
 		}
 		res.TerminalReason = p.Reason
 		res.Tokens.Input += p.Tokens.Input

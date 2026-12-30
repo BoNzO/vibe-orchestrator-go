@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,21 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
+
+// ErrReviewFormat signals malformed answer framing, not a task, verdict or schema disagreement.
+var ErrReviewFormat = errors.New("review: expected a single JSON object")
+
+// DecodeReviewAnswer applies the same strict contract in Phase B and the journal.
+func DecodeReviewAnswer(text string) (contracts.Review, error) {
+	review, err := contracts.DecodeReviewStrict([]byte(text))
+	if err != nil {
+		if kind, ok := contracts.ReviewErrorKind(err); ok && kind == contracts.ReviewErrorSchema {
+			return contracts.Review{}, err
+		}
+		return contracts.Review{}, ErrReviewFormat
+	}
+	return review, nil
+}
 
 // Review event types. Strings are audit contract: dashboards match on them.
 const (
@@ -323,38 +339,49 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		if err != nil {
 			return contracts.Review{}, fmt.Errorf("review snapshot failed: %w", err)
 		}
-		var outcome opencode.Outcome
+		var review contracts.Review
+		message := PromptMessage(promptPath, schemaRef) + " Emit only the final review object, with all findings in its findings array. No examples or alternative verdicts."
+		corrected := false
 		for attempt := 0; ; attempt++ {
+			if err := ctx.Err(); err != nil {
+				return contracts.Review{}, err
+			}
 			agentStart := aw.started(agent, model)
-			outcome, err = runner.Run(ctx, opencode.RunConfig{
+			outcome, runErr := runner.Run(ctx, opencode.RunConfig{
 				Executable: req.Executable, Agent: agent, Model: model, WorkDir: workDir,
-				Message: PromptMessage(promptPath, schemaRef),
-				Timeout: timeout, MaxOutputBytes: req.MaxOutputBytes,
-				Env: req.Env, CLIVersion: req.CLIVersion,
-				OnActivity: aw.hook,
+				Message: message, Timeout: timeout, MaxOutputBytes: req.MaxOutputBytes,
+				Env: req.Env, CLIVersion: req.CLIVersion, OnActivity: aw.hook,
 			})
 			aw.finish()
 			aw.finished(agent, agentStart, outcome.Result)
-			if err == nil || attempt >= 2 || !strings.Contains(err.Error(), "read-only launcher: invalid event stream") {
+			current, snapErr := gates.SnapshotChanges(workDir, excludeDB...)
+			if snapErr != nil {
+				return contracts.Review{}, snapErr
+			}
+			if len(gates.ChangesSince(reviewBaseline, current).All()) != 0 {
+				return contracts.Review{}, fmt.Errorf("reviewer changed the worktree after the gates")
+			}
+			if runErr == nil {
+				text, textErr := outcome.Result.ReviewText()
+				if textErr != nil {
+					return contracts.Review{}, textErr
+				}
+				review, runErr = DecodeReviewAnswer(text)
+			}
+			if runErr == nil {
 				break
 			}
-		}
-		if err != nil {
-			return contracts.Review{}, err
-		}
-		if outcome.Result.TerminalReason != "stop" {
-			return contracts.Review{}, fmt.Errorf("review run has no terminal step")
-		}
-		current, err := gates.SnapshotChanges(workDir, excludeDB...)
-		if err != nil {
-			return contracts.Review{}, err
-		}
-		if len(gates.ChangesSince(reviewBaseline, current).All()) != 0 {
-			return contracts.Review{}, fmt.Errorf("reviewer changed the worktree after the gates")
-		}
-		review, err := contracts.DecodeReview([]byte(outcome.Result.Text()))
-		if err != nil {
-			return contracts.Review{}, err
+			if attempt >= 2 {
+				return contracts.Review{}, runErr
+			}
+			switch {
+			case errors.Is(runErr, ErrReviewFormat) && !corrected:
+				corrected = true
+				message += " Format correction: previous answer was malformed or ambiguous. Return exactly one complete JSON object, without commentary, fences or a second object."
+			case strings.Contains(runErr.Error(), "read-only launcher: invalid event stream"):
+			default:
+				return contracts.Review{}, runErr
+			}
 		}
 		if review.TaskID != req.TaskID {
 			return contracts.Review{}, fmt.Errorf("review targets task %q, want %q", review.TaskID, req.TaskID)
