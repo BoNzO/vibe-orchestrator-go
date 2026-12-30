@@ -641,3 +641,49 @@ func TestCollectChangesHandlesUnusualNames(t *testing.T) {
 		t.Fatalf("unusual name mangled: %v", changes.Untracked)
 	}
 }
+
+func TestVerificationArgumentGrammar(t *testing.T) {
+	for _, step := range []string{
+		"go build -o /tmp/outside ./...",
+		"go build -o bin .",
+		"go test -exec ./x.sh",
+		"go test --exec=./x.sh",
+		"go build -toolexec x .",
+		"go vet -vettool x ./...",
+		"go test ./... -args -exec x",
+		"go test -coverprofile ../out",
+		"go test -c .",
+		"go test -C ..",
+		"go list -f x",
+		"go test ../other",
+		"go test ./a/../../other",
+		"go test /tmp/foo",
+		"go test ./... --toolexec x",
+		"go test -run -exec ./x.sh",
+		"go version -m /tmp/bin",
+		"gofmt --write .",
+		"gofmt -w=true .",
+		"gofmt -l ../bad.go",
+		"./scripts/check --fast",
+	} {
+		if gates.CheckVerificationAllowlist(strings.Fields(step)) == nil {
+			t.Errorf("accepted %q", step)
+		}
+	}
+	for _, step := range []string{
+		"go build ./...",
+		"go test -race ./...",
+		"go test -v -count 1 -run TestFoo ./internal/cli",
+		"go list ./...",
+		"go vet ./...",
+		"go version",
+		"gofmt -l .",
+		"gofmt -d internal/foo.go",
+		"./scripts/check",
+	} {
+		argv, err := gates.SplitVerification(step)
+		if err != nil || gates.CheckVerificationAllowlist(argv) != nil {
+			t.Errorf("rejected %q", step)
+		}
+	}
+}

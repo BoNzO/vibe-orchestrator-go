@@ -50,7 +50,30 @@ print(json.dumps({"errors": out if isinstance(out, list) else []}))`
 
 func makeSyntheticBaseline(t *testing.T) (string, map[string]any) {
 	t.Helper()
-	root, err := filepath.EvalSymlinks(t.TempDir())
+	// The production preflight rejects ephemeral roots even for synthetic data.
+	parent, err := filepath.Abs(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err = filepath.EvalSymlinks(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ephemeral := range []string{"/tmp", "/private/tmp"} {
+		if parent == ephemeral || strings.HasPrefix(parent, ephemeral+"/") {
+			parent = "/var/tmp"
+		}
+	}
+	tmp, err := os.MkdirTemp(parent, ".baseline-fixture-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(tmp); err != nil {
+			t.Error(err)
+		}
+	})
+	root, err := filepath.EvalSymlinks(tmp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,5 +224,18 @@ raise SystemExit(1)`
 	}
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
 		t.Fatalf("renderer created output before baseline refusal: %v", err)
+	}
+}
+
+func TestBaselineFixtureWithLinuxTempDirs(t *testing.T) {
+	for _, goTmp := range []string{"", "/tmp"} {
+		t.Run("GOTMPDIR="+goTmp, func(t *testing.T) {
+			t.Setenv("TMPDIR", "/tmp")
+			t.Setenv("GOTMPDIR", goTmp)
+			root, specs := makeSyntheticBaseline(t)
+			if errs := runBaselinePreflight(t, "validate_baselines", map[string]any{"root": root, "expected_root": root, "specs": specs}); len(errs) != 0 {
+				t.Fatalf("valid synthetic baseline rejected: %v", errs)
+			}
+		})
 	}
 }

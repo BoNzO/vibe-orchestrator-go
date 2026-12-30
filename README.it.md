@@ -114,7 +114,7 @@ proprietà). `make doctor` blocca finché contiene placeholder.
 `go test -race`, il ratchet della soglia di copertura, `gitleaks` e `govulncheck`. Uno strumento mancante fa
 fallire il gate invece di essere saltato; `make tools` installa le
 versioni pinnate e la CI esegue lo stesso script. Il contratto di qualità
-vive in [docs/it/INVARIANTS.md](docs/it/INVARIANTS.md) (322 invarianti,
+vive in [docs/it/INVARIANTS.md](docs/it/INVARIANTS.md) (326 invarianti,
 ognuno fissato da test), [docs/it/ACCEPTED-RISKS.md](docs/it/ACCEPTED-RISKS.md)
 (tradeoff chiusi, non bug) e [docs/it/SMOKE.md](docs/it/SMOKE.md) (il
 controllo manuale con agente reale che la suite ermetica non può coprire).

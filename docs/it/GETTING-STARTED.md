@@ -26,7 +26,7 @@ l'help ed esce con 1.)
 
 ## 1. Prerequisiti
 
-- **Toolchain Go** allineata alla CI (`go version`; la CI usa Go 1.27).
+- **Go 1.27.5** è il riferimento di sviluppo e CI. Il prodotto richiede almeno Go 1.25.0 per i link simbolici in `os.CopyFS`. Installa l’SDK nel `PATH` e prepara le dipendenze prima dei test offline. Usa `GOTOOLCHAIN=local` per evitare download impliciti dell’SDK. T20 congela separatamente Go 1.27.5. Build del pacchetto e preparazione dei moduli richiedono quella versione esatta nei rispettivi percorsi, incluso il percorso ristretto del launcher.
 - **CLI OpenCode installata e autenticata**: `opencode --version`
   deve funzionare. `vibe doctor` la sonda e rifiuta versioni sotto il
   minimo supportato.

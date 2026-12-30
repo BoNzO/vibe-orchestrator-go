@@ -26,7 +26,7 @@ def main():
     # 3-11 plus negative paths: real Go read-only usage client, loopback HTTP,
     # SQLite ledger migrations/init, quota policy, Phase B probe, persistence,
     # AdmitRunWithRoot and admission verification.
-    env = dict(os.environ, GOTOOLCHAIN="go1.27.5", PYTHONDONTWRITEBYTECODE="1")
+    env = dict(os.environ, GOTOOLCHAIN="local", GOPROXY="off", PYTHONDONTWRITEBYTECODE="1")
     p = subprocess.run(["go", "test", "./internal/phaseb", "-run", "TestT20QuotaChain", "-count=1"],
                        cwd=ROOT, env=env, capture_output=True, text=True)
     if p.returncode != 0:

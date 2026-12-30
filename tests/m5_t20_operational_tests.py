@@ -442,7 +442,7 @@ def test_live_dependencies_integration():
         h=load_mod("herm", ROOT/"tests/m5_t20_runner_hermetic.py")
         r, repo, pkg, go_path, go, tmp2 = h.make_fixture(tmp/"fx")
         # Build real native host vibe binary.
-        env=dict(os.environ, GOTOOLCHAIN="go1.27.5", CGO_ENABLED="0")
+        env=dict(os.environ, GOTOOLCHAIN="local", GOPROXY="off", CGO_ENABLED="0")
         if (pkg/"build/vibe").exists():
             (pkg/"build/vibe").unlink()
         subprocess.run(["go","build","-o",str(pkg/"build/vibe"),"./cmd/vibe"],cwd=ROOT,env=env,check=True)
@@ -517,6 +517,7 @@ def test_live_dependencies_integration():
                 if any(x=="sha256sum" for x in cmd):
                     return types.SimpleNamespace(returncode=0,stdout=sha_file(pkg/"build/vibe-phaseb-linux-arm64")+"  x\n",stderr="")
                 return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+            if cmd == ["go","env","GOVERSION"]: return types.SimpleNamespace(returncode=0,stdout="go1.27.5",stderr="")
             if cmd and cmd[0]=="go" and len(cmd)>1 and cmd[1]=="mod":
                 return types.SimpleNamespace(returncode=0,stdout="",stderr="")
             if cmd and str(cmd[0])==str(r.HELPER):
@@ -976,6 +977,22 @@ def test_multitask_review_verification_contract():
 
 def median_tmp_name(name):
     return name
+
+def test_missing_local_campaign_toolchain():
+    prep = load_mod("prep_sdk", ROOT/"scripts/m5/t20_prepare_package.py")
+    calls = []
+    def fake_go(argv, **kwargs):
+        calls.append((argv, kwargs["env"].get("GOTOOLCHAIN")))
+        return types.SimpleNamespace(returncode=0, stdout="go1.27.4\n")
+    with tempfile.TemporaryDirectory() as td, patch.object(prep.subprocess, "run", fake_go):
+        try:
+            prep.build_binaries(Path(td))
+        except RuntimeError as exc:
+            if "go1.27.5" in str(exc) and calls == [(["go","env","GOVERSION"],"local")]:
+                return []
+        except FileNotFoundError:
+            pass
+    return ["unexpected build or non-local Go selection: " + str(calls)]
 
 def test_freeze_candidate_commit_and_go_compat():
     fails = []
@@ -1438,6 +1455,7 @@ def test_run_slot_vm_failure_teardown_contract():
                             digest="0"*64 if mode=="controller_digest" else sha_file(pkg/"build/vibe-phaseb-linux-arm64")
                             return types.SimpleNamespace(returncode=0,stdout=digest+"  remote\n",stderr="")
                         return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                    if cmd == ["go","env","GOVERSION"]: return types.SimpleNamespace(returncode=0,stdout="go1.27.5",stderr="")
                     if cmd and cmd[0]=="go" and len(cmd)>1 and cmd[1]=="mod":
                         return types.SimpleNamespace(returncode=0,stdout="",stderr="")
                     if cmd and str(cmd[0])==str(helper):
@@ -1569,6 +1587,7 @@ def test_ext_real_subprocess_and_arm_c_timeout_red():
                     if any(x=="sha256sum" for x in cmd):
                         return types.SimpleNamespace(returncode=0,stdout=sha_file(pkg/"build/vibe-phaseb-linux-arm64")+"  remote\n",stderr="")
                     return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                if cmd == ["go","env","GOVERSION"]: return types.SimpleNamespace(returncode=0,stdout="go1.27.5",stderr="")
                 if cmd and cmd[0]=="go" and len(cmd)>1 and cmd[1]=="mod": return types.SimpleNamespace(returncode=0,stdout="",stderr="")
                 if cmd and str(cmd[0])==str(helper): return types.SimpleNamespace(returncode=0,stdout="",stderr="")
                 if cmd and cmd[0] in ("git","cp","chmod"): return subprocess.run(cmd, **kw)
@@ -1648,6 +1667,7 @@ def test_arm_c_deadline_contract():
                         if any(x=="sha256sum" for x in cmd):
                             return types.SimpleNamespace(returncode=0,stdout=sha_file(pkg/"build/vibe-phaseb-linux-arm64")+"  remote\n",stderr="")
                         return types.SimpleNamespace(returncode=0,stdout="",stderr="")
+                    if cmd == ["go","env","GOVERSION"]: return types.SimpleNamespace(returncode=0,stdout="go1.27.5",stderr="")
                     if cmd and cmd[0]=="go" and len(cmd)>1 and cmd[1]=="mod": return types.SimpleNamespace(returncode=0,stdout="",stderr="")
                     if cmd and str(cmd[0])==str(helper): return types.SimpleNamespace(returncode=0,stdout="",stderr="")
                     if cmd and cmd[0] in ("git","cp","chmod"): return subprocess.run(cmd, **kw)
@@ -1792,7 +1812,7 @@ if __name__=="__main__":
         sys.exit(fake_eval_handler(sys.argv[2:]))
     if len(sys.argv)>1 and sys.argv[1]=="--fake-eval-git":
         sys.exit(fake_eval_git_handler(sys.argv[2:]))
-    fails=test_p3_incremental_gate()+test_functional_v2_binding_contract()+test_r11_superseded_results_binding()+test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()+test_vm_lifecycle_contract()+test_run_slot_vm_failure_teardown_contract()+test_external_binary_input_and_vm_name_contract()+test_ext_real_subprocess_and_arm_c_timeout_red()+test_arm_c_deadline_contract()
+    fails=test_missing_local_campaign_toolchain()+test_p3_incremental_gate()+test_functional_v2_binding_contract()+test_r11_superseded_results_binding()+test_evaluator()+test_isolation_sequence()+test_reviews_and_delivery()+test_podman_fail_closed_and_teardown()+test_evaluate_candidate_slot_bridge()+test_live_dependencies_integration()+test_multitask_review_verification_contract()+test_freeze_candidate_commit_and_go_compat()+test_probe_diagnostics_contract()+test_vm_lifecycle_contract()+test_run_slot_vm_failure_teardown_contract()+test_external_binary_input_and_vm_name_contract()+test_ext_real_subprocess_and_arm_c_timeout_red()+test_arm_c_deadline_contract()
     if fails:
         print("FAILURES:"); [print(" -",f) for f in fails]; sys.exit(1)
     print("T20_OPERATIONAL_TESTS_OK")

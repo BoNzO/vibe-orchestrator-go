@@ -7,6 +7,7 @@
 # checks). Install once with: make tools
 # Usage: scripts/check [--fast]  (--fast runs tests without -race)
 set -u
+export GOTOOLCHAIN=local
 cd "$(dirname "$0")/.."
 
 # Tools installed by `make tools` land in GOBIN/GOPATH/bin, which is not

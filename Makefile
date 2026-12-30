@@ -1,3 +1,4 @@
+export GOTOOLCHAIN := local
 .PHONY: setup doctor check check-fast check-live tools build run test lint format typecheck vet logs bench clean hooks tidy dist
 VERSION := $(shell cat CORE_VERSION)
 LDFLAGS := -X github.com/BoNzO/vibe-boilerplate-go/internal/cli.buildVersion=$(VERSION)

@@ -75,7 +75,7 @@ func chainManifest(t *testing.T, ctx context.Context, db *storage.DB, runID, can
 	}
 	cmd := exec.Command("go", "test", "./...")
 	cmd.Dir = workspace
-	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=go1.27.5")
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOPROXY=off")
 	out, err := cmd.CombinedOutput()
 	exit := 0
 	if err != nil {

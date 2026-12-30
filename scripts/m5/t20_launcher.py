@@ -75,7 +75,7 @@ def minimal_env():
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
         "PYTHONUNBUFFERED": "1",
-        "GOTOOLCHAIN": "go1.27.5",
+        "GOTOOLCHAIN": "local",
     }
     tmpdir = os.environ.get("TMPDIR")
     if tmpdir:

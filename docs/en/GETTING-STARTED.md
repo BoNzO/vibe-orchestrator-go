@@ -26,7 +26,7 @@ arguments prints the help and exits 1.)
 
 ## 1. Prerequisites
 
-- **Go toolchain** matching CI (`go version`; CI uses Go 1.27).
+- **Go 1.27.5** is the development and CI reference. The product needs at least Go 1.25.0 for symlink support in `os.CopyFS`. Install the SDK on `PATH` and provision dependencies before offline tests. Use `GOTOOLCHAIN=local` to prevent implicit SDK downloads. T20 independently freezes Go 1.27.5. Package builds and module preparation require that exact SDK on their respective paths, including the launcher's restricted path.
 - **OpenCode CLI installed and authenticated**: `opencode --version`
   must work. `vibe doctor` probes it and refuses versions older than
   the supported minimum.

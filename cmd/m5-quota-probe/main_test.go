@@ -264,7 +264,7 @@ func TestQuotaProbeCompiledBinaryOfflineSmoke(t *testing.T) {
 	dir := canonicalTempDir(t)
 	bin := filepath.Join(dir, "m5-quota-probe")
 	cmd := exec.Command("go", "build", "-o", bin, ".")
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOTOOLCHAIN=go1.27.5")
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOTOOLCHAIN=local", "GOPROXY=off")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build quota probe binary: %v\n%s", err, out)
 	}

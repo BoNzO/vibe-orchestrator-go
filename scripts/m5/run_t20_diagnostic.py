@@ -964,7 +964,10 @@ class LiveDependencies(Dependencies):
             cache = root / "modcache" / s["project"]
             if not (cache / ".download-ok").exists():
                 cache.mkdir(parents=True, mode=0o700)
-                env = dict(os.environ, GOMODCACHE=str(cache), GOTOOLCHAIN="go1.27.5")
+                env = dict(os.environ, GOMODCACHE=str(cache), GOTOOLCHAIN="local")
+                version = self.run_external(["go", "env", "GOVERSION"], cwd=str(fixture / "source"), env=env, capture_output=True, text=True, timeout=30)
+                if version.returncode or version.stdout.strip() != "go1.27.5":
+                    raise RuntimeError("T20 requires local go1.27.5 on PATH")
                 r = self.run_external(["go", "mod", "download"], cwd=str(fixture / "source"), env=env, capture_output=True, text=True, timeout=600)
                 if r.returncode != 0: raise RuntimeError("go mod download failed")
                 self._ext(["chmod", "-R", "a+rX", str(cache)])

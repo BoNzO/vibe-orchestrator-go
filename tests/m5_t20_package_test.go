@@ -582,7 +582,7 @@ func TestM5T20QuotaChainHermetic(t *testing.T) {
 	}
 	script := filepath.Join(root, "tests/m5_t20_quota_chain_tests.py")
 	cmd := exec.Command(python, script)
-	cmd.Env = append(cmd.Environ(), "PYTHONDONTWRITEBYTECODE=1", "GOTOOLCHAIN=go1.27.5")
+	cmd.Env = append(cmd.Environ(), "PYTHONDONTWRITEBYTECODE=1", "GOTOOLCHAIN=local", "GOPROXY=off")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("T20 quota chain test failed: %v\n%s", err, out)

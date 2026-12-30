@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
@@ -84,6 +85,20 @@ func NewServer(db *storage.DB, cfg contracts.Config, workspace, token string, lo
 	return s, nil
 }
 
+// Check the authority before routing, including public reads and streams.
+// Forwarded headers cannot authorize requests to the local listener.
+func loopbackHost(addr net.Addr, next http.Handler) http.Handler {
+	_, port, err := net.SplitHostPort(addr.String())
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		allowed := r.Host == "127.0.0.1:"+port || r.Host == "[::1]:"+port || strings.EqualFold(r.Host, "localhost:"+port)
+		if err != nil || !allowed {
+			http.Error(w, "invalid dashboard host", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // Serve runs until ctx is done or the listener closes. Timeouts bound
 // header reads; streaming endpoints manage their own deadlines, so no
 // write timeout is set.
@@ -92,7 +107,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	defer cancel()
 	s.loops.bind(serveCtx)
 	srv := &http.Server{
-		Handler: s.mux,
+		Handler: loopbackHost(ln.Addr(), s.mux),
 		// Surface listener failures and recovered panics on stderr:
 		// with no deadline on conversions, a dead handler must leave a
 		// trace in the serve terminal instead of a silent "Failed to fetch".

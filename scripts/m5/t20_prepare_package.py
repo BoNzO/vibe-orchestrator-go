@@ -45,13 +45,17 @@ def resolve_candidate_commit(repo, ref):
     return full
 
 def build_binaries(build_dir):
-    BUILD = build_dir
-    BUILD.mkdir(parents=True, exist_ok=True)
+    host = dict(os.environ, CGO_ENABLED="0", GOTOOLCHAIN="local", GOPROXY="off")
+    version = subprocess.run(["go", "env", "GOVERSION"], cwd=REPO, env=host, capture_output=True, text=True)
+    if version.returncode or version.stdout.strip() != "go1.27.5":
+        raise RuntimeError("T20 requires local go1.27.5 on PATH")
+    guest = dict(host, GOOS="linux", GOARCH="arm64")
+    build_dir.mkdir(parents=True, exist_ok=True)
     outputs = {
-        BUILD / "vibe": ((["./cmd/vibe"]), dict(os.environ, CGO_ENABLED="0", GOTOOLCHAIN="go1.27.5")),
-        BUILD / "m5-quota-probe": ((["./cmd/m5-quota-probe"]), dict(os.environ, CGO_ENABLED="0", GOTOOLCHAIN="go1.27.5")),
-        BUILD / "vibe-phaseb-linux-arm64": ((["./cmd/vibe-phaseb"]), dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH="arm64", GOTOOLCHAIN="go1.27.5")),
-        BUILD / "vibe-m2-relay": ((["./cmd/vibe-m2-relay"]), dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH="arm64", GOTOOLCHAIN="go1.27.5")),
+        build_dir / "vibe": (["./cmd/vibe"], host),
+        build_dir / "m5-quota-probe": (["./cmd/m5-quota-probe"], host),
+        build_dir / "vibe-phaseb-linux-arm64": (["./cmd/vibe-phaseb"], guest),
+        build_dir / "vibe-m2-relay": (["./cmd/vibe-m2-relay"], guest),
     }
     for out, (pkg, env) in outputs.items():
         subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-o", str(out), *pkg], cwd=REPO, env=env, check=True)
