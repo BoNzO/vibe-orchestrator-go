@@ -408,7 +408,29 @@ func composeWithRecipe(project, role string, a *promptAssembler) (string, Prompt
 // feedback reserve. Only the composer can insert feedback into this slot.
 func composeDeveloperWithBudget(project string, task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages []string, schemaRef, variant string, offline bool) (string, PromptMetrics, error) {
 	a := buildDeveloperAssembler(task, requirements, nil, baseMessages, schemaRef, variant, offline)
-	return composeWithReviewFeedback(project, "developer", a, developerFeedback(feedback))
+	f := developerFeedback(feedback)
+	prompt, m, err := composeWithReviewFeedback(project, "developer", a, f)
+	if err != nil || !hasMigration(task.ExpectedFiles) {
+		return prompt, m, err
+	}
+	// Preserve the entire feedback reserve, even on the first attempt.
+	const guidance = "Exercise production migrations in repository tests. Verify constraint violations by attempted writes, not table presence alone. For zero affected rows distinguish domain outcomes using the existing typed errors where defined. Propagate storage failures. Stay within scope.\n"
+	if m.BudgetBytes-m.FeedbackReserveBytes-(m.TotalBytes-m.FeedbackBytes) < len(guidance) {
+		return prompt, m, nil
+	}
+	a.add("migration_contract", "orchestrator/migration-advice", false, guidance)
+	return composeWithReviewFeedback(project, "developer", a, f)
+}
+
+func hasMigration(paths []string) bool {
+	for _, path := range paths {
+		p := strings.ToLower(path)
+		if strings.HasSuffix(p, ".up.sql") || strings.HasSuffix(p, ".down.sql") ||
+			(strings.HasSuffix(p, ".sql") && strings.Contains("/"+p, "/migrations/")) {
+			return true
+		}
+	}
+	return false
 }
 
 // BuildSupervisorPromptMeasured keeps the persisted review outside recipe

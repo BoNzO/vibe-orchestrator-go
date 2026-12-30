@@ -143,6 +143,10 @@ func reworkAdvice(feedback []TaskReviewFeedback) string {
 			continue
 		}
 		raw := strings.ToLower(f.Findings)
+		if strings.Contains(raw, "no such table:") || strings.Contains(raw, "no such column:") ||
+			strings.Contains(raw, "sqlstate 42p01") || strings.Contains(raw, "sqlstate 42703") {
+			return "Rework advisory=schema_contract. Compare fixture setup with production migrations. Check caller scope and typed errors; never turn storage errors into success. Make the smallest justified change in scope; never change expectations just to pass.\n"
+		}
 		if strings.Contains(raw, "unknown flag:") || strings.Contains(raw, "unknown command ") || strings.Contains(raw, "undefined: ") {
 			return "Rework advisory=candidate_scope. Check API in baseline + listed edits only. Test helpers directly if new tests assume future wiring. Preserve existing tests. Make the smallest justified change in scope; never change expectations just to pass.\n"
 		}

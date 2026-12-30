@@ -44,9 +44,16 @@ func TestR21P5RuntimeBudget(t *testing.T) {
 				t.Fatal("missing PRD constraint", r.ID)
 			}
 		}
-		padding := strings.Repeat("x", base-len(prompt))
-		if _, _, err := BuildOfflineTaskPromptMeasured("P5", task, fx.Plan.Requirements, nil, fx.Message+padding); err != nil {
-			t.Fatal(err)
+		// Exercise the exact mandatory boundary after optional advice yields.
+		mandatory := len(prompt)
+		for _, section := range m.Sections {
+			if section.Name == "migration_contract" && !section.Required {
+				mandatory -= section.IncludedBytes
+			}
+		}
+		padding := strings.Repeat("x", base-mandatory)
+		if full, _, err := BuildOfflineTaskPromptMeasured("P5", task, fx.Plan.Requirements, nil, fx.Message+padding); err != nil || len(full) != base || !strings.Contains(full, fx.Message+padding) {
+			t.Fatalf("mandatory boundary: got %d bytes, want %d: %v", len(full), base, err)
 		}
 		if _, _, err := BuildOfflineTaskPromptMeasured("P5", task, fx.Plan.Requirements, nil, fx.Message+padding+"x"); err == nil || !strings.Contains(err.Error(), "overflow_bytes=1 ") {
 			t.Fatalf("expected rejection at +1 byte: %v", err)
