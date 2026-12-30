@@ -84,8 +84,8 @@ def validate_bindings(policy, required_requirements, test_sources, target_test_f
         run_only = []
     if target_test_file not in protected:
         errors.append(f"target test file {target_test_file!r} is not protected")
-    if target_test_file in run_only:
-        errors.append(f"target test file {target_test_file!r} is run-only and unavailable at task scope")
+    if target_test_file not in run_only:
+        errors.append(f"target test file {target_test_file!r} must be run-only")
     seen_requirements = {}
     for binding in bindings:
         if not isinstance(binding, dict):
@@ -120,7 +120,7 @@ def validate_bindings(policy, required_requirements, test_sources, target_test_f
             errors.append(f"binding {rid} test_file {test_file!r} differs from target {target_test_file!r}")
         if test_file not in protected:
             errors.append(f"binding {rid} test_file {test_file!r} is not protected")
-        if test_file in run_only:
+        if test_file in run_only and check and check.get("scope") == "task":
             errors.append(f"binding {rid} test_file {test_file!r} is run-only")
         if not isinstance(test_name, str) or not TEST_NAME.match(test_name):
             errors.append(f"binding {rid} has invalid test_name {test_name!r}")

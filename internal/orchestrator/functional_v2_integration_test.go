@@ -89,7 +89,6 @@ func TestFunctionalV2PoliciesApproveP1P5(t *testing.T) {
 			base := chainGit(t, repo, "rev-parse", "HEAD")
 			implPath := strings.TrimSuffix(entry.TargetTestFile, "_test.go") + "_functional_impl.go"
 			chainWrite(t, filepath.Join(repo, implPath), "package m5fixture\n\nfunc M5FR01() {}\nfunc M5FR02() {}\n")
-			chainWrite(t, filepath.Join(repo, entry.TargetTestFile), string(testRaw))
 			chainGit(t, repo, "add", ".")
 			chainGit(t, repo, "commit", "-qm", "candidate")
 			cand := chainGit(t, repo, "rev-parse", "HEAD")
@@ -106,7 +105,7 @@ func TestFunctionalV2PoliciesApproveP1P5(t *testing.T) {
 				Tasks: []contracts.PlanTask{{
 					ID: taskID, Title: project + " functional behavior", Description: "implement",
 					DependsOn: []string{}, RequirementIDs: []string{"FR-01", "FR-02"},
-					AcceptanceCriteria: []string{"FR-01", "FR-02"}, ExpectedFiles: []string{implPath, entry.TargetTestFile},
+					AcceptanceCriteria: []string{"FR-01", "FR-02"}, ExpectedFiles: []string{implPath},
 					Verification: []string{"go test ./..."},
 				}},
 				Risks: []string{}, OpenQuestions: []string{},
@@ -192,8 +191,17 @@ func TestFunctionalV2PoliciesApproveP1P5(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			integrated := false
 			runner := verification.Runner{
 				Runtime: verification.FakeRuntime{Name: "fake-v2/v1", Handler: func(req verification.RuntimeRequest) (verification.RuntimeOutcome, error) {
+					data, err := os.ReadFile(filepath.Join(req.WorkDir, entry.TargetTestFile))
+					if integrated {
+						if err != nil || string(data) != string(testRaw) {
+							t.Fatalf("integrated check %s missing protected source: %v", req.CheckID, err)
+						}
+					} else if !os.IsNotExist(err) {
+						t.Fatalf("task check %s exposed protected test: %v", req.CheckID, err)
+					}
 					var out strings.Builder
 					for _, binding := range verification.FunctionalBindingsForCheck(savedPolicy.Policy, req.CheckID) {
 						out.WriteString("=== RUN   " + binding.TestName + "\n--- PASS: " + binding.TestName + " (0.00s)\n")
@@ -243,6 +251,7 @@ func TestFunctionalV2PoliciesApproveP1P5(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			integrated = true
 			runManifestOut, err := runner.Run(ctx, verification.VerifyRequest{
 				RunID: runID, Workspace: repo, ProtectedRoot: protectedRoot,
 				CandidateRef: "refs/vibe/checkpoints/" + runID + "/candidate", CandidateCommit: cand, BaselineCommit: base,

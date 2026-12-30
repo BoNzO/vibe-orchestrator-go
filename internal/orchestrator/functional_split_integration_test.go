@@ -4,30 +4,32 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 type splitFixture struct {
-	db       *storage.DB
-	ctx      context.Context
-	runID    string
-	repo     string
-	prot     string
-	candA    string
-	candB    string
-	base     string
-	policy   verification.PolicyVersion
-	criteria verification.CriteriaVersion
+	red   bool
+	db    *storage.DB
+	ctx   context.Context
+	runID string
+	repo  string
+
+	candA string
+	candB string
+	base  string
+	cfg   orchestrator.LoopConfig
 }
 
-func newSplitFixture(t *testing.T) splitFixture {
+func newSplitFixture(t *testing.T, red bool) splitFixture {
 	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
@@ -42,6 +44,13 @@ func newSplitFixture(t *testing.T) splitFixture {
 	base := chainGit(t, repo, "rev-parse", "HEAD")
 	chainWrite(t, filepath.Join(repo, "a", "a.go"), "package a\n\nfunc One() int { return 1 }\n")
 	chainGit(t, repo, "add", ".")
+	if red {
+		chainWrite(t, filepath.Join(repo, "a", "a_test.go"), `package a
+import "testing"
+func TestLocal(t *testing.T) { t.Fatal("local regression") }
+`)
+		chainGit(t, repo, "add", "a/a_test.go")
+	}
 	chainGit(t, repo, "commit", "-qm", "candidate A")
 	candA := chainGit(t, repo, "rev-parse", "HEAD")
 	chainWrite(t, filepath.Join(repo, "b", "b.go"), "package b\n\nfunc Two() int { return 2 }\n")
@@ -49,10 +58,37 @@ func newSplitFixture(t *testing.T) splitFixture {
 	chainGit(t, repo, "commit", "-qm", "candidate B")
 	candB := chainGit(t, repo, "rev-parse", "HEAD")
 	protected := filepath.Join(root, "protected")
-	chainWrite(t, filepath.Join(protected, "internal", "vibe_test.go"), "package split\nimport \"testing\"\nfunc TestBound(t *testing.T) {}\n")
+	chainWrite(t, filepath.Join(protected, "internal", "vibe_test.go"), `package split
+import ("testing"; "split/a"; "split/b")
+func TestBound(t *testing.T) {
+ if a.One()+b.Two()!=3 { t.Fatal("incomplete integration") }
+}
+`)
 
 	runID := "run-split"
-	db := plannerDB(t)
+	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cont := filepath.Join(root, "continuity.json")
+	if err := os.WriteFile(cont, []byte(`{"version":1,"domains":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	auth := runtimeauthority.NewStore(filepath.Join(root, "authority.json"))
+	auth.ContinuityPath = cont
+	rec, guestToken, err := auth.Create(runtimeauthority.CreateRequest{DomainRoot: root, Journal: filepath.Join(root, "state.db"), VMName: "vm-e2e", MachineID: "machine-e2e", InstanceID: "instance-e2e"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := runtimeauthority.Guest{DomainRoot: root, Journal: filepath.Join(root, "state.db"), VMName: "vm-e2e", MachineID: "machine-e2e", InstanceID: "instance-e2e", Epoch: rec.Epoch, Token: guestToken}
+	dependency, err := verification.DependencyIdentity(repo, []string{"go.mod"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	plan := contracts.Plan{SchemaVersion: contracts.SchemaVersion,
 		Requirements: []contracts.Requirement{{ID: "FR-01", Text: "split requirement", AcceptanceCriteria: "works"}},
 		Tasks: []contracts.PlanTask{
@@ -81,21 +117,43 @@ func newSplitFixture(t *testing.T) splitFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, err := verification.SavePolicy(ctx, db, runID, verification.Policy{
+	_, err = verification.SavePolicy(ctx, db, runID, verification.Policy{
 		CriteriaVersion: criteria.Criteria.Version,
 		Checks: []verification.Check{
-			{ID: "task-check", Command: []string{"task-check"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask},
+			{ID: "task-check", Command: []string{"go", "test", "./..."}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask},
 			{ID: "functional", Command: []string{"go", "test", "-v", "-count=1", "-run", "^TestBound$", "./..."}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeRun},
 		},
-		ProtectedPaths:     []string{"internal/vibe_test.go"},
-		ProtectedTestsHash: protectedHash, RuntimeIdentity: "fake-split/v1", DependencyIdentity: "deps/v1",
+		ProtectedPaths:        []string{"internal/vibe_test.go"},
+		RunOnlyProtectedPaths: []string{"internal/vibe_test.go"},
+		ProtectedTestsHash:    protectedHash, RuntimeIdentity: "fake-split/v1", DependencyIdentity: dependency,
 		FunctionalBindingVersion: verification.FunctionalBindingVersion,
 		FunctionalBindings:       []verification.FunctionalBinding{{RequirementID: "FR-01", CheckID: "functional", TestFile: "internal/vibe_test.go", TestName: "TestBound"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return splitFixture{db: db, ctx: ctx, runID: runID, repo: repo, prot: protected, candA: candA, candB: candB, base: base, policy: policy, criteria: criteria}
+	cfg := orchestrator.LoopConfig{RunID: runID, Offline: &orchestrator.OfflineExecution{
+		Runtime:       verification.FakeRuntime{Name: "fake-split/v1", Handler: func(req verification.RuntimeRequest) (verification.RuntimeOutcome, error) { return runSplitGo(t, req) }},
+		ProtectedRoot: protected, DependencyPaths: []string{"go.mod"}, Authority: auth, Guest: guest}}
+	return splitFixture{red: red, db: db, ctx: ctx, runID: runID, repo: repo, candA: candA, candB: candB, base: base, cfg: cfg}
+}
+
+func runSplitGo(t *testing.T, req verification.RuntimeRequest) (verification.RuntimeOutcome, error) {
+	t.Helper()
+	if req.Command[0] != "go" || req.Command[1] != "test" {
+		t.Fatalf("unexpected check: %v", req.Command)
+	}
+	cmd := exec.Command("go", req.Command[1:]...)
+	cmd.Dir = req.WorkDir
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOTOOLCHAIN=local")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Logf("%v: %s", err, output)
+	}
+	if cmd.ProcessState == nil {
+		return verification.RuntimeOutcome{}, err
+	}
+	return verification.RuntimeOutcome{ExitCode: cmd.ProcessState.ExitCode(), Stdout: string(output)}, nil
 }
 
 func (f splitFixture) approveTask(t *testing.T, taskID, attemptID, implementation, symbol, baseline, candidate string) {
@@ -113,6 +171,19 @@ func (f splitFixture) approveTask(t *testing.T, taskID, attemptID, implementatio
 		t.Fatal(err)
 	}
 	chainSeedResult(t, f.db, f.runID, "intent-"+attemptID, attemptID, baseline, candidate, f.repo)
+	if err := orchestrator.NewLocalLoopJournal(f.db).VerifyTask(f.ctx, f.cfg, taskID, attemptID); err != nil {
+		t.Fatal(err)
+	}
+	if f.red {
+		dir := t.TempDir()
+		schema := filepath.Join(dir, "review.json")
+		chainWrite(t, schema, "{}")
+		out, err := orchestrator.RunTaskReviews(f.ctx, f.db, nil, orchestrator.ReviewRequest{RunID: f.runID, TaskID: taskID, AttemptID: attemptID, RunDir: dir, WorkDir: f.repo, SchemaRef: schema, Executable: "unused", SupervisorAgent: "architect", MaxAttempts: 1, CorrelationID: "c"})
+		if err != nil || out.Action != orchestrator.ReviewActionBlocked || out.Reason != "recorded gates are red" {
+			t.Fatalf("red task gate: %+v err=%v", out, err)
+		}
+		return
+	}
 	raw, err := json.Marshal(map[string]any{
 		"version": 1, "interface": taskID + " interface",
 		"implementation": implementation, "implementation_ref": "ref:" + implementation + "#" + symbol,
@@ -127,37 +198,6 @@ func (f splitFixture) approveTask(t *testing.T, taskID, attemptID, implementatio
 			RequirementEvidence: map[string]string{"FR-01": string(raw)}, Rationale: "split task complete",
 		})
 	}); err != nil {
-		t.Fatal(err)
-	}
-	adm, err := verification.AdmitVerification(f.ctx, f.db, verification.AdmitRequest{
-		RunID: f.runID, Scope: verification.ScopeTask, TaskID: taskID, AttemptID: attemptID,
-		CandidateCommit: candidate, BaselineCommit: baseline,
-		RuntimeIdentity: "fake-split/v1", DependencyIdentity: "deps/v1", ProtectedTestsHash: f.policy.Policy.ProtectedTestsHash,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	runner := verification.Runner{
-		Runtime: verification.FakeRuntime{Name: "fake-split/v1", Handler: func(req verification.RuntimeRequest) (verification.RuntimeOutcome, error) {
-			return verification.RuntimeOutcome{ExitCode: 0}, nil
-		}},
-		Admit: func(ctx context.Context) error { return verification.AdmitDomain(ctx, f.db, f.runID) },
-	}
-	manifest, err := runner.Run(f.ctx, verification.VerifyRequest{
-		RunID: f.runID, TaskID: taskID, AttemptID: attemptID, Workspace: f.repo, ProtectedRoot: f.prot,
-		CandidateRef: "refs/vibe/checkpoints/" + f.runID + "/candidate-" + taskID, CandidateCommit: candidate, BaselineCommit: baseline,
-		Criteria: f.criteria, Policy: f.policy, Admission: adm,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if manifest.Status != verification.StatusPassed {
-		t.Fatalf("task manifest failed: %+v", manifest)
-	}
-	if _, err := verification.SaveManifest(f.ctx, f.db, manifest); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := verification.RecordAttestation(f.ctx, f.db, f.runID, adm.ProtectedTestsHash, adm.DependencyIdentity, adm.RuntimeIdentity); err != nil {
 		t.Fatal(err)
 	}
 	in, err := orchestrator.BuildApprovalInput(f.ctx, f.db, taskID, attemptID, "architect")
@@ -176,42 +216,19 @@ func (f splitFixture) approveTask(t *testing.T, taskID, attemptID, implementatio
 
 func (f splitFixture) runIntegratedManifest(t *testing.T, stdout string) {
 	t.Helper()
-	adm, err := verification.AdmitVerification(f.ctx, f.db, verification.AdmitRequest{
-		RunID: f.runID, Scope: verification.ScopeRun,
-		CandidateCommit: f.candB, BaselineCommit: f.candA,
-		RuntimeIdentity: "fake-split/v1", DependencyIdentity: "deps/v1", ProtectedTestsHash: f.policy.Policy.ProtectedTestsHash,
-	})
-	if err != nil {
-		t.Fatal(err)
+	if stdout != "" {
+		f.cfg.Offline.Runtime = verification.FakeRuntime{Name: "fake-split/v1", Handler: func(req verification.RuntimeRequest) (verification.RuntimeOutcome, error) {
+			return verification.RuntimeOutcome{Stdout: stdout}, nil
+		}}
 	}
-	runner := verification.Runner{
-		Runtime: verification.FakeRuntime{Name: "fake-split/v1", Handler: func(req verification.RuntimeRequest) (verification.RuntimeOutcome, error) {
-			return verification.RuntimeOutcome{ExitCode: 0, Stdout: stdout}, nil
-		}},
-		Admit: func(ctx context.Context) error { return verification.AdmitDomain(ctx, f.db, f.runID) },
-	}
-	manifest, err := runner.Run(f.ctx, verification.VerifyRequest{
-		RunID: f.runID, Workspace: f.repo, ProtectedRoot: f.prot,
-		CandidateRef: "refs/vibe/checkpoints/" + f.runID + "/integrated", CandidateCommit: f.candB, BaselineCommit: f.candA,
-		Criteria: f.criteria, Policy: f.policy, Admission: adm,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if manifest.Status != verification.StatusPassed {
-		t.Fatalf("integrated manifest failed: %+v", manifest)
-	}
-	if _, err := verification.SaveManifest(f.ctx, f.db, manifest); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := verification.RecordAttestation(f.ctx, f.db, f.runID, adm.ProtectedTestsHash, adm.DependencyIdentity, adm.RuntimeIdentity); err != nil {
+	if err := orchestrator.NewLocalLoopJournal(f.db).VerifyRun(f.ctx, f.cfg); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestFunctionalSplitRequirementApprovalAndIntegratedDelivery(t *testing.T) {
 	t.Run("split requirement approves partial tasks and verifies only on integrated candidate", func(t *testing.T) {
-		f := newSplitFixture(t)
+		f := newSplitFixture(t, false)
 		f.approveTask(t, "t1", "att-split-1", "a/a.go", "One", f.base, f.candA)
 		f.approveTask(t, "t2", "att-split-2", "b/b.go", "Two", f.candA, f.candB)
 		journal := orchestrator.NewLocalLoopJournal(f.db)
@@ -222,7 +239,7 @@ func TestFunctionalSplitRequirementApprovalAndIntegratedDelivery(t *testing.T) {
 		if _, err := orchestrator.WriteDeliveryManifest(f.ctx, f.db, journal, orchestrator.LoopConfig{RunID: f.runID, RunDir: t.TempDir(), CorrelationID: "c"}); err == nil || !strings.Contains(err.Error(), "functional coverage") {
 			t.Fatalf("delivery accepted missing integrated behavioral proof: %v", err)
 		}
-		f.runIntegratedManifest(t, "=== RUN   TestBound\n--- PASS: TestBound (0.00s)\nPASS\n")
+		f.runIntegratedManifest(t, "")
 		m, err = orchestrator.BuildDeliveryManifest(f.ctx, f.db, journal, f.runID)
 		if err != nil || len(m.Functional) != 1 || !m.Functional[0].Satisfied || m.Functional[0].Status != "VERIFIED" {
 			t.Fatalf("integrated requirement not verified: %+v err=%v", m.Functional, err)
@@ -240,7 +257,7 @@ func TestFunctionalSplitRequirementApprovalAndIntegratedDelivery(t *testing.T) {
 		}
 	})
 	t.Run("unobserved integrated evidence keeps requirement unverified", func(t *testing.T) {
-		f := newSplitFixture(t)
+		f := newSplitFixture(t, false)
 		f.approveTask(t, "t1", "att-split-1", "a/a.go", "One", f.base, f.candA)
 		f.approveTask(t, "t2", "att-split-2", "b/b.go", "Two", f.candA, f.candB)
 		f.runIntegratedManifest(t, "ok  \tsplit/internal\t0.01s\n")
@@ -253,4 +270,9 @@ func TestFunctionalSplitRequirementApprovalAndIntegratedDelivery(t *testing.T) {
 			t.Fatal("delivery accepted unobserved integrated evidence")
 		}
 	})
+}
+
+func TestFunctionalRedTaskGateBlocksReview(t *testing.T) {
+	f := newSplitFixture(t, true)
+	f.approveTask(t, "t1", "att-split-1", "a/a.go", "One", f.base, f.candA)
 }

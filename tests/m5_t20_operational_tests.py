@@ -1664,13 +1664,13 @@ def test_functional_v2_binding_contract():
             if not target.endswith("_functional_v2_test.go"):
                 return [f"{project}: unexpected functional target {target}"]
             legacy = "Visible public PRD check (enforced by trusted verification):\n```go\nfunc TestM5V2LegacyLeak(t *testing.T) {}\n```\n"
-            cfg = {"campaign_id": t20_policy.CAMPAIGN, "message": "Base instructions\n" + legacy, "policy": {"criteria_version": 1, "checks": [], "protected_paths": [], "run_only_protected_paths": []}}
+            cfg = {"campaign_id": t20_policy.CAMPAIGN, "message": "Base instructions\n" + legacy, "policy": {"criteria_version": 1, "checks": [], "protected_paths": ["legacy_test.go"], "run_only_protected_paths": ["legacy_test.go"]}}
             meta = {}
             renderer.apply_functional_v2(cfg, meta, project, pkg[project])
             bind_errors = functional_preflight.validate_bindings(cfg["policy"], entry["requirements"], {target: pkg[project]["test_text"]}, target)
             if bind_errors:
                 return [f"{project}: {e}" for e in bind_errors]
-            if target not in cfg["policy"]["protected_paths"] or target in cfg["policy"]["run_only_protected_paths"]:
+            if target not in cfg["policy"]["protected_paths"] or cfg["policy"]["run_only_protected_paths"] != ["legacy_test.go", target]:
                 return [f"{project}: target protected/run-only invalid"]
             if pkg[project]["test_text"].strip() in cfg["message"] or renderer.embedded_public_source(cfg["message"]):
                 return [f"{project}: public test source embedded in prompt message"]
@@ -1687,6 +1687,17 @@ def test_functional_v2_binding_contract():
             errors = renderer.validate_rendered_functional_configs(Path(td), ROOT)
             if errors:
                 return ["compact rendered configs rejected: " + "; ".join(errors)]
+            bad = json.loads(json.dumps(cfgs["P1"]))
+            bad["policy"]["run_only_protected_paths"] = []
+            write(Path(td) / "P1.json", json.dumps(bad))
+            if not any("must be run-only" in e for e in renderer.validate_rendered_functional_configs(Path(td), ROOT)):
+                return ["task-visible behavioral test accepted"]
+            bad = json.loads(json.dumps(cfgs["P1"]))
+            check_id = bad["policy"]["functional_bindings"][0]["check_id"]
+            next(c for c in bad["policy"]["checks"] if c["id"] == check_id)["scope"] = "task"
+            write(Path(td) / "P1.json", json.dumps(bad))
+            if not any("is run-only" in e for e in renderer.validate_rendered_functional_configs(Path(td), ROOT)):
+                return ["task binding to run-only file accepted"]
             for leaked in (
                 "\nVisible public PRD check:\n```go\nfunc TestM5V2Leaked(t *testing.T) {}\n```\n",
                 "\n" + pkg["P1"]["test_text"],

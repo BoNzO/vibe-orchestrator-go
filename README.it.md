@@ -4,7 +4,7 @@ Boilerplate Go per sviluppo assistito da AI con OpenCode.
 Default: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
 test ermetici, docs bilingui (EN/IT).
 
-[English](README.md) · Ultimo aggiornamento: 2026-12-29
+[English](README.md) · Ultimo aggiornamento: 2026-12-30
 
 Ogni gate indica la directory privata dei log. In /tmp restano gli ultimi cinque gate conclusi, inclusi quelli falliti. Le directory attive o prive del marcatore restano intatte.
 
@@ -114,7 +114,7 @@ proprietà). `make doctor` blocca finché contiene placeholder.
 `go test -race`, il ratchet della soglia di copertura, `gitleaks` e `govulncheck`. Uno strumento mancante fa
 fallire il gate invece di essere saltato; `make tools` installa le
 versioni pinnate e la CI esegue lo stesso script. Il contratto di qualità
-vive in [docs/it/INVARIANTS.md](docs/it/INVARIANTS.md) (19 invarianti,
+vive in [docs/it/INVARIANTS.md](docs/it/INVARIANTS.md) (316 invarianti,
 ognuno fissato da test), [docs/it/ACCEPTED-RISKS.md](docs/it/ACCEPTED-RISKS.md)
 (tradeoff chiusi, non bug) e [docs/it/SMOKE.md](docs/it/SMOKE.md) (il
 controllo manuale con agente reale che la suite ermetica non può coprire).

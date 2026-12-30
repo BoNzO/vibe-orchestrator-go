@@ -362,7 +362,7 @@ func ValidatePolicy(p Policy, criteria *Criteria) error {
 			if check.Scope != ScopeTask && check.Scope != ScopeRun {
 				return fmt.Errorf("verification: functional binding check %q must declare task or run scope", b.CheckID)
 			}
-			if !SafeRelativePath(b.TestFile) || !strings.HasSuffix(b.TestFile, "_test.go") || !protectedSet[b.TestFile] || runOnlySet[b.TestFile] {
+			if !SafeRelativePath(b.TestFile) || !strings.HasSuffix(b.TestFile, "_test.go") || !protectedSet[b.TestFile] || (check.Scope == ScopeTask && runOnlySet[b.TestFile]) {
 				return fmt.Errorf("verification: functional binding test file %q must be a protected Go test", b.TestFile)
 			}
 			if !validGoTestName(b.TestName) {

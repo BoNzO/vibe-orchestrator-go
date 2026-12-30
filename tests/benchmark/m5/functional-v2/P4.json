@@ -114,7 +114,9 @@
     "cmd/migrator/m5_functional_v2_test.go"
   ],
   "protected_tests_hash": "",
-  "run_only_protected_paths": [],
+  "run_only_protected_paths": [
+    "cmd/migrator/m5_functional_v2_test.go"
+  ],
   "runtime_identity": "",
   "version": 2
 }

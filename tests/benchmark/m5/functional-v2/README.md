@@ -7,8 +7,11 @@ requirement-to-check functional binding contract.
   policy/test digests.
 - `P1.json`..`P5.json` are new `verification.Policy` v2 templates derived only
   from the public PRDs in `docs/en/grill/M5-PRD-CORPUS.md`.
-- `FR-01` and `FR-02` are bound explicitly to task-scope checks that run named
+- `FR-01` and `FR-02` are bound explicitly to run-scope checks that run named
   public behavioral tests from `tests/benchmark/m5/public-v2/`.
+  Each target belongs to both `protected_paths` and `run_only_protected_paths`.
+  Task gates hash the protected source and leave it out of the task checkout.
+  Delivery requires observed named tests on the integrated candidate.
 - P4 includes the previously missing `config:upgrade` behavioral material.
 
 These are new versioned files; frozen recipes, original baselines, the sealed

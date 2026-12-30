@@ -113,7 +113,7 @@ def apply_functional_v2(cfg, entry, project, pkg):
     old_run_only = list(old_policy.get("run_only_protected_paths") or [])
     new_target = pkg["entry"]["target_test_file"]
     protected = list(dict.fromkeys([*old_protected, *(v2.get("protected_paths") or [])]))
-    run_only = [p for p in old_run_only if p in protected and p != new_target]
+    run_only = list(dict.fromkeys([p for p in old_run_only if p in protected] + v2["run_only_protected_paths"]))
     cfg["policy"] = {
         "version": v2.get("version", 2),
         "criteria_version": old_policy.get("criteria_version", 1),
@@ -133,7 +133,7 @@ def apply_functional_v2(cfg, entry, project, pkg):
     # public test source is delivered and verified through protected paths and
     # the versioned policy, so embedding its full source here duplicates bytes
     # without strengthening the authoritative check.
-    rule = (f"Functional requirements are verified by the protected task checks {names}. "
+    rule = (f"Functional requirements are verified by the protected run-scope checks on the integrated candidate {names}. "
             f"For each requirement, inspect the PRD and implement its behavior. "
             f"The exact behavioral tests are in protected file {new_target}, "
             f"bound by the versioned policy and digest; do not alter or reproduce them. "
@@ -172,8 +172,8 @@ def validate_rendered_functional_configs(config_dir, repo=REPO):
             policy, required, {target: pkg[project]["test_text"]}, target))
         if target not in (policy.get("protected_paths") or []):
             errors.append(f"{project}: rendered target test not protected: {target}")
-        if target in (policy.get("run_only_protected_paths") or []):
-            errors.append(f"{project}: rendered target test must not be run-only: {target}")
+        if target not in (policy.get("run_only_protected_paths") or []):
+            errors.append(f"{project}: rendered target test must be run-only: {target}")
         message = cfg.get("message", "")
         if pkg[project]["test_text"].strip() in message or embedded_public_source(message):
             errors.append(f"{project}: rendered message embeds public test source")

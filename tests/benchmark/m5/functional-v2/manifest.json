@@ -4,7 +4,7 @@
   "projects": {
     "P1": {
       "policy_file": "P1.json",
-      "policy_sha256": "06a42bd9c4c6784c63d6da34b45a425894b7f1e1780aaadaf6f9cbc28089e56c",
+      "policy_sha256": "f1ec8bcadeb372e123bd6b34f86d79cdb6fd542e5fe946e37871fb5699f12a97",
       "public_test": "tests/benchmark/m5/public-v2/p1/m5_functional_test.go.txt",
       "public_test_sha256": "bcceece922e22429be4bb3fcd441d2e4431b076cd6c6c0e2ba8e6c070f2bef92",
       "requirements": [
@@ -15,7 +15,7 @@
     },
     "P2": {
       "policy_file": "P2.json",
-      "policy_sha256": "8fb268cf96f1e7930114216a4a65e6f09f6d9f497888dfaec5fa6acb03838f0e",
+      "policy_sha256": "34373c84b72ba5c707eb2451d966c776874a8130141e0c684b3dff23c6cc4a73",
       "public_test": "tests/benchmark/m5/public-v2/p2/m5_functional_test.go.txt",
       "public_test_sha256": "5498b92e1fbdabbdea042eb134b95588081776177a3729463d271d43e6c4b601",
       "requirements": [
@@ -26,7 +26,7 @@
     },
     "P3": {
       "policy_file": "P3.json",
-      "policy_sha256": "ca22a623c0afd267612938915731a85979b6968edc6f6067792f9c0436ef7722",
+      "policy_sha256": "fc98d28fd31129b85e56f06d949718d14c7b40935dfc4475c48ccc73e6effb76",
       "public_test": "tests/benchmark/m5/public-v2/p3/m5_functional_test.go.txt",
       "public_test_sha256": "e5fc26a9ed07532c6f9f4097e9a4a6c12e3c2ed59eba204ba9f45d9dd898f774",
       "requirements": [
@@ -37,7 +37,7 @@
     },
     "P4": {
       "policy_file": "P4.json",
-      "policy_sha256": "39ef34ed0d2b9b3bd0a102d16a27a5fb404836e9101b0552a62aa077956d262a",
+      "policy_sha256": "4e87a7a57857b9b2127b833a8a8fd00da9ea4019f39b03a61beacbc3e1f7445a",
       "public_test": "tests/benchmark/m5/public-v2/p4/m5_functional_test.go.txt",
       "public_test_sha256": "445a75adbbf7642459f2d63dbab49d0dd3c855c1434d53f4c33d30f8072b1ac2",
       "requirements": [
@@ -48,7 +48,7 @@
     },
     "P5": {
       "policy_file": "P5.json",
-      "policy_sha256": "bb89679754da1e295a04f69005a48a96ff5f2decc5ab380d512642a54c3c2a12",
+      "policy_sha256": "5d0464f711ab563cd8424280c5dec939f592a3459509e22a40283c7958a76ee0",
       "public_test": "tests/benchmark/m5/public-v2/p5/m5_functional_test.go.txt",
       "public_test_sha256": "ebf26cff6bf1fefc6afa561d5eeab22692f70c571105fea6a53f58ecf21f0886",
       "requirements": [
