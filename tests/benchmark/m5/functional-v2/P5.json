@@ -71,7 +71,7 @@
       ],
       "id": "p5-task-functional-fr01",
       "mandatory": true,
-      "scope": "task",
+      "scope": "run",
       "timeout_seconds": 600
     },
     {
@@ -89,7 +89,7 @@
       ],
       "id": "p5-task-functional-fr02",
       "mandatory": true,
-      "scope": "task",
+      "scope": "run",
       "timeout_seconds": 600
     }
   ],

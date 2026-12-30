@@ -457,13 +457,11 @@ func validateResults(p Policy, results []CheckResult, scope string) (string, err
 		checks[c.ID] = c
 	}
 	bindingsByCheck := map[string]map[string]FunctionalBinding{}
-	if scope == ScopeTask {
-		for _, b := range p.FunctionalBindings {
-			if bindingsByCheck[b.CheckID] == nil {
-				bindingsByCheck[b.CheckID] = map[string]FunctionalBinding{}
-			}
-			bindingsByCheck[b.CheckID][b.RequirementID] = b
+	for _, b := range p.FunctionalBindings {
+		if bindingsByCheck[b.CheckID] == nil {
+			bindingsByCheck[b.CheckID] = map[string]FunctionalBinding{}
 		}
+		bindingsByCheck[b.CheckID][b.RequirementID] = b
 	}
 	seen := map[string]bool{}
 	failedMandatory := false

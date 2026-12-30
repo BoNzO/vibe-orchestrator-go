@@ -359,11 +359,11 @@ func ValidatePolicy(p Policy, criteria *Criteria) error {
 			if !ok {
 				return fmt.Errorf("verification: functional binding cites unknown check %q", b.CheckID)
 			}
-			if check.Scope != ScopeTask {
-				return fmt.Errorf("verification: functional binding check %q must be task scope", b.CheckID)
+			if check.Scope != ScopeTask && check.Scope != ScopeRun {
+				return fmt.Errorf("verification: functional binding check %q must declare task or run scope", b.CheckID)
 			}
 			if !SafeRelativePath(b.TestFile) || !strings.HasSuffix(b.TestFile, "_test.go") || !protectedSet[b.TestFile] || runOnlySet[b.TestFile] {
-				return fmt.Errorf("verification: functional binding test file %q must be a task-scope protected Go test", b.TestFile)
+				return fmt.Errorf("verification: functional binding test file %q must be a protected Go test", b.TestFile)
 			}
 			if !validGoTestName(b.TestName) {
 				return fmt.Errorf("verification: invalid functional test name %q", b.TestName)

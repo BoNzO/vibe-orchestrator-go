@@ -108,8 +108,8 @@ def validate_bindings(policy, required_requirements, test_sources, target_test_f
         if check is None:
             errors.append(f"binding {rid} cites unknown check {cid!r}")
         else:
-            if check.get("scope") != "task":
-                errors.append(f"binding {rid} check {cid!r} must be task scope")
+            if check.get("scope") not in ("task", "run"):
+                errors.append(f"binding {rid} check {cid!r} must declare task or run scope")
             if check.get("mandatory") is not True:
                 errors.append(f"binding {rid} check {cid!r} must be mandatory")
             if not _command_targets(check.get("command"), test_name, test_file):

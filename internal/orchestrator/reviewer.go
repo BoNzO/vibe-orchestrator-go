@@ -15,6 +15,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 // Typed review failures. Classification is produced where the evidence lives,
@@ -140,7 +141,7 @@ func BuildReviewPrompt(task contracts.PlanTask, scope []string, gateSummary, sch
 	b.WriteString("Keep the JSON response compact: concise rationale, only concrete findings, no repeating code or specifications.\n")
 	b.WriteString("If there are no concrete issues, say so explicitly instead of inventing any.\n")
 	b.WriteString("In requirement_evidence, use each mapped requirement ID listed above as a key with non-empty evidence.\n")
-	b.WriteString("For each requirement ID use a JSON object string: version=1, interface, implementation (in-scope path), implementation_ref (ref:<path>#<symbol> for Go, ref:<path> otherwise), proof (authorized gate ID), test_file (candidate test exercising that symbol or path).\n")
+	b.WriteString("For each requirement ID use a JSON object string: version=1, interface, implementation (in-scope path), implementation_ref (ref:<path>#<symbol> for Go, ref:<path> otherwise), proof (authorized gate ID, or the functional binding check ID listed under Gate results when present), test_file (the bound protected test file when a functional binding is listed, otherwise a candidate test exercising that symbol or path).\n")
 	b.WriteString("Answer with a single JSON document validating against " + schemaRef + ".\n")
 	fmt.Fprintf(&b, "Set \"task_id\" to %q. Copy this canonical ID exactly, including its suffix; the prompt filename, attempt number and reviewer role are not task IDs.\n", taskRef)
 	fmt.Fprintf(&b, "Set \"task_id\" to %q.\n", taskRef)
@@ -181,10 +182,51 @@ func supervisorBase(task contracts.PlanTask, scope []string, gateSummary, schema
 	b.WriteString("Before requesting REWORK, verify that the suggested fix stays compatible with existing tests outside the task files list; if the only way to satisfy your finding would break such existing tests, do not make it a blocking REWORK—treat it as out of scope, or choose REPLAN or SPLIT only if the plan itself is wrong.\n")
 	b.WriteString("Keep the JSON response compact: concise rationale, only concrete findings, no repeating code or specifications.\n")
 	b.WriteString("In requirement_evidence, use each mapped requirement ID listed above as a key with non-empty evidence.\n")
-	b.WriteString("For each requirement ID use a JSON object string: version=1, interface, implementation (in-scope path), implementation_ref (ref:<path>#<symbol> for Go, ref:<path> otherwise), proof (authorized gate ID), test_file (candidate test exercising that symbol or path).\n")
+	b.WriteString("For each requirement ID use a JSON object string: version=1, interface, implementation (in-scope path), implementation_ref (ref:<path>#<symbol> for Go, ref:<path> otherwise), proof (authorized gate ID, or the functional binding check ID listed under Gate results when present), test_file (the bound protected test file when a functional binding is listed, otherwise a candidate test exercising that symbol or path).\n")
 	b.WriteString("Answer with a single JSON document validating against " + schemaRef + ".\n")
 	fmt.Fprintf(&b, "Set \"task_id\" to %q. Copy the canonical task ID exactly; never derive it from a prompt filename, attempt number or reviewer role.\n", taskRef)
 	return b.String(), offset
+}
+
+// functionalBindingSummary exposes the authoritative requirement bindings to
+// reviewers so requirement_evidence cites the bound check/test instead of
+// guessing from generic gate output.
+func functionalBindingSummary(ctx context.Context, db *storage.DB, runID string, requirementIDs []string, summary string) string {
+	policy, err := verification.LatestPolicy(ctx, db, runID)
+	if err != nil || len(policy.Policy.FunctionalBindings) == 0 {
+		return summary
+	}
+	wanted := map[string]bool{}
+	for _, rid := range requirementIDs {
+		wanted[rid] = true
+	}
+	var lines []string
+	for _, b := range policy.Policy.FunctionalBindings {
+		if !wanted[b.RequirementID] {
+			continue
+		}
+		scope := ""
+		for _, c := range policy.Policy.Checks {
+			if c.ID == b.CheckID {
+				scope = c.Scope
+				break
+			}
+		}
+		lines = append(lines, fmt.Sprintf("- %s: check %s, scope %s, test_file %s, test_name %s\n", b.RequirementID, b.CheckID, scope, b.TestFile, b.TestName))
+	}
+	if len(lines) == 0 {
+		return summary
+	}
+	var b strings.Builder
+	b.WriteString(summary)
+	if summary != "" && !strings.HasSuffix(summary, "\n") {
+		b.WriteString("\n")
+	}
+	b.WriteString("Functional requirement bindings (authoritative policy):\n")
+	for _, line := range lines {
+		b.WriteString(line)
+	}
+	return b.String()
 }
 
 // reviewFromRecord rebuilds a persisted review for reuse after a resume.
@@ -329,6 +371,7 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		return out, blockTask(ctx, db, req, "review gate proof rejected: "+logging.Redact(err.Error()))
 	}
 	gateSummary := proof.Summary
+	gateSummary = functionalBindingSummary(ctx, db, req.RunID, task.RequirementIDs, gateSummary)
 	if !proof.Passed {
 		// The attempt reached verifying with red recorded gates: do not
 		// spend reviewer calls on it, send it back for rework.

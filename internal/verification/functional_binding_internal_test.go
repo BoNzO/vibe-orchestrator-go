@@ -28,6 +28,12 @@ func TestValidatePolicyRejectsIncompleteFunctionalBindings(t *testing.T) {
 	if err := ValidatePolicy(valid, criteria); err != nil {
 		t.Fatalf("valid binding policy rejected: %v", err)
 	}
+	runScoped := valid
+	runScoped.Checks = append([]Check(nil), valid.Checks...)
+	runScoped.Checks[0].Scope = ScopeRun
+	if err := ValidatePolicy(runScoped, criteria); err != nil {
+		t.Fatalf("valid run-scope requirement binding rejected: %v", err)
+	}
 	cases := map[string]func(*Policy){
 		"missing version":          func(p *Policy) { p.FunctionalBindingVersion = 0 },
 		"unsupported version":      func(p *Policy) { p.FunctionalBindingVersion = 2 },
@@ -36,7 +42,6 @@ func TestValidatePolicyRejectsIncompleteFunctionalBindings(t *testing.T) {
 			p.FunctionalBindings = append(p.FunctionalBindings, p.FunctionalBindings[0])
 		},
 		"unknown check":     func(p *Policy) { p.FunctionalBindings[0].CheckID = "absent" },
-		"run scope check":   func(p *Policy) { p.Checks[0].Scope = ScopeRun },
 		"empty scope check": func(p *Policy) { p.Checks[0].Scope = "" },
 		"unprotected test":  func(p *Policy) { p.ProtectedPaths = []string{"other_test.go"} },
 		"run-only test": func(p *Policy) {

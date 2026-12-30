@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -190,6 +191,7 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 			artifactWS = deliveryWorkspace
 		}
 	}
+	taskApproval := deliveryCandidate == ""
 	for _, rid := range task.RequirementIDs {
 		claim, ok := claims[rid]
 		if !ok {
@@ -205,8 +207,26 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 			input.InvalidBindings[rid] = true
 			continue
 		}
+		var check verification.Check
+		checkFound := false
+		for _, candidateCheck := range policy.Policy.Checks {
+			if candidateCheck.ID == binding.CheckID {
+				check, checkFound = candidateCheck, true
+				break
+			}
+		}
+		if !checkFound {
+			input.InvalidBindings[rid] = true
+			continue
+		}
+		requirementScoped := check.Scope == verification.ScopeRun
 		gateRef := "gate:trusted-" + manifest.ID + "-" + binding.CheckID
-		if claim.Proof != binding.CheckID && claim.Proof != gateRef {
+		if requirementScoped {
+			if claim.Proof != binding.CheckID {
+				input.InvalidBindings[rid] = true
+				continue
+			}
+		} else if claim.Proof != binding.CheckID && claim.Proof != gateRef {
 			input.InvalidBindings[rid] = true
 			continue
 		}
@@ -241,22 +261,25 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 			RequiredProof: binding.TestName, TaskID: task.ID,
 		}
 		input.Artifacts = append(input.Artifacts, artifact)
+		if requirementScoped {
+			if taskApproval {
+				input.TaskScoped = true
+				input.Observations = append(input.Observations, traceability.Observation{
+					RequirementID: rid, TestName: binding.TestName, TestFile: binding.TestFile,
+					ImplementationDigest: proofDigest, RunID: task.RunID, TaskID: task.ID,
+					AttemptID: attemptID, CandidateCommit: proofCandidate,
+					EvidenceRef: "deferred:integrated_candidate", EvidenceDigest: manifest.ManifestHash,
+					ProofOrigin: "deferred_integrated_verification", Deferred: true,
+				})
+			}
+			// Delivery collects the bound requirement check from the fresh
+			// run-scope integration manifest, not from historical task proofs.
+			continue
+		}
 		obs := traceability.Observation{
 			RequirementID: rid, TestName: binding.TestName, TestFile: binding.TestFile,
 			ImplementationDigest: proofDigest, RunID: task.RunID, TaskID: task.ID,
 			AttemptID: attemptID, CandidateCommit: proofCandidate,
-		}
-		var check verification.Check
-		checkFound := false
-		for _, candidateCheck := range policy.Policy.Checks {
-			if candidateCheck.ID == binding.CheckID {
-				check, checkFound = candidateCheck, true
-				break
-			}
-		}
-		if !checkFound {
-			input.InvalidBindings[rid] = true
-			continue
 		}
 		resultFound := false
 		gateMissing := false
@@ -365,6 +388,9 @@ func runFunctionalMatrix(ctx context.Context, db *storage.DB, snap LoopSnapshot,
 		input.Artifacts = append(input.Artifacts, ti.Artifacts...)
 		input.Observations = append(input.Observations, ti.Observations...)
 	}
+	if err := appendIntegratedFunctionalObservations(ctx, db, snap.Run.ID, candidateCommit, &input); err != nil {
+		return nil, err
+	}
 	input.ContractDigest = digestBytes([]byte(strings.Join(contractParts, "|")))
 	input.IntegratedCandidate = candidateCommit
 	input.CandidateAncestry = map[string]bool{}
@@ -389,6 +415,120 @@ func runFunctionalMatrix(ctx context.Context, db *storage.DB, snap LoopSnapshot,
 	}
 	m := traceability.Verify(input)
 	return &m, nil
+}
+
+// appendIntegratedFunctionalObservations binds requirement-level run-scope
+// checks to the integrated candidate. Task-scope bindings keep their historical
+// task-manifest observations; run-scope bindings must be observed and passed in
+// the latest run-scope verification manifest for this exact candidate.
+func appendIntegratedFunctionalObservations(ctx context.Context, db *storage.DB, runID, candidateCommit string, input *traceability.Input) error {
+	if candidateCommit == "" {
+		return nil
+	}
+	policy, err := verification.LatestPolicy(ctx, db, runID)
+	if err != nil {
+		if errors.Is(err, verification.ErrNoPolicy) {
+			return nil
+		}
+		return err
+	}
+	hasRunBinding := false
+	for _, binding := range policy.Policy.FunctionalBindings {
+		for _, check := range policy.Policy.Checks {
+			if check.ID == binding.CheckID && check.Scope == verification.ScopeRun {
+				hasRunBinding = true
+			}
+		}
+	}
+	if !hasRunBinding {
+		return nil
+	}
+	var runManifest verification.Manifest
+	found := false
+	manifests, err := verification.ManifestsForRun(ctx, db, runID)
+	if err != nil {
+		return err
+	}
+	for _, m := range manifests {
+		if m.Scope == verification.ScopeRun {
+			runManifest, found = m, true
+		}
+	}
+	validManifest := found && runManifest.Status == verification.StatusPassed && runManifest.CandidateCommit == candidateCommit &&
+		runManifest.PolicyHash == policy.Hash && verification.ValidateManifest(runManifest) == nil
+	artifacts := map[string]traceability.Artifact{}
+	for _, a := range input.Artifacts {
+		if a.TaskID != "" {
+			artifacts[a.RequirementID+"\x00"+a.TaskID] = a
+		}
+	}
+	for _, binding := range policy.Policy.FunctionalBindings {
+		var check verification.Check
+		checkFound := false
+		for _, c := range policy.Policy.Checks {
+			if c.ID == binding.CheckID {
+				check, checkFound = c, true
+				break
+			}
+		}
+		if !checkFound || check.Scope != verification.ScopeRun {
+			continue
+		}
+		if !validManifest {
+			// Missing/inapplicable integration evidence leaves the requirement
+			// unverified instead of borrowing historical task evidence.
+			continue
+		}
+		resultFound := false
+		observed, passed := false, false
+		for _, result := range runManifest.Results {
+			if result.ID != binding.CheckID {
+				continue
+			}
+			resultFound = true
+			if verification.CommandHash(check.Command) != result.CommandHash {
+				input.InvalidBindings[binding.RequirementID] = true
+				break
+			}
+			for _, ev := range result.FunctionalEvidence {
+				if ev.RequirementID != binding.RequirementID || ev.TestFile != binding.TestFile || ev.TestName != binding.TestName {
+					continue
+				}
+				observed = ev.Observed
+				passed = ev.Passed && result.Passed
+				break
+			}
+		}
+		if !resultFound {
+			input.InvalidBindings[binding.RequirementID] = true
+			continue
+		}
+		for _, task := range input.Tasks {
+			mapped := false
+			for _, rid := range task.RequirementIDs {
+				if rid == binding.RequirementID {
+					mapped = true
+					break
+				}
+			}
+			if !mapped || task.AttemptID == "" {
+				continue
+			}
+			artifact, ok := artifacts[binding.RequirementID+"\x00"+task.ID]
+			if !ok {
+				continue
+			}
+			input.Observations = append(input.Observations, traceability.Observation{
+				RequirementID: binding.RequirementID, TestName: binding.TestName, TestFile: binding.TestFile,
+				ImplementationDigest: artifact.ImplementationDigest, RunID: runID, TaskID: task.ID,
+				AttemptID: task.AttemptID, CandidateCommit: runManifest.CandidateCommit,
+				EvidenceRef: "manifest:" + runManifest.ID, EvidenceDigest: runManifest.ManifestHash,
+				ManifestID: runManifest.ID, AdmissionID: runManifest.AdmissionID,
+				ProofOrigin: "verification_manifest", Observed: observed, Passed: passed,
+			})
+		}
+	}
+	return nil
 }
 
 // FunctionalRequirementSummary is the serialized delivery view.

@@ -69,6 +69,7 @@ type Observation struct {
 	CandidateCommit      string `json:"candidate_commit,omitempty"`
 	Passed               bool   `json:"passed"`
 	Observed             bool   `json:"observed"`
+	Deferred             bool   `json:"deferred,omitempty"`
 }
 
 // Input is the complete functional-coverage claim to verify.
@@ -82,6 +83,7 @@ type Input struct {
 	CandidateCommit     string          `json:"candidate_commit,omitempty"`
 	IntegratedCandidate string          `json:"integrated_candidate,omitempty"`
 	CandidateAncestry   map[string]bool `json:"candidate_ancestry,omitempty"`
+	TaskScoped          bool            `json:"-"`
 }
 
 // FindingKind names a missing or invalid traceability link.
@@ -306,6 +308,12 @@ func Verify(in Input) Matrix {
 					continue
 				}
 				matched = true
+				if o.Deferred {
+					// Requirement-level behavioral proof is deferred to the
+					// integrated candidate; task-local evidence must not claim
+					// the whole requirement is verified.
+					continue
+				}
 				status := StatusVerified
 				if !o.Observed {
 					mark(ProofUnobserved, "proof "+proofName+" was not observed", StatusUnverified)
@@ -386,6 +394,18 @@ func Verify(in Input) Matrix {
 				out.Complete = false
 				break
 			}
+		}
+	}
+	if in.TaskScoped && len(out.Findings) == 0 && len(out.Rows) > 0 {
+		complete := true
+		for _, row := range out.Rows {
+			if len(row.PublicInterface) == 0 || len(row.Implementations) == 0 || len(row.RequiredProofs) == 0 {
+				complete = false
+				break
+			}
+		}
+		if complete {
+			out.Complete = true
 		}
 	}
 	return out

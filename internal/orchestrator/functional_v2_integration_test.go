@@ -225,15 +225,52 @@ func TestFunctionalV2PoliciesApproveP1P5(t *testing.T) {
 			}
 			in, err := orchestrator.BuildApprovalInput(ctx, db, taskID, attID, "architect")
 			if err != nil || in.Functional == nil || !in.Functional.Complete || len(in.Functional.Rows) != 2 {
-				t.Fatalf("functional matrix incomplete: %+v err=%v", in.Functional, err)
+				t.Fatalf("task-local functional matrix incomplete: %+v err=%v", in.Functional, err)
 			}
 			for _, row := range in.Functional.Rows {
-				if !row.Satisfied || row.Status != "VERIFIED" || len(row.Proofs) != 1 || row.Proofs[0].ProofOrigin != "verification_manifest" {
-					t.Fatalf("%s row not verified from manifest: %+v", project, row)
+				if row.Satisfied || row.Status != "UNVERIFIED" || len(row.Proofs) != 0 {
+					t.Fatalf("%s task approval falsely claimed integrated requirement proof: %+v", project, row)
 				}
 			}
 			if err := orchestrator.ApplyTaskApproval(ctx, db, taskID, attID, 1, "architect", "owner", "c"); err != nil {
 				t.Fatalf("%s functional approval rejected: %v", project, err)
+			}
+			// Requirement-level run-scope verification on the integrated candidate.
+			runAdm, err := verification.AdmitVerification(ctx, db, verification.AdmitRequest{
+				RunID: runID, Scope: verification.ScopeRun, CandidateCommit: cand, BaselineCommit: base,
+				RuntimeIdentity: "fake-v2/v1", DependencyIdentity: "deps/v2", ProtectedTestsHash: savedPolicy.Policy.ProtectedTestsHash,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			runManifestOut, err := runner.Run(ctx, verification.VerifyRequest{
+				RunID: runID, Workspace: repo, ProtectedRoot: protectedRoot,
+				CandidateRef: "refs/vibe/checkpoints/" + runID + "/candidate", CandidateCommit: cand, BaselineCommit: base,
+				Criteria: criteria, Policy: savedPolicy, Admission: runAdm,
+			})
+			if err != nil {
+				t.Fatalf("run runner: %v", err)
+			}
+			if runManifestOut.Status != verification.StatusPassed {
+				t.Fatalf("run manifest failed: %+v", runManifestOut)
+			}
+			if _, err := verification.SaveManifest(ctx, db, runManifestOut); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := verification.RecordAttestation(ctx, db, runID, runAdm.ProtectedTestsHash, runAdm.DependencyIdentity, runAdm.RuntimeIdentity); err != nil {
+				t.Fatal(err)
+			}
+			delivery, err := orchestrator.BuildDeliveryManifest(ctx, db, orchestrator.NewLocalLoopJournal(db), runID)
+			if err != nil || len(delivery.Functional) != 2 {
+				t.Fatalf("%s integrated delivery matrix missing: %+v err=%v", project, delivery.Functional, err)
+			}
+			for _, row := range delivery.Functional {
+				if !row.Satisfied || row.Status != "VERIFIED" || len(row.Proofs) != 1 || row.Proofs[0].ProofOrigin != "verification_manifest" {
+					t.Fatalf("%s row not verified from integrated manifest: %+v", project, row)
+				}
+			}
+			if _, err := orchestrator.WriteDeliveryManifest(ctx, db, orchestrator.NewLocalLoopJournal(db), orchestrator.LoopConfig{RunID: runID, RunDir: t.TempDir(), CorrelationID: "c"}); err != nil {
+				t.Fatalf("%s integrated delivery rejected: %v", project, err)
 			}
 		})
 	}
