@@ -4,7 +4,7 @@
 R42 adds the versioned functional v2 verification policies and protected public
 behavioral tests for P1-P5 on top of the frozen R69/R41 public run checks.
 """
-import argparse, copy, hashlib, json, sys
+import argparse, copy, hashlib, json, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import arm_c_preflight, baseline_preflight, t20_policy, functional_preflight
@@ -16,6 +16,25 @@ FUNCTIONAL_MANIFEST = FUNCTIONAL_DIR / "manifest.json"
 
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+_LEGACY_PUBLIC_SOURCE = re.compile(
+    r"(?ims)^\s*Visible public PRD check[^\n]*\n\s*```go\s*\n.*?^\s*```\s*(?:\n|$)"
+)
+
+
+def compact_project_message(message):
+    """Remove inherited legacy Go test blocks from a newly rendered config."""
+    return _LEGACY_PUBLIC_SOURCE.sub("\n", message).strip()
+
+
+def embedded_public_source(message):
+    """Recognize legacy/v2 markers and Go test source in rendered prompts."""
+    if re.search(r"(?im)^\s*Visible public (?:PRD check|functional PRD behavioral check)", message):
+        return True
+    if "TestM5V2" in message and re.search(r"(?m)^\s*```go\s*$", message):
+        return True
+    return False
 
 def bind_p1_check(cfg, entry):
     rule = ("Public CLI check: reconcile --fail-on-duplicates must expose the exact "
@@ -107,6 +126,7 @@ def apply_functional_v2(cfg, entry, project, pkg):
         "functional_binding_version": v2["functional_binding_version"],
         "functional_bindings": copy.deepcopy(v2["functional_bindings"]),
     }
+    cfg["message"] = compact_project_message(cfg.get("message", ""))
     bindings = v2["functional_bindings"]
     names = ", ".join(f"{b['requirement_id']}->{b['check_id']}:{b['test_name']}" for b in bindings)
     # Keep the task prompt proportional to the requirement contract. The exact
@@ -155,12 +175,15 @@ def validate_rendered_functional_configs(config_dir, repo=REPO):
         if target in (policy.get("run_only_protected_paths") or []):
             errors.append(f"{project}: rendered target test must not be run-only: {target}")
         message = cfg.get("message", "")
-        if pkg[project]["test_text"].strip() in message:
-            errors.append(f"{project}: rendered message embeds functional v2 test source")
+        if pkg[project]["test_text"].strip() in message or embedded_public_source(message):
+            errors.append(f"{project}: rendered message embeds public test source")
         for binding in policy.get("functional_bindings", []):
             summary = f"{binding['requirement_id']}->{binding['check_id']}:{binding['test_name']}"
             if summary not in message:
                 errors.append(f"{project}: rendered message omits binding summary {summary}")
+        budget = 10000 if project == "P1" else 10000
+        if len(message.encode("utf-8")) > budget:
+            errors.append(f"{project}: rendered message exceeds prompt budget {budget}")
         if cfg.get("campaign_id") != t20_policy.CAMPAIGN:
             errors.append(f"{project}: rendered campaign mismatch")
     return errors

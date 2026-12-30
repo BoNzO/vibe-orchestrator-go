@@ -1663,7 +1663,8 @@ def test_functional_v2_binding_contract():
             target = entry["target_test_file"]
             if not target.endswith("_functional_v2_test.go"):
                 return [f"{project}: unexpected functional target {target}"]
-            cfg = {"campaign_id": t20_policy.CAMPAIGN, "message": "", "policy": {"criteria_version": 1, "checks": [], "protected_paths": [], "run_only_protected_paths": []}}
+            legacy = "Visible public PRD check (enforced by trusted verification):\n```go\nfunc TestM5V2LegacyLeak(t *testing.T) {}\n```\n"
+            cfg = {"campaign_id": t20_policy.CAMPAIGN, "message": "Base instructions\n" + legacy, "policy": {"criteria_version": 1, "checks": [], "protected_paths": [], "run_only_protected_paths": []}}
             meta = {}
             renderer.apply_functional_v2(cfg, meta, project, pkg[project])
             bind_errors = functional_preflight.validate_bindings(cfg["policy"], entry["requirements"], {target: pkg[project]["test_text"]}, target)
@@ -1671,8 +1672,10 @@ def test_functional_v2_binding_contract():
                 return [f"{project}: {e}" for e in bind_errors]
             if target not in cfg["policy"]["protected_paths"] or target in cfg["policy"]["run_only_protected_paths"]:
                 return [f"{project}: target protected/run-only invalid"]
-            if pkg[project]["test_text"].strip() in cfg["message"]:
-                return [f"{project}: full functional v2 test source embedded in prompt message"]
+            if pkg[project]["test_text"].strip() in cfg["message"] or renderer.embedded_public_source(cfg["message"]):
+                return [f"{project}: public test source embedded in prompt message"]
+            if len(cfg["message"].encode("utf-8")) > 10000:
+                return [f"{project}: prompt message exceeds budget"]
             for binding in cfg["policy"]["functional_bindings"]:
                 summary = f"{binding['requirement_id']}->{binding['check_id']}:{binding['test_name']}"
                 if summary not in cfg["message"]:
@@ -1684,12 +1687,16 @@ def test_functional_v2_binding_contract():
             errors = renderer.validate_rendered_functional_configs(Path(td), ROOT)
             if errors:
                 return ["compact rendered configs rejected: " + "; ".join(errors)]
-            bad = json.loads(json.dumps(cfgs["P1"]))
-            bad["message"] += "\n" + pkg["P1"]["test_text"]
-            write(Path(td) / "P1.json", json.dumps(bad, sort_keys=True) + "\n")
-            errors = renderer.validate_rendered_functional_configs(Path(td), ROOT)
-            if not any("embeds functional v2 test source" in e for e in errors):
-                return ["embedded functional v2 test source was not rejected"]
+            for leaked in (
+                "\nVisible public PRD check:\n```go\nfunc TestM5V2Leaked(t *testing.T) {}\n```\n",
+                "\n" + pkg["P1"]["test_text"],
+            ):
+                bad = json.loads(json.dumps(cfgs["P1"]))
+                bad["message"] += leaked
+                write(Path(td) / "P1.json", json.dumps(bad, sort_keys=True) + "\n")
+                errors = renderer.validate_rendered_functional_configs(Path(td), ROOT)
+                if not any("embeds public test source" in e for e in errors):
+                    return ["embedded public test source was not rejected"]
         return []
     except Exception as exc:
         return ["functional v2 contract test error: " + str(exc)]
