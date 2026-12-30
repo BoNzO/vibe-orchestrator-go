@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
 
@@ -61,9 +62,40 @@ func TestVerifyDeliveryApplicability(t *testing.T) {
 	}
 }
 
+func seedDeliveryCoverage(t *testing.T, db *storage.DB) {
+	t.Helper()
+	ctx := context.Background()
+	plan := contracts.Plan{SchemaVersion: contracts.SchemaVersion,
+		Requirements: []contracts.Requirement{{ID: "FR-01", Text: "one"}},
+		Tasks:        []contracts.PlanTask{{ID: "t1", Title: "One", RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"works"}, ExpectedFiles: []string{"x.go", "x_test.go"}, Verification: []string{"go test ./..."}}},
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreatePlanVersion(ctx, conn, "pv-m", "run-m", 1, plan); err != nil {
+			return err
+		}
+		if err := db.CreateTasks(ctx, conn, "run-m", "pv-m", "approved", plan.Tasks); err != nil {
+			return err
+		}
+		if _, err := conn.ExecContext(ctx, `UPDATE tasks SET attempt_count=1 WHERE id='t1'`); err != nil {
+			return err
+		}
+		if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "att-m", RunID: "run-m", TaskID: "t1", N: 1, Status: "succeeded", LeaseToken: 1}); err != nil {
+			return err
+		}
+		if err := db.CreateGateResult(ctx, conn, storage.GateResult{ID: "g-m", RunID: "run-m", TaskID: "t1", AttemptID: "att-m", CommandJSON: `["go","test","./..."]`, Passed: true, OutputHash: "hash"}); err != nil {
+			return err
+		}
+		claim := `{"version":1,"interface":"One","implementation":"x.go","implementation_ref":"ref:x.go","proof":"gate:g-m","test_file":"x_test.go"}`
+		return db.CreateReview(ctx, conn, "rev-m", "run-m", "t1", "att-m", "architect", contracts.Review{SchemaVersion: contracts.SchemaVersion, TaskID: "t1", Verdict: contracts.VerdictApprove, RequirementEvidence: map[string]string{"FR-01": claim}, Rationale: "ok"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // OB-14: the manifest is written privately and its digest is durable.
 func TestWriteDeliveryManifestWritesFileAndEvent(t *testing.T) {
 	db, journal := deliveryFixture(t)
+	seedDeliveryCoverage(t, db)
 	dir := t.TempDir()
 	cfg := LoopConfig{RunID: "run-m", RunDir: dir, CorrelationID: "c"}
 	digest, err := WriteDeliveryManifest(context.Background(), db, journal, cfg)

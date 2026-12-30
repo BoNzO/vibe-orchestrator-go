@@ -73,12 +73,14 @@ type Observation struct {
 
 // Input is the complete functional-coverage claim to verify.
 type Input struct {
-	ContractDigest  string        `json:"contract_digest"`
-	Requirements    []Requirement `json:"requirements"`
-	Tasks           []Task        `json:"tasks"`
-	Artifacts       []Artifact    `json:"artifacts"`
-	Observations    []Observation `json:"observations"`
-	CandidateCommit string        `json:"candidate_commit,omitempty"`
+	ContractDigest      string          `json:"contract_digest"`
+	Requirements        []Requirement   `json:"requirements"`
+	Tasks               []Task          `json:"tasks"`
+	Artifacts           []Artifact      `json:"artifacts"`
+	Observations        []Observation   `json:"observations"`
+	CandidateCommit     string          `json:"candidate_commit,omitempty"`
+	IntegratedCandidate string          `json:"integrated_candidate,omitempty"`
+	CandidateAncestry   map[string]bool `json:"candidate_ancestry,omitempty"`
 }
 
 // FindingKind names a missing or invalid traceability link.
@@ -321,7 +323,7 @@ func Verify(in Input) Matrix {
 				} else if strings.TrimSpace(o.CandidateCommit) == "" {
 					mark(ProofWrongCandidate, "proof "+proofName+" lacks candidate commit", StatusUnverified)
 					status = StatusUnverified
-				} else if in.CandidateCommit != "" && o.CandidateCommit != in.CandidateCommit {
+				} else if !candidateBound(in, o.CandidateCommit) {
 					mark(ProofWrongCandidate, "proof "+proofName+" is bound to another candidate", StatusInvalid)
 					status = StatusInvalid
 				} else if o.AttemptID != taskAttempt(taskByID, o.TaskID) && taskAttempt(taskByID, o.TaskID) != "" {
@@ -382,6 +384,19 @@ func Verify(in Input) Matrix {
 		}
 	}
 	return out
+}
+
+func candidateBound(in Input, proofCandidate string) bool {
+	if in.CandidateCommit != "" {
+		return proofCandidate == in.CandidateCommit
+	}
+	if in.IntegratedCandidate != "" {
+		if proofCandidate == in.IntegratedCandidate {
+			return true
+		}
+		return in.CandidateAncestry[proofCandidate]
+	}
+	return true
 }
 
 func taskAttempt(tasks map[string]Task, id string) string {

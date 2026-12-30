@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
@@ -77,9 +78,11 @@ func BuildDeliveryManifest(ctx context.Context, db *storage.DB, journal LoopJour
 		return m, err
 	}
 	m.Completion = snap.Run.Status
+	headWorkspace := ""
 	if head, err := db.IntegratedHead(ctx, db, runID); err == nil {
 		m.Candidate = head.Commit
 		m.Integration = "integrated"
+		headWorkspace = head.Workspace
 	} else if errors.Is(err, storage.ErrNotFound) {
 		m.Incomplete = append(m.Incomplete, "no_integrated_candidate")
 	} else {
@@ -135,11 +138,15 @@ func BuildDeliveryManifest(ctx context.Context, db *storage.DB, journal LoopJour
 	}
 	tasksForFunctional, tfErr := db.ListTasks(ctx, db, runID)
 	if tfErr == nil {
-		if matrix, merr := runFunctionalMatrix(ctx, db, snap, tasksForFunctional, m.Candidate); merr != nil {
+		matrix, merr := runFunctionalMatrix(ctx, db, snap, tasksForFunctional, m.Candidate, headWorkspace)
+		if merr != nil {
 			return m, merr
-		} else if matrix != nil {
+		}
+		if matrix == nil {
+			m.Incomplete = append(m.Incomplete, "functional_coverage_missing")
+		} else {
 			m.Functional = summarizeFunctional(matrix)
-			if !matrix.Complete {
+			if !matrix.Complete || len(matrix.Rows) == 0 {
 				m.Incomplete = append(m.Incomplete, "functional_coverage_incomplete")
 			}
 		}
@@ -172,11 +179,17 @@ func WriteDeliveryManifest(ctx context.Context, db *storage.DB, journal LoopJour
 	if err != nil {
 		return "", err
 	}
-	if len(m.Functional) > 0 {
-		for _, row := range m.Functional {
-			if !row.Satisfied {
-				return "", fmt.Errorf("orchestrator: delivery requires complete functional coverage for %s", row.RequirementID)
-			}
+	for _, reason := range m.Incomplete {
+		if strings.HasPrefix(reason, "functional_") {
+			return "", fmt.Errorf("orchestrator: delivery requires complete functional coverage (%s)", reason)
+		}
+	}
+	if len(m.Functional) == 0 {
+		return "", errors.New("orchestrator: delivery requires functional coverage evidence")
+	}
+	for _, row := range m.Functional {
+		if !row.Satisfied || row.Status != "VERIFIED" || len(row.Proofs) == 0 {
+			return "", fmt.Errorf("orchestrator: delivery requires complete functional coverage for %s", row.RequirementID)
 		}
 	}
 	raw, err := json.MarshalIndent(m, "", "  ")

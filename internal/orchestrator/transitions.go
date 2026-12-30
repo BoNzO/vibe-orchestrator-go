@@ -153,9 +153,6 @@ func ApplyTaskApproval(ctx context.Context, db *storage.DB, taskID, attemptID st
 	if err != nil {
 		return err
 	}
-	if in.Functional == nil || !in.Functional.Complete {
-		return fmt.Errorf("orchestrator: task approval requires complete functional coverage: %v", traceability.Diagnostics(in.Functional))
-	}
 	err = db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		check, err := verification.CheckTaskApprovalTx(ctx, db, conn, taskID, attemptID)
 		if err != nil {
@@ -168,6 +165,11 @@ func ApplyTaskApproval(ctx context.Context, db *storage.DB, taskID, attemptID st
 		if attemptCount < task.AttemptCount {
 			return fmt.Errorf("orchestrator: attempt count cannot regress (%d < %d)", attemptCount, task.AttemptCount)
 		}
+		freshFunctional, ferr := taskFunctionalMatrixTx(ctx, db, conn, task, attemptID, "")
+		if ferr != nil {
+			return ferr
+		}
+		in.Functional = freshFunctional
 		if in.Functional == nil || !in.Functional.Complete {
 			return fmt.Errorf("orchestrator: task approval requires complete functional coverage: %v", traceability.Diagnostics(in.Functional))
 		}

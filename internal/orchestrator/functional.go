@@ -86,8 +86,8 @@ func latestAttemptCandidateTx(ctx context.Context, db *storage.DB, conn storage.
 	return commit
 }
 
-func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Conn, task storage.Task, attemptID, candidateCommit string) (traceability.Input, error) {
-	input := traceability.Input{ContractDigest: functionalContractDigest(task), CandidateCommit: candidateCommit}
+func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Conn, task storage.Task, attemptID, deliveryCandidate, deliveryWorkspace string) (traceability.Input, error) {
+	input := traceability.Input{ContractDigest: functionalContractDigest(task)}
 	if len(task.RequirementIDs) == 0 {
 		return input, nil
 	}
@@ -124,47 +124,75 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 			gates[g.ID] = g
 		}
 	}
-	check, checkErr := verification.CheckTaskApprovalTx(ctx, db, conn, task.ID, attemptID)
-	enforced := checkErr == nil && check.Enforced
-	manifest := check.Manifest
+	enforced := false
+	var manifest verification.Manifest
+	if deliveryCandidate != "" {
+		if m, err := verification.ManifestForAttempt(ctx, db, task.RunID, attemptID); err == nil &&
+			m.Status == verification.StatusPassed && m.Scope == verification.ScopeTask &&
+			m.TaskID == task.ID && m.AttemptID == attemptID && verification.ValidateManifest(m) == nil {
+			manifest, enforced = m, true
+		}
+	} else {
+		check, checkErr := verification.CheckTaskApprovalTx(ctx, db, conn, task.ID, attemptID)
+		if checkErr == nil && check.Enforced {
+			manifest, enforced = check.Manifest, true
+		}
+	}
 	if enforced {
 		if verified, err := manifest.WithHashes(); err == nil {
 			manifest = verified
 		}
-		if candidateCommit == "" {
-			candidateCommit = manifest.CandidateCommit
-			input.CandidateCommit = candidateCommit
-		}
 	}
-	if candidateCommit == "" {
-		candidateCommit = latestAttemptCandidateTx(ctx, db, conn, task.RunID, attemptID)
-		input.CandidateCommit = candidateCommit
+	proofCandidate := ""
+	if enforced {
+		proofCandidate = manifest.CandidateCommit
 	}
-	if candidateCommit == "" {
-		candidateCommit = "attempt:" + attemptID
-		input.CandidateCommit = candidateCommit
+	if proofCandidate == "" {
+		proofCandidate = latestAttemptCandidateTx(ctx, db, conn, task.RunID, attemptID)
+	}
+	if proofCandidate == "" {
+		proofCandidate = "attempt:" + attemptID
 	}
 	workspace := manifest.Workspace
+	input.CandidateCommit = proofCandidate
+	// Delivery checks the current implementation digest at the integrated
+	// candidate while preserving each historical proof's original candidate.
+	artifactCommit := proofCandidate
+	artifactWS := workspace
+	if deliveryCandidate != "" {
+		artifactCommit = deliveryCandidate
+		if deliveryWorkspace != "" {
+			artifactWS = deliveryWorkspace
+		}
+	}
 	for _, rid := range task.RequirementIDs {
 		claim, ok := claims[rid]
 		if !ok {
 			continue
 		}
-		implDigest, implOK := candidateFileDigest(workspace, candidateCommit, claim.Implementation)
+		proofDigest, implOK := candidateFileDigest(workspace, proofCandidate, claim.Implementation)
 		if !implOK {
 			continue
+		}
+		artifactDigest := proofDigest
+		if artifactWS != workspace || artifactCommit != proofCandidate {
+			if d, ok := candidateFileDigest(artifactWS, artifactCommit, claim.Implementation); ok {
+				artifactDigest = d
+			} else {
+				continue
+			}
 		}
 		artifact := traceability.Artifact{
 			RequirementID: rid, ContractDigest: input.ContractDigest,
 			PublicInterface: claim.Interface, Implementation: claim.Implementation,
-			ImplementationRef: claim.ImplementationRef, ImplementationDigest: implDigest,
+			ImplementationRef: claim.ImplementationRef, ImplementationDigest: artifactDigest,
 			RequiredProof: claim.Proof, TaskID: task.ID,
 		}
 		input.Artifacts = append(input.Artifacts, artifact)
 		obs := traceability.Observation{
 			RequirementID: rid, TestName: claim.Proof, TestFile: claim.TestFile,
-			ImplementationDigest: implDigest, RunID: task.RunID, TaskID: task.ID,
-			AttemptID: attemptID, CandidateCommit: candidateCommit,
+			ImplementationDigest: proofDigest, RunID: task.RunID, TaskID: task.ID,
+			AttemptID: attemptID, CandidateCommit: proofCandidate,
 		}
 		if strings.HasPrefix(claim.Proof, "gate:") {
 			id := strings.TrimPrefix(claim.Proof, "gate:")
@@ -184,7 +212,7 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 				if len(g.OutputHash) == 64 {
 					obs.EvidenceDigest = g.OutputHash
 				} else {
-					obs.EvidenceDigest = digestBytes([]byte(g.ID + "|" + g.CommandJSON + "|" + g.OutputHash + "|" + candidateCommit))
+					obs.EvidenceDigest = digestBytes([]byte(g.ID + "|" + g.CommandJSON + "|" + g.OutputHash + "|" + proofCandidate))
 				}
 				obs.ProofOrigin = "gate_result"
 			}
@@ -200,9 +228,6 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 				obs.ManifestID = manifest.ID
 				obs.AdmissionID = manifest.AdmissionID
 				obs.ProofOrigin = "verification_manifest"
-				if manifest.CandidateCommit != "" && candidateCommit != manifest.CandidateCommit {
-					obs.CandidateCommit = manifest.CandidateCommit
-				}
 				break
 			}
 		}
@@ -214,7 +239,7 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 // taskFunctionalMatrixTx builds task-scoped functional evidence exclusively
 // from explicit verified claims and real observed proof.
 func taskFunctionalMatrixTx(ctx context.Context, db *storage.DB, conn storage.Conn, task storage.Task, attemptID, candidateCommit string) (*traceability.Matrix, error) {
-	input, err := taskFunctionalInputTx(ctx, db, conn, task, attemptID, candidateCommit)
+	input, err := taskFunctionalInputTx(ctx, db, conn, task, attemptID, candidateCommit, "")
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +249,7 @@ func taskFunctionalMatrixTx(ctx context.Context, db *storage.DB, conn storage.Co
 
 // runFunctionalMatrix builds delivery-level coverage across the frozen plan
 // requirements and all mapped tasks from explicit verified task evidence.
-func runFunctionalMatrix(ctx context.Context, db *storage.DB, snap LoopSnapshot, tasks []storage.Task, candidateCommit string) (*traceability.Matrix, error) {
+func runFunctionalMatrix(ctx context.Context, db *storage.DB, snap LoopSnapshot, tasks []storage.Task, candidateCommit, workspace string) (*traceability.Matrix, error) {
 	if len(snap.Plan.Requirements) == 0 && len(tasks) == 0 {
 		return nil, nil
 	}
@@ -261,15 +286,7 @@ func runFunctionalMatrix(ctx context.Context, db *storage.DB, snap LoopSnapshot,
 			return nil, fmt.Errorf("orchestrator: functional delivery attempt for task %s: %w", t.ID, err)
 		}
 		input.Tasks[len(input.Tasks)-1].AttemptID = att.ID
-		ti, err := func() (traceability.Input, error) {
-			var out traceability.Input
-			err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
-				var err error
-				out, err = taskFunctionalInputTx(ctx, db, conn, t, att.ID, "")
-				return err
-			})
-			return out, err
-		}()
+		ti, err := taskFunctionalInputTx(ctx, db, db, t, att.ID, candidateCommit, workspace)
 		if err != nil {
 			return nil, err
 		}
@@ -278,18 +295,54 @@ func runFunctionalMatrix(ctx context.Context, db *storage.DB, snap LoopSnapshot,
 		input.Observations = append(input.Observations, ti.Observations...)
 	}
 	input.ContractDigest = digestBytes([]byte(strings.Join(contractParts, "|")))
+	input.IntegratedCandidate = candidateCommit
+	input.CandidateAncestry = map[string]bool{}
+	if candidateCommit != "" && workspace != "" {
+		if info, err := os.Stat(filepath.Join(workspace, ".git")); err == nil && info.IsDir() {
+			for _, o := range input.Observations {
+				if o.CandidateCommit == "" || o.CandidateCommit == candidateCommit {
+					input.CandidateAncestry[o.CandidateCommit] = true
+					continue
+				}
+				if cmd := exec.Command("git", "-C", workspace, "merge-base", "--is-ancestor", o.CandidateCommit, candidateCommit); cmd.Run() == nil {
+					input.CandidateAncestry[o.CandidateCommit] = true
+				}
+			}
+		} else {
+			for _, o := range input.Observations {
+				if o.CandidateCommit == candidateCommit {
+					input.CandidateAncestry[o.CandidateCommit] = true
+				}
+			}
+		}
+	}
 	m := traceability.Verify(input)
 	return &m, nil
 }
 
 // FunctionalRequirementSummary is the serialized delivery view.
+type FunctionalProofSummary struct {
+	TestName        string `json:"test_name"`
+	TestFile        string `json:"test_file"`
+	EvidenceRef     string `json:"evidence_ref"`
+	EvidenceDigest  string `json:"evidence_digest"`
+	ManifestID      string `json:"manifest_id,omitempty"`
+	RunID           string `json:"run_id,omitempty"`
+	TaskID          string `json:"task_id,omitempty"`
+	AttemptID       string `json:"attempt_id,omitempty"`
+	AdmissionID     string `json:"admission_id,omitempty"`
+	ProofOrigin     string `json:"proof_origin,omitempty"`
+	CandidateCommit string `json:"candidate_commit,omitempty"`
+	Status          string `json:"status"`
+}
+
 type FunctionalRequirementSummary struct {
-	RequirementID   string   `json:"requirement_id"`
-	Status          string   `json:"status"`
-	PublicInterface []string `json:"public_interfaces"`
-	Implementations []string `json:"implementations"`
-	Proofs          int      `json:"proofs"`
-	Satisfied       bool     `json:"satisfied"`
+	RequirementID   string                   `json:"requirement_id"`
+	Status          string                   `json:"status"`
+	PublicInterface []string                 `json:"public_interfaces"`
+	Implementations []string                 `json:"implementations"`
+	Proofs          []FunctionalProofSummary `json:"proofs"`
+	Satisfied       bool                     `json:"satisfied"`
 }
 
 func summarizeFunctional(m *traceability.Matrix) []FunctionalRequirementSummary {
@@ -298,11 +351,21 @@ func summarizeFunctional(m *traceability.Matrix) []FunctionalRequirementSummary 
 	}
 	out := make([]FunctionalRequirementSummary, 0, len(m.Rows))
 	for _, row := range m.Rows {
+		proofs := make([]FunctionalProofSummary, 0, len(row.Proofs))
+		for _, p := range row.Proofs {
+			proofs = append(proofs, FunctionalProofSummary{
+				TestName: p.TestName, TestFile: p.TestFile, EvidenceRef: p.EvidenceRef,
+				EvidenceDigest: p.EvidenceDigest, ManifestID: p.ManifestID,
+				RunID: p.RunID, TaskID: p.TaskID, AttemptID: p.AttemptID,
+				AdmissionID: p.AdmissionID, ProofOrigin: p.ProofOrigin,
+				CandidateCommit: p.CandidateCommit, Status: string(p.Status),
+			})
+		}
 		out = append(out, FunctionalRequirementSummary{
 			RequirementID: row.RequirementID, Status: string(row.Status),
 			PublicInterface: append([]string(nil), row.PublicInterface...),
 			Implementations: append([]string(nil), row.Implementations...),
-			Proofs:          len(row.Proofs), Satisfied: row.Satisfied,
+			Proofs:          proofs, Satisfied: row.Satisfied,
 		})
 	}
 	return out
