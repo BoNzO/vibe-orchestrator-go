@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""Render frozen T20 diagnostic arm C configs (offline; no provider call)."""
-import argparse, hashlib, json, sys
+"""Render frozen R42 T20 diagnostic arm C configs (offline; no provider call).
+
+R42 adds the versioned functional v2 verification policies and protected public
+behavioral tests for P1-P5 on top of the frozen R69/R41 public run checks.
+"""
+import argparse, copy, hashlib, json, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import arm_c_preflight, baseline_preflight, t20_policy
+import arm_c_preflight, baseline_preflight, t20_policy, functional_preflight
 import render_r69_qualification_configs as frozen_render
+
+REPO = Path(__file__).resolve().parents[2]
+FUNCTIONAL_DIR = REPO / "tests/benchmark/m5/functional-v2"
+FUNCTIONAL_MANIFEST = FUNCTIONAL_DIR / "manifest.json"
 
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -15,20 +23,17 @@ def bind_p1_check(cfg, entry):
             "and keep existing diagnostics; test through the real router.")
     bind_run_check(cfg, entry, "p1", t20_policy.P1_PUBLIC_CHECK, rule)
 
-
 def bind_p2_check(cfg, entry):
     rule = ("Public booking check: missing room_id must be rejected, cancellation must free "
             "both room and stylist and be refused twice, and a later booking in the freed slot "
             "must succeed through the real API routes.")
     bind_run_check(cfg, entry, "p2", t20_policy.P2_PUBLIC_CHECK, rule)
 
-
 def bind_p3_check(cfg, entry):
     rule = ("Public CLI check: reindex --json and idx must report incremental counts "
             "like text output. Same-size same-mtime edits count as updated, unchanged "
             "notes as neither added nor updated. Check CLI and binary tests.")
     bind_run_check(cfg, entry, "p3", t20_policy.P3_PUBLIC_CHECK, rule)
-
 
 def bind_p5_check(cfg, entry):
     rule = ("Public stock detail check: GET /api/v1/stocks/{id} must return numeric "
@@ -38,10 +43,9 @@ def bind_p5_check(cfg, entry):
             "restores capacity once (2xx). Wrong stock or repeated release must return 4xx without mutation.")
     bind_run_check(cfg, entry, "p5", t20_policy.P5_PUBLIC_CHECK, rule)
 
-
 def bind_run_check(cfg, entry, project, binding, rule):
     target, digest = binding
-    source = Path(__file__).resolve().parents[2] / "tests/benchmark/m5/public" / project / "m5_public_test.go.txt"
+    source = REPO / "tests/benchmark/m5/public" / project / "m5_public_test.go.txt"
     policy = cfg["policy"]
     checks = [c for c in policy["checks"] if c["id"] == f"{project}-go-test"]
     if (len(checks) != 1 or checks[0]["scope"] != "run"
@@ -55,10 +59,107 @@ def bind_run_check(cfg, entry, project, binding, rule):
                  run_only_protected_paths=policy["run_only_protected_paths"],
                  message_sha256=hashlib.sha256(cfg["message"].encode()).hexdigest())
 
+def load_functional_package(repo=REPO):
+    manifest_path = Path(repo) / "tests/benchmark/m5/functional-v2/manifest.json"
+    errors = functional_preflight.validate_manifest(manifest_path, repo)
+    if errors:
+        raise RuntimeError("functional v2 manifest invalid: " + "; ".join(errors))
+    manifest = json.loads(manifest_path.read_text())
+    out = {}
+    for project in arm_c_preflight.PROJECTS:
+        entry = manifest["projects"][project]
+        policy_path = manifest_path.parent / entry["policy_file"]
+        policy = json.loads(policy_path.read_text())
+        source = Path(repo) / entry["public_test"]
+        out[project] = {
+            "entry": entry,
+            "policy": policy,
+            "policy_sha256": sha(policy_path),
+            "test_text": source.read_text(),
+            "test_sha256": sha(source),
+        }
+    return manifest_path, manifest, out
+
+def apply_functional_v2(cfg, entry, project, pkg):
+    v2 = pkg["policy"]
+    old_policy = cfg["policy"]
+    old_checks = {c["id"]: c for c in old_policy.get("checks", [])}
+    checks = []
+    for check in v2["checks"]:
+        check = copy.deepcopy(check)
+        if check["id"] in old_checks:
+            check["command"] = list(old_checks[check["id"]]["command"])
+        checks.append(check)
+    old_protected = list(old_policy.get("protected_paths") or [])
+    old_run_only = list(old_policy.get("run_only_protected_paths") or [])
+    new_target = pkg["entry"]["target_test_file"]
+    protected = list(dict.fromkeys([*old_protected, *(v2.get("protected_paths") or [])]))
+    run_only = [p for p in old_run_only if p in protected and p != new_target]
+    cfg["policy"] = {
+        "version": v2.get("version", 2),
+        "criteria_version": old_policy.get("criteria_version", 1),
+        "checks": checks,
+        "protected_paths": protected,
+        "run_only_protected_paths": run_only,
+        "protected_tests_hash": "",
+        "runtime_identity": "",
+        "dependency_identity": "",
+        "functional_binding_version": v2["functional_binding_version"],
+        "functional_bindings": copy.deepcopy(v2["functional_bindings"]),
+    }
+    test_text = pkg["test_text"]
+    marker = "\n\nVisible public functional PRD behavioral check (enforced by trusted task verification):\n```go\n"
+    if marker not in cfg["message"]:
+        cfg["message"] = cfg["message"].rstrip() + marker + test_text.rstrip() + "\n```\n"
+    bindings = v2["functional_bindings"]
+    names = ", ".join(f"{b['requirement_id']}->{b['check_id']}:{b['test_name']}" for b in bindings)
+    rule = (f"Task-scope functional verification binds {names} to protected test file {new_target}; "
+            f"requirement_evidence must use the authorized proof check ID (or its trusted gate ID) and test_file {new_target}.")
+    if rule not in cfg["message"]:
+        cfg["message"] = cfg["message"].rstrip() + "\n" + rule
+    entry.update({
+        "functional_policy_file": pkg["entry"]["policy_file"],
+        "functional_policy_sha256": pkg["policy_sha256"],
+        "functional_test_path": new_target,
+        "functional_test_sha256": pkg["test_sha256"],
+        "functional_bindings": copy.deepcopy(bindings),
+        "protected_paths": protected,
+        "run_only_protected_paths": run_only,
+        "task_check_commands": ["go build ./...", "go test ./...", "go vet ./..."],
+        "message_sha256": hashlib.sha256(cfg["message"].encode()).hexdigest(),
+    })
+
+def validate_rendered_functional_configs(config_dir, repo=REPO):
+    errors = []
+    config_dir = Path(config_dir)
+    manifest_path, manifest, pkg = load_functional_package(repo)
+    for project in arm_c_preflight.PROJECTS:
+        path = config_dir / f"{project}.json"
+        try:
+            cfg = json.loads(path.read_text())
+        except Exception as exc:
+            errors.append(f"{project}: rendered config unreadable: {exc}")
+            continue
+        policy = cfg.get("policy") or {}
+        entry = pkg[project]["entry"]
+        required = list(entry.get("requirements") or ["FR-01", "FR-02"])
+        target = entry["target_test_file"]
+        errors.extend(f"{project}: {e}" for e in functional_preflight.validate_bindings(
+            policy, required, {target: pkg[project]["test_text"]}, target))
+        if target not in (policy.get("protected_paths") or []):
+            errors.append(f"{project}: rendered target test not protected: {target}")
+        if target in (policy.get("run_only_protected_paths") or []):
+            errors.append(f"{project}: rendered target test must not be run-only: {target}")
+        if pkg[project]["test_text"].strip() not in cfg.get("message", ""):
+            errors.append(f"{project}: rendered message does not expose functional v2 test")
+        if cfg.get("campaign_id") != t20_policy.CAMPAIGN:
+            errors.append(f"{project}: rendered campaign mismatch")
+    return errors
 
 def render(base_dir, out_dir, relay_binary, baseline_root=None):
     baseline_root = baseline_preflight.PERSISTENT_BASELINE_ROOT if baseline_root is None else str(baseline_root)
     out = Path(out_dir)
+    manifest_path_in, functional_manifest, functional_pkg = load_functional_package(REPO)
     # Reuse frozen renderer for public-check/task-run split and manifest format.
     frozen_render.render(base_dir, out, t20_policy.CAMPAIGN, relay_binary, t20_policy.PROTOCOL_VERSION, baseline_root=baseline_root)
     manifest_path = out / "manifest.json"
@@ -83,6 +184,7 @@ def render(base_dir, out_dir, relay_binary, baseline_root=None):
             bind_p3_check(cfg, manifest["projects"][project])
         if project == "P5":
             bind_p5_check(cfg, manifest["projects"][project])
+        apply_functional_v2(cfg, manifest["projects"][project], project, functional_pkg[project])
         data = json.dumps(cfg, indent=2, sort_keys=True) + "\n"
         path.write_text(data)
         manifest["projects"][project]["config_sha256"] = hashlib.sha256(data.encode()).hexdigest()
@@ -94,6 +196,13 @@ def render(base_dir, out_dir, relay_binary, baseline_root=None):
         "ttl_seconds": t20_policy.QUOTA_TTL_SECONDS,
         "min_free_percent": t20_policy.QUOTA_MIN_FREE_PERCENT,
     }
+    manifest["functional_binding_package"] = {
+        "identity": "m5-functional-v2",
+        "contract_version": 1,
+        "manifest_sha256": sha(manifest_path_in),
+        "policies": {p: functional_pkg[p]["policy_sha256"] for p in arm_c_preflight.PROJECTS},
+        "public_tests": {p: functional_pkg[p]["test_sha256"] for p in arm_c_preflight.PROJECTS},
+    }
     manifest_data = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
     manifest_path.write_text(manifest_data)
     lines.append(("manifest.json", sha(manifest_path)))
@@ -101,9 +210,15 @@ def render(base_dir, out_dir, relay_binary, baseline_root=None):
     (out / "manifest.sha256").write_text("".join(f"{h}  {n}\n" for n, h in lines))
     errors = arm_c_preflight.validate_configs(out, sha(relay_binary), t20_policy.CAMPAIGN)
     errors += baseline_preflight.validate_project_configs(out, manifest_path, baseline_root)
+    errors += validate_rendered_functional_configs(out, REPO)
     if errors:
         raise RuntimeError("T20 config invalid: " + "; ".join(errors))
-    return {"relay_sha256": sha(relay_binary), "manifest_sha256": sha(manifest_path), "manifest_sha_file": sha(out / "manifest.sha256")}
+    return {
+        "relay_sha256": sha(relay_binary),
+        "manifest_sha256": sha(manifest_path),
+        "manifest_sha_file": sha(out / "manifest.sha256"),
+        "functional_manifest_sha256": sha(manifest_path_in),
+    }
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()

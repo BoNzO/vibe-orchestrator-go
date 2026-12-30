@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[2]
 HOME = Path.home()
 BASE = HOME / "AIorchestrator"
 RUNTIME = BASE / "m5-runtime"
-PACKAGE = BASE / "m5-t20-package-r41"
+PACKAGE = BASE / "m5-t20-package-r42"
 BUILD = PACKAGE / "build"
 CONFIGS = PACKAGE / "configs"
 BASE_CONFIGS = RUNTIME / "measured-configs-r69-qualification"
@@ -59,7 +59,7 @@ def build_binaries(build_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--candidate-commit", default="0c36213b5e55e26b60d4856612e29de97519ba30")
+    ap.add_argument("--candidate-commit", default="7832bc229e5f1c52e668ba42ec97b66422ccc41d")
     ap.add_argument("--package-dir", default=str(PACKAGE))
     a = ap.parse_args()
     package = Path(a.package_dir)
@@ -104,12 +104,15 @@ def main():
         "replica_policy": {"max_per_slot": t20_policy.REPLICA_MAX_PER_SLOT, "max_per_campaign": t20_policy.REPLICA_MAX_PER_CAMPAIGN, "automatic": False},
         "binaries": binaries, "relay_sha256": rendered["relay_sha256"],
         "configs_manifest_sha256": rendered["manifest_sha256"], "configs_manifest_sha_file": rendered["manifest_sha_file"],
-        "run_order_sha256": sha(REPO / "tests/benchmark/m5/run-order-t20-diagnostic-r41.csv"),
+        "run_order_sha256": sha(REPO / "tests/benchmark/m5/run-order-t20-diagnostic-r42.csv"),
+        "functional_manifest_sha256": sha(REPO / "tests/benchmark/m5/functional-v2/manifest.json"),
+        "functional_package_identity": "m5-functional-v2",
         "recipe_manifest_sha256": sha(REPO / "verification-recipes/manifest.json"),
         "policy_sha256": sha(Path(__file__).resolve().parent / "t20_policy.py"),
         "module_digests": {
             "runner": sha(Path(__file__).resolve().parent / "run_t20_diagnostic.py"),
             "preflight": sha(Path(__file__).resolve().parent / "t20_offline_preflight.py"),
+            "functional_preflight": sha(Path(__file__).resolve().parent / "functional_preflight.py"),
             "policy": sha(Path(__file__).resolve().parent / "t20_policy.py"),
             "capacity": sha(Path(__file__).resolve().parent / "t20_capacity.py"),
             "isolation": sha(Path(__file__).resolve().parent / "t20_isolation.py"),
@@ -118,7 +121,7 @@ def main():
             "evaluator": sha(Path(__file__).resolve().parent / "t20_evaluator.py"),
             "renderer": sha(Path(__file__).resolve().parent / "render_t20_diagnostic_configs.py"),
             "launcher": sha(Path(__file__).resolve().parent / "t20_launcher.py"),
-            "protocol": sha(REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R41.md"),
+            "protocol": sha(REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R42.md"),
         },
         "capacity_policy": __import__("t20_capacity").policy_snapshot(),
         "inputs": {name: sha(path) for name, path in expected_paths.items()},

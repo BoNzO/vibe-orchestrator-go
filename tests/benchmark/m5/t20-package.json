@@ -1,12 +1,12 @@
 {
   "binaries": {
-    "m5-quota-probe": "c96e9693b5c822eb9bbcb1675338ecd661a95a0e9625a941cb78ec9fafbceb83",
-    "vibe": "a0a1b3037ce8b627baae8914d7b61efb67c939bd95d19f5206a27366e4df8f99",
-    "vibe-m2-relay": "32d1900aeff90c45729c44b8f3a729ba1496c62abad579ed2983239986319272",
-    "vibe-phaseb-linux-arm64": "4873d1fb2e4b95f7100b49a1331b1905b68f1623c1a5edc34a825f671134e300"
+    "m5-quota-probe": "6a7e05703215252f3ada70816ac06f6dbd9029bab9c1d7ed424facb99ce9ea65",
+    "vibe": "8138b946004f47e129edf67dca633c8502c9926a7f2d5e39da56cd12a5a818c6",
+    "vibe-m2-relay": "c9a8b7673aab5aa88d299e4bd1e7c7d5c7044a04525a8911bccbf3f1345ee906",
+    "vibe-phaseb-linux-arm64": "6aa6a54881008f5c17d2fa6defcb524440417a0d8c9d942c83bee743dfaacc2d"
   },
-  "campaign_id": "m5-t20-diagnostic-r41",
-  "candidate_commit": "0c36213b5e55e26b60d4856612e29de97519ba30",
+  "campaign_id": "m5-t20-diagnostic-r42",
+  "candidate_commit": "7832bc229e5f1c52e668ba42ec97b66422ccc41d",
   "capacity_policy": {
     "max_retained_bytes": 10737418240,
     "offline_min_free_bytes": 2147483648,
@@ -20,8 +20,10 @@
     "global_usd": 5.0,
     "per_run_usd": 1.0
   },
-  "configs_manifest_sha256": "16d033e4d2939a6ea88d8af07de35de35e4ff03a38df93e7630e92950d3abcd0",
-  "configs_manifest_sha_file": "efedff3b297951e9b9a5deb2dbd46fc4891dae5d4bd05358deb09d149e877d35",
+  "configs_manifest_sha256": "9f728d5971f3235c54727de2d639515aad10faae65fbb59a158f575739736e1c",
+  "configs_manifest_sha_file": "276d9a8695870a2be1cd168d634f606f73289efbb545d52919319c27afe04d20",
+  "functional_manifest_sha256": "2765bc4fb89d53ae35e483db4ab58c19d16d7e8cdec4926533f2a238ca3a8ced",
+  "functional_package_identity": "m5-functional-v2",
   "inputs": {
     "helper": "8b1bbf684da3178a5292108d0315d2ec7b8fd09e70441af6768663c65cbc1049",
     "image_golang": "f045696c93430bbcebc8728a958be316b66f3bc03bb56d64aa5c55b402327d56",
@@ -31,19 +33,20 @@
   },
   "module_digests": {
     "capacity": "2e3877ed1cd1a885e6b3ab6fce25977f1064ceadc35755bbce8ae677ad36bd73",
-    "evaluator": "6c9fab286d6260ead011ba41bd76471b0b595406433ed3251bbc3acc14404e5c",
-    "isolation": "d3a44558e0e9c8993d89b9325b94c44d66a9fcae07b330154c926d8463ce1daa",
+    "evaluator": "56c417605a921954d497dd7fb9ded9856a1cc402674c58c2690eb200250c0297",
+    "functional_preflight": "c474c12acdda7312feba00f36db9d0f3a095a36116a13a91072c45f2215d13c9",
+    "isolation": "a99a01093e843da8619e5f102e492726619bfcd23c4da5deb1c0758e4e6bd515",
     "launcher": "d6c2d042bf766963c9e69b57e602ef220e077df3339ba0724f42d101e1620850",
-    "policy": "31cefff030361f4a059919bcf55d4eec736e67f2ba8123c2d7a3257af1ec1ff8",
-    "preflight": "a1a8f417acdcd543d61049cdd37610aeb11a78637a9ecbe217a93fd876c6f195",
-    "protocol": "b7932b2d9e1f36150656d1b685b1e8e43eed02e12b2bca92649cf75e7f409ac9",
-    "renderer": "8c4dfd58535b28a2bb31c944b62d1c8f8694ce54938ec7e936178f787ddaaca9",
-    "runner": "a9a8f10d988ffc93ab3cd65fdeff2b31912ce9e6d09133e9fd4ca09dc89a39c0",
+    "policy": "ecacb6ff8e5832d60d59e04bf75232c3d3205bdc3920d590bab52c984eab8ca0",
+    "preflight": "8922e2224b3325f4519d5429ae715ef16af001791687883a0d5707ade92e70fc",
+    "protocol": "c4df42e1e72afcb71e5be01291b0b3dbfe020cef0fbb020f776aebcc8eaf90af",
+    "renderer": "9b08e3df99281afd3e63251d8fde0ffbe7b26dfd003b84e2ae552ac37df29aab",
+    "runner": "cd16d51d9e060cce3bab2b1e5f234b8ef7dc01279e26e3ac42013af037881dde",
     "subprocess": "00993beb331efabb36260621743b580a853b316ea9ac973ce20cde1a3d29dc48",
     "vm_lifecycle": "956a8b6c5e79358f3644d9f249465b3b58e7e78458693308c69f3956ba7ee6db"
   },
-  "packaging_head": "0c36213b5e55e26b60d4856612e29de97519ba30",
-  "policy_sha256": "31cefff030361f4a059919bcf55d4eec736e67f2ba8123c2d7a3257af1ec1ff8",
+  "packaging_head": "7832bc229e5f1c52e668ba42ec97b66422ccc41d",
+  "policy_sha256": "ecacb6ff8e5832d60d59e04bf75232c3d3205bdc3920d590bab52c984eab8ca0",
   "protocol_version": "M5-T20-DIAGNOSTIC",
   "quota_policy": {
     "min_free_percent": 10,
@@ -51,7 +54,7 @@
     "ttl_seconds": 900
   },
   "recipe_manifest_sha256": "0243af8e0fbd884c1d13e69eae1f5488d57a533a709c28b75d5bd31235b37c80",
-  "relay_sha256": "32d1900aeff90c45729c44b8f3a729ba1496c62abad579ed2983239986319272",
+  "relay_sha256": "c9a8b7673aab5aa88d299e4bd1e7c7d5c7044a04525a8911bccbf3f1345ee906",
   "replica_policy": {
     "automatic": false,
     "max_per_campaign": 2,

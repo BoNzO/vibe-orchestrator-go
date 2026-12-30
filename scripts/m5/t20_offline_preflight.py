@@ -4,7 +4,7 @@ No provider call, probe, VM launch or live campaign mutation."""
 import argparse, csv, hashlib, json, os, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity
+import arm_c_preflight, baseline_preflight, t20_policy, t20_capacity, functional_preflight
 import run_t20_diagnostic as runner
 
 REPO = Path(__file__).resolve().parents[2]
@@ -41,6 +41,15 @@ def offline_preflight(package):
     evidence["post_candidate_changes"] = diff
     # runner offline validation (order/caps/configs/binaries/baselines)
     errors += runner.validate_offline(package)
+    # versioned functional v2 policy package and rendered binding coverage
+    functional_manifest = REPO / "tests/benchmark/m5/functional-v2/manifest.json"
+    errors += functional_preflight.validate_manifest(functional_manifest, REPO)
+    if manifest.get("functional_manifest_sha256") != sha(functional_manifest):
+        errors.append("functional manifest digest mismatch")
+    if manifest.get("functional_package_identity") != "m5-functional-v2":
+        errors.append("functional package identity mismatch")
+    import render_t20_diagnostic_configs as renderer
+    errors += renderer.validate_rendered_functional_configs(p / "configs", REPO)
     # quota policy & accounting/migration presence
     errors += t20_policy.validate_policy()
     evidence["quota_policy"] = {"require": True, "ttl_seconds": t20_policy.QUOTA_TTL_SECONDS, "min_free_percent": t20_policy.QUOTA_MIN_FREE_PERCENT}
@@ -50,8 +59,8 @@ def offline_preflight(package):
         "migrations_reconciliation": REPO / "internal/storage/migrations/0030_campaign_reconciliation_authority.sql",
         "recipes_embed": REPO / "verification-recipes/embed.go",
         "recipe_manifest": REPO / "verification-recipes/manifest.json",
-        "run_order": REPO / "tests/benchmark/m5/run-order-t20-diagnostic-r41.csv",
-        "protocol": REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R41.md",
+        "run_order": REPO / "tests/benchmark/m5/run-order-t20-diagnostic-r42.csv",
+        "protocol": REPO / "docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R42.md",
         "launcher": REPO / "scripts/m5/t20_launcher.py",
     }
     for name, path in required_files.items():

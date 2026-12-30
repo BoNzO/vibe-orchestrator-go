@@ -22,7 +22,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	order := filepath.Join(root, "tests/benchmark/m5/run-order-t20-diagnostic-r41.csv")
+	order := filepath.Join(root, "tests/benchmark/m5/run-order-t20-diagnostic-r42.csv")
 	orderRaw, err := os.ReadFile(order)
 	if err != nil {
 		t.Fatal(err)
@@ -34,22 +34,26 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pkg struct {
-		CampaignID  string            `json:"campaign_id"`
-		Protocol    string            `json:"protocol_version"`
-		Candidate   string            `json:"candidate_commit"`
-		RunOrderSHA string            `json:"run_order_sha256"`
-		Caps        map[string]any    `json:"caps"`
-		Quota       map[string]any    `json:"quota_policy"`
-		Replicas    map[string]any    `json:"replica_policy"`
-		Binaries    map[string]string `json:"binaries"`
-		RelaySHA    string            `json:"relay_sha256"`
-		Modules     map[string]string `json:"module_digests"`
+		CampaignID         string            `json:"campaign_id"`
+		Protocol           string            `json:"protocol_version"`
+		Candidate          string            `json:"candidate_commit"`
+		RunOrderSHA        string            `json:"run_order_sha256"`
+		Caps               map[string]any    `json:"caps"`
+		Quota              map[string]any    `json:"quota_policy"`
+		Replicas           map[string]any    `json:"replica_policy"`
+		Binaries           map[string]string `json:"binaries"`
+		RelaySHA           string            `json:"relay_sha256"`
+		Modules            map[string]string `json:"module_digests"`
+		FunctionalManifest string            `json:"functional_manifest_sha256"`
 	}
 	if err := json.Unmarshal(manifestRaw, &pkg); err != nil {
 		t.Fatal(err)
 	}
-	if pkg.CampaignID != "m5-t20-diagnostic-r41" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "0c36213b5e55e26b60d4856612e29de97519ba30" || pkg.RunOrderSHA != orderSHA {
+	if pkg.CampaignID != "m5-t20-diagnostic-r42" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "7832bc229e5f1c52e668ba42ec97b66422ccc41d" || pkg.RunOrderSHA != orderSHA {
 		t.Fatalf("T20 manifest core pin mismatch: %+v order=%s", pkg, orderSHA)
+	}
+	if len(pkg.FunctionalManifest) != 64 {
+		t.Fatalf("functional manifest digest missing: %+v", pkg)
 	}
 	if pkg.Caps["global_usd"] != 5.0 || pkg.Caps["per_run_usd"] != 1.0 || pkg.Caps["deadline_hours"] != 5.0 {
 		t.Fatalf("caps mismatch: %+v", pkg.Caps)
@@ -68,7 +72,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if pkg.Binaries["vibe-m2-relay"] != pkg.RelaySHA || len(pkg.RelaySHA) != 64 {
 		t.Fatalf("relay digest mismatch")
 	}
-	for _, name := range []string{"runner", "preflight", "policy", "capacity", "isolation", "vm_lifecycle", "subprocess", "evaluator", "renderer", "launcher", "protocol"} {
+	for _, name := range []string{"runner", "preflight", "functional_preflight", "policy", "capacity", "isolation", "vm_lifecycle", "subprocess", "evaluator", "renderer", "launcher", "protocol"} {
 		if len(pkg.Modules[name]) != 64 {
 			t.Fatalf("module digest missing for %s", name)
 		}
@@ -428,6 +432,15 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R41.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R41.md",
 		"docs/it/M5-OWNER-DECISION-T20-R41-GO.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R42.md",
+		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R42.md",
+		"docs/en/M5-T20-DIAGNOSTIC-R42.md",
+		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R42.md",
+		"docs/en/M5-OWNER-DECISION-T20-R42-GO.md",
+		"docs/it/M5-FREEZE-T20-DIAGNOSTIC-R42.md",
+		"docs/it/M5-T20-DIAGNOSTIC-R42.md",
+		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R42.md",
+		"docs/it/M5-OWNER-DECISION-T20-R42-GO.md",
 		"docs/it/M5-OWNER-DECISION-T20-R5-GO.md",
 	} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
