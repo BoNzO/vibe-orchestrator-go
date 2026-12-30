@@ -862,9 +862,9 @@
     {
       "project": "P1",
       "scenario": "supervisor",
-      "bytes": 8870,
-      "chars": 8866,
-      "estimated_tokens": 2217,
+      "bytes": 8855,
+      "chars": 8851,
+      "estimated_tokens": 2213,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -872,10 +872,10 @@
           "name": "supervisor_contract",
           "required": true,
           "provenance": "orchestrator/supervisor",
-          "original_bytes": 4074,
-          "included_bytes": 4074,
-          "original_chars": 4070,
-          "included_chars": 4070
+          "original_bytes": 4059,
+          "included_bytes": 4059,
+          "original_chars": 4055,
+          "included_chars": 4055
         },
         {
           "name": "recipe_go-general",
@@ -945,9 +945,9 @@
     {
       "project": "P1",
       "scenario": "reviewer",
-      "bytes": 5152,
-      "chars": 5148,
-      "estimated_tokens": 1287,
+      "bytes": 5137,
+      "chars": 5133,
+      "estimated_tokens": 1284,
       "budget_bytes": 10000,
       "within_budget": true
     },
@@ -1796,9 +1796,9 @@
     {
       "project": "P2",
       "scenario": "supervisor",
-      "bytes": 9084,
-      "chars": 9080,
-      "estimated_tokens": 2270,
+      "bytes": 9069,
+      "chars": 9065,
+      "estimated_tokens": 2267,
       "budget_bytes": 20192,
       "within_budget": true,
       "sections": [
@@ -1806,10 +1806,10 @@
           "name": "supervisor_contract",
           "required": true,
           "provenance": "orchestrator/supervisor",
-          "original_bytes": 4316,
-          "included_bytes": 4316,
-          "original_chars": 4312,
-          "included_chars": 4312
+          "original_bytes": 4301,
+          "included_bytes": 4301,
+          "original_chars": 4297,
+          "included_chars": 4297
         },
         {
           "name": "recipe_go-general",
@@ -1879,9 +1879,9 @@
     {
       "project": "P2",
       "scenario": "reviewer",
-      "bytes": 5363,
-      "chars": 5359,
-      "estimated_tokens": 1340,
+      "bytes": 5348,
+      "chars": 5344,
+      "estimated_tokens": 1336,
       "budget_bytes": 12000,
       "within_budget": true
     },
@@ -2730,9 +2730,9 @@
     {
       "project": "P3",
       "scenario": "supervisor",
-      "bytes": 8276,
-      "chars": 8264,
-      "estimated_tokens": 2066,
+      "bytes": 8261,
+      "chars": 8249,
+      "estimated_tokens": 2063,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -2740,10 +2740,10 @@
           "name": "supervisor_contract",
           "required": true,
           "provenance": "orchestrator/supervisor",
-          "original_bytes": 3551,
-          "included_bytes": 3551,
-          "original_chars": 3539,
-          "included_chars": 3539
+          "original_bytes": 3536,
+          "included_bytes": 3536,
+          "original_chars": 3524,
+          "included_chars": 3524
         },
         {
           "name": "recipe_go-general",
@@ -2813,9 +2813,9 @@
     {
       "project": "P3",
       "scenario": "reviewer",
-      "bytes": 4541,
-      "chars": 4529,
-      "estimated_tokens": 1133,
+      "bytes": 4526,
+      "chars": 4514,
+      "estimated_tokens": 1129,
       "budget_bytes": 7600,
       "within_budget": true
     },
@@ -3664,9 +3664,9 @@
     {
       "project": "P4",
       "scenario": "supervisor",
-      "bytes": 8285,
-      "chars": 8273,
-      "estimated_tokens": 2069,
+      "bytes": 8270,
+      "chars": 8258,
+      "estimated_tokens": 2065,
       "budget_bytes": 15792,
       "within_budget": true,
       "sections": [
@@ -3674,10 +3674,10 @@
           "name": "supervisor_contract",
           "required": true,
           "provenance": "orchestrator/supervisor",
-          "original_bytes": 3551,
-          "included_bytes": 3551,
-          "original_chars": 3539,
-          "included_chars": 3539
+          "original_bytes": 3536,
+          "included_bytes": 3536,
+          "original_chars": 3524,
+          "included_chars": 3524
         },
         {
           "name": "recipe_go-general",
@@ -3747,9 +3747,9 @@
     {
       "project": "P4",
       "scenario": "reviewer",
-      "bytes": 4550,
-      "chars": 4538,
-      "estimated_tokens": 1135,
+      "bytes": 4535,
+      "chars": 4523,
+      "estimated_tokens": 1131,
       "budget_bytes": 7600,
       "within_budget": true
     },
@@ -4598,9 +4598,9 @@
     {
       "project": "P5",
       "scenario": "supervisor",
-      "bytes": 9923,
-      "chars": 9911,
-      "estimated_tokens": 2478,
+      "bytes": 9908,
+      "chars": 9896,
+      "estimated_tokens": 2474,
       "budget_bytes": 18192,
       "within_budget": true,
       "sections": [
@@ -4608,10 +4608,10 @@
           "name": "supervisor_contract",
           "required": true,
           "provenance": "orchestrator/supervisor",
-          "original_bytes": 3551,
-          "included_bytes": 3551,
-          "original_chars": 3539,
-          "included_chars": 3539
+          "original_bytes": 3536,
+          "included_bytes": 3536,
+          "original_chars": 3524,
+          "included_chars": 3524
         },
         {
           "name": "recipe_go-general",
@@ -4681,9 +4681,9 @@
     {
       "project": "P5",
       "scenario": "reviewer",
-      "bytes": 6188,
-      "chars": 6176,
-      "estimated_tokens": 1544,
+      "bytes": 6173,
+      "chars": 6161,
+      "estimated_tokens": 1541,
       "budget_bytes": 10000,
       "within_budget": true
     },
@@ -5478,9 +5478,9 @@
     {
       "project": "generic",
       "scenario": "supervisor",
-      "bytes": 7744,
-      "chars": 7740,
-      "estimated_tokens": 1935,
+      "bytes": 7729,
+      "chars": 7725,
+      "estimated_tokens": 1932,
       "budget_bytes": 16192,
       "within_budget": true,
       "sections": [
@@ -5488,10 +5488,10 @@
           "name": "supervisor_contract",
           "required": true,
           "provenance": "orchestrator/supervisor",
-          "original_bytes": 3273,
-          "included_bytes": 3273,
-          "original_chars": 3269,
-          "included_chars": 3269
+          "original_bytes": 3258,
+          "included_bytes": 3258,
+          "original_chars": 3254,
+          "included_chars": 3254
         },
         {
           "name": "recipe_go-general",
@@ -5552,9 +5552,9 @@
     {
       "project": "generic",
       "scenario": "reviewer",
-      "bytes": 4014,
-      "chars": 4010,
-      "estimated_tokens": 1003,
+      "bytes": 3999,
+      "chars": 3995,
+      "estimated_tokens": 999,
       "budget_bytes": 8000,
       "within_budget": true
     }

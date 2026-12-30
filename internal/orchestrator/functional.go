@@ -1,16 +1,24 @@
 package orchestrator
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/traceability"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
@@ -29,9 +37,16 @@ type functionalClaim struct {
 }
 
 func parseFunctionalClaim(raw string) (functionalClaim, bool) {
-	if !strings.HasPrefix(strings.TrimSpace(raw), "{") {
+	var fields map[string]json.RawMessage
+	if contracts.ValidateJSONObject([]byte(raw)) != nil || json.Unmarshal([]byte(raw), &fields) != nil || len(fields) != 6 {
 		return functionalClaim{}, false
 	}
+	for _, key := range []string{"version", "interface", "implementation", "implementation_ref", "proof", "test_file"} {
+		if fields[key] == nil {
+			return functionalClaim{}, false
+		}
+	}
+
 	var c functionalClaim
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -59,31 +74,31 @@ func digestBytes(raw []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// candidateFileDigest returns the digest of rel in the candidate. In real
-// repositories the file is read from the candidate commit; empty/non-git
-// fixtures use a deterministic candidate-bound digest.
-func candidateFileDigest(workspace, commit, rel string) (string, bool) {
-	if workspace != "" {
-		if info, err := os.Stat(filepath.Join(workspace, ".git")); err == nil && info.IsDir() && commit != "" {
-			if out, err := exec.Command("git", "-C", workspace, "show", commit+":"+filepath.ToSlash(rel)).Output(); err == nil {
-				return digestBytes(out), true
-			}
-			return "", false
-		}
-		if raw, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(rel))); err == nil && commit != "" {
-			return digestBytes(raw), true
-		}
+// Read only ordinary files from the exact object, including in linked worktrees.
+func candidateFile(workspace, commit, rel string) ([]byte, bool) {
+	if workspace == "" || !verification.ValidCommit(commit) || !fs.ValidPath(rel) || rel == "." {
+		return nil, false
 	}
-	if commit == "" {
-		return "", false
+	if _, err := os.Lstat(filepath.Join(workspace, ".git")); err != nil {
+		return nil, false
 	}
-	return digestBytes([]byte(commit + "|" + filepath.ToSlash(rel))), true
+	git := func(args ...string) ([]byte, error) {
+		return exec.Command("git", append([]string{"--no-replace-objects", "--literal-pathspecs", "-C", workspace}, args...)...).Output()
+	}
+	meta, err := git("ls-tree", "-z", commit, "--", rel)
+	if err != nil || (!bytes.HasPrefix(meta, []byte("100644 blob ")) && !bytes.HasPrefix(meta, []byte("100755 blob "))) {
+		return nil, false
+	}
+	raw, err := git("cat-file", "blob", commit+":"+rel)
+	return raw, err == nil
 }
 
-func latestAttemptCandidateTx(ctx context.Context, db *storage.DB, conn storage.Conn, runID, attemptID string) string {
-	var commit string
-	_ = conn.QueryRowContext(ctx, `SELECT r.candidate_commit FROM execution_results r JOIN execution_intents i ON i.id=r.intent_id WHERE i.run_id=? AND r.attempt_id=? ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1`, runID, attemptID).Scan(&commit)
-	return commit
+func candidateFileDigest(workspace, commit, rel string) (string, bool) {
+	raw, ok := candidateFile(workspace, commit, rel)
+	if !ok {
+		return "", false
+	}
+	return digestBytes(raw), true
 }
 
 func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Conn, task storage.Task, attemptID, deliveryCandidate, deliveryWorkspace string) (traceability.Input, error) {
@@ -103,15 +118,25 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 		return input, err
 	}
 	claims := map[string]functionalClaim{}
+	input.InvalidBindings = map[string]bool{}
 	for _, r := range reviews {
 		var ev map[string]string
-		if json.Unmarshal([]byte(r.Evidence), &ev) != nil {
+		if json.Unmarshal([]byte(r.Evidence), &ev) != nil || (ev != nil && contracts.ValidateJSONObject([]byte(r.Evidence)) != nil) {
+			for _, rid := range task.RequirementIDs {
+				input.InvalidBindings[rid] = true
+			}
 			continue
 		}
 		for _, rid := range task.RequirementIDs {
-			if c, ok := parseFunctionalClaim(ev[rid]); ok {
-				claims[rid] = c
+			if _, exists := ev[rid]; !exists {
+				continue
 			}
+			c, ok := parseFunctionalClaim(ev[rid])
+			if prior, seen := claims[rid]; !ok || (seen && prior != c) {
+				input.InvalidBindings[rid] = true
+				continue
+			}
+			claims[rid] = c
 		}
 	}
 	rows, err := db.ListGateResults(ctx, conn, attemptID)
@@ -134,25 +159,27 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 		}
 	} else {
 		check, checkErr := verification.CheckTaskApprovalTx(ctx, db, conn, task.ID, attemptID)
+		if checkErr == nil && !check.Enforced {
+			localFunctionalEvidence(ctx, conn, task, attemptID, claims, rows, &input)
+			return input, nil
+		}
 		if checkErr == nil && check.Enforced {
 			manifest, enforced = check.Manifest, true
 		}
 	}
 	if enforced {
-		if verified, err := manifest.WithHashes(); err == nil {
-			manifest = verified
+		if err := verification.ValidateManifest(manifest); err != nil {
+			return input, fmt.Errorf("functional coverage: %w", err)
 		}
 	}
-	proofCandidate := ""
-	if enforced {
-		proofCandidate = manifest.CandidateCommit
+	if !enforced || !verification.ValidCommit(manifest.CandidateCommit) {
+		return input, nil
 	}
-	if proofCandidate == "" {
-		proofCandidate = latestAttemptCandidateTx(ctx, db, conn, task.RunID, attemptID)
+	policy, err := verification.PolicyForEvidence(ctx, conn, task.RunID, manifest.PolicyVersion)
+	if err != nil || policy.Hash != manifest.PolicyHash {
+		return input, fmt.Errorf("functional coverage: invalid policy for %s", task.ID)
 	}
-	if proofCandidate == "" {
-		proofCandidate = "attempt:" + attemptID
-	}
+	proofCandidate := manifest.CandidateCommit
 	workspace := manifest.Workspace
 	input.CandidateCommit = proofCandidate
 	// Delivery checks the current implementation digest at the integrated
@@ -170,7 +197,8 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 		if !ok {
 			continue
 		}
-		proofDigest, implOK := candidateFileDigest(workspace, proofCandidate, claim.Implementation)
+		impl, implOK := candidateFile(workspace, proofCandidate, claim.Implementation)
+		proofDigest := digestBytes(impl)
 		if !implOK {
 			continue
 		}
@@ -181,6 +209,16 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 			} else {
 				continue
 			}
+		}
+		testRaw, testOK := candidateFile(workspace, proofCandidate, claim.TestFile)
+		testHash := digestBytes(testRaw)
+		if !testOK {
+			continue
+		}
+		current, exists := candidateFileDigest(artifactWS, artifactCommit, claim.TestFile)
+		if !exists || current != testHash || testHash == proofDigest || !validFunctionalReference(claim, impl, testRaw) {
+			input.InvalidBindings[rid] = true
+			continue
 		}
 		artifact := traceability.Artifact{
 			RequirementID: rid, ContractDigest: input.ContractDigest,
@@ -194,31 +232,23 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 			ImplementationDigest: proofDigest, RunID: task.RunID, TaskID: task.ID,
 			AttemptID: attemptID, CandidateCommit: proofCandidate,
 		}
-		if strings.HasPrefix(claim.Proof, "gate:") {
-			id := strings.TrimPrefix(claim.Proof, "gate:")
-			g, exists := gates[id]
-			if !exists && strings.HasPrefix(id, "command:") {
-				for _, row := range gates {
-					if row.CommandJSON == strings.TrimPrefix(id, "command:") {
-						g, exists = row, true
-						break
-					}
+		for _, result := range manifest.Results {
+			gateID := "trusted-" + manifest.ID + "-" + result.ID
+			if claim.Proof != result.ID && claim.Proof != "gate:"+gateID {
+				continue
+			}
+			if claim.Proof != result.ID {
+				g, found := gates[gateID]
+				if !found || g.OutputHash == "" {
+					continue
+				}
+				if g.OutputHash != result.OutputHash || g.Passed != result.Passed || g.TaskID != task.ID || g.RunID != task.RunID {
+					input.InvalidBindings[rid] = true
+					continue
 				}
 			}
-			if exists {
-				obs.Observed = true
-				obs.Passed = g.Passed
-				obs.EvidenceRef = "gate:" + g.ID
-				if len(g.OutputHash) == 64 {
-					obs.EvidenceDigest = g.OutputHash
-				} else {
-					obs.EvidenceDigest = digestBytes([]byte(g.ID + "|" + g.CommandJSON + "|" + g.OutputHash + "|" + proofCandidate))
-				}
-				obs.ProofOrigin = "gate_result"
-			}
-		} else if enforced && manifest.Status == verification.StatusPassed {
-			for _, result := range manifest.Results {
-				if result.ID != claim.Proof {
+			for _, check := range policy.Policy.Checks {
+				if check.ID != result.ID || !slices.Contains(check.Covers, rid) || verification.CommandHash(check.Command) != result.CommandHash {
 					continue
 				}
 				obs.Observed = true
@@ -228,7 +258,6 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 				obs.ManifestID = manifest.ID
 				obs.AdmissionID = manifest.AdmissionID
 				obs.ProofOrigin = "verification_manifest"
-				break
 			}
 		}
 		input.Observations = append(input.Observations, obs)
@@ -269,6 +298,7 @@ func runFunctionalMatrix(ctx context.Context, db *storage.DB, snap LoopSnapshot,
 			}
 		}
 	}
+	input.InvalidBindings = map[string]bool{}
 	contractParts := []string{}
 	for _, t := range tasks {
 		if t.PlanVersionID != "" && snap.PlanVersionID != "" && t.PlanVersionID != snap.PlanVersionID {
@@ -289,6 +319,9 @@ func runFunctionalMatrix(ctx context.Context, db *storage.DB, snap LoopSnapshot,
 		ti, err := taskFunctionalInputTx(ctx, db, db, t, att.ID, candidateCommit, workspace)
 		if err != nil {
 			return nil, err
+		}
+		for rid := range ti.InvalidBindings {
+			input.InvalidBindings[rid] = true
 		}
 		contractParts = append(contractParts, ti.ContractDigest)
 		input.Artifacts = append(input.Artifacts, ti.Artifacts...)
@@ -369,4 +402,89 @@ func summarizeFunctional(m *traceability.Matrix) []FunctionalRequirementSummary 
 		})
 	}
 	return out
+}
+
+// A policy check authorizes the requirement. Independently validate the
+// claimed source and test in that commit, never by scanning comments.
+func validFunctionalReference(c functionalClaim, impl, test []byte) bool {
+	if c.TestFile == c.Implementation || len(bytes.TrimSpace(impl)) == 0 || len(bytes.TrimSpace(test)) == 0 {
+		return false
+	}
+	ref, symbol, qualified := strings.Cut(c.ImplementationRef, "#")
+	if ref != "ref:"+c.Implementation {
+		return false
+	}
+	if strings.HasSuffix(c.Implementation, ".go") {
+		if !qualified || !token.IsIdentifier(symbol) || symbol == "_" {
+			return false
+		}
+		source, err := parser.ParseFile(token.NewFileSet(), c.Implementation, impl, parser.SkipObjectResolution)
+		if err != nil || !declaresSymbol(source, symbol) {
+			return false
+		}
+	} else if qualified {
+		return false
+	}
+	if !strings.HasSuffix(c.TestFile, "_test.go") {
+		return c.TestFile == localCheck && !qualified
+	}
+	tests, err := parser.ParseFile(token.NewFileSet(), c.TestFile, test, parser.SkipObjectResolution)
+	if err != nil {
+		return false
+	}
+	for _, decl := range tests.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || fn.Name.Name == "TestMain" || (len(fn.Name.Name) > 4 && fn.Name.Name[4] >= 'a' && fn.Name.Name[4] <= 'z') || fn.Body == nil || len(fn.Body.List) == 0 || fn.Type.Params.NumFields() != 1 || fn.Type.Results.NumFields() != 0 {
+			continue
+		}
+		ptr, ok := fn.Type.Params.List[0].Type.(*ast.StarExpr)
+		if !ok {
+			continue
+		}
+		sel, ok := ptr.X.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "T" {
+			continue
+		}
+		found := false
+		ast.Inspect(fn.Body, func(node ast.Node) bool {
+			if id, ok := node.(*ast.Ident); ok && qualified && id.Name == symbol {
+				found = true
+			}
+			if lit, ok := node.(*ast.BasicLit); ok && !qualified && lit.Value == strconv.Quote(c.Implementation) {
+				found = true
+			}
+			return !found
+		})
+		if found {
+			return true
+		}
+	}
+	return false
+}
+
+func declaresSymbol(file *ast.File, symbol string) bool {
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Name.Name == symbol {
+				return true
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch v := spec.(type) {
+				case *ast.TypeSpec:
+					if v.Name.Name == symbol {
+						return true
+					}
+				case *ast.ValueSpec:
+					for _, id := range v.Names {
+						if id.Name == symbol {
+							return true
+						}
+					}
+				}
+			}
+		}
+	}
+	return false
 }

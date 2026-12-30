@@ -154,7 +154,7 @@ func recordGateAndReview(t *testing.T, db *storage.DB, attempt, reviewer string,
 			}
 		}
 		if testFile == "" && impl != "" {
-			testFile = impl + ".test"
+			testFile = "vibe_test.go"
 		}
 		transformed := map[string]string{}
 		for k, v := range evidence {
@@ -166,9 +166,13 @@ func recordGateAndReview(t *testing.T, db *storage.DB, attempt, reviewer string,
 				transformed[k] = v
 				continue
 			}
+			ref := "ref:" + impl
+			if impl == "state.go" {
+				ref += "#State"
+			}
 			raw, _ := json.Marshal(map[string]any{
 				"version": 1, "interface": task.Title, "implementation": impl,
-				"implementation_ref": "ref:" + impl, "proof": "gate:" + gid, "test_file": testFile,
+				"implementation_ref": ref, "proof": "trusted", "test_file": testFile,
 			})
 			transformed[k] = string(raw)
 		}
@@ -195,6 +199,7 @@ func TestApplyTaskApprovalEndToEnd(t *testing.T) {
 		map[string]string{"FR-01": "gate green"}, nil)
 	recordGateAndReview(t, db, "att-1", "architect", contracts.VerdictApprove,
 		map[string]string{"FR-01": "gate green"}, nil)
+	seedReviewProof(t, db, "att-1")
 	if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "X", "corr"); err != nil {
 		t.Fatalf("guarded approval failed: %v", err)
 	}

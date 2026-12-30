@@ -82,14 +82,12 @@ func seedDeliveryCoverage(t *testing.T, db *storage.DB) {
 		if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "att-m", RunID: "run-m", TaskID: "t1", N: 1, Status: "succeeded", LeaseToken: 1}); err != nil {
 			return err
 		}
-		if err := db.CreateGateResult(ctx, conn, storage.GateResult{ID: "g-m", RunID: "run-m", TaskID: "t1", AttemptID: "att-m", CommandJSON: `["go","test","./..."]`, Passed: true, OutputHash: "hash"}); err != nil {
-			return err
-		}
-		claim := `{"version":1,"interface":"One","implementation":"x.go","implementation_ref":"ref:x.go","proof":"gate:g-m","test_file":"x_test.go"}`
+		claim := `{"version":1,"interface":"One","implementation":"x.go","implementation_ref":"ref:x.go","proof":"gate:g-m","test_file":"scripts/check"}`
 		return db.CreateReview(ctx, conn, "rev-m", "run-m", "t1", "att-m", "architect", contracts.Review{SchemaVersion: contracts.SchemaVersion, TaskID: "t1", Verdict: contracts.VerdictApprove, RequirementEvidence: map[string]string{"FR-01": claim}, Rationale: "ok"})
 	}); err != nil {
 		t.Fatal(err)
 	}
+	SeedLocalCheck(t, db, "run-m", "t1", "att-m", "g-m", "x.go")
 }
 
 // OB-14: the manifest is written privately and its digest is durable.

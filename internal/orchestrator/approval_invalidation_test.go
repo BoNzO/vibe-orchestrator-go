@@ -104,7 +104,7 @@ func TestApprovalRaceRejectsCandidateChangedAfterGate(t *testing.T) {
 	// then advance the candidate commit that discovery would feed approval.
 	if err := db.CompleteVerifiedExecutionResult(ctx, storage.ExecutionResult{
 		IntentID: "intent-1", AttemptID: "att-1",
-		CandidateRef: "refs/vibe/checkpoints/run-1/candidate", CandidateCommit: strings.Repeat("b", 40),
+		CandidateRef: "refs/vibe/checkpoints/run-1/candidate", CandidateCommit: fixtureCandidate(t, db).Commit,
 		OutputHash: strings.Repeat("c", 64), Evidence: strings.Repeat("e", 64),
 	}, 4); err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestApprovalRejectsEvidenceInvalidatedByPolicyChange(t *testing.T) {
 	criteria, _ := orchPolicyCurrent(t, db)
 	if _, err := verification.SavePolicy(ctx, db, "run-1", verification.Policy{
 		CriteriaVersion:    criteria.Criteria.Version,
-		Checks:             []verification.Check{{ID: "trusted", Command: []string{"trusted-check", "--changed"}, Mandatory: true, Covers: []string{"C1"}}},
+		Checks:             []verification.Check{{ID: "trusted", Command: []string{"trusted-check", "--changed"}, Mandatory: true, Covers: []string{"FR-01"}}},
 		ProtectedTestsHash: verification.HashBytes([]byte("p")), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1",
 	}); err != nil {
 		t.Fatal(err)
@@ -136,7 +136,7 @@ func TestApprovalRejectsEvidenceInvalidatedByPolicyChange(t *testing.T) {
 
 func TestApprovalRejectsEvidenceInvalidatedByCriteriaChange(t *testing.T) {
 	db, ctx := approvalReady(t)
-	if _, err := verification.SaveCriteria(ctx, db, "run-1", "owner-approval-m4", verification.Criteria{Requirements: []verification.Criterion{{ID: "C1", Text: "must pass differently", Mandatory: true}}}); err != nil {
+	if _, err := verification.SaveCriteria(ctx, db, "run-1", "owner-approval-m4", verification.Criteria{Requirements: []verification.Criterion{{ID: "FR-01", Text: "must pass differently", Mandatory: true}}}); err != nil {
 		t.Fatal(err)
 	}
 	err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "X", "corr")

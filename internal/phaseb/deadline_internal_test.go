@@ -450,7 +450,7 @@ func hermeticReworkedProductFixture(t *testing.T) (Config, []string, string, str
 	cfg.DomainRef, cfg.JournalRef = record.DomainRef, record.JournalRef
 	cfg.Policy.Checks = append(cfg.Policy.Checks, verification.Check{
 		ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true,
-		Covers: []string{"C1"}, Scope: verification.ScopeTask,
+		Covers: []string{"FR-01"}, Scope: verification.ScopeTask,
 	})
 	guestCfg := cfg
 	guestCfg.Authority, guestCfg.Continuity, guestCfg.GuestMode = "", "", false

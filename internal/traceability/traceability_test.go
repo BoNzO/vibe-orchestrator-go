@@ -257,3 +257,21 @@ func TestFunctionalGenericProjectWithoutRecipe(t *testing.T) {
 		t.Fatalf("generic project rejected: %+v", m)
 	}
 }
+
+func TestSharedCheckNeedsObservationPerTask(t *testing.T) {
+	in := completeInput()
+	task, artifact, obs := in.Tasks[0], in.Artifacts[0], in.Observations[0]
+	task.ID, task.AttemptID = "T-02", "att-2"
+	artifact.TaskID, obs.TaskID, obs.AttemptID = task.ID, task.ID, task.AttemptID
+	obs.AdmissionID = "vadm-2"
+	in.Tasks = append(in.Tasks, task)
+	in.Artifacts = append(in.Artifacts, artifact)
+	in.Observations = []traceability.Observation{obs}
+	if traceability.Verify(in).Complete {
+		t.Error("one check counted for two tasks")
+	}
+	in.Observations = append(in.Observations, completeInput().Observations[0])
+	if !traceability.Verify(in).Complete {
+		t.Error("distinct task observations rejected")
+	}
+}

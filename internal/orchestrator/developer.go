@@ -177,6 +177,7 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 		return out, nil
 	}
 
+	var proof string
 	complete := func(status TaskStatus, gatePassed bool, reason string, results []gateResult, audit storage.AttemptAudit) (TaskAttemptResult, error) {
 		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
@@ -187,6 +188,11 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 					CommandJSON: g.command, ExitCode: g.exit, OutputHash: g.hash,
 					OutputExcerpt: g.excerpt, Passed: g.passed,
 				}); err != nil {
+					return err
+				}
+			}
+			if proof != "" {
+				if err := db.AppendEvent(ctx, conn, req.RunID, req.TaskID, "gate.local_proof", ActorOrchestrator, proof, results[len(results)-1].id); err != nil {
 					return err
 				}
 			}
@@ -303,6 +309,7 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	// activity, so they stay out of every snapshot. The main DB file
 	// stays hashed: direct agent tampering is still caught.
 	excludeDB := gates.StateDBExclusions(workDir, db.Path())
+	head := localHead(workDir)
 	baseline, err := gates.SnapshotChanges(workDir, excludeDB...)
 	if err != nil {
 		return fail("snapshot worktree failed: "+logging.Redact(err.Error()), nil, storage.AttemptAudit{})
@@ -402,6 +409,7 @@ func ExecuteTaskAttempt(ctx context.Context, db *storage.DB, runner AgentRunner,
 	if err := gates.ValidateDiff(workDir, gates.ChangesSince(baseline, after), result.ChangedFiles, task.ExpectedFiles); err != nil {
 		return fail("post-gate diff rejected: "+logging.Redact(err.Error()), results, audit)
 	}
+	proof = captureLocalProof(workDir, head, task, after, results[len(results)-1])
 	return complete(TaskVerifying, true, "gates green", results, audit)
 }
 

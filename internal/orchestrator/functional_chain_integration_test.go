@@ -103,14 +103,22 @@ func chainManifest(t *testing.T, ctx context.Context, db *storage.DB, runID, can
 
 func chainClaim(t *testing.T, id, iface, impl, proof, testFile string) map[string]string {
 	t.Helper()
-	raw, err := json.Marshal(map[string]any{"version": 1, "interface": iface, "implementation": impl, "implementation_ref": "ref:" + impl, "proof": proof, "test_file": testFile})
+	raw, err := json.Marshal(map[string]any{"version": 1, "interface": iface, "implementation": impl, "implementation_ref": "ref:" + impl + "#" + map[string]string{"FR-01": "One", "FR-02": "Two", "FR-03": "Three"}[id], "proof": proof, "test_file": testFile})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return map[string]string{id: string(raw)}
 }
 
-func TestFunctionalIntegratedEvidenceChainApprovesAndDelivers(t *testing.T) {
+func TestFunctionalIntegratedEvidenceChainApprovesAndDelivers(t *testing.T) { runEvidenceChain(t, "") }
+
+func TestFunctionalClaimCannotInventCoverage(t *testing.T) {
+	for _, mode := range []string{"missing-test", "missing-symbol", "unauthorized", "conflict", "production-as-test", "unrelated-file", "empty-test", "untested", "missing-output", "tampered-output"} {
+		t.Run(mode, func(t *testing.T) { runEvidenceChain(t, mode) })
+	}
+}
+
+func runEvidenceChain(t *testing.T, mode string) {
 	ctx := context.Background()
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
@@ -149,17 +157,32 @@ func TestFunctionalIntegratedEvidenceChainApprovesAndDelivers(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	criteria, err := verification.SaveCriteria(ctx, db, "run-chain", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "C1", Text: "task", Mandatory: true}}})
+	covers := []string{"FR-01", "FR-02", "FR-03"}
+	if mode == "unauthorized" {
+		covers = []string{"FR-01", "FR-03"}
+	}
+	requirements := []verification.Criterion{}
+	for _, id := range covers {
+		requirements = append(requirements, verification.Criterion{ID: id, Text: "owner check " + id, Mandatory: true})
+	}
+	criteria, err := verification.SaveCriteria(ctx, db, "run-chain", "", verification.Criteria{Requirements: requirements})
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, err := verification.SavePolicy(ctx, db, "run-chain", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: []verification.Check{{ID: "task-test", Command: []string{"go", "test", "./..."}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask}}, ProtectedTestsHash: verification.HashBytes([]byte("protected")), RuntimeIdentity: "runtime/v1", DependencyIdentity: "deps/v1"})
+	policy, err := verification.SavePolicy(ctx, db, "run-chain", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: []verification.Check{{ID: "task-test", Command: []string{"go", "test", "./..."}, Mandatory: true, Covers: covers, Scope: verification.ScopeTask}}, ProtectedTestsHash: verification.HashBytes([]byte("protected")), RuntimeIdentity: "runtime/v1", DependencyIdentity: "deps/v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Candidate A for task 1 with a real executable test.
-	chainWrite(t, filepath.Join(repo, "a", "a.go"), "package a\n\nfunc One() int { return 1 }\n")
-	chainWrite(t, filepath.Join(repo, "a", "a_test.go"), "package a\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) { if One() != 1 { t.Fatal(\"one\") } }\n")
+	chainWrite(t, filepath.Join(repo, "a", "a.go"), "package a\n\nfunc One() int { return 1 }\nfunc Two() int { return 2 }\n")
+	testSource := "package a\n\nimport \"testing\"\n\nfunc TestTwo(t *testing.T) { if Two()!=2 {t.Fatal(2)} }\nfunc TestOne(t *testing.T) { if One() != 1 { t.Fatal(\"one\") } }\n"
+	if mode == "untested" {
+		testSource = strings.Replace(testSource, "TestTwo", "disabledTwo", 1)
+	}
+	chainWrite(t, filepath.Join(repo, "a", "a_test.go"), testSource)
+	chainGit(t, repo, "add", ".")
+	chainWrite(t, filepath.Join(repo, "notes.txt"), "not a test")
+	chainWrite(t, filepath.Join(repo, "a", "empty_test.go"), "package a\n")
 	chainGit(t, repo, "add", ".")
 	chainGit(t, repo, "commit", "-qm", "candidate A")
 	candA := chainGit(t, repo, "rev-parse", "HEAD")
@@ -177,7 +200,7 @@ func TestFunctionalIntegratedEvidenceChainApprovesAndDelivers(t *testing.T) {
 		t.Fatal(err)
 	}
 	chainSeedResult(t, db, "run-chain", "intent-a", "att-1", base, candA, repo)
-	chainManifest(t, ctx, db, "run-chain", candA, base, repo, "t1", "att-1", policy, criteria)
+	m := chainManifest(t, ctx, db, "run-chain", candA, base, repo, "t1", "att-1", policy, criteria)
 	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		return db.CreateReview(ctx, conn, "rev-t1", "run-chain", "t1", "att-1", "architect", contracts.Review{SchemaVersion: contracts.SchemaVersion, TaskID: "t1", Verdict: contracts.VerdictApprove, RequirementEvidence: chainClaim(t, "FR-01", "Feature one", "a/a.go", "task-test", "a/a_test.go"), Rationale: "partial"})
 	}); err != nil {
@@ -186,6 +209,55 @@ func TestFunctionalIntegratedEvidenceChainApprovesAndDelivers(t *testing.T) {
 	// Missing FR-02 proof must reject approval.
 	if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "owner", "c"); err == nil || !strings.Contains(err.Error(), "functional coverage") {
 		t.Fatalf("incomplete evidence approved: %v", err)
+	}
+	if mode != "" {
+		ev := chainClaim(t, "FR-02", "Feature two", "a/a.go", "task-test", "a/a_test.go")
+		switch mode {
+		case "missing-output", "tampered-output":
+			gid := "trusted-" + m.ID + "-task-test"
+			hash := ""
+			if mode == "tampered-output" {
+				hash = strings.Repeat("a", 64)
+			}
+			if err := db.CreateGateResult(ctx, db, storage.GateResult{ID: gid, RunID: "run-chain", TaskID: "t1", AttemptID: "att-1", CommandJSON: `["go","test","./..."]`, Passed: true, OutputHash: hash}); err != nil {
+				t.Fatal(err)
+			}
+			ev["FR-02"] = strings.Replace(ev["FR-02"], "task-test", "gate:"+gid, 1)
+		case "unrelated-file":
+			ev["FR-02"] = strings.Replace(ev["FR-02"], "a/a_test.go", "notes.txt", 1)
+		case "empty-test":
+			ev["FR-02"] = strings.Replace(ev["FR-02"], "a/a_test.go", "a/empty_test.go", 1)
+		case "missing-test":
+			ev["FR-02"] = strings.Replace(ev["FR-02"], "a/a_test.go", "a/absent_test.go", 1)
+		case "production-as-test":
+			ev["FR-02"] = strings.Replace(ev["FR-02"], "a/a_test.go", "a/a.go", 1)
+		case "missing-symbol":
+			ev["FR-02"] = strings.Replace(ev["FR-02"], "ref:a/a.go#Two", "ref:a/a.go#Absent", 1)
+		case "conflict":
+			ev["FR-01"] = strings.Replace(ev["FR-02"], "Feature two", "Other", 1)
+		}
+		if err := db.CreateReview(ctx, db, "rev-conflicting", "run-chain", "t1", "att-1", "architect", contracts.Review{SchemaVersion: contracts.SchemaVersion, TaskID: "t1", Verdict: contracts.VerdictApprove, RequirementEvidence: ev, Rationale: "claimed"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "owner", "c"); err == nil || !strings.Contains(err.Error(), "functional coverage") {
+			t.Fatalf("invalid proof accepted or unrelated error: %v", err)
+		}
+		in, e := orchestrator.BuildApprovalInput(ctx, db, "t1", "att-1", "architect")
+		if e != nil || in.Functional == nil || len(in.Functional.Rows) != 2 {
+			t.Fatalf("missing matrix: %v", e)
+		}
+		want := "INVALID"
+		if mode == "missing-test" || mode == "unauthorized" || mode == "missing-output" {
+			want = "UNVERIFIED"
+		}
+		idx := 1
+		if mode == "conflict" {
+			idx = 0
+		}
+		if string(in.Functional.Rows[idx].Status) != want {
+			t.Fatalf("want %s, got %+v", want, in.Functional.Rows)
+		}
+		return
 	}
 	// Supply the missing explicit proof; approval now succeeds.
 	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {

@@ -73,6 +73,7 @@ type Observation struct {
 
 // Input is the complete functional-coverage claim to verify.
 type Input struct {
+	InvalidBindings     map[string]bool `json:"-"`
 	ContractDigest      string          `json:"contract_digest"`
 	Requirements        []Requirement   `json:"requirements"`
 	Tasks               []Task          `json:"tasks"`
@@ -213,6 +214,9 @@ func Verify(in Input) Matrix {
 				unverified = true
 			}
 		}
+		if in.InvalidBindings[req.ID] {
+			mark(ProofTampered, "invalid or conflicting evidence binding", StatusInvalid)
+		}
 		if strings.TrimSpace(in.ContractDigest) == "" {
 			mark(MissingContract, "missing contract digest", StatusUnverified)
 		}
@@ -232,9 +236,9 @@ func Verify(in Input) Matrix {
 		if len(arts) == 0 {
 			mark(MissingInterface, "requirement has no explicit interface artifact", StatusUnverified)
 		}
-		requiredProofs := map[string]bool{}
-		proofTask := map[string]string{}
-		proofImplDigest := map[string]string{}
+		type proofKey struct{ task, name string }
+		requiredProofs := map[proofKey]string{}
+		var proofOrder []proofKey
 		for _, a := range arts {
 			iface := strings.TrimSpace(a.PublicInterface)
 			impl := strings.TrimSpace(a.Implementation)
@@ -270,14 +274,14 @@ func Verify(in Input) Matrix {
 			if proof == "" {
 				mark(MissingProof, "artifact has no explicit required proof", StatusUnverified)
 			} else {
-				requiredProofs[proof] = true
+				key := proofKey{a.TaskID, proof}
+				if prev, seen := requiredProofs[key]; !seen {
+					proofOrder = append(proofOrder, key)
+				} else if prev != a.ImplementationDigest {
+					mark(ProofTampered, "conflicting implementation digests", StatusInvalid)
+				}
+				requiredProofs[key] = a.ImplementationDigest
 				row.RequiredProofs = appendUnique(row.RequiredProofs, proof)
-				if a.TaskID != "" {
-					proofTask[proof] = a.TaskID
-				}
-				if a.ImplementationDigest != "" {
-					proofImplDigest[proof] = a.ImplementationDigest
-				}
 			}
 		}
 		for _, t := range tasks {
@@ -294,10 +298,11 @@ func Verify(in Input) Matrix {
 		}
 		observations := obsByReq[req.ID]
 		verifiedProofs := 0
-		for proofName := range requiredProofs {
+		for _, key := range proofOrder {
+			proofName := key.name
 			matched := false
 			for _, o := range observations {
-				if o.TestName != proofName {
+				if o.TestName != proofName || (o.TaskID != key.task && key.task != "" && requiredProofs[proofKey{o.TaskID, proofName}] != "") {
 					continue
 				}
 				matched = true
@@ -317,7 +322,7 @@ func Verify(in Input) Matrix {
 				} else if o.ProofOrigin == "verification_manifest" && strings.TrimSpace(o.AdmissionID) == "" {
 					mark(ProofReferenceMissing, "proof "+proofName+" from manifest lacks admission", StatusUnverified)
 					status = StatusUnverified
-				} else if wantTask := proofTask[proofName]; wantTask != "" && o.TaskID != wantTask {
+				} else if wantTask := key.task; wantTask != "" && o.TaskID != wantTask {
 					mark(ProofWrongAttempt, "proof "+proofName+" belongs to another task", StatusInvalid)
 					status = StatusInvalid
 				} else if strings.TrimSpace(o.CandidateCommit) == "" {
@@ -332,7 +337,7 @@ func Verify(in Input) Matrix {
 				} else if !hex64(o.EvidenceDigest) {
 					mark(ProofTampered, "proof "+proofName+" has invalid evidence digest", StatusInvalid)
 					status = StatusInvalid
-				} else if !hex64(o.ImplementationDigest) || (proofImplDigest[proofName] != "" && o.ImplementationDigest != proofImplDigest[proofName]) {
+				} else if !hex64(o.ImplementationDigest) || (requiredProofs[key] != "" && o.ImplementationDigest != requiredProofs[key]) {
 					mark(ImplementationChanged, "proof "+proofName+" does not match current implementation digest", StatusInvalid)
 					status = StatusInvalid
 				} else if !o.Passed {

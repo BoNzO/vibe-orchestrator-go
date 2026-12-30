@@ -839,3 +839,8 @@ func latestAttestation(ctx context.Context, db *storage.DB, runID string) (Attes
 func LatestRunManifestTx(ctx context.Context, db *storage.DB, conn storage.Conn, runID string) (Manifest, error) {
 	return latestRunManifestConn(ctx, conn, runID)
 }
+
+// PolicyForEvidence reads the immutable policy on the approval transaction.
+func PolicyForEvidence(ctx context.Context, conn storage.Conn, runID string, version int) (PolicyVersion, error) {
+	return policyByVersionConn(ctx, conn, runID, version)
+}

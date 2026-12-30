@@ -69,9 +69,10 @@ func TestLoopResumesVerifyingTask(t *testing.T) {
 	workDir := initTaskRepo(t)
 	db := plannerDB(t)
 	plan := devTaskPlan()
-	gate := seedVerifyingTask(t, db, plan, "pv-1")
+	seedVerifyingTask(t, db, plan, "pv-1")
+	orchestrator.SeedLocalCheck(t, db, "run-1", "t1", "att-1", "g-local", "y.txt")
 	stub := &queueStub{outcomes: []opencode.Outcome{
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence("gate:"+gate)),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", claimEvidence("Write Y", "y.txt", "ref:y.txt", "gate:g-local", "scripts/check")),
 	}}
 	cfg := orchestrator.LoopConfig{
 		RunID: "run-1", RunDir: t.TempDir(), WorkspaceRoot: workDir, WorkDir: workDir,

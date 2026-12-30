@@ -76,6 +76,7 @@ func crashSeed(t *testing.T, dbPath string) {
 			t.Fatal(err)
 		}
 	}
+	candidate := testGitFiles(t, ws, map[string]string{"app.txt": "marker", "app_test.go": "package app\nimport (\"os\";\"testing\")\nfunc TestAPP(t *testing.T){if b,e:=os.ReadFile(\"app.txt\");e!=nil||len(b)==0{t.Fatal(e)}}\n"})
 	intent, err := db.PrepareExecutionIntent(ctx, "intent-1", "run-1", ws)
 	if err != nil {
 		t.Fatal(err)
@@ -91,23 +92,23 @@ func crashSeed(t *testing.T, dbPath string) {
 	if _, err := db.SettleExecutionIntent(ctx, "intent-1", intent.Revision, "authorized", "reconciled", strings.Repeat("e", 64)); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.BindExecutionResult(ctx, storage.ExecutionResult{IntentID: "intent-1", AttemptID: "att-1", CandidateRef: "refs/vibe/checkpoints/run-1/candidate", CandidateCommit: strings.Repeat("b", 40), OutputHash: strings.Repeat("c", 64), Evidence: strings.Repeat("e", 64)}); err != nil {
+	if err := db.BindExecutionResult(ctx, storage.ExecutionResult{IntentID: "intent-1", AttemptID: "att-1", CandidateRef: "refs/vibe/checkpoints/run-1/candidate", CandidateCommit: candidate, OutputHash: strings.Repeat("c", 64), Evidence: strings.Repeat("e", 64)}); err != nil {
 		t.Fatal(err)
 	}
-	criteria, err := verification.SaveCriteria(ctx, db, "run-1", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "C1", Text: "t", Mandatory: true}}})
+	criteria, err := verification.SaveCriteria(ctx, db, "run-1", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "FR-1", Text: "t", Mandatory: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, err := verification.SavePolicy(ctx, db, "run-1", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: []verification.Check{{ID: "trusted", Command: []string{"trusted-check"}, Mandatory: true, Covers: []string{"C1"}}}, ProtectedTestsHash: verification.HashBytes([]byte("p")), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1"})
+	policy, err := verification.SavePolicy(ctx, db, "run-1", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: []verification.Check{{ID: "trusted", Command: []string{"trusted-check"}, Mandatory: true, Covers: []string{"FR-1"}}}, ProtectedTestsHash: verification.HashBytes([]byte("p")), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	save := func(scope, task, attempt string) {
-		adm, err := verification.AdmitVerification(ctx, db, verification.AdmitRequest{RunID: "run-1", Scope: scope, TaskID: task, AttemptID: attempt, CandidateCommit: strings.Repeat("b", 40), BaselineCommit: strings.Repeat("a", 40), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1", ProtectedTestsHash: verification.HashBytes([]byte("p"))})
+		adm, err := verification.AdmitVerification(ctx, db, verification.AdmitRequest{RunID: "run-1", Scope: scope, TaskID: task, AttemptID: attempt, CandidateCommit: candidate, BaselineCommit: strings.Repeat("a", 40), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1", ProtectedTestsHash: verification.HashBytes([]byte("p"))})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := verification.SaveManifest(ctx, db, verification.Manifest{AdmissionID: adm.ID, Scope: scope, RunID: "run-1", TaskID: task, AttemptID: attempt, CandidateRef: "refs/vibe/checkpoints/run-1/candidate", CandidateCommit: strings.Repeat("b", 40), BaselineCommit: strings.Repeat("a", 40), CriteriaVersion: criteria.Criteria.Version, CriteriaHash: criteria.Hash, PolicyVersion: policy.Policy.Version, PolicyHash: policy.Hash, RuntimeIdentity: adm.RuntimeIdentity, DependencyIdentity: adm.DependencyIdentity, ProtectedTestsHash: adm.ProtectedTestsHash, Results: []verification.CheckResult{{ID: "trusted", CommandHash: verification.CommandHash(policy.Policy.Checks[0].Command), Passed: true}}, Status: verification.StatusPassed}); err != nil {
+		if _, err := verification.SaveManifest(ctx, db, verification.Manifest{Workspace: ws, AdmissionID: adm.ID, Scope: scope, RunID: "run-1", TaskID: task, AttemptID: attempt, CandidateRef: "refs/vibe/checkpoints/run-1/candidate", CandidateCommit: candidate, BaselineCommit: strings.Repeat("a", 40), CriteriaVersion: criteria.Criteria.Version, CriteriaHash: criteria.Hash, PolicyVersion: policy.Policy.Version, PolicyHash: policy.Hash, RuntimeIdentity: adm.RuntimeIdentity, DependencyIdentity: adm.DependencyIdentity, ProtectedTestsHash: adm.ProtectedTestsHash, Results: []verification.CheckResult{{ID: "trusted", CommandHash: verification.CommandHash(policy.Policy.Checks[0].Command), Passed: true}}, Status: verification.StatusPassed}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := verification.RecordAttestation(ctx, db, "run-1", adm.ProtectedTestsHash, adm.DependencyIdentity, adm.RuntimeIdentity); err != nil {
@@ -261,4 +262,25 @@ func TestCompletionCommitCrashConsistency(t *testing.T) {
 			}
 		})
 	}
+}
+
+func testGitFiles(t *testing.T, dir string, files map[string]string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for f, b := range files {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(b), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out []byte
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"}, {"rev-parse", "HEAD"}} {
+		var err error
+		out, err = exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatal(err, string(out))
+		}
+	}
+	return strings.TrimSpace(string(out))
 }

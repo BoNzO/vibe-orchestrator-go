@@ -229,7 +229,7 @@ func TestHermeticProductVerticalSlice(t *testing.T) {
 	cfg.Podman = script
 	cfg.Policy.Checks = append(cfg.Policy.Checks, verification.Check{
 		ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true,
-		Covers: []string{"C1"}, Scope: verification.ScopeTask,
+		Covers: []string{"FR-01"}, Scope: verification.ScopeTask,
 	})
 	oldVerify := newPodmanVerification
 	newPodmanVerification = func(_ string, image string, ledger verification.RuntimeEffectLedger) (verification.Runtime, error) {

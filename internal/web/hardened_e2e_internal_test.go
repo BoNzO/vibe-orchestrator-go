@@ -78,6 +78,7 @@ func TestHardenedEndToEndSyntheticBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	e2eGit(t, repo, "init", "-q")
+	e2eWrite(t, filepath.Join(repo, "app_test.go"), []byte("package app\nimport (\"os\";\"testing\")\nfunc TestMarker(t *testing.T){b,e:=os.ReadFile(\"app.txt\");if e!=nil||len(b)==0{t.Fatal(e)}}\n"))
 	e2eWrite(t, filepath.Join(repo, "app.txt"), []byte("baseline\n"))
 	e2eWrite(t, filepath.Join(repo, "scripts", "check"), []byte("weak\n"))
 	e2eGit(t, repo, "add", ".")
@@ -96,13 +97,13 @@ func TestHardenedEndToEndSyntheticBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	criteria, err := verification.SaveCriteria(ctx, db, "run-e2e", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "C1", Text: "trusted check", Mandatory: true}}})
+	criteria, err := verification.SaveCriteria(ctx, db, "run-e2e", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "FR-1", Text: "trusted check", Mandatory: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	policy, err := verification.SavePolicy(ctx, db, "run-e2e", verification.Policy{
 		CriteriaVersion: criteria.Criteria.Version,
-		Checks:          []verification.Check{{ID: "trusted", Command: []string{"trusted-check"}, Mandatory: true, Covers: []string{"C1"}}},
+		Checks:          []verification.Check{{ID: "trusted", Command: []string{"trusted-check"}, Mandatory: true, Covers: []string{"FR-1"}}},
 		ProtectedPaths:  []string{"scripts/check"}, ProtectedTestsHash: protectedHash,
 		RuntimeIdentity: "fake-runtime/v1", DependencyIdentity: "deps/e2e",
 	})
@@ -232,7 +233,7 @@ func TestHardenedEndToEndSyntheticBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !ev.Verification.Available || !ev.Verification.Applicable || ev.Verification.ApplicabilityLevel != "full" || len(ev.Verification.Fulfilled) != 1 || ev.Verification.Fulfilled[0] != "C1" {
+	if !ev.Verification.Available || !ev.Verification.Applicable || ev.Verification.ApplicabilityLevel != "full" || len(ev.Verification.Fulfilled) != 1 || ev.Verification.Fulfilled[0] != "FR-1" {
 		t.Fatalf("evidence: %+v", ev.Verification)
 	}
 	board, err := buildBoard(ctx, db, contracts.Config{}, root, "run-e2e")

@@ -38,6 +38,9 @@ func functionalApprovalSetup(t *testing.T, title string, expected []string) (*st
 		t.Fatal(err)
 	}
 	recordGateAndReview(t, db, "att-1", "architect", contracts.VerdictApprove, map[string]string{"FR-01": "gate green"}, nil)
+	if len(expected) > 1 {
+		seedReviewProof(t, db, "att-1")
+	}
 	return db, ctx
 }
 

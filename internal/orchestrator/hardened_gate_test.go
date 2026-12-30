@@ -47,20 +47,20 @@ func setupHardenedGateRun(t *testing.T, mode hardenedGateMode) (*storage.DB, con
 	}
 	ws := t.TempDir()
 	seedOrchestratorCandidate(t, db, ws)
-	criteria, err := verification.SaveCriteria(ctx, db, "run-1", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "C1", Text: "must pass", Mandatory: true}}})
+	criteria, err := verification.SaveCriteria(ctx, db, "run-1", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "FR-01", Text: "must pass", Mandatory: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	check := verification.Check{ID: "run-check", Command: []string{"trusted-run"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeRun}
+	check := verification.Check{ID: "run-check", Command: []string{"trusted-run"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeRun}
 	switch mode {
 	case gateManifestFailed:
-		check = verification.Check{ID: "task-check", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask}
+		check = verification.Check{ID: "task-check", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeTask}
 	case gateManifestPassedWithNoTaskChecks:
 		// keep the run-scope check and add an explicit task-scope proof
 	}
 	checks := []verification.Check{check}
 	if mode == gateManifestPassedWithNoTaskChecks {
-		checks = append(checks, verification.Check{ID: "task-functional", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask})
+		checks = append(checks, verification.Check{ID: "task-functional", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeTask})
 	}
 	policy, err := verification.SavePolicy(ctx, db, "run-1", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: checks, ProtectedTestsHash: verification.HashBytes([]byte("p")), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1"})
 	if err != nil {

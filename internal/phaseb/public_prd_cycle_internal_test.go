@@ -79,8 +79,8 @@ func publicPRDConfig(t *testing.T) Config {
 	cfg.Plan.Tasks[0].ExpectedFiles = []string{"app.txt"}
 	cfg.MaxAttempts = 2
 	cfg.Policy.Checks = []verification.Check{
-		{ID: "trusted-task", Command: []string{"public-task"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask},
-		{ID: "public-run", Command: []string{"public-run"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeRun},
+		{ID: "trusted-task", Command: []string{"public-task"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeTask},
+		{ID: "public-run", Command: []string{"public-run"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeRun},
 	}
 	store := runtimeauthority.NewStore(cfg.Authority)
 	store.ContinuityPath = cfg.Continuity

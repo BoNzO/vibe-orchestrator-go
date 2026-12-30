@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"unicode/utf8"
 )
@@ -71,6 +70,9 @@ func strictReviewDocument(data []byte) ([]byte, error) {
 	}
 	doc := trimmed
 	if bytes.HasPrefix(trimmed, []byte("```")) {
+		if bytes.Count(trimmed, []byte("```")) > 2 {
+			return nil, &ReviewDecodeError{Kind: ReviewErrorAmbiguous, Reason: "multiple review fences"}
+		}
 		lines := bytes.Split(trimmed, []byte("\n"))
 		first := strings.TrimSuffix(string(lines[0]), "\r")
 		if first != "```" && first != "```json" {
@@ -81,7 +83,7 @@ func strictReviewDocument(data []byte) ([]byte, error) {
 		}
 		last := strings.TrimSuffix(string(lines[len(lines)-1]), "\r")
 		if last != "```" {
-			return nil, &ReviewDecodeError{Kind: ReviewErrorFormat, Reason: "missing closing fence or external content"}
+			return nil, &ReviewDecodeError{Kind: ReviewErrorAmbiguous, Reason: "missing closing fence or external content"}
 		}
 		body := bytes.Join(lines[1:len(lines)-1], []byte("\n"))
 		if len(bytes.TrimSpace(body)) == 0 || bytes.Contains(body, []byte("```")) {
@@ -184,5 +186,12 @@ func scanReviewArray(dec *json.Decoder) error {
 	return nil
 }
 
-// keep io referenced in builds where decoder EOF handling changes.
-var _ = io.EOF
+// ValidateJSONObject rejects duplicate keys recursively and trailing data before
+// any caller can lose information by decoding into a map.
+func ValidateJSONObject(raw []byte) error {
+	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		return errors.New("expected JSON object")
+	}
+	_, err := strictReviewDocument(raw)
+	return err
+}

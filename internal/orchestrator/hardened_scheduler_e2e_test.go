@@ -190,6 +190,8 @@ func checkHardenedScheduler(t *testing.T, scenario string) {
 	for path, body := range map[string]string{
 		filepath.Join(source, "app.txt"):             "baseline\n",
 		filepath.Join(source, "scripts", "check"):    "weak\n",
+		filepath.Join(source, "a_test.go"):           "package app\nimport (\"os\";\"testing\")\nfunc TestA(t *testing.T){if b,e:=os.ReadFile(\"a.txt\");e!=nil||len(b)==0{t.Fatal(e)}}\n",
+		filepath.Join(source, "b_test.go"):           "package app\nimport (\"os\";\"testing\")\nfunc TestB(t *testing.T){if b,e:=os.ReadFile(\"b.txt\");e!=nil||len(b)==0{t.Fatal(e)}}\n",
 		filepath.Join(source, "go.mod"):              "module e2e\n\ngo 1.23\n",
 		filepath.Join(protected, "scripts", "check"): "trusted acceptance\n",
 	} {
@@ -248,11 +250,11 @@ func checkHardenedScheduler(t *testing.T, scenario string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	criteria, err := verification.SaveCriteria(ctx, db, "run-h", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "C1", Text: "trusted-a", Mandatory: true}, {ID: "C2", Text: "trusted-b", Mandatory: true}}})
+	criteria, err := verification.SaveCriteria(ctx, db, "run-h", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "FR-01", Text: "trusted-a", Mandatory: true}, {ID: "C2", Text: "trusted-b", Mandatory: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, err := verification.SavePolicy(ctx, db, "run-h", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: []verification.Check{{ID: "trusted-a", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask}, {ID: "trusted-b", Command: []string{"trusted-final"}, Mandatory: true, Covers: []string{"C2"}, Scope: verification.ScopeRun}}, ProtectedPaths: []string{"scripts/check"}, ProtectedTestsHash: protectedHash, RuntimeIdentity: "fake-runtime/v1", DependencyIdentity: dependency})
+	policy, err := verification.SavePolicy(ctx, db, "run-h", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: []verification.Check{{ID: "trusted-a", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeTask}, {ID: "trusted-b", Command: []string{"trusted-final"}, Mandatory: true, Covers: []string{"C2"}, Scope: verification.ScopeRun}}, ProtectedPaths: []string{"scripts/check"}, ProtectedTestsHash: protectedHash, RuntimeIdentity: "fake-runtime/v1", DependencyIdentity: dependency})
 	if err != nil {
 		t.Fatal(err)
 	}

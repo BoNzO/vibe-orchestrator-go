@@ -142,3 +142,28 @@ func TestReviewRetryDoesNotReplayUncertainRuntime(t *testing.T) {
 func writeFile(dir, name, content string) error {
 	return os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)
 }
+
+func TestReviewJoinedTerminalErrorsNeverRetry(t *testing.T) {
+	for _, terminal := range []error{opencode.ErrExecutionSettlementUncertain, orchestrator.ErrReviewRuntimeUncertain, orchestrator.ErrAmbiguousReview, orchestrator.ErrReviewTargetMismatch} {
+		for _, recoverable := range []error{opencode.ErrInvalidStream, orchestrator.ErrReviewFormat, orchestrator.ErrReviewSchema} {
+			out, calls, stored, err := runRetryCase(t, 0, nil, errors.Join(recoverable, terminal))
+			if err != nil || calls != 1 || stored != 0 || out.Action != orchestrator.ReviewActionBlocked {
+				t.Errorf("%v + %v calls=%d stored=%d err=%v", terminal, recoverable, calls, stored, err)
+			}
+		}
+	}
+}
+
+func TestReviewTwoFencesNeverRetry(t *testing.T) {
+	db := plannerDB(t)
+	work := initTaskRepo(t)
+	setupReviewRun(t, db, work, "verifying")
+	req := reviewReq(t.TempDir(), work)
+	req.ReviewerEnabled = false
+	fence := func(s string) string { return "```json\n" + s + "\n```\n" }
+	stub := &queueStub{outcomes: []opencode.Outcome{reviewStream(t, fence(persistedDocRework)+fence(persistedDocApprove)), reviewStream(t, persistedDocApprove)}}
+	out, err := orchestrator.RunTaskReviews(context.Background(), db, stub, req)
+	if err != nil || stub.calls != 1 || reviewCount(t, db) != 0 || out.Action != orchestrator.ReviewActionBlocked {
+		t.Fatalf("calls=%d action=%v err=%v", stub.calls, out.Action, err)
+	}
+}

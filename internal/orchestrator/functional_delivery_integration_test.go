@@ -42,11 +42,8 @@ func functionalDeliverySetup(t *testing.T, taskStatuses []string) *storage.DB {
 				if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: att, RunID: "run-1", TaskID: task.ID, N: 1, Status: "succeeded", LeaseToken: 1}); err != nil {
 					return err
 				}
-				if err := db.CreateGateResult(ctx, conn, storage.GateResult{ID: "g-" + task.ID, RunID: "run-1", TaskID: task.ID, AttemptID: att, CommandJSON: `["go","test","./..."]`, Passed: true, OutputHash: "hash-" + task.ID}); err != nil {
-					return err
-				}
 				impl := task.ExpectedFiles[0]
-				raw, _ := json.Marshal(map[string]any{"version": 1, "interface": task.Title, "implementation": impl, "implementation_ref": "ref:" + impl, "proof": "gate:g-" + task.ID, "test_file": impl + ".test"})
+				raw, _ := json.Marshal(map[string]any{"version": 1, "interface": task.Title, "implementation": impl, "implementation_ref": "ref:" + impl, "proof": "gate:g-" + task.ID, "test_file": "scripts/check"})
 				if err := db.CreateReview(ctx, conn, "rev-"+task.ID, "run-1", task.ID, att, "architect", contracts.Review{SchemaVersion: contracts.SchemaVersion, TaskID: task.ID, Verdict: contracts.VerdictApprove, RequirementEvidence: map[string]string{"FR-01": string(raw)}, Rationale: "ok"}); err != nil {
 					return err
 				}
@@ -58,6 +55,12 @@ func functionalDeliverySetup(t *testing.T, taskStatuses []string) *storage.DB {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+	for i, st := range taskStatuses {
+		if st == "approved" {
+			task := tasks[i]
+			orchestrator.SeedLocalCheck(t, db, "run-1", task.ID, "att-"+task.ID, "g-"+task.ID, task.ExpectedFiles[0])
+		}
 	}
 	return db
 }

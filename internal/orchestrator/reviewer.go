@@ -140,7 +140,7 @@ func BuildReviewPrompt(task contracts.PlanTask, scope []string, gateSummary, sch
 	b.WriteString("Keep the JSON response compact: concise rationale, only concrete findings, no repeating code or specifications.\n")
 	b.WriteString("If there are no concrete issues, say so explicitly instead of inventing any.\n")
 	b.WriteString("In requirement_evidence, use each mapped requirement ID listed above as a key with non-empty evidence.\n")
-	b.WriteString("For each requirement ID, the value must be a JSON object string with version=1, interface, implementation, implementation_ref, proof and test_file fields, citing concrete in-scope implementation and an observed proof identifier from the gate results; plain prose is not proof.\n")
+	b.WriteString("For each requirement ID use a JSON object string: version=1, interface, implementation (in-scope path), implementation_ref (ref:<path>#<symbol> for Go, ref:<path> otherwise), proof (authorized gate ID), test_file (candidate test exercising that symbol or path).\n")
 	b.WriteString("Answer with a single JSON document validating against " + schemaRef + ".\n")
 	fmt.Fprintf(&b, "Set \"task_id\" to %q. Copy this canonical ID exactly, including its suffix; the prompt filename, attempt number and reviewer role are not task IDs.\n", taskRef)
 	fmt.Fprintf(&b, "Set \"task_id\" to %q.\n", taskRef)
@@ -181,7 +181,7 @@ func supervisorBase(task contracts.PlanTask, scope []string, gateSummary, schema
 	b.WriteString("Before requesting REWORK, verify that the suggested fix stays compatible with existing tests outside the task files list; if the only way to satisfy your finding would break such existing tests, do not make it a blocking REWORK—treat it as out of scope, or choose REPLAN or SPLIT only if the plan itself is wrong.\n")
 	b.WriteString("Keep the JSON response compact: concise rationale, only concrete findings, no repeating code or specifications.\n")
 	b.WriteString("In requirement_evidence, use each mapped requirement ID listed above as a key with non-empty evidence.\n")
-	b.WriteString("For each requirement ID, the value must be a JSON object string with version=1, interface, implementation, implementation_ref, proof and test_file fields, citing concrete in-scope implementation and an observed proof identifier from the gate results; plain prose is not proof.\n")
+	b.WriteString("For each requirement ID use a JSON object string: version=1, interface, implementation (in-scope path), implementation_ref (ref:<path>#<symbol> for Go, ref:<path> otherwise), proof (authorized gate ID), test_file (candidate test exercising that symbol or path).\n")
 	b.WriteString("Answer with a single JSON document validating against " + schemaRef + ".\n")
 	fmt.Fprintf(&b, "Set \"task_id\" to %q. Copy the canonical task ID exactly; never derive it from a prompt filename, attempt number or reviewer role.\n", taskRef)
 	return b.String(), offset
@@ -391,7 +391,8 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 			if runErr == nil {
 				break
 			}
-			if attempt >= 2 || errors.Is(runErr, opencode.ErrExecutionSettlementUncertain) {
+			if attempt >= 2 || errors.Is(runErr, opencode.ErrExecutionSettlementUncertain) ||
+				errors.Is(runErr, ErrReviewRuntimeUncertain) || errors.Is(runErr, ErrAmbiguousReview) || errors.Is(runErr, ErrReviewTargetMismatch) {
 				return contracts.Review{}, runErr
 			}
 			correctable := errors.Is(runErr, ErrReviewFormat) || errors.Is(runErr, ErrReviewSchema)

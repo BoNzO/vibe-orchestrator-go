@@ -50,6 +50,8 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails, rework bool) (
 	}
 	git("init", "-q")
 	for path, body := range map[string]string{
+		filepath.Join(source, "a_test.go"):           "package app\nimport (\"os\";\"testing\")\nfunc TestA(t *testing.T){if b,e:=os.ReadFile(\"a.txt\");e!=nil||len(b)==0{t.Fatal(e)}}\n",
+		filepath.Join(source, "b_test.go"):           "package app\nimport (\"os\";\"testing\")\nfunc TestB(t *testing.T){if b,e:=os.ReadFile(\"b.txt\");e!=nil||len(b)==0{t.Fatal(e)}}\n",
 		filepath.Join(source, "go.mod"):              "module e2e\n\ngo 1.23\n",
 		filepath.Join(source, "scripts", "check"):    "weak\n",
 		filepath.Join(protected, "scripts", "check"): "trusted acceptance\n",
@@ -108,12 +110,12 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails, rework bool) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	criteria, err := verification.SaveCriteria(ctx, db, "run-repair", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "C1", Text: "task", Mandatory: true}, {ID: "C2", Text: "final", Mandatory: true}}})
+	criteria, err := verification.SaveCriteria(ctx, db, "run-repair", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "FR-01", Text: "task", Mandatory: true}, {ID: "C2", Text: "final", Mandatory: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = verification.SavePolicy(ctx, db, "run-repair", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: []verification.Check{
-		{ID: "task-build", Command: []string{"task-build"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask},
+		{ID: "task-build", Command: []string{"task-build"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeTask},
 		{ID: "public-final", Command: []string{"public-final"}, Mandatory: true, Covers: []string{"C2"}, Scope: verification.ScopeRun},
 	}, ProtectedPaths: []string{"scripts/check"}, ProtectedTestsHash: protectedHash, RuntimeIdentity: "fake-runtime/v1", DependencyIdentity: dependency})
 	if err != nil {
