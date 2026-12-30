@@ -7,7 +7,7 @@ provider quota policy mandatory, ADR 0050 replica bounds, fail-closed stop rules
 """
 import math
 
-CAMPAIGN = "m5-t20-diagnostic-r40"
+CAMPAIGN = "m5-t20-diagnostic-r41"
 PROTOCOL_VERSION = "M5-T20-DIAGNOSTIC"
 GLOBAL_CAP_USD = 5.00
 PER_RUN_CAP_USD = 1.00
