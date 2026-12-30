@@ -78,7 +78,7 @@ func TestTaskGateFeedbackFeedsNextDeveloperPromptFromLatestAttempt(t *testing.T)
 		if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "att-g2", RunID: "run-gate", TaskID: "current", N: 2, Status: "succeeded", LeaseToken: 1}); err != nil {
 			return err
 		}
-		return db.CreateGateResult(ctx, conn, storage.GateResult{ID: "gate-latest", RunID: "run-gate", TaskID: "current", AttemptID: "att-g2", CommandJSON: `["go","test","./internal/cli"]`, ExitCode: 1, OutputExcerpt: "public PRD check failed: DUPLICATE_INPUT missing (public-marker)", Passed: false})
+		return db.CreateGateResult(ctx, conn, storage.GateResult{ID: "gate-latest", RunID: "run-gate", TaskID: "current", AttemptID: "att-g2", CommandJSON: `["go","test","./internal/cli"]`, ExitCode: 1, OutputExcerpt: "public PRD check failed: DUPLICATE_INPUT missing (public-marker)\n--- FAIL: TestLegacy (0s)", Passed: false})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +104,10 @@ func TestTaskGateFeedbackFeedsNextDeveloperPromptFromLatestAttempt(t *testing.T)
 	if got, err := loadTaskGateFeedback(ctx, db, "run-gate", "pv-gate"); err != nil || len(got) != 0 {
 		t.Fatal("unproven abort inherited feedback")
 	}
+	req := ReviewRequest{RunID: "run-gate", TaskID: "current"}
+	if h, err := priorGateHistory(ctx, db, req, 4); err != nil || h != "" {
+		t.Fatalf("unproven abort inherited history %q %v", h, err)
+	}
 	if _, err := db.ExecContext(ctx, "INSERT INTO execution_intents(id,run_id,workspace,phase,revision,outcome,evidence,created_at,updated_at) VALUES('i','run-gate','w','settled',4,'aborted','proof','now','now')"); err != nil {
 		t.Fatal(err)
 	}
@@ -112,6 +116,14 @@ func TestTaskGateFeedbackFeedsNextDeveloperPromptFromLatestAttempt(t *testing.T)
 	}
 	if got, err := loadTaskGateFeedback(ctx, db, "run-gate", "pv-gate"); err != nil || len(got["current"]) != 1 {
 		t.Fatal("contained abort lost preceding feedback")
+	}
+	if h, err := priorGateHistory(ctx, db, req, 4); err != nil || !strings.Contains(h, "TestLegacy") {
+		t.Fatalf("missing prior gate %q %v", h, err)
+	}
+	for _, other := range []ReviewRequest{{RunID: "other", TaskID: "current"}, {RunID: "run-gate", TaskID: "other"}} {
+		if h, err := priorGateHistory(ctx, db, other, 4); err != nil || h != "" {
+			t.Fatalf("foreign history %q %v", h, err)
+		}
 	}
 }
 

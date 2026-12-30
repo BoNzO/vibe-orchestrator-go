@@ -299,6 +299,11 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		return reworkOrBlock(ctx, db, req, attemptN, "recorded gates are red")
 	}
 
+	history, err := priorGateHistory(ctx, db, req, attemptN)
+	if err != nil {
+		return failReview(ctx, db, req, "review history lookup failed: "+logging.Redact(err.Error()))
+	}
+
 	runReview := func(agent, model, reviewer string, prompt string) (contracts.Review, error) {
 		// Reviewer identity is part of the name: R and X judge the
 		// same attempt, and one overwriting the other would lose the
@@ -392,7 +397,9 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		}
 	}
 	if req.ReviewerEnabled && !rDone {
-		rPrompt, perr := BuildReviewPromptProject(req.Project, task, scope, gateSummary, schemaRef, req.TaskID)
+		rPrompt, perr := withGateHistory(gateSummary, history, func(summary string) (string, error) {
+			return BuildReviewPromptProject(req.Project, task, scope, summary, schemaRef, req.TaskID)
+		})
 		if perr != nil {
 			return failReview(ctx, db, req, "reviewer recipe: "+logging.Redact(perr.Error()))
 		}
@@ -419,7 +426,9 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		xReview = *persistedX
 		log.Info("review reused", map[string]any{"run": req.RunID, "task": req.TaskID, "by": req.SupervisorAgent})
 	} else {
-		xPrompt, xerr := BuildSupervisorPromptProject(req.Project, task, scope, gateSummary, prior, schemaRef, req.TaskID)
+		xPrompt, xerr := withGateHistory(gateSummary, history, func(summary string) (string, error) {
+			return BuildSupervisorPromptProject(req.Project, task, scope, summary, prior, schemaRef, req.TaskID)
+		})
 		if xerr != nil {
 			return failReview(ctx, db, req, "supervisor recipe: "+logging.Redact(xerr.Error()))
 		}

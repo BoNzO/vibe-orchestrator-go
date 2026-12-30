@@ -686,3 +686,48 @@ func TestRunTaskReviewsRetriesReadOnlyInvalidStream(t *testing.T) {
 		t.Fatalf("reviewer retry failed: action=%+v calls=%d", res, stub.calls)
 	}
 }
+
+func TestReviewPriorGateCompatibility(t *testing.T) {
+	ctx := context.Background()
+	db := plannerDB(t)
+	work := initTaskRepo(t)
+	setupReviewRun(t, db, work, "verifying")
+	if err := db.CreateGateResult(ctx, db, storage.GateResult{ID: "previous", RunID: "run-1", TaskID: "t1", AttemptID: "att-1", CommandJSON: `["go","test"]`, ExitCode: 1, OutputExcerpt: "--- FAIL: TestBinaryE2E (1s)\n main_test.go:68: PRIVATE_BODY\n--- FAIL: TestStatusAndReindex (0s)\n--- FAIL: TestBad/PRIVATE_BODY\n"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, status := range []string{"unknown", "succeeded"} {
+		if err := db.CreateAttempt(ctx, db, storage.Attempt{ID: fmt.Sprintf("att-%d", i+2), RunID: "run-1", TaskID: "t1", N: i + 2, Status: status, LeaseToken: int64(i + 2)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO execution_intents(id,run_id,workspace,phase,revision,outcome,evidence,created_at,updated_at) VALUES('i','run-1','w','settled',4,'aborted','proof','now','now')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO execution_attempt_claims(attempt_id,intent_id,run_id,created_at) VALUES('att-2','i','run-1','now')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.FinishAttempt(ctx, db, "att-3", "succeeded", intPtr(0), "out", storage.AttemptAudit{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateGateResult(ctx, db, storage.GateResult{ID: "current", RunID: "run-1", TaskID: "t1", AttemptID: "att-3", CommandJSON: `["go","test","./..."]`, OutputHash: "h", Passed: true}); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	req := reviewReq(dir, work)
+	req.AttemptID = "att-3"
+	ok := reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"})
+	out, err := orchestrator.RunTaskReviews(ctx, db, &queueStub{outcomes: []opencode.Outcome{ok, ok}}, req)
+	if err != nil || out.Action != orchestrator.ReviewActionApprove {
+		t.Fatalf("%+v %v", out, err)
+	}
+	for _, role := range []string{"reviewer", "architect"} {
+		b, err := os.ReadFile(filepath.Join(dir, "prompts", "review-t1-3-"+role+".md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := string(b)
+		if !strings.Contains(p, "TestBinaryE2E, TestStatusAndReindex") || strings.Contains(p, "PRIVATE_BODY") || !strings.Contains(p, "prior gate") {
+			t.Errorf("%s missing isolated prior gate context", role)
+		}
+	}
+}
