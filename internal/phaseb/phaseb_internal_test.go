@@ -44,6 +44,9 @@ func fixture(t *testing.T) (Config, *exec.Cmd) {
 	if err := os.WriteFile(filepath.Join(root, "protected", "scripts", "check"), []byte("trusted\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, "protected", "app_test.go"), []byte("package app\nimport (\"os\";\"testing\")\nfunc TestMarker(t *testing.T){b,e:=os.ReadFile(\"app.txt\");if e!=nil||len(b)==0{t.Fatal(e)}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(root, "source", "scripts"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +99,7 @@ func fixture(t *testing.T) (Config, *exec.Cmd) {
 	if err := os.WriteFile(schema, []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Root: root, RunID: "run-phaseb", Source: filepath.Join(root, "source"), Control: filepath.Join(root, "control"), Stages: filepath.Join(root, "stages"), Records: filepath.Join(root, "records"), Proofs: filepath.Join(root, "proofs"), Protected: filepath.Join(root, "protected"), DependencyPaths: []string{"go.mod"}, Podman: podman, Machine: "vm-phaseb", RemoteController: "/usr/local/bin/vibe-phaseb", DeveloperImage: podmanruntime.OpenCodeM2ImageID, VerifierImage: "sha256:" + strings.Repeat("a", 64), RelayBinary: relay, RelayHash: hex.EncodeToString(sum[:]), SyntheticUpstream: "http://127.0.0.1:9", Authority: filepath.Join(root, "authority.json"), Continuity: cont, VMName: "vm-phaseb", MachineID: "machine-phaseb", InstanceID: "instance-phaseb", Epoch: rec.Epoch, GuestToken: token, ReviewSchema: schema, GateCommand: []string{"./scripts/check"}, Baseline: strings.TrimSpace(string(head)), PRD: "# PRD\nFR-01: app\n", Plan: &contracts.Plan{SchemaVersion: contracts.SchemaVersion, Requirements: []contracts.Requirement{{ID: "FR-01", Text: "app", AcceptanceCriteria: "app"}}, Tasks: []contracts.PlanTask{{ID: "t1", Title: "A", RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"A"}, ExpectedFiles: []string{"a.txt"}, Verification: []string{"go version"}}}}, Criteria: verification.Criteria{Requirements: []verification.Criterion{{ID: "FR-01", Text: "trusted", Mandatory: true}}}, Policy: verification.Policy{Checks: []verification.Check{{ID: "trusted", Command: []string{"trusted"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeRun}}, ProtectedPaths: []string{"scripts/check"}}, Agent: "build", Model: "vibe-fixture/synthetic", Message: "implement"}
+	cfg := Config{Root: root, RunID: "run-phaseb", Source: filepath.Join(root, "source"), Control: filepath.Join(root, "control"), Stages: filepath.Join(root, "stages"), Records: filepath.Join(root, "records"), Proofs: filepath.Join(root, "proofs"), Protected: filepath.Join(root, "protected"), DependencyPaths: []string{"go.mod"}, Podman: podman, Machine: "vm-phaseb", RemoteController: "/usr/local/bin/vibe-phaseb", DeveloperImage: podmanruntime.OpenCodeM2ImageID, VerifierImage: "sha256:" + strings.Repeat("a", 64), RelayBinary: relay, RelayHash: hex.EncodeToString(sum[:]), SyntheticUpstream: "http://127.0.0.1:9", Authority: filepath.Join(root, "authority.json"), Continuity: cont, VMName: "vm-phaseb", MachineID: "machine-phaseb", InstanceID: "instance-phaseb", Epoch: rec.Epoch, GuestToken: token, ReviewSchema: schema, GateCommand: []string{"./scripts/check"}, Baseline: strings.TrimSpace(string(head)), PRD: "# PRD\nFR-01: app\n", Plan: &contracts.Plan{SchemaVersion: contracts.SchemaVersion, Requirements: []contracts.Requirement{{ID: "FR-01", Text: "app", AcceptanceCriteria: "app"}}, Tasks: []contracts.PlanTask{{ID: "t1", Title: "A", RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"A"}, ExpectedFiles: []string{"a.txt"}, Verification: []string{"go version"}}}}, Criteria: verification.Criteria{Requirements: []verification.Criterion{{ID: "FR-01", Text: "trusted", Mandatory: true}}}, Policy: verification.Policy{Checks: []verification.Check{{ID: "trusted", Command: []string{"trusted"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeRun}}, ProtectedPaths: []string{"scripts/check", "app_test.go"}}, Agent: "build", Model: "vibe-fixture/synthetic", Message: "implement"}
 	helper := exec.Command(os.Args[0], "-test.run=TestPhaseBGuestHelper")
 	helper.Env = append(os.Environ(), "GO_WANT_PHASEB_GUEST=1")
 	return cfg, helper
@@ -551,7 +554,7 @@ func (r fixtureVerifyRuntime) Run(ctx context.Context, req verification.RuntimeR
 	if err != nil || (string(raw) != "V1_CONTROLLER_IN_VM_OK\n" && string(raw) != "V2_CONTROLLER_IN_VM_OK\n") {
 		return verification.RuntimeOutcome{ExitCode: 1}, nil
 	}
-	return verification.RuntimeOutcome{ExitCode: 0}, nil
+	return verification.RuntimeOutcome{ExitCode: 0, Stdout: "=== RUN   TestMarker\n--- PASS: TestMarker (0.00s)\nPASS\n"}, nil
 }
 
 func TestPhaseBHermeticGuestProcessCompletesAndHostVerifies(t *testing.T) {
@@ -655,6 +658,10 @@ func runHermeticGuestProcessScenario(t *testing.T, agentic, product, taskCheck, 
 			ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true,
 			Covers: []string{"FR-01"}, Scope: verification.ScopeTask,
 		})
+		cfg.Policy.FunctionalBindingVersion = verification.FunctionalBindingVersion
+		cfg.Policy.FunctionalBindings = []verification.FunctionalBinding{{
+			RequirementID: "FR-01", CheckID: "trusted-task", TestFile: "app_test.go", TestName: "TestMarker",
+		}}
 	}
 
 	guestCfg := cfg

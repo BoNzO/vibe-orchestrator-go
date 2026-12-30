@@ -19,6 +19,11 @@ import (
 
 const SchemaVersion = 1
 
+// FunctionalBindingVersion is the only supported version of the explicit
+// requirement -> behavioral check binding contract. Legacy policies that omit
+// the contract remain readable and grant no functional coverage.
+const FunctionalBindingVersion = 1
+
 // ActorOwner is the only actor allowed to change acceptance criteria, the
 // trusted policy or record a material decision.
 const ActorOwner = "owner"
@@ -76,16 +81,29 @@ type Check struct {
 	Scope string `json:"scope,omitempty"`
 }
 
+// FunctionalBinding explicitly binds one PRD requirement to one authorized
+// behavioral check and one named test in a public protected test file. It is
+// independent from Covers (owner acceptance criteria): no C1 -> FR mapping is
+// ever inferred.
+type FunctionalBinding struct {
+	RequirementID string `json:"requirement_id"`
+	CheckID       string `json:"check_id"`
+	TestFile      string `json:"test_file"`
+	TestName      string `json:"test_name"`
+}
+
 // Policy is the owner-controlled trusted verification policy.
 type Policy struct {
-	Version               int      `json:"version"`
-	CriteriaVersion       int      `json:"criteria_version"`
-	Checks                []Check  `json:"checks"`
-	ProtectedPaths        []string `json:"protected_paths"`
-	RunOnlyProtectedPaths []string `json:"run_only_protected_paths,omitempty"`
-	ProtectedTestsHash    string   `json:"protected_tests_hash"`
-	RuntimeIdentity       string   `json:"runtime_identity"`
-	DependencyIdentity    string   `json:"dependency_identity"`
+	Version                  int                 `json:"version"`
+	CriteriaVersion          int                 `json:"criteria_version"`
+	Checks                   []Check             `json:"checks"`
+	ProtectedPaths           []string            `json:"protected_paths"`
+	RunOnlyProtectedPaths    []string            `json:"run_only_protected_paths,omitempty"`
+	ProtectedTestsHash       string              `json:"protected_tests_hash"`
+	RuntimeIdentity          string              `json:"runtime_identity"`
+	DependencyIdentity       string              `json:"dependency_identity"`
+	FunctionalBindingVersion int                 `json:"functional_binding_version,omitempty"`
+	FunctionalBindings       []FunctionalBinding `json:"functional_bindings,omitempty"`
 }
 
 // PolicyVersion is the stored policy together with its canonical hash.
@@ -94,17 +112,28 @@ type PolicyVersion struct {
 	Hash   string
 }
 
+// FunctionalEvidence is the verifier's record that a bound named behavioral
+// test was actually executed by the check and its observed outcome.
+type FunctionalEvidence struct {
+	RequirementID string `json:"requirement_id"`
+	TestFile      string `json:"test_file"`
+	TestName      string `json:"test_name"`
+	Observed      bool   `json:"observed"`
+	Passed        bool   `json:"passed"`
+}
+
 // CheckResult is the trusted controller's observation of one check.
 type CheckResult struct {
-	ID            string `json:"id"`
-	CommandHash   string `json:"command_hash"`
-	ExitCode      int    `json:"exit_code"`
-	Passed        bool   `json:"passed"`
-	TimedOut      bool   `json:"timed_out"`
-	OutputCapped  bool   `json:"output_capped"`
-	OutputHash    string `json:"output_hash"`
-	OutputExcerpt string `json:"output_excerpt,omitempty"`
-	DurationMS    int64  `json:"duration_ms"`
+	ID                 string               `json:"id"`
+	CommandHash        string               `json:"command_hash"`
+	ExitCode           int                  `json:"exit_code"`
+	Passed             bool                 `json:"passed"`
+	TimedOut           bool                 `json:"timed_out"`
+	OutputCapped       bool                 `json:"output_capped"`
+	OutputHash         string               `json:"output_hash"`
+	OutputExcerpt      string               `json:"output_excerpt,omitempty"`
+	DurationMS         int64                `json:"duration_ms"`
+	FunctionalEvidence []FunctionalEvidence `json:"functional_evidence,omitempty"`
 }
 
 // Manifest binds a verification result to the candidate and every material
@@ -206,6 +235,20 @@ func normalizePolicy(p Policy) Policy {
 	sort.Strings(out.ProtectedPaths)
 	out.RunOnlyProtectedPaths = append([]string(nil), p.RunOnlyProtectedPaths...)
 	sort.Strings(out.RunOnlyProtectedPaths)
+	out.FunctionalBindings = append([]FunctionalBinding(nil), p.FunctionalBindings...)
+	sort.Slice(out.FunctionalBindings, func(i, j int) bool {
+		a, b := out.FunctionalBindings[i], out.FunctionalBindings[j]
+		if a.RequirementID != b.RequirementID {
+			return a.RequirementID < b.RequirementID
+		}
+		if a.CheckID != b.CheckID {
+			return a.CheckID < b.CheckID
+		}
+		if a.TestFile != b.TestFile {
+			return a.TestFile < b.TestFile
+		}
+		return a.TestName < b.TestName
+	})
 	return out
 }
 
@@ -280,9 +323,51 @@ func ValidatePolicy(p Policy, criteria *Criteria) error {
 		}
 		protectedSet[path] = true
 	}
+	runOnlySet := map[string]bool{}
 	for _, path := range p.RunOnlyProtectedPaths {
 		if !SafeRelativePath(path) || !protectedSet[path] {
 			return fmt.Errorf("verification: run-only protected path %q must be a protected path", path)
+		}
+		runOnlySet[path] = true
+	}
+	checksByID := map[string]Check{}
+	for _, c := range p.Checks {
+		checksByID[c.ID] = c
+	}
+	if p.FunctionalBindingVersion != 0 || len(p.FunctionalBindings) > 0 {
+		if p.FunctionalBindingVersion != FunctionalBindingVersion {
+			return fmt.Errorf("verification: unsupported functional binding version %d", p.FunctionalBindingVersion)
+		}
+		if len(p.FunctionalBindings) == 0 {
+			return fmt.Errorf("verification: functional binding version requires explicit bindings")
+		}
+		boundRequirements := map[string]bool{}
+		seenBinding := map[FunctionalBinding]bool{}
+		for _, b := range p.FunctionalBindings {
+			if strings.TrimSpace(b.RequirementID) == "" || strings.TrimSpace(b.CheckID) == "" || strings.TrimSpace(b.TestName) == "" {
+				return fmt.Errorf("verification: functional binding requires requirement, check and test")
+			}
+			if boundRequirements[b.RequirementID] {
+				return fmt.Errorf("verification: duplicate functional binding for requirement %q", b.RequirementID)
+			}
+			boundRequirements[b.RequirementID] = true
+			if seenBinding[b] {
+				return fmt.Errorf("verification: duplicate functional binding")
+			}
+			seenBinding[b] = true
+			check, ok := checksByID[b.CheckID]
+			if !ok {
+				return fmt.Errorf("verification: functional binding cites unknown check %q", b.CheckID)
+			}
+			if check.Scope != ScopeTask {
+				return fmt.Errorf("verification: functional binding check %q must be task scope", b.CheckID)
+			}
+			if !SafeRelativePath(b.TestFile) || !strings.HasSuffix(b.TestFile, "_test.go") || !protectedSet[b.TestFile] || runOnlySet[b.TestFile] {
+				return fmt.Errorf("verification: functional binding test file %q must be a task-scope protected Go test", b.TestFile)
+			}
+			if !validGoTestName(b.TestName) {
+				return fmt.Errorf("verification: invalid functional test name %q", b.TestName)
+			}
 		}
 	}
 	if criteria != nil {
@@ -299,6 +384,45 @@ func ValidatePolicy(p Policy, criteria *Criteria) error {
 		}
 	}
 	return nil
+}
+
+func validGoTestName(name string) bool {
+	if !strings.HasPrefix(name, "Test") || len(name) == 4 {
+		return false
+	}
+	for i, r := range name {
+		if i == 0 {
+			continue
+		}
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_':
+		default:
+			return false
+		}
+	}
+	c := name[4]
+	return c < 'a' || c > 'z'
+}
+
+// FunctionalBindingFor returns the explicit binding for a requirement, if any.
+func FunctionalBindingFor(p Policy, requirementID string) (FunctionalBinding, bool) {
+	for _, b := range p.FunctionalBindings {
+		if b.RequirementID == requirementID {
+			return b, true
+		}
+	}
+	return FunctionalBinding{}, false
+}
+
+// FunctionalBindingsForCheck returns every binding authorized by one check.
+func FunctionalBindingsForCheck(p Policy, checkID string) []FunctionalBinding {
+	var out []FunctionalBinding
+	for _, b := range p.FunctionalBindings {
+		if b.CheckID == checkID {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 // PolicyHash is the canonical hash of the policy content and version.

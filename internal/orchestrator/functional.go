@@ -14,8 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
@@ -197,6 +195,21 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 		if !ok {
 			continue
 		}
+		binding, bound := verification.FunctionalBindingFor(policy.Policy, rid)
+		if !bound {
+			// Legacy policies without explicit requirement bindings authorize no
+			// functional coverage for this requirement.
+			continue
+		}
+		if claim.TestFile != binding.TestFile || claim.Implementation == binding.TestFile {
+			input.InvalidBindings[rid] = true
+			continue
+		}
+		gateRef := "gate:trusted-" + manifest.ID + "-" + binding.CheckID
+		if claim.Proof != binding.CheckID && claim.Proof != gateRef {
+			input.InvalidBindings[rid] = true
+			continue
+		}
 		impl, implOK := candidateFile(workspace, proofCandidate, claim.Implementation)
 		proofDigest := digestBytes(impl)
 		if !implOK {
@@ -210,13 +223,14 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 				continue
 			}
 		}
-		testRaw, testOK := candidateFile(workspace, proofCandidate, claim.TestFile)
-		testHash := digestBytes(testRaw)
-		if !testOK {
-			continue
-		}
-		current, exists := candidateFileDigest(artifactWS, artifactCommit, claim.TestFile)
-		if !exists || current != testHash || testHash == proofDigest || !validFunctionalReference(claim, impl, testRaw) {
+		if testRaw, testOK := candidateFile(workspace, proofCandidate, binding.TestFile); testOK {
+			testHash := digestBytes(testRaw)
+			current, exists := candidateFileDigest(artifactWS, artifactCommit, binding.TestFile)
+			if !exists || current != testHash || testHash == proofDigest || !validFunctionalReference(claim, binding.TestName, impl, testRaw) {
+				input.InvalidBindings[rid] = true
+				continue
+			}
+		} else if len(bytes.TrimSpace(impl)) == 0 || !validImplementationReference(claim, impl) {
 			input.InvalidBindings[rid] = true
 			continue
 		}
@@ -224,41 +238,65 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 			RequirementID: rid, ContractDigest: input.ContractDigest,
 			PublicInterface: claim.Interface, Implementation: claim.Implementation,
 			ImplementationRef: claim.ImplementationRef, ImplementationDigest: artifactDigest,
-			RequiredProof: claim.Proof, TaskID: task.ID,
+			RequiredProof: binding.TestName, TaskID: task.ID,
 		}
 		input.Artifacts = append(input.Artifacts, artifact)
 		obs := traceability.Observation{
-			RequirementID: rid, TestName: claim.Proof, TestFile: claim.TestFile,
+			RequirementID: rid, TestName: binding.TestName, TestFile: binding.TestFile,
 			ImplementationDigest: proofDigest, RunID: task.RunID, TaskID: task.ID,
 			AttemptID: attemptID, CandidateCommit: proofCandidate,
 		}
+		var check verification.Check
+		checkFound := false
+		for _, candidateCheck := range policy.Policy.Checks {
+			if candidateCheck.ID == binding.CheckID {
+				check, checkFound = candidateCheck, true
+				break
+			}
+		}
+		if !checkFound {
+			input.InvalidBindings[rid] = true
+			continue
+		}
+		resultFound := false
+		gateMissing := false
 		for _, result := range manifest.Results {
-			gateID := "trusted-" + manifest.ID + "-" + result.ID
-			if claim.Proof != result.ID && claim.Proof != "gate:"+gateID {
+			if result.ID != binding.CheckID {
 				continue
 			}
-			if claim.Proof != result.ID {
-				g, found := gates[gateID]
+			resultFound = true
+			if verification.CommandHash(check.Command) != result.CommandHash {
+				input.InvalidBindings[rid] = true
+				break
+			}
+			if claim.Proof == gateRef {
+				g, found := gates["trusted-"+manifest.ID+"-"+result.ID]
 				if !found || g.OutputHash == "" {
-					continue
+					resultFound = false
+					gateMissing = true
+					break
 				}
 				if g.OutputHash != result.OutputHash || g.Passed != result.Passed || g.TaskID != task.ID || g.RunID != task.RunID {
 					input.InvalidBindings[rid] = true
-					continue
+					break
 				}
 			}
-			for _, check := range policy.Policy.Checks {
-				if check.ID != result.ID || !slices.Contains(check.Covers, rid) || verification.CommandHash(check.Command) != result.CommandHash {
+			for _, ev := range result.FunctionalEvidence {
+				if ev.RequirementID != rid || ev.TestFile != binding.TestFile || ev.TestName != binding.TestName {
 					continue
 				}
-				obs.Observed = true
-				obs.Passed = result.Passed
+				obs.Observed = ev.Observed
+				obs.Passed = ev.Passed && result.Passed
 				obs.EvidenceRef = "manifest:" + manifest.ID
 				obs.EvidenceDigest = manifest.ManifestHash
 				obs.ManifestID = manifest.ID
 				obs.AdmissionID = manifest.AdmissionID
 				obs.ProofOrigin = "verification_manifest"
+				break
 			}
+		}
+		if !resultFound && !gateMissing {
+			input.InvalidBindings[rid] = true
 		}
 		input.Observations = append(input.Observations, obs)
 	}
@@ -404,10 +442,10 @@ func summarizeFunctional(m *traceability.Matrix) []FunctionalRequirementSummary 
 	return out
 }
 
-// A policy check authorizes the requirement. Independently validate the
-// claimed source and test in that commit, never by scanning comments.
-func validFunctionalReference(c functionalClaim, impl, test []byte) bool {
-	if c.TestFile == c.Implementation || len(bytes.TrimSpace(impl)) == 0 || len(bytes.TrimSpace(test)) == 0 {
+// validImplementationReference validates the claimed source symbol in the
+// candidate blob. It never scans comments or test text.
+func validImplementationReference(c functionalClaim, impl []byte) bool {
+	if len(bytes.TrimSpace(impl)) == 0 {
 		return false
 	}
 	ref, symbol, qualified := strings.Cut(c.ImplementationRef, "#")
@@ -419,14 +457,20 @@ func validFunctionalReference(c functionalClaim, impl, test []byte) bool {
 			return false
 		}
 		source, err := parser.ParseFile(token.NewFileSet(), c.Implementation, impl, parser.SkipObjectResolution)
-		if err != nil || !declaresSymbol(source, symbol) {
-			return false
-		}
-	} else if qualified {
+		return err == nil && declaresSymbol(source, symbol)
+	}
+	return !qualified
+}
+
+// validFunctionalReference validates the named behavioral test declared by the
+// explicit policy binding in the candidate's test file, together with the
+// implementation symbol. The test function must have a real testing.T body.
+func validFunctionalReference(c functionalClaim, testName string, impl, test []byte) bool {
+	if c.TestFile == c.Implementation || len(bytes.TrimSpace(test)) == 0 || !validImplementationReference(c, impl) {
 		return false
 	}
 	if !strings.HasSuffix(c.TestFile, "_test.go") {
-		return c.TestFile == localCheck && !qualified
+		return false
 	}
 	tests, err := parser.ParseFile(token.NewFileSet(), c.TestFile, test, parser.SkipObjectResolution)
 	if err != nil {
@@ -434,7 +478,7 @@ func validFunctionalReference(c functionalClaim, impl, test []byte) bool {
 	}
 	for _, decl := range tests.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || fn.Name.Name == "TestMain" || (len(fn.Name.Name) > 4 && fn.Name.Name[4] >= 'a' && fn.Name.Name[4] <= 'z') || fn.Body == nil || len(fn.Body.List) == 0 || fn.Type.Params.NumFields() != 1 || fn.Type.Results.NumFields() != 0 {
+		if !ok || fn.Recv != nil || fn.Name.Name != testName || fn.Body == nil || len(fn.Body.List) == 0 || fn.Type.Params.NumFields() != 1 || fn.Type.Results.NumFields() != 0 {
 			continue
 		}
 		ptr, ok := fn.Type.Params.List[0].Type.(*ast.StarExpr)
@@ -445,19 +489,7 @@ func validFunctionalReference(c functionalClaim, impl, test []byte) bool {
 		if !ok || sel.Sel.Name != "T" {
 			continue
 		}
-		found := false
-		ast.Inspect(fn.Body, func(node ast.Node) bool {
-			if id, ok := node.(*ast.Ident); ok && qualified && id.Name == symbol {
-				found = true
-			}
-			if lit, ok := node.(*ast.BasicLit); ok && !qualified && lit.Value == strconv.Quote(c.Implementation) {
-				found = true
-			}
-			return !found
-		})
-		if found {
-			return true
-		}
+		return true
 	}
 	return false
 }

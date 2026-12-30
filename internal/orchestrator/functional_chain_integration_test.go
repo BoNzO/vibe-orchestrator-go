@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,15 @@ func chainManifest(t *testing.T, ctx context.Context, db *storage.DB, runID, can
 		exit = 1
 	}
 	sum := sha256.Sum256(out)
+	var evidence []verification.FunctionalEvidence
+	for _, binding := range verification.FunctionalBindingsForCheck(policy.Policy, "task-test") {
+		_, err := os.Stat(filepath.Join(workspace, binding.TestFile))
+		observed := err == nil
+		evidence = append(evidence, verification.FunctionalEvidence{
+			RequirementID: binding.RequirementID, TestFile: binding.TestFile, TestName: binding.TestName,
+			Observed: observed, Passed: observed && exit == 0,
+		})
+	}
 	m, err := verification.SaveManifest(ctx, db, verification.Manifest{
 		AdmissionID: adm.ID, Scope: adm.Scope, RunID: runID, TaskID: taskID, AttemptID: attemptID,
 		Workspace: workspace, CandidateRef: "refs/vibe/checkpoints/" + runID + "/candidate-" + taskID,
@@ -89,7 +99,7 @@ func chainManifest(t *testing.T, ctx context.Context, db *storage.DB, runID, can
 		PolicyVersion: policy.Policy.Version, PolicyHash: policy.Hash,
 		RuntimeIdentity: adm.RuntimeIdentity, DependencyIdentity: adm.DependencyIdentity,
 		ProtectedTestsHash: adm.ProtectedTestsHash,
-		Results:            []verification.CheckResult{{ID: "task-test", CommandHash: verification.CommandHash([]string{"go", "test", "./..."}), ExitCode: exit, Passed: exit == 0, OutputHash: hex.EncodeToString(sum[:])}},
+		Results:            []verification.CheckResult{{ID: "task-test", CommandHash: verification.CommandHash([]string{"go", "test", "./..."}), ExitCode: exit, Passed: exit == 0, OutputHash: hex.EncodeToString(sum[:]), FunctionalEvidence: evidence}},
 		Status:             map[bool]string{true: verification.StatusPassed, false: verification.StatusFailed}[exit == 0],
 	})
 	if err != nil {
@@ -169,7 +179,25 @@ func runEvidenceChain(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, err := verification.SavePolicy(ctx, db, "run-chain", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: []verification.Check{{ID: "task-test", Command: []string{"go", "test", "./..."}, Mandatory: true, Covers: covers, Scope: verification.ScopeTask}}, ProtectedTestsHash: verification.HashBytes([]byte("protected")), RuntimeIdentity: "runtime/v1", DependencyIdentity: "deps/v1"})
+	allBindings := []verification.FunctionalBinding{
+		{RequirementID: "FR-01", CheckID: "task-test", TestFile: "a/a_test.go", TestName: "TestOne"},
+		{RequirementID: "FR-02", CheckID: "task-test", TestFile: "a/a_test.go", TestName: "TestTwo"},
+		{RequirementID: "FR-03", CheckID: "task-test", TestFile: "b/b_test.go", TestName: "TestThree"},
+	}
+	var bindings []verification.FunctionalBinding
+	for _, binding := range allBindings {
+		if slices.Contains(covers, binding.RequirementID) {
+			bindings = append(bindings, binding)
+		}
+	}
+	policy, err := verification.SavePolicy(ctx, db, "run-chain", verification.Policy{
+		CriteriaVersion:    criteria.Criteria.Version,
+		Checks:             []verification.Check{{ID: "task-test", Command: []string{"go", "test", "./..."}, Mandatory: true, Covers: covers, Scope: verification.ScopeTask}},
+		ProtectedPaths:     []string{"a/a_test.go", "b/b_test.go"},
+		ProtectedTestsHash: verification.HashBytes([]byte("protected")), RuntimeIdentity: "runtime/v1", DependencyIdentity: "deps/v1",
+		FunctionalBindingVersion: verification.FunctionalBindingVersion,
+		FunctionalBindings:       bindings,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +275,7 @@ func runEvidenceChain(t *testing.T, mode string) {
 			t.Fatalf("missing matrix: %v", e)
 		}
 		want := "INVALID"
-		if mode == "missing-test" || mode == "unauthorized" || mode == "missing-output" {
+		if mode == "unauthorized" || mode == "missing-output" {
 			want = "UNVERIFIED"
 		}
 		idx := 1

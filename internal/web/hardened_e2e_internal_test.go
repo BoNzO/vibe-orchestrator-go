@@ -93,7 +93,8 @@ func TestHardenedEndToEndSyntheticBoundaries(t *testing.T) {
 	// Real protected verification policy; synthetic runtime boundary only.
 	protected := filepath.Join(root, "protected")
 	e2eWrite(t, filepath.Join(protected, "scripts", "check"), []byte("trusted acceptance\n"))
-	protectedHash, err := verification.ProtectedIdentity(protected, []string{"scripts/check"})
+	e2eWrite(t, filepath.Join(protected, "app_test.go"), []byte("package app\nimport (\"os\";\"testing\")\nfunc TestMarker(t *testing.T){b,e:=os.ReadFile(\"app.txt\");if e!=nil||len(b)==0{t.Fatal(e)}}\n"))
+	protectedHash, err := verification.ProtectedIdentity(protected, []string{"scripts/check", "app_test.go"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,9 +104,16 @@ func TestHardenedEndToEndSyntheticBoundaries(t *testing.T) {
 	}
 	policy, err := verification.SavePolicy(ctx, db, "run-e2e", verification.Policy{
 		CriteriaVersion: criteria.Criteria.Version,
-		Checks:          []verification.Check{{ID: "trusted", Command: []string{"trusted-check"}, Mandatory: true, Covers: []string{"FR-1"}}},
-		ProtectedPaths:  []string{"scripts/check"}, ProtectedTestsHash: protectedHash,
+		Checks: []verification.Check{
+			{ID: "trusted", Command: []string{"trusted-check"}, Mandatory: true, Covers: []string{"FR-1"}, Scope: verification.ScopeTask},
+			{ID: "trusted-run", Command: []string{"trusted-check"}, Mandatory: true, Covers: []string{"FR-1"}, Scope: verification.ScopeRun},
+		},
+		ProtectedPaths: []string{"scripts/check", "app_test.go"}, ProtectedTestsHash: protectedHash,
 		RuntimeIdentity: "fake-runtime/v1", DependencyIdentity: "deps/e2e",
+		FunctionalBindingVersion: verification.FunctionalBindingVersion,
+		FunctionalBindings: []verification.FunctionalBinding{{
+			RequirementID: "FR-1", CheckID: "trusted", TestFile: "app_test.go", TestName: "TestMarker",
+		}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +149,7 @@ func TestHardenedEndToEndSyntheticBoundaries(t *testing.T) {
 		if string(check) != "trusted acceptance\n" {
 			return verification.RuntimeOutcome{ExitCode: 1}, nil
 		}
-		return verification.RuntimeOutcome{ExitCode: 0}, nil
+		return verification.RuntimeOutcome{ExitCode: 0, Stdout: "=== RUN   TestMarker\n--- PASS: TestMarker (0.00s)\nPASS\n"}, nil
 	}})
 	if err != nil {
 		t.Fatal(err)

@@ -65,7 +65,7 @@ func claimEvidence(iface, impl, ref, proof, testFile string) map[string]string {
 }
 
 func devClaimEvidence() map[string]string {
-	return claimEvidence("Write Y", "y.txt", "ref:y.txt", "trusted", "y_test.go")
+	return claimEvidence("Write Y", "y.txt", "ref:y.txt", "trusted", "vibe_test.go")
 }
 
 func setupReviewRun(t *testing.T, db *storage.DB, workDir string, status string) {

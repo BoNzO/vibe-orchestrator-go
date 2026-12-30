@@ -55,6 +55,7 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails, rework bool) (
 		filepath.Join(source, "go.mod"):              "module e2e\n\ngo 1.23\n",
 		filepath.Join(source, "scripts", "check"):    "weak\n",
 		filepath.Join(protected, "scripts", "check"): "trusted acceptance\n",
+		filepath.Join(protected, "a_test.go"):        "package app\nimport (\"os\";\"testing\")\nfunc TestA(t *testing.T){if b,e:=os.ReadFile(\"a.txt\");e!=nil||len(b)==0{t.Fatal(e)}}\n",
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -106,7 +107,7 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails, rework bool) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	protectedHash, err := verification.ProtectedIdentity(protected, []string{"scripts/check"})
+	protectedHash, err := verification.ProtectedIdentity(protected, []string{"scripts/check", "a_test.go"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,9 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails, rework bool) (
 	_, err = verification.SavePolicy(ctx, db, "run-repair", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: []verification.Check{
 		{ID: "task-build", Command: []string{"task-build"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeTask},
 		{ID: "public-final", Command: []string{"public-final"}, Mandatory: true, Covers: []string{"C2"}, Scope: verification.ScopeRun},
-	}, ProtectedPaths: []string{"scripts/check"}, ProtectedTestsHash: protectedHash, RuntimeIdentity: "fake-runtime/v1", DependencyIdentity: dependency})
+	}, ProtectedPaths: []string{"scripts/check", "a_test.go"}, ProtectedTestsHash: protectedHash, RuntimeIdentity: "fake-runtime/v1", DependencyIdentity: dependency,
+		FunctionalBindingVersion: verification.FunctionalBindingVersion,
+		FunctionalBindings:       []verification.FunctionalBinding{{RequirementID: "FR-01", CheckID: "task-build", TestFile: "a_test.go", TestName: "TestA"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +147,7 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails, rework bool) (
 			if _, err := os.ReadFile(filepath.Join(r.WorkDir, "b.txt")); err != nil {
 				return verification.RuntimeOutcome{ExitCode: 1, Stdout: "b missing"}, nil
 			}
-			return verification.RuntimeOutcome{ExitCode: 0}, nil
+			return verification.RuntimeOutcome{ExitCode: 0, Stdout: "=== RUN   TestA\n--- PASS: TestA (0.00s)\nPASS\n"}, nil
 		case "public-final":
 			finalCalls++
 			if finalAlwaysFails || finalCalls == 1 {
@@ -161,7 +164,7 @@ func runHardenedRunRepairScenario(t *testing.T, finalAlwaysFails, rework bool) (
 	}}
 	review := &queueStub{outcomes: []opencode.Outcome{
 		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[0], claimEvidence("A", "a.txt", "ref:a.txt", "task-build", "a_test.go")),
-		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[1], claimEvidence("B", "b.txt", "ref:b.txt", "task-build", "b_test.go")),
+		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[1], claimEvidence("B", "b.txt", "ref:b.txt", "task-build", "a_test.go")),
 		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-run-repair-1", claimEvidence("A", "a.txt", "ref:a.txt", "task-build", "a_test.go")),
 		reviewOutcomeFor(t, contracts.VerdictApprove, "run-repair-run-repair-2", claimEvidence("A", "a.txt", "ref:a.txt", "task-build", "a_test.go")),
 	}}

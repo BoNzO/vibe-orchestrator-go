@@ -99,7 +99,14 @@ func crashSeed(t *testing.T, dbPath string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, err := verification.SavePolicy(ctx, db, "run-1", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: []verification.Check{{ID: "trusted", Command: []string{"trusted-check"}, Mandatory: true, Covers: []string{"FR-1"}}}, ProtectedTestsHash: verification.HashBytes([]byte("p")), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1"})
+	policy, err := verification.SavePolicy(ctx, db, "run-1", verification.Policy{
+		CriteriaVersion:    criteria.Criteria.Version,
+		Checks:             []verification.Check{{ID: "trusted", Command: []string{"trusted-check"}, Mandatory: true, Covers: []string{"FR-1"}, Scope: verification.ScopeTask}},
+		ProtectedPaths:     []string{"app_test.go"},
+		ProtectedTestsHash: verification.HashBytes([]byte("p")), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1",
+		FunctionalBindingVersion: verification.FunctionalBindingVersion,
+		FunctionalBindings:       []verification.FunctionalBinding{{RequirementID: "FR-1", CheckID: "trusted", TestFile: "app_test.go", TestName: "TestAPP"}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +115,14 @@ func crashSeed(t *testing.T, dbPath string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := verification.SaveManifest(ctx, db, verification.Manifest{Workspace: ws, AdmissionID: adm.ID, Scope: scope, RunID: "run-1", TaskID: task, AttemptID: attempt, CandidateRef: "refs/vibe/checkpoints/run-1/candidate", CandidateCommit: candidate, BaselineCommit: strings.Repeat("a", 40), CriteriaVersion: criteria.Criteria.Version, CriteriaHash: criteria.Hash, PolicyVersion: policy.Policy.Version, PolicyHash: policy.Hash, RuntimeIdentity: adm.RuntimeIdentity, DependencyIdentity: adm.DependencyIdentity, ProtectedTestsHash: adm.ProtectedTestsHash, Results: []verification.CheckResult{{ID: "trusted", CommandHash: verification.CommandHash(policy.Policy.Checks[0].Command), Passed: true}}, Status: verification.StatusPassed}); err != nil {
+		var results []verification.CheckResult
+		if scope == verification.ScopeTask {
+			results = []verification.CheckResult{{
+				ID: "trusted", CommandHash: verification.CommandHash(policy.Policy.Checks[0].Command), Passed: true,
+				FunctionalEvidence: []verification.FunctionalEvidence{{RequirementID: "FR-1", TestFile: "app_test.go", TestName: "TestAPP", Observed: true, Passed: true}},
+			}}
+		}
+		if _, err := verification.SaveManifest(ctx, db, verification.Manifest{Workspace: ws, AdmissionID: adm.ID, Scope: scope, RunID: "run-1", TaskID: task, AttemptID: attempt, CandidateRef: "refs/vibe/checkpoints/run-1/candidate", CandidateCommit: candidate, BaselineCommit: strings.Repeat("a", 40), CriteriaVersion: criteria.Criteria.Version, CriteriaHash: criteria.Hash, PolicyVersion: policy.Policy.Version, PolicyHash: policy.Hash, RuntimeIdentity: adm.RuntimeIdentity, DependencyIdentity: adm.DependencyIdentity, ProtectedTestsHash: adm.ProtectedTestsHash, Results: results, Status: verification.StatusPassed}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := verification.RecordAttestation(ctx, db, "run-1", adm.ProtectedTestsHash, adm.DependencyIdentity, adm.RuntimeIdentity); err != nil {

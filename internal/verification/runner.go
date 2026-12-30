@@ -201,12 +201,24 @@ func (r Runner) Run(ctx context.Context, req VerifyRequest) (Manifest, error) {
 		if check.Mandatory && !passed {
 			failedMandatory = true
 		}
+		var functional []FunctionalEvidence
+		for _, binding := range FunctionalBindingsForCheck(req.Policy.Policy, check.ID) {
+			observed, passMarker, failMarker := observeGoTestOutput(stdout, binding.TestName)
+			functional = append(functional, FunctionalEvidence{
+				RequirementID: binding.RequirementID,
+				TestFile:      binding.TestFile,
+				TestName:      binding.TestName,
+				Observed:      observed,
+				Passed:        passed && passMarker && !failMarker,
+			})
+		}
 		results = append(results, CheckResult{
 			ID: check.ID, CommandHash: commandHash(check.Command),
 			ExitCode: outcome.ExitCode, Passed: passed, TimedOut: outcome.TimedOut,
 			OutputCapped: capped, OutputHash: sha256Hex([]byte(stdout)),
-			OutputExcerpt: checkOutputExcerpt(stdout, outcome.Stderr),
-			DurationMS:    r.now().Sub(started).Milliseconds(),
+			OutputExcerpt:      checkOutputExcerpt(stdout, outcome.Stderr),
+			DurationMS:         r.now().Sub(started).Milliseconds(),
+			FunctionalEvidence: functional,
 		})
 	}
 	after, err := TreeHash(req.Workspace)
@@ -236,6 +248,25 @@ func (r Runner) Run(ctx context.Context, req VerifyRequest) (Manifest, error) {
 		CreatedAt: r.now().UTC().Format(time.RFC3339Nano),
 	}
 	return m.WithHashes()
+}
+
+// observeGoTestOutput derives actual execution evidence for one named Go test
+// from verbose (`go test -v`) output. A generic green test run that never
+// prints the named test's run and terminal markers is not proof.
+func observeGoTestOutput(output, name string) (observed, pass, fail bool) {
+	run := false
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(raw)
+		switch {
+		case line == "=== RUN   "+name:
+			run = true
+		case line == "--- PASS: "+name || strings.HasPrefix(line, "--- PASS: "+name+" ("):
+			pass = true
+		case line == "--- FAIL: "+name || strings.HasPrefix(line, "--- FAIL: "+name+" ("):
+			fail = true
+		}
+	}
+	return run && (pass || fail), pass, fail
 }
 
 const maxCheckOutputExcerpt = 2048

@@ -62,6 +62,7 @@ func (r *publicPRDRuntime) Run(ctx context.Context, req verification.RuntimeRequ
 		if r.failTaskOne && r.taskCalls == 1 {
 			return verification.RuntimeOutcome{ExitCode: 1, Stdout: "public PRD check failed: DUPLICATE_INPUT missing and no strict refusal (public-marker)\n"}, nil
 		}
+		return verification.RuntimeOutcome{ExitCode: 0, Stdout: "=== RUN   TestMarker\n--- PASS: TestMarker (0.00s)\nPASS\n"}, nil
 	case "public-run":
 		if r.failRun {
 			return verification.RuntimeOutcome{ExitCode: 1, Stdout: "public run PRD check failed: second cancellation accepted (public-marker)\n"}, nil
@@ -82,6 +83,10 @@ func publicPRDConfig(t *testing.T) Config {
 		{ID: "trusted-task", Command: []string{"public-task"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeTask},
 		{ID: "public-run", Command: []string{"public-run"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeRun},
 	}
+	cfg.Policy.FunctionalBindingVersion = verification.FunctionalBindingVersion
+	cfg.Policy.FunctionalBindings = []verification.FunctionalBinding{{
+		RequirementID: "FR-01", CheckID: "trusted-task", TestFile: "app_test.go", TestName: "TestMarker",
+	}}
 	store := runtimeauthority.NewStore(cfg.Authority)
 	store.ContinuityPath = cfg.Continuity
 	record, err := store.Load()

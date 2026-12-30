@@ -62,7 +62,23 @@ func setupHardenedGateRun(t *testing.T, mode hardenedGateMode) (*storage.DB, con
 	if mode == gateManifestPassedWithNoTaskChecks {
 		checks = append(checks, verification.Check{ID: "task-functional", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeTask})
 	}
-	policy, err := verification.SavePolicy(ctx, db, "run-1", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: checks, ProtectedTestsHash: verification.HashBytes([]byte("p")), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1"})
+	var bindings []verification.FunctionalBinding
+	var protectedPaths []string
+	for _, c := range checks {
+		if c.Scope == verification.ScopeTask && strings.Contains(strings.Join(c.Covers, ","), "FR-01") {
+			protectedPaths = []string{"vibe_test.go"}
+			bindings = []verification.FunctionalBinding{{RequirementID: "FR-01", CheckID: c.ID, TestFile: "vibe_test.go", TestName: "TestReadvibe"}}
+		}
+	}
+	pol := verification.Policy{
+		CriteriaVersion: criteria.Criteria.Version, Checks: checks, ProtectedPaths: protectedPaths,
+		ProtectedTestsHash: verification.HashBytes([]byte("p")), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1",
+	}
+	if len(bindings) > 0 {
+		pol.FunctionalBindingVersion = verification.FunctionalBindingVersion
+		pol.FunctionalBindings = bindings
+	}
+	policy, err := verification.SavePolicy(ctx, db, "run-1", pol)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,10 +94,12 @@ func setupHardenedGateRun(t *testing.T, mode hardenedGateMode) (*storage.DB, con
 		status := verification.StatusPassed
 		switch mode {
 		case gateManifestFailed:
-			results = []verification.CheckResult{{ID: "task-check", CommandHash: verification.CommandHash(check.Command), ExitCode: 1, Passed: false}}
+			results = []verification.CheckResult{{ID: "task-check", CommandHash: verification.CommandHash(check.Command), ExitCode: 1, Passed: false,
+				FunctionalEvidence: []verification.FunctionalEvidence{{RequirementID: "FR-01", TestFile: "vibe_test.go", TestName: "TestReadvibe", Observed: true, Passed: false}}}}
 			status = verification.StatusFailed
 		case gateManifestPassedWithNoTaskChecks:
-			results = []verification.CheckResult{{ID: "task-functional", CommandHash: verification.CommandHash(checks[1].Command), ExitCode: 0, Passed: true}}
+			results = []verification.CheckResult{{ID: "task-functional", CommandHash: verification.CommandHash(checks[1].Command), ExitCode: 0, Passed: true,
+				FunctionalEvidence: []verification.FunctionalEvidence{{RequirementID: "FR-01", TestFile: "vibe_test.go", TestName: "TestReadvibe", Observed: true, Passed: true}}}}
 		}
 		manifest, err = verification.SaveManifest(ctx, db, verification.Manifest{
 			AdmissionID: taskAdm.ID, Scope: taskAdm.Scope, RunID: "run-1", TaskID: "t1", AttemptID: "att-1",

@@ -456,6 +456,15 @@ func validateResults(p Policy, results []CheckResult, scope string) (string, err
 	for _, c := range ChecksForScope(p, scope) {
 		checks[c.ID] = c
 	}
+	bindingsByCheck := map[string]map[string]FunctionalBinding{}
+	if scope == ScopeTask {
+		for _, b := range p.FunctionalBindings {
+			if bindingsByCheck[b.CheckID] == nil {
+				bindingsByCheck[b.CheckID] = map[string]FunctionalBinding{}
+			}
+			bindingsByCheck[b.CheckID][b.RequirementID] = b
+		}
+	}
 	seen := map[string]bool{}
 	failedMandatory := false
 	for _, r := range results {
@@ -472,6 +481,26 @@ func validateResults(p Policy, results []CheckResult, scope string) (string, err
 		}
 		if r.Passed != (r.ExitCode == 0 && !r.TimedOut) {
 			return "", fmt.Errorf("verification: result %q is internally inconsistent", r.ID)
+		}
+		bound := bindingsByCheck[r.ID]
+		observedByRequirement := map[string]FunctionalEvidence{}
+		for _, e := range r.FunctionalEvidence {
+			b, ok := bound[e.RequirementID]
+			if !ok || e.TestFile != b.TestFile || e.TestName != b.TestName {
+				return "", fmt.Errorf("verification: functional evidence on %q is not authorized by the policy", r.ID)
+			}
+			if _, duplicate := observedByRequirement[e.RequirementID]; duplicate {
+				return "", fmt.Errorf("verification: duplicate functional evidence on %q", r.ID)
+			}
+			observedByRequirement[e.RequirementID] = e
+			if e.Passed && (!e.Observed || !r.Passed) {
+				return "", fmt.Errorf("verification: functional evidence on %q is inconsistent", r.ID)
+			}
+		}
+		for requirementID := range bound {
+			if _, present := observedByRequirement[requirementID]; !present {
+				return "", fmt.Errorf("verification: missing functional evidence for %q on %q", requirementID, r.ID)
+			}
 		}
 		if c.Mandatory && !r.Passed {
 			failedMandatory = true
@@ -796,7 +825,7 @@ func SummaryForRun(ctx context.Context, db *storage.DB, runID string) (Summary, 
 	}
 	for _, c := range criteria.Criteria.Requirements {
 		covered, passed := 0, 0
-		for _, check := range policy.Policy.Checks {
+		for _, check := range ChecksForScope(policy.Policy, m.Scope) {
 			for _, id := range check.Covers {
 				if id == c.ID {
 					covered++

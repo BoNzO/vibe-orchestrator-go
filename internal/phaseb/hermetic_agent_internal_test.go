@@ -231,6 +231,10 @@ func TestHermeticProductVerticalSlice(t *testing.T) {
 		ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true,
 		Covers: []string{"FR-01"}, Scope: verification.ScopeTask,
 	})
+	cfg.Policy.FunctionalBindingVersion = verification.FunctionalBindingVersion
+	cfg.Policy.FunctionalBindings = []verification.FunctionalBinding{{
+		RequirementID: "FR-01", CheckID: "trusted-task", TestFile: "app_test.go", TestName: "TestMarker",
+	}}
 	oldVerify := newPodmanVerification
 	newPodmanVerification = func(_ string, image string, ledger verification.RuntimeEffectLedger) (verification.Runtime, error) {
 		return fixtureVerifyRuntime{ledger: ledger, image: image}, nil

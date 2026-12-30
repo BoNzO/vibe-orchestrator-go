@@ -452,6 +452,10 @@ func hermeticReworkedProductFixture(t *testing.T) (Config, []string, string, str
 		ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true,
 		Covers: []string{"FR-01"}, Scope: verification.ScopeTask,
 	})
+	cfg.Policy.FunctionalBindingVersion = verification.FunctionalBindingVersion
+	cfg.Policy.FunctionalBindings = []verification.FunctionalBinding{{
+		RequirementID: "FR-01", CheckID: "trusted-task", TestFile: "app_test.go", TestName: "TestMarker",
+	}}
 	guestCfg := cfg
 	guestCfg.Authority, guestCfg.Continuity, guestCfg.GuestMode = "", "", false
 	guestCfg.GatewayPort = 8080

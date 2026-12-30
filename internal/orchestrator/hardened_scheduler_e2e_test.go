@@ -194,6 +194,7 @@ func checkHardenedScheduler(t *testing.T, scenario string) {
 		filepath.Join(source, "b_test.go"):           "package app\nimport (\"os\";\"testing\")\nfunc TestB(t *testing.T){if b,e:=os.ReadFile(\"b.txt\");e!=nil||len(b)==0{t.Fatal(e)}}\n",
 		filepath.Join(source, "go.mod"):              "module e2e\n\ngo 1.23\n",
 		filepath.Join(protected, "scripts", "check"): "trusted acceptance\n",
+		filepath.Join(protected, "a_test.go"):        "package app\nimport (\"os\";\"testing\")\nfunc TestA(t *testing.T){if b,e:=os.ReadFile(\"a.txt\");e!=nil||len(b)==0{t.Fatal(e)}}\n",
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -246,7 +247,7 @@ func checkHardenedScheduler(t *testing.T, scenario string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	protectedHash, err := verification.ProtectedIdentity(protected, []string{"scripts/check"})
+	protectedHash, err := verification.ProtectedIdentity(protected, []string{"scripts/check", "a_test.go"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +255,13 @@ func checkHardenedScheduler(t *testing.T, scenario string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, err := verification.SavePolicy(ctx, db, "run-h", verification.Policy{CriteriaVersion: criteria.Criteria.Version, Checks: []verification.Check{{ID: "trusted-a", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeTask}, {ID: "trusted-b", Command: []string{"trusted-final"}, Mandatory: true, Covers: []string{"C2"}, Scope: verification.ScopeRun}}, ProtectedPaths: []string{"scripts/check"}, ProtectedTestsHash: protectedHash, RuntimeIdentity: "fake-runtime/v1", DependencyIdentity: dependency})
+	policy, err := verification.SavePolicy(ctx, db, "run-h", verification.Policy{
+		CriteriaVersion: criteria.Criteria.Version,
+		Checks:          []verification.Check{{ID: "trusted-a", Command: []string{"trusted-task"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeTask}, {ID: "trusted-b", Command: []string{"trusted-final"}, Mandatory: true, Covers: []string{"C2"}, Scope: verification.ScopeRun}},
+		ProtectedPaths:  []string{"scripts/check", "a_test.go"}, ProtectedTestsHash: protectedHash, RuntimeIdentity: "fake-runtime/v1", DependencyIdentity: dependency,
+		FunctionalBindingVersion: verification.FunctionalBindingVersion,
+		FunctionalBindings:       []verification.FunctionalBinding{{RequirementID: "FR-01", CheckID: "trusted-a", TestFile: "a_test.go", TestName: "TestA"}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,6 +303,7 @@ func checkHardenedScheduler(t *testing.T, scenario string) {
 			if !strings.HasPrefix(string(bb), "B") {
 				return verification.RuntimeOutcome{ExitCode: 1}, nil
 			}
+			return verification.RuntimeOutcome{ExitCode: 0, Stdout: "=== RUN   TestA\n--- PASS: TestA (0.00s)\nPASS\n"}, nil
 		case "trusted-final":
 			if string(bb) != "B-final\n" {
 				return verification.RuntimeOutcome{ExitCode: 1}, nil
@@ -307,7 +315,7 @@ func checkHardenedScheduler(t *testing.T, scenario string) {
 	}}
 	review := &queueStub{outcomes: []opencode.Outcome{
 		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[0], claimEvidence("A", "a.txt", "ref:a.txt", "trusted-a", "a_test.go")),
-		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[1], claimEvidence("B", "b.txt", "ref:b.txt", "trusted-a", "b_test.go")),
+		reviewOutcomeFor(t, contracts.VerdictApprove, planned.Order[1], claimEvidence("B", "b.txt", "ref:b.txt", "trusted-a", "a_test.go")),
 	}}
 	if blocked {
 		review.outcomes = []opencode.Outcome{reviewOutcomeFor(t, contracts.VerdictRework, planned.Order[0], map[string]string{"FR-01": "partial"})}
