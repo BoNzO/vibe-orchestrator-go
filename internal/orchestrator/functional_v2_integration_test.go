@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -96,7 +97,15 @@ func TestFunctionalV2PoliciesApproveP1P5(t *testing.T) {
 			protectedRoot := t.TempDir()
 			chainWrite(t, filepath.Join(protectedRoot, entry.TargetTestFile), string(testRaw))
 
-			db := plannerDB(t)
+			// Completion requires the integrated manifest to postdate approval.
+			db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			if err := db.Migrate(ctx); err != nil {
+				t.Fatal(err)
+			}
 			plan := contracts.Plan{SchemaVersion: contracts.SchemaVersion,
 				Requirements: []contracts.Requirement{
 					{ID: "FR-01", Text: project + " new behavior", AcceptanceCriteria: "behavioral check passes"},
@@ -278,8 +287,23 @@ func TestFunctionalV2PoliciesApproveP1P5(t *testing.T) {
 					t.Fatalf("%s row not verified from integrated manifest: %+v", project, row)
 				}
 			}
-			if _, err := orchestrator.WriteDeliveryManifest(ctx, db, orchestrator.NewLocalLoopJournal(db), orchestrator.LoopConfig{RunID: runID, RunDir: t.TempDir(), CorrelationID: "c"}); err != nil {
+			dir := t.TempDir()
+			if _, err := orchestrator.WriteDeliveryManifest(ctx, db, orchestrator.NewLocalLoopJournal(db), orchestrator.LoopConfig{RunID: runID, RunDir: dir, CorrelationID: "c"}); err != nil {
 				t.Fatalf("%s integrated delivery rejected: %v", project, err)
+			}
+			// Exercise the T20 reader against real Go JSON, hashes and SQLite rows.
+			cmd := exec.Command("python3", "-B", "-c", `
+import json, sqlite3, sys
+from pathlib import Path
+sys.path.insert(0, "scripts/m5")
+import run_t20_diagnostic as runner
+with sqlite3.connect(Path(sys.argv[1]).as_uri()+"?mode=ro", uri=True) as db:
+    db.row_factory = sqlite3.Row
+    runner._verify_functional_delivery(db, json.loads(Path(sys.argv[2]).read_text()), sys.argv[3])
+`, db.Path(), filepath.Join(dir, "delivery-manifest.json"), project)
+			cmd.Dir = root
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("T20 rejected Go evidence: %v: %s", err, out)
 			}
 		})
 	}

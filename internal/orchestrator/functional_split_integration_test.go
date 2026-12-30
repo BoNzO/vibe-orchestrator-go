@@ -37,6 +37,11 @@ type splitFixture struct {
 
 func newSplitFixture(t *testing.T, red bool) splitFixture {
 	t.Helper()
+	return splitCandidates(t, red, false)
+}
+
+func splitCandidates(t *testing.T, red, rename bool) splitFixture {
+	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
@@ -61,15 +66,23 @@ func TestLocal(t *testing.T) { t.Fatal("local regression") }
 	candA := chainGit(t, repo, "rev-parse", "HEAD")
 	chainWrite(t, filepath.Join(repo, "b", "b.go"), "package b\n\nfunc Two() int { return 2 }\n")
 	chainGit(t, repo, "add", ".")
+	if rename {
+		chainWrite(t, filepath.Join(repo, splitImpl), "package cli\nfunc renamedScan() int { return 1 }\n")
+		chainGit(t, repo, "add", splitImpl)
+	}
 	chainGit(t, repo, "commit", "-qm", "candidate B")
 	candB := chainGit(t, repo, "rev-parse", "HEAD")
 	protected := filepath.Join(root, "protected")
-	chainWrite(t, filepath.Join(protected, splitTest), `package cli
+	testSource := `package cli
 import ("testing"; "split/b")
 func TestM5V2P1FR01StrictDuplicateRefusal(t *testing.T) {
  if preScanStrictDuplicates()+b.Two()!=3 { t.Fatal("incomplete integration") }
 }
-`)
+`
+	if rename {
+		testSource = strings.Replace(testSource, "preScanStrictDuplicates", "renamedScan", 1)
+	}
+	chainWrite(t, filepath.Join(protected, splitTest), testSource)
 
 	runID := "run-split"
 	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
@@ -318,6 +331,35 @@ func TestFunctionalSplitRejectsConflictingEvidence(t *testing.T) {
 			err := orchestrator.ApplyTaskApproval(f.ctx, f.db, "t1", "att-split-1", 1, "architect", "owner", "c")
 			if err == nil || !strings.Contains(err.Error(), "proof_tampered for FR-01") {
 				t.Fatalf("expected conflicting evidence rejection, got %v", err)
+			}
+		})
+	}
+}
+
+func TestFunctionalDeliveryRejectsInvalidatedEvidence(t *testing.T) {
+	for _, reason := range []string{"renamed symbol", "new admission", "stale attestation"} {
+		t.Run(reason, func(t *testing.T) {
+			f := splitCandidates(t, false, reason == "renamed symbol")
+			f.approveTask(t, "t1", "att-split-1", splitImpl, "preScanStrictDuplicates", f.base, f.candA)
+			f.approveTask(t, "t2", "att-split-2", "b/b.go", "Two", f.candA, f.candB)
+			f.runIntegratedManifest(t, "")
+			policy, err := verification.LatestPolicy(f.ctx, f.db, f.runID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := policy.Policy
+			switch reason {
+			case "new admission":
+				_, err = verification.AdmitVerification(f.ctx, f.db, verification.AdmitRequest{RunID: f.runID, Scope: verification.ScopeRun, CandidateCommit: f.candB, BaselineCommit: f.candA, RuntimeIdentity: p.RuntimeIdentity, DependencyIdentity: p.DependencyIdentity, ProtectedTestsHash: p.ProtectedTestsHash})
+			case "stale attestation":
+				_, err = f.db.ExecContext(f.ctx, "UPDATE verification_attestations SET created_at='2000-01-01T00:00:00Z' WHERE run_id=?", f.runID)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			journal := orchestrator.NewLocalLoopJournal(f.db)
+			if _, err := orchestrator.WriteDeliveryManifest(f.ctx, f.db, journal, orchestrator.LoopConfig{RunID: f.runID, RunDir: t.TempDir(), CorrelationID: "c"}); err == nil || !strings.Contains(err.Error(), "functional coverage") {
+				t.Fatalf("expected functional coverage rejection, got %v", err)
 			}
 		})
 	}

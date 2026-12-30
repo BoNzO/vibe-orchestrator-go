@@ -348,6 +348,118 @@ def process_inventory(runner=None):
         return None, "process inventory unavailable"
     return p.stdout, ""
 
+def _go_digest(value):
+    # Stored JSON already has Go struct field order. Match encoding/json escaping.
+    raw = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    for ch in "<>&\u2028\u2029":
+        raw = raw.replace(ch, "\\u%04x" % ord(ch))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _indexed(items, key):
+    if not isinstance(items, list) or not items:
+        raise ValueError(f"missing list for {key}")
+    out = {}
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get(key), str) or not item[key] or item[key] in out:
+            raise ValueError(f"missing or duplicate {key}")
+        out[item[key]] = item
+    return out
+
+
+def _integrated_verification(con, run_id, project, candidate):
+    row = con.execute("""select id, candidate_commit, status, admission_id, manifest_json
+        from verification_manifests where run_id=? and scope='run'
+        order by created_at desc, rowid desc limit 1""", (run_id,)).fetchone()
+    admission = con.execute("""select id, candidate_commit, state from verification_admissions
+        where run_id=? and scope='run' order by created_at desc, rowid desc limit 1""", (run_id,)).fetchone()
+    policy = con.execute("""select version, policy_hash, policy_json from verification_policies
+        where run_id=? order by version desc limit 1""", (run_id,)).fetchone()
+    if not row or not admission or not policy:
+        raise ValueError("missing run verification, admission or policy")
+    mid, commit, status, aid, raw = row
+    if (commit != candidate or status != "passed" or not aid or
+            tuple(admission) != (aid, candidate, "completed")):
+        raise ValueError("latest run verification failed or superseded")
+    version, policy_hash, policy_json = policy
+    doc = json.loads(raw, object_pairs_hook=_no_duplicates)
+    expected = dict(schema_version=1, id=mid, run_id=run_id, candidate_commit=candidate,
+                    status="passed", scope="run", admission_id=aid, policy_version=version, policy_hash=policy_hash)
+    if not isinstance(doc, dict) or any(doc.get(k) != v for k, v in expected.items()):
+        raise ValueError("integrated verification identity mismatch")
+    if (doc.get("manifest_hash") != _go_digest(dict(doc, manifest_hash="")) or
+            doc.get("evidence_hash") != _go_digest(doc.get("results"))):
+        raise ValueError("integrated verification digest mismatch")
+    results = _indexed(doc["results"], "id")
+    actual = json.loads(policy_json, object_pairs_hook=_no_duplicates)
+    checks = _indexed(actual["checks"], "id")
+    package = REPO / "tests/benchmark/m5/functional-v2"
+    entry = json.loads((package / "manifest.json").read_text())["projects"][project]
+    path = package / entry["policy_file"]
+    if sha(path) != entry["policy_sha256"]:
+        raise ValueError("functional policy digest mismatch")
+    template = json.loads(path.read_text())
+    bindings = _indexed(template["functional_bindings"], "requirement_id")
+    target = entry["target_test_file"]
+    if (actual.get("functional_binding_version") != template["functional_binding_version"] or
+            target not in actual.get("protected_paths", []) or target not in actual.get("run_only_protected_paths", []) or
+            set(bindings) != set(entry["requirements"]) or
+            bindings != _indexed(actual["functional_bindings"], "requirement_id")):
+        raise ValueError("functional policy binding mismatch")
+    expected_checks = _indexed(template["checks"], "id")
+    public = project.lower()+"-go-test"
+    for cid in [public] + [b["check_id"] for b in bindings.values()]:
+        check, result = checks[cid], results[cid]
+        if (check.get("mandatory") is not True or check.get("scope") != "run" or
+                result.get("passed") is not True or result.get("exit_code") != 0 or
+                result.get("timed_out") is not False or result.get("command_hash") != _go_digest(check["command"]) or
+                (cid != public and check["command"] != expected_checks[cid]["command"])):
+            raise ValueError(f"invalid integrated check {cid}")
+    for rid, b in bindings.items():
+        observed = _indexed(results[b["check_id"]].get("functional_evidence"), "requirement_id")
+        if set(observed) != {key for key, item in bindings.items() if item["check_id"] == b["check_id"]}:
+            raise ValueError(f"unexpected functional evidence for {rid}")
+        evidence = observed[rid]
+        if (evidence.get("observed") is not True or evidence.get("passed") is not True or
+                evidence.get("test_name") != b["test_name"] or evidence.get("test_file") != b["test_file"]):
+            raise ValueError(f"unverified integrated evidence for {rid}")
+    return doc, bindings
+
+
+def _verify_functional_delivery(con, delivery, project):
+    run = delivery["run_id"]
+    doc, bindings = _integrated_verification(con, run, project, delivery["candidate"])
+    mid, digest = doc["id"], doc["manifest_hash"]
+    summary = _indexed(delivery["verification"], "id")[mid]
+    if summary.get("manifest_hash") != digest or summary.get("status") != "passed":
+        raise ValueError("integrated verification missing from delivery")
+    coverage = _indexed(delivery.get("functional_coverage"), "requirement_id")
+    if set(coverage) != set(bindings):
+        raise ValueError("functional coverage differs from policy requirements")
+    mapped = {rid: {} for rid in bindings}
+    for task, reqs, attempt in con.execute("""select t.id, t.requirement_ids, a.id from tasks t
+            join runs r on r.id=t.run_id and r.plan_version_id=t.plan_version_id
+            left join attempts a on a.task_id=t.id and a.run_id=t.run_id and a.n=t.attempt_count and a.status='succeeded'
+            where t.run_id=? and t.status='approved'""", (run,)):
+        if not attempt:
+            raise ValueError("approved task missing final attempt")
+        for rid in json.loads(reqs):
+            mapped[rid][task] = attempt
+    for rid, b in bindings.items():
+        row = coverage[rid]
+        proofs = _indexed(row.get("proofs"), "task_id")
+        if (row.get("status") != "VERIFIED" or row.get("satisfied") is not True or
+                set(proofs) != set(mapped[rid])):
+            raise ValueError(f"incomplete delivery coverage for {rid}")
+        for task, proof in proofs.items():
+            expected = dict(test_name=b["test_name"], test_file=b["test_file"], evidence_ref="manifest:"+mid,
+                            evidence_digest=digest, manifest_id=mid, admission_id=doc["admission_id"],
+                            run_id=run, attempt_id=mapped[rid][task], proof_origin="verification_manifest",
+                            candidate_commit=delivery["candidate"], status="VERIFIED")
+            if any(proof.get(k) != v for k, v in expected.items()):
+                raise ValueError(f"invalid delivery proof for {rid} on {task}")
+
+
 def verify_delivery_manifest_file(manifest_path, con, run_id, slot, project, fixture_root, candidate_repo=None, expected_candidate=None):
     """Production-schema delivery manifest verification bound to DB rows/artifacts."""
     errors = []
@@ -479,6 +591,10 @@ def verify_delivery_manifest_file(manifest_path, con, run_id, slot, project, fix
         for rc, attempt_id in result_candidates:
             if not attempt_id and rc not in main_results.values():
                 errors.append("delivery auxiliary result has no task candidate")
+        try:
+            _verify_functional_delivery(con, m, project)
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            errors.append(f"delivery functional verification failed: {exc}")
         verifs = m["verification"]
         if not isinstance(verifs, list) or not verifs:
             errors.append("delivery verification evidence missing")
@@ -1061,17 +1177,10 @@ class LiveDependencies(Dependencies):
                 # Public gate check from run-scope verification manifest
                 gate_ok = False
                 try:
-                    check_id = proj.lower() + "-go-test"
-                    for (mraw,) in con.execute("select manifest_json from verification_manifests where run_id=? and status='passed' and scope='run'", (rid,)):
-                        try:
-                            obj = json.loads(mraw)
-                        except Exception:
-                            continue
-                        for res in obj.get("results", []):
-                            if res.get("id") == check_id and res.get("passed") is True:
-                                gate_ok = True
-                except sqlite3.Error as exc:
-                    evidence["evidence_errors"].append(f"slot {r['slot']} public gate query failed: {exc}")
+                    _integrated_verification(con, rid, proj, candidate_commit)
+                    gate_ok = True
+                except (sqlite3.Error, ValueError, KeyError, TypeError, OSError) as exc:
+                    evidence["evidence_errors"].append(f"slot {r['slot']} integrated verification failed: {exc}")
                 evidence["public_gates"].append(bool(gate_ok))
                 if not gate_ok:
                     evidence["evidence_errors"].append(f"slot {r['slot']} public gate not verified")

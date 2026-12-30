@@ -202,3 +202,26 @@ func TestRunnerRecordsFunctionalEvidenceFromActualOutput(t *testing.T) {
 		t.Fatalf("generic test run produced evidence: %+v", ev)
 	}
 }
+
+func TestMandatoryCoverageCannotUseOptionalCheck(t *testing.T) {
+	for _, mode := range []string{"criterion", ScopeRun, ScopeTask} {
+		t.Run(mode, func(t *testing.T) {
+			db, _ := fixture(t)
+			criteria, saved := configure(t, db)
+			p := saved.Policy
+			p.Checks[0].Mandatory = false
+			if mode != "criterion" {
+				p.Checks[0].Scope = mode
+				p.Checks = append(p.Checks, Check{ID: "other", Command: []string{"other"}, Mandatory: true, Covers: []string{"C1"}})
+				p.ProtectedPaths = []string{"bound_test.go"}
+				p = bindingPolicy(p, FunctionalBinding{RequirementID: "FR-01", CheckID: "trusted", TestFile: "bound_test.go", TestName: "TestBound"})
+			}
+			if ValidatePolicy(p, &criteria.Criteria) == nil {
+				t.Error("optional check accepted by validator")
+			}
+			if _, err := SavePolicy(context.Background(), db, testRun, p); err == nil {
+				t.Error("optional check persisted")
+			}
+		})
+	}
+}

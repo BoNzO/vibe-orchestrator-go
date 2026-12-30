@@ -194,7 +194,17 @@ func TestRunnerRestoresProtectedTestsAndLeavesSourceUntouched(t *testing.T) {
 }
 
 func TestRunnerRestoresRunOnlyProtectedTestOnlyAtRunScope(t *testing.T) {
-	ws, base, cand := candidateRepo(t)
+	ws, base, _ := candidateRepo(t)
+	rel := "internal/cli/m5_public_test.go"
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(ws, rel)), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, rel), []byte("candidate copy"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, ws, "add", rel)
+	git(t, ws, "commit", "-qm", "tracked run-only test")
+	cand := git(t, ws, "rev-parse", "HEAD")
 	prot := protectedRoot(t)
 	if err := os.MkdirAll(filepath.Join(prot, "internal", "cli"), 0o700); err != nil {
 		t.Fatal(err)
@@ -235,7 +245,10 @@ func TestRunnerRestoresRunOnlyProtectedTestOnlyAtRunScope(t *testing.T) {
 			if err != nil || string(check) != "trusted acceptance check\n" {
 				return RuntimeOutcome{ExitCode: 1, Stdout: "protected check missing"}, nil
 			}
-			_, statErr := os.Stat(filepath.Join(req.WorkDir, "internal", "cli", "m5_public_test.go"))
+			data, statErr := os.ReadFile(filepath.Join(req.WorkDir, rel))
+			if scope == ScopeRun && string(data) != "package cli\n" {
+				t.Error("run did not restore trusted source")
+			}
 			sawPublic = statErr == nil
 			return RuntimeOutcome{ExitCode: 0}, nil
 		}}}

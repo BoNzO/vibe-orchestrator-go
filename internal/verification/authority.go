@@ -713,6 +713,21 @@ func CheckRunCompletionTx(ctx context.Context, db *storage.DB, conn storage.Conn
 	return nil
 }
 
+// ApplicableRunManifest reads delivery evidence in the same transaction
+// that checks completion authority, including admission and attestation freshness.
+func ApplicableRunManifest(ctx context.Context, db *storage.DB, runID string) (Manifest, error) {
+	var m Manifest
+	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := CheckRunCompletionTx(ctx, db, conn, runID); err != nil {
+			return err
+		}
+		var err error
+		m, err = latestRunManifestConn(ctx, conn, runID)
+		return err
+	})
+	return m, err
+}
+
 // CheckRunCompletion is the standalone wrapper.
 func CheckRunCompletion(ctx context.Context, db *storage.DB, runID string) error {
 	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {

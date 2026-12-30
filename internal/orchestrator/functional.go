@@ -253,11 +253,12 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 		}
 		artifactDigest := proofDigest
 		if artifactWS != workspace || artifactCommit != proofCandidate {
-			if d, ok := candidateFileDigest(artifactWS, artifactCommit, claim.Implementation); ok {
-				artifactDigest = d
-			} else {
+			current, ok := candidateFile(artifactWS, artifactCommit, claim.Implementation)
+			if !ok || !validImplementationReference(claim, current) {
+				input.InvalidBindings[rid] = true
 				continue
 			}
+			artifactDigest = digestBytes(current)
 		}
 		if testRaw, testOK := candidateFile(workspace, proofCandidate, binding.TestFile); testOK {
 			testHash := digestBytes(testRaw)
@@ -459,19 +460,16 @@ func appendIntegratedFunctionalObservations(ctx context.Context, db *storage.DB,
 	if !hasRunBinding {
 		return nil
 	}
-	var runManifest verification.Manifest
-	found := false
-	manifests, err := verification.ManifestsForRun(ctx, db, runID)
+	runManifest, err := verification.ApplicableRunManifest(ctx, db, runID)
+	if errors.Is(err, verification.ErrNoManifest) {
+		return nil
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("functional coverage: %w", err)
 	}
-	for _, m := range manifests {
-		if m.Scope == verification.ScopeRun {
-			runManifest, found = m, true
-		}
+	if runManifest.CandidateCommit != candidateCommit || runManifest.PolicyHash != policy.Hash {
+		return fmt.Errorf("functional coverage: %w", verification.ErrNotApplicable)
 	}
-	validManifest := found && runManifest.Status == verification.StatusPassed && runManifest.CandidateCommit == candidateCommit &&
-		runManifest.PolicyHash == policy.Hash && verification.ValidateManifest(runManifest) == nil
 	artifacts := map[string]traceability.Artifact{}
 	for _, a := range input.Artifacts {
 		if a.TaskID != "" {
@@ -488,11 +486,6 @@ func appendIntegratedFunctionalObservations(ctx context.Context, db *storage.DB,
 			}
 		}
 		if !checkFound || check.Scope != verification.ScopeRun {
-			continue
-		}
-		if !validManifest {
-			// Missing/inapplicable integration evidence leaves the requirement
-			// unverified instead of borrowing historical task evidence.
 			continue
 		}
 		resultFound := false

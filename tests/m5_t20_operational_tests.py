@@ -193,6 +193,8 @@ def make_min_db(path):
     CREATE TABLE attempts(id TEXT PRIMARY KEY,run_id TEXT,task_id TEXT,n INTEGER,status TEXT,lease_token INTEGER,session_id TEXT,prompt_hash TEXT,cli_version TEXT,exit_code INTEGER,output_hash TEXT,started_at TEXT,ended_at TEXT);
     CREATE TABLE reviews(id TEXT PRIMARY KEY,run_id TEXT,task_id TEXT,attempt_id TEXT,reviewer TEXT,verdict TEXT,findings_json TEXT,rationale TEXT,requirement_evidence_json TEXT,created_at TEXT);
     CREATE TABLE approvals(id TEXT PRIMARY KEY,run_id TEXT,task_id TEXT,kind TEXT,payload_json TEXT,risk TEXT,status TEXT,requested_at TEXT,decided_at TEXT,decided_by TEXT,reason TEXT,expires_at TEXT);
+    CREATE TABLE verification_admissions(id TEXT,run_id TEXT,scope TEXT,candidate_commit TEXT,baseline_commit TEXT,runtime_identity TEXT,dependency_identity TEXT,protected_tests_hash TEXT,state TEXT,created_at TEXT,completed_at TEXT);
+    CREATE TABLE verification_policies(run_id TEXT,version INTEGER,policy_json TEXT,policy_hash TEXT,criteria_version INTEGER,actor TEXT,created_at TEXT);
     CREATE TABLE verification_manifests(id TEXT PRIMARY KEY,run_id TEXT,task_id TEXT,attempt_id TEXT,candidate_commit TEXT,status TEXT,manifest_json TEXT,created_at TEXT,scope TEXT DEFAULT 'task',admission_id TEXT DEFAULT '');
     CREATE TABLE execution_intents(id TEXT PRIMARY KEY,run_id TEXT,workspace TEXT,phase TEXT,revision INTEGER,checkpoint_ref TEXT,checkpoint_commit TEXT,outcome TEXT,evidence TEXT,created_at TEXT,updated_at TEXT);
     CREATE TABLE execution_effects(intent_id TEXT,kind TEXT,resource TEXT,identity TEXT,state TEXT);
@@ -266,6 +268,47 @@ def setup_review_db(t):
     con.execute("insert into reviews values('r2',?,'t1','att1','build','APPROVE','[]','ok','{}','now')",(run,))
     con.commit(); return con, run, candidate
 
+def seed_functional_delivery(con, project, run, candidate, tasks):
+    policy = json.loads((ROOT / "tests/benchmark/m5/functional-v2" / (project+".json")).read_text())
+    bindings = policy["functional_bindings"]
+    ids = [b["requirement_id"] for b in bindings]
+    for task in tasks:
+        con.execute("update tasks set requirement_ids=? where run_id=? and id=?", (json.dumps(ids), run, task))
+    now = "2026-12-26T00:00:00Z"
+    mid, adm = "integrated-"+run, "adm-"+run
+    def digest(obj):
+        return hashlib.sha256(json.dumps(obj, separators=(",", ":")).encode()).hexdigest()
+    con.execute("insert into verification_policies values(?,?,?,?,?,?,?)", (run, 2, json.dumps(policy), digest(policy), 1, "owner", now))
+    con.execute("""insert into verification_admissions(id,run_id,scope,candidate_commit,baseline_commit,
+        runtime_identity,dependency_identity,protected_tests_hash,state,created_at,completed_at)
+        values(?,?,'run',?,?,'runtime','deps',?,'completed',?,?)""", (adm,run,candidate,"b"*40,"c"*64,now,now))
+    results = []
+    for check in sorted(policy["checks"], key=lambda c: c["id"]):
+        if check["scope"] != "run":
+            continue
+        result = dict(id=check["id"], command_hash=digest(check["command"]), exit_code=0, passed=True, timed_out=False)
+        for binding in bindings:
+            if binding["check_id"] == check["id"]:
+                ev = {k:binding[k] for k in ("requirement_id","test_file","test_name")}
+                result.setdefault("functional_evidence", []).append(dict(ev, observed=True, passed=True))
+        results.append(result)
+    doc = dict(schema_version=1, id=mid, admission_id=adm, scope="run", run_id=run,
+               candidate_commit=candidate, policy_version=2, policy_hash=digest(policy),
+               results=results, status="passed", evidence_hash=digest(results), manifest_hash="", created_at=now)
+    mh = doc["manifest_hash"] = digest(doc)
+    con.execute("""insert into verification_manifests(id,run_id,task_id,attempt_id,candidate_commit,status,
+        manifest_json,created_at,scope,admission_id) values(?,?,'','',?,'passed',?,?,'run',?)""",
+        (mid,run,candidate,json.dumps(doc,separators=(",",":")),now,adm))
+    rows = []
+    for b in bindings:
+        proofs = [dict(test_name=b["test_name"], test_file=b["test_file"], evidence_ref="manifest:"+mid,
+                       evidence_digest=mh, manifest_id=mid, run_id=run, task_id=task, attempt_id=attempt,
+                       admission_id=adm, proof_origin="verification_manifest", candidate_commit=candidate,
+                       status="VERIFIED") for task,attempt in tasks.items()]
+        rows.append(dict(requirement_id=b["requirement_id"], status="VERIFIED", satisfied=True,
+                         public_interfaces=["cli"], implementations=["main.go"], proofs=proofs))
+    return rows, dict(id=mid,status="passed",manifest_hash=mh)
+
 def test_reviews_and_delivery():
     fails=[]; r=load_mod("t20r2", ROOT/"scripts/m5/run_t20_diagnostic.py")
     with tempfile.TemporaryDirectory() as td:
@@ -323,19 +366,49 @@ def test_reviews_and_delivery():
         con.execute("insert into execution_intents values('i1','run1','w','settled',2,'','','completed',?,'now','now')",("e"*64,))
         con.execute("insert into execution_results values('i1','a1','ref',?,?,?,'now')",(ccommit,"o"*64,"e"*64))
         con.executemany("insert into execution_effects values(?,?,?,?,?)",[("i1","candidate","ref",ccommit,"observed"),("i1","output","out-i1","o"*64,"observed")])
-        con.execute("insert into verification_manifests values('vm1','run1','t1','a1',?,'passed',?,'now','run','')",(ccommit,json.dumps({"manifest_hash":"7"*64})))
+        coverage, integrated = seed_functional_delivery(con,"P1","run1",ccommit,{"t1":"a1"})
         con.commit()
-        good={"version":1,"run_id":"run1","built_at":"2026-12-26T00:00:00Z","baseline":base,"candidate":ccommit,"completion":"completed","integration":"integrated","accepted":"not_recorded","attempts":1,"config_fingerprint":"f"*64,"criteria_digest":crit_digest,"intents":[{"id":"i1","outcome":"completed","output_hash":"o"*64,"evidence":"e"*64,"requests":1,"cost_usd":0.05,"cost_unknown":False}],"verification":[{"id":"vm1","status":"passed","manifest_hash":"7"*64}],"decisions":None}
+        good={"version":1,"run_id":"run1","built_at":"2026-12-26T00:00:00Z","baseline":base,"candidate":ccommit,"completion":"completed","integration":"integrated","accepted":"not_recorded","attempts":1,"config_fingerprint":"f"*64,"criteria_digest":crit_digest,"intents":[{"id":"i1","outcome":"completed","output_hash":"o"*64,"evidence":"e"*64,"requests":1,"cost_usd":0.05,"cost_unknown":False}],"verification":[integrated],"functional_coverage":coverage,"decisions":None}
         mp=t2/"delivery-manifest.json"; write(mp,json.dumps(good))
         ok,errs=r.verify_delivery_manifest_file(mp,con,"run1",1,"P1",t2,candidate_repo=repo,expected_candidate=ccommit)
         if not ok: fails.append("delivery positive failed "+str(errs))
         negs={"legacy_null":{"delivery":None},"empty_delivery":{"delivery":{}},"completion_only":{"version":1,"run_id":"run1","completion":"completed"},"other_run":{**good,"run_id":"other"},"altered_candidate":{**good,"candidate":"0"*40},"altered_output":{**good,"intents":[{**good["intents"][0],"output_hash":"1"*64}]},"altered_result":{**good,"intents":[{**good["intents"][0],"evidence":"2"*64}]}}
+        negs["missing coverage"] = {k:v for k,v in good.items() if k != "functional_coverage"}
+        negs["partial"] = dict(good, functional_coverage=coverage[:1])
+        negs["duplicate"] = dict(good, functional_coverage=coverage+[coverage[0]])
+        for key,val in (("candidate_commit",base),("evidence_digest","a"*64),("test_name","TestOther"),
+                        ("admission_id","old"),("status","UNVERIFIED"),("attempt_id","old")):
+            bad = json.loads(json.dumps(good))
+            bad["functional_coverage"][0]["proofs"][0][key] = val
+            negs[key] = bad
         for name,doc in negs.items():
             p2=t2/f"{name}.json"; write(p2,json.dumps(doc))
             ok,_=r.verify_delivery_manifest_file(p2,con,"run1",1,"P1",t2,candidate_repo=repo,expected_candidate=ccommit)
             if ok: fails.append(f"delivery negative {name} accepted")
         ok,_=r.verify_delivery_manifest_file(t2/"missing.json",con,"run1",1,"P1",t2,candidate_repo=repo,expected_candidate=ccommit)
         if ok: fails.append("missing manifest accepted")
+        raw = con.execute("select manifest_json from verification_manifests where scope='run'").fetchone()[0]
+        for field in ("observed", "passed"):
+            doc = json.loads(raw)
+            result = next(item for item in doc["results"] if item.get("functional_evidence"))
+            result["functional_evidence"][0][field] = False
+            doc["evidence_hash"] = r._go_digest(doc["results"])
+            doc["manifest_hash"] = r._go_digest(dict(doc, manifest_hash=""))
+            con.execute("update verification_manifests set manifest_json=?", (json.dumps(doc),))
+            try:
+                r._integrated_verification(con, "run1", "P1", ccommit)
+                fails.append(f"integrated verification accepted {field}=false")
+            except ValueError as exc:
+                if "unverified integrated evidence" not in str(exc):
+                    fails.append(f"unexpected rejection for {field}: {exc}")
+        con.execute("update verification_manifests set manifest_json=?", (raw,))
+        con.execute("update verification_admissions set state='admitted' where run_id='run1'")
+        if r.verify_delivery_manifest_file(mp,con,"run1",1,"P1",t2,repo,ccommit)[0]:
+            fails.append("unfinished admission accepted")
+        con.execute("update verification_admissions set state='completed' where run_id='run1'")
+        con.execute("insert into verification_manifests values('new','run1','','',?,'failed','{}','zz','run','')",(ccommit,))
+        if r.verify_delivery_manifest_file(mp,con,"run1",1,"P1",t2,repo,ccommit)[0]:
+            fails.append("old green public gate accepted")
         con.close()
     return fails
 
@@ -468,8 +541,7 @@ def test_live_dependencies_integration():
                 c.execute("insert into attempts(id,run_id,task_id,n,status,lease_token,session_id,prompt_hash,cli_version,exit_code,output_hash,started_at,ended_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",(aid,run_id,tid,1,"succeeded",1,"","","",0,out_h,"now","now"))
                 for ridx,rev in enumerate(["plan","build"]):
                     c.execute("insert into reviews(id,run_id,task_id,attempt_id,reviewer,verdict,findings_json,rationale,requirement_evidence_json,created_at) values(?,?,?,?,?,?,?,?,?,?)",(f"rev-{run_id}-{ridx}",run_id,tid,aid,rev,"APPROVE","[]","approved","{}","now"))
-                mjson=json.dumps({"manifest_hash":"7"*64,"results":[{"id":proj.lower()+"-go-test","passed":True}]})
-                c.execute("insert into verification_manifests(id,run_id,task_id,attempt_id,candidate_commit,status,manifest_json,created_at,scope,admission_id) values(?,?,?,?,?,?,?,?,?,?)",(vid,run_id,tid,aid,cand,"passed",mjson,"now","run",""))
+                coverage, integrated = seed_functional_delivery(c,proj,run_id,cand,{tid:aid})
                 vt_json=json.dumps({"id":"vt-"+run_id,"schema_version":2,"run_id":run_id,"task_id":tid,"attempt_id":aid,"scope":"task","status":"passed","candidate_commit":cand,"baseline_commit":bcommit_map[proj],"manifest_hash":"6"*64},sort_keys=True)
                 c.execute("insert into verification_manifests(id,run_id,task_id,attempt_id,candidate_commit,status,manifest_json,created_at,scope,admission_id) values(?,?,?,?,?,?,?,?,?,?)",("vt-"+run_id,run_id,tid,aid,cand,"passed",vt_json,"now","task",""))
                 c.execute("insert into execution_intents(id,run_id,workspace,phase,revision,checkpoint_ref,checkpoint_commit,outcome,evidence,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?)",(iid,run_id,str(fixture/"run/execution-repo"),"settled",2,"","","reconciled",evid,"now","now"))
@@ -483,7 +555,7 @@ def test_live_dependencies_integration():
                 crit_digest=hashlib.sha256(f"pv-{run_id}|{tid}|".encode()).hexdigest()
                 c.commit(); c.close()
                 run_dir=fixture/"run"; (run_dir).mkdir(parents=True,exist_ok=True)
-                dm={"version":1,"run_id":run_id,"built_at":"2026-12-26T00:00:00Z","baseline":bcommit_map[proj],"candidate":cand,"completion":"completed","integration":"integrated","accepted":"not_recorded","attempts":1,"config_fingerprint":"5"*64,"criteria_digest":crit_digest,"intents":[{"id":iid,"outcome":"reconciled","output_hash":out_h,"evidence":evid,"requests":1,"cost_usd":0.05,"cost_unknown":False}],"verification":[{"id":vid,"status":"passed","manifest_hash":"7"*64}],"decisions":None}
+                dm={"version":1,"run_id":run_id,"built_at":"2026-12-26T00:00:00Z","baseline":bcommit_map[proj],"candidate":cand,"completion":"completed","integration":"integrated","accepted":"not_recorded","attempts":1,"config_fingerprint":"5"*64,"criteria_digest":crit_digest,"intents":[{"id":iid,"outcome":"reconciled","output_hash":out_h,"evidence":evid,"requests":1,"cost_usd":0.05,"cost_unknown":False}],"verification":[integrated],"functional_coverage":coverage,"decisions":None}
                 (run_dir/"delivery-manifest.json").write_text(json.dumps(dm,indent=2,sort_keys=True)+"\n")
                 return types.SimpleNamespace(returncode=0,stdout="simulated arm C completed\n",stderr="")
             return subprocess.run(cmd, **kw)
@@ -812,13 +884,16 @@ def build_multitask_fixture(tmp):
     for tid in ("t1", "t2", "t3"):
         r = con.execute("select r.intent_id,i.outcome,r.output_hash,r.evidence from execution_results r join execution_intents i on i.id=r.intent_id where r.intent_id=?", (intent_ids[tid],)).fetchone()
         intents_doc.append({"id": r["intent_id"], "outcome": r["outcome"], "output_hash": r["output_hash"], "evidence": r["evidence"], "requests": 1, "cost_usd": 0.05, "cost_unknown": False})
+    coverage, integrated = seed_functional_delivery(con,"P1",run_id,C,attempts)
+    con.commit()
     con.close()
     delivery = {
+        "functional_coverage": coverage,
         "version": 1, "run_id": run_id, "built_at": now, "baseline": base0, "candidate": C,
         "completion": "completed", "integration": "integrated", "accepted": "not_recorded",
         "attempts": 4, "config_fingerprint": "f"*64, "criteria_digest": criteria_digest,
         "intents": intents_doc,
-        "verification": [{"id": "vm-"+tid, "status": "passed", "manifest_hash": manifest_hashes[tid]} for tid in ("t1", "t2", "t3")],
+        "verification": [{"id": "vm-"+tid, "status": "passed", "manifest_hash": manifest_hashes[tid]} for tid in ("t1", "t2", "t3")] + [integrated],
         "decisions": [],
     }
     run_dir = tmp / "run" / "run-mt"; run_dir.mkdir(parents=True)

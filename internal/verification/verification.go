@@ -359,6 +359,9 @@ func ValidatePolicy(p Policy, criteria *Criteria) error {
 			if !ok {
 				return fmt.Errorf("verification: functional binding cites unknown check %q", b.CheckID)
 			}
+			if !check.Mandatory {
+				return fmt.Errorf("verification: functional binding check %q must be mandatory", b.CheckID)
+			}
 			if check.Scope != ScopeTask && check.Scope != ScopeRun {
 				return fmt.Errorf("verification: functional binding check %q must declare task or run scope", b.CheckID)
 			}
@@ -374,7 +377,7 @@ func ValidatePolicy(p Policy, criteria *Criteria) error {
 		covered := map[string]bool{}
 		for _, c := range p.Checks {
 			for _, id := range c.Covers {
-				covered[id] = true
+				covered[id] = covered[id] || c.Mandatory
 			}
 		}
 		for _, r := range criteria.Requirements {

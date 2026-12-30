@@ -500,10 +500,14 @@ func restoreProtectedForScope(protectedRoot, dest string, paths, runOnly []strin
 			return "", err
 		}
 		parts = append(parts, rel+"\x00"+sha256Hex(data))
+		target := filepath.Join(dest, filepath.FromSlash(rel))
 		if skip[rel] {
+			// A tracked copy may already exist in the disposable Git snapshot.
+			if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+				return "", fmt.Errorf("verification: exclude run-only path %s: %w", rel, err)
+			}
 			continue
 		}
-		target := filepath.Join(dest, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return "", err
 		}
