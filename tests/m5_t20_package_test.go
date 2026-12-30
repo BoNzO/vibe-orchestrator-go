@@ -22,7 +22,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	order := filepath.Join(root, "tests/benchmark/m5/run-order-t20-diagnostic-r44.csv")
+	order := filepath.Join(root, "tests/benchmark/m5/run-order-t20-diagnostic-r45.csv")
 	orderRaw, err := os.ReadFile(order)
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if err := json.Unmarshal(manifestRaw, &pkg); err != nil {
 		t.Fatal(err)
 	}
-	if pkg.CampaignID != "m5-t20-diagnostic-r44" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "885e80782700c20152b49285c3fcb3a0bff3308f" || pkg.RunOrderSHA != orderSHA {
+	if pkg.CampaignID != "m5-t20-diagnostic-r45" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "d8bbd18bc25fae7a51d11777123726d5997616fe" || pkg.RunOrderSHA != orderSHA {
 		t.Fatalf("T20 manifest core pin mismatch: %+v order=%s", pkg, orderSHA)
 	}
 	if len(pkg.FunctionalManifest) != 64 {
@@ -459,6 +459,15 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R44.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R44.md",
 		"docs/it/M5-OWNER-DECISION-T20-R44-GO.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R45.md",
+		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R45.md",
+		"docs/en/M5-T20-DIAGNOSTIC-R45.md",
+		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R45.md",
+		"docs/en/M5-OWNER-DECISION-T20-R45-GO.md",
+		"docs/it/M5-FREEZE-T20-DIAGNOSTIC-R45.md",
+		"docs/it/M5-T20-DIAGNOSTIC-R45.md",
+		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R45.md",
+		"docs/it/M5-OWNER-DECISION-T20-R45-GO.md",
 		"docs/it/M5-OWNER-DECISION-T20-R5-GO.md",
 	} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
