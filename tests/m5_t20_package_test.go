@@ -22,7 +22,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	order := filepath.Join(root, "tests/benchmark/m5/run-order-t20-diagnostic-r37.csv")
+	order := filepath.Join(root, "tests/benchmark/m5/run-order-t20-diagnostic-r38.csv")
 	orderRaw, err := os.ReadFile(order)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 	if err := json.Unmarshal(manifestRaw, &pkg); err != nil {
 		t.Fatal(err)
 	}
-	if pkg.CampaignID != "m5-t20-diagnostic-r37" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "beb9cf89e698aafb05f04b3003df025a9130e6df" || pkg.RunOrderSHA != orderSHA {
+	if pkg.CampaignID != "m5-t20-diagnostic-r38" || pkg.Protocol != "M5-T20-DIAGNOSTIC" || pkg.Candidate != "90b20d2af688763e307a3107a43f68aebd75dcbf" || pkg.RunOrderSHA != orderSHA {
 		t.Fatalf("T20 manifest core pin mismatch: %+v order=%s", pkg, orderSHA)
 	}
 	if pkg.Caps["global_usd"] != 5.0 || pkg.Caps["per_run_usd"] != 1.0 || pkg.Caps["deadline_hours"] != 5.0 {
@@ -322,7 +322,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R29.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R29.md",
 		"docs/it/M5-OWNER-DECISION-T20-R29-GO.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R37.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R38.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R30.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R30.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R30.md",
@@ -347,7 +347,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R32.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R32.md",
 		"docs/it/M5-OWNER-DECISION-T20-R32-GO.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R37.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R38.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R33.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R33.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R33.md",
@@ -356,7 +356,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R33.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R33.md",
 		"docs/it/M5-OWNER-DECISION-T20-R33-GO.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R37.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R38.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R34.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R34.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R34.md",
@@ -365,7 +365,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R34.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R34.md",
 		"docs/it/M5-OWNER-DECISION-T20-R34-GO.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R37.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R38.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R35.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R35.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R35.md",
@@ -374,7 +374,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R35.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R35.md",
 		"docs/it/M5-OWNER-DECISION-T20-R35-GO.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R37.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R38.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R36.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R36.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R36.md",
@@ -383,7 +383,7 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R36.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R36.md",
 		"docs/it/M5-OWNER-DECISION-T20-R36-GO.md",
-		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R37.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R38.md",
 		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R37.md",
 		"docs/en/M5-T20-DIAGNOSTIC-R37.md",
 		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R37.md",
@@ -392,6 +392,15 @@ func TestM5T20PackageFrozenPolicyOrderAndDocs(t *testing.T) {
 		"docs/it/M5-T20-DIAGNOSTIC-R37.md",
 		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R37.md",
 		"docs/it/M5-OWNER-DECISION-T20-R37-GO.md",
+		"docs/en/M5-PROTOCOL-T20-DIAGNOSTIC-R38.md",
+		"docs/en/M5-FREEZE-T20-DIAGNOSTIC-R38.md",
+		"docs/en/M5-T20-DIAGNOSTIC-R38.md",
+		"docs/en/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R38.md",
+		"docs/en/M5-OWNER-DECISION-T20-R38-GO.md",
+		"docs/it/M5-FREEZE-T20-DIAGNOSTIC-R38.md",
+		"docs/it/M5-T20-DIAGNOSTIC-R38.md",
+		"docs/it/M5-T20-OFFLINE-PREFLIGHT-EVIDENCE-R38.md",
+		"docs/it/M5-OWNER-DECISION-T20-R38-GO.md",
 		"docs/it/M5-OWNER-DECISION-T20-R5-GO.md",
 	} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
