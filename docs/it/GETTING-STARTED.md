@@ -1,23 +1,21 @@
 # Primi passi con vibe
 
-`vibe` è una piattaforma di orchestrazione X/Y/R locale: un **architect
-(X)** trasforma un PRD in un piano, un **developer (Y)** lo implementa
-task per task dietro quality gate, e un **reviewer (R) più un supervisore
-(X)** giudicano ogni attempt prima di qualsiasi approvazione. Un unico
-engine seriale porta una run a completamento; i piani e i tagli di scope
-li decidono gli umani, mai gli agenti. Questa guida ti porta da zero a
-una run completata e a una dashboard live.
+Inizia dal [controllo locale del PRD](../../README.it.md#compila-e-prova-in-locale).
+Usa un documento temporaneo e non richiede credenziali per i modelli. Le
+sezioni 3 e 9 descrivono l’inizializzazione del workspace e la dashboard.
 
-> **Nota di release (2026-12-09).** Il dispatcher di prodotto rifiuta gli
-> ingressi generali X/Y/R (`plan`, `prd convert`, `run`, `resume`, `recover`).
-> Il percorso hardened supportato è il lifecycle offline deterministico
-> (`vibe offline run-plan|resume|recover-result|contain`). Il lifecycle
-> agentico hardened vive nella composizione Phase B **test-only**
-> (`vibe-phaseb`, non incluso in `make dist`); gli ingressi fixture/test-only
-> sono quei tool e gli script di fixture. Le sezioni 5–7 descrivono il loop
-> legacy usato da fixture e test; non è raggiungibile dal binario di prodotto
-> e gli ingressi agentici generali restano fail-closed.
+Per l’esecuzione isolata, `vibe offline run-plan` usa un piano deterministico
+approvato dall’owner. Il percorso agentico sperimentale parte da
+`vibe lifecycle --config FILE --check` con una configurazione JSON del
+lifecycle già predisposta. Dopo il check, `--plan` genera il piano per
+l’approvazione dell’owner e `--run` esegue il piano approvato. Servono un
+runtime, un’autorità, un provider e una policy di verifica configurati.
+`vibe init` crea la configurazione del workspace, mentre il lifecycle usa
+una configurazione dedicata.
 
+Il dispatcher rifiuta `plan`, `run`, `resume`, `recover` e `prd convert`
+con `isolation unavailable`. Le sezioni 5–7 documentano il flusso legacy
+delle fixture. `vibe-phaseb` serve a fixture e test ed è escluso da `make dist`.
 
 Convenzioni: `go run ./cmd/vibe …` esegue la CLI dalla root del repo.
 Compila un binario con `go build -o vibe ./cmd/vibe` e usa `./vibe …`.
@@ -26,82 +24,27 @@ l'help ed esce con 1.)
 
 ## 1. Prerequisiti
 
-- **Go 1.27.5** è il riferimento di sviluppo e CI. Il prodotto richiede almeno Go 1.25.0 per i link simbolici in `os.CopyFS`. Installa l’SDK nel `PATH` e prepara le dipendenze prima dei test offline. Usa `GOTOOLCHAIN=local` per evitare download impliciti dell’SDK. T20 congela separatamente Go 1.27.5. Build del pacchetto e preparazione dei moduli richiedono quella versione esatta nei rispettivi percorsi, incluso il percorso ristretto del launcher.
-- **CLI OpenCode installata e autenticata**: `opencode --version`
-  deve funzionare. `vibe doctor` la sonda e rifiuta versioni sotto il
-  minimo supportato.
-- **Un repository git** in cui lavorare. I gate leggono `git status`,
-  quindi il workspace deve essere un worktree git con
-  `./scripts/check` verde (quello script è il quality gate obbligatorio
-  che l'engine esegue).
-- **Un modello per ogni ruolo** (`architect`, `developer`, `reviewer`
-  in `vibe.yaml`). Per la prima run vanno bene modelli economici.
-
-Per sviluppare vibe servono anche Node 22 (`make check` esegue i test
-UI della dashboard); per usare l'app non serve Node.
+- **Go 1.25.0** è il minimo del prodotto perché il verificatore usa il
+  supporto ai link simbolici di `os.CopyFS`. **Go 1.27.5** è il riferimento
+  di sviluppo e CI. Installa l’SDK nel `PATH`, prepara le dipendenze prima
+  di lavorare offline e usa `GOTOOLCHAIN=local` per evitare download
+  impliciti dell’SDK. T20 congela separatamente Go 1.27.5 per la build dei
+  pacchetti e la preparazione dei moduli.
+- Per lo sviluppo, il [README](../../README.it.md) elenca gli strumenti
+  per `make check`. Il controllo PRD e la dashboard funzionano senza Node
+  o credenziali dei modelli.
 
 ## 2. Setup iniziale
 
-```bash
-git clone <this-repo> my-project
-cd my-project
-make setup     # scarica i moduli, installa i git hooks
-make doctor    # controlla toolchain, hooks, env e placeholder
-make tools     # installa i linter pinnati richiesti dal gate
-make check     # il gate completo obbligatorio (deve essere verde)
-```
+Da un clone di Vibe, usa l’esempio del README per provare la CLI. Per
+contribuire a Vibe, `make setup` prepara moduli e hook Git, `make doctor`
+controlla l’ambiente di sviluppo e `make tools` installa le versioni degli
+strumenti richieste da `make check`.
 
-Scorciatoia per un nuovo progetto da un nome — directory, repo git,
-README, regole agente, un PRD demo eseguibile, un gate di qualità reale per
-stack, init, modelli e doctor finale in un colpo solo
-(pianificazione ed esecuzione restano manuali). Si lancia da ovunque;
-un nome nudo crea `./<nome>` nella directory corrente:
-
-```bash
-/path/to/vibe-repo/scripts/new-project ~/progetti/my-app \
-  --architect-model <id-economico> --developer-model <id-economico> --reviewer-model <id-economico> [--prd-model <id-economico>] \
-  [--stack go] [--prd prd-esistente.md] [--convert] [--no-suggest]
-```
-
-Ometti i valori obbligatori su un terminale (o imposta
-`NEW_PROJECT_WIZARD=1`) per un wizard guidato: chiede il path, lo
-stack, i tre modelli (per numero da `opencode models` o ID esatto —
-Invio ripete la scelta precedente), un path PRD opzionale e il
-toggle del consiglio architect, poi mostra un riepilogo e chiede
-conferma prima di creare qualsiasi cosa. Ogni validazione del
-percorso con flag resta valida. Senza terminale e senza la
-variabile, i valori mancanti falliscono subito con l'usage invece
-di restare in attesa di input.
-
-- `--stack` vale `go` di default (`go.mod`, placeholder `main.go`,
-  gate con `go vet`/`build`/`test`); `node` e `python` generano gate e
-  manifest propri, `none` lascia uno stub che passa — va detto
-  esplicitamente, e sostituito prima di fidarsi di una run.
-- Gli ID modello sono validati contro `opencode models` prima di
-  scrivere qualsiasi cosa; un refuso fallisce subito, non al plan.
-- Lo scaffold scrive anche `.opencode/agents/` (vedi sezione 3).
-- Di default ottieni un `prd.md` demo eseguibile (un requisito,
-  `FR-01`: un file `greeting.txt`): sostituiscilo con il PRD vero,
-  oppure lancia subito `vibe plan --prd prd.md --run r1` per provare
-  il ciclo completo. `--with-prd` è un alias deprecato dello stesso
-  demo. `--prd PATH` copia invece un file esistente come `prd.md` —
-  l'originale resta intatto, e un path sbagliato fallisce prima di
-  creare qualsiasi cosa.
-- `--convert` riscrive il PRD sorgente nel formato della piattaforma con
-  il modello converter prima di scrivere `prd.md`; se la conversione
-  fallisce, il PRD grezzo viene copiato e stampato un warning (lo
-  scaffold non si blocca mai).
-- Un PRD copiato viene controllato con la stessa regola che impone
-  `plan`: se mancano gli ID requisito, una chiamata architect propone
-  la tabella da aggiungere (saltala con `--no-suggest`). Anche il demo
-  integrato viene sempre controllato (gratis, mai con `--suggest`):
-  un demo rosso è un bug dello scaffold, non un PRD mancante.
-  Lo scaffold si completa sempre; un doctor verde alla fine significa
-  che il progetto può procedere alla sezione 5.
-- Gli step di verifica sono allowlisted per comandi Go (`go test`,
-  `./scripts/check`, …): il demo punta allo `--stack go` di default.
-  Con altri stack il gate verifica comunque il lavoro, ma l'architetto
-  potrebbe aver bisogno di una guida se emette un check non allowlisted.
+Per inizializzare un workspace da consultare con Vibe, segui la sezione 3.
+`scripts/new-project --help` descrive le opzioni dello scaffold facoltativo.
+Lo scaffold e gli ID dei modelli, da soli, non predispongono un lifecycle
+ammesso.
 
 ## 3. Inizializza un workspace
 
@@ -113,8 +56,7 @@ vibe init
 
 Scrive `vibe.yaml` (dall'esempio embedded; non sovrascrive mai un file
 esistente) e crea `.vibe/` più `.vibe/runs/`. Poi **modifica
-`vibe.yaml`** — i tre ID modello sono placeholder e la pianificazione
-fallisce finché non li sostituisci:
+`vibe.yaml`** — i tre ID modello sono placeholder. Le impostazioni qui sotto riguardano il workspace:
 
 ```yaml
 opencode:
@@ -270,7 +212,7 @@ vibe plan --prd prd.md --run r1
   o un singolo fence markdown attorno all'unico documento JSON sono
   tollerati; due documenti (o nessuno) sono rifiutati, mai indovinati.
 
-## 6. Approva il piano
+## 6. Approva il piano (percorso legacy di fixture)
 
 ```bash
 vibe approve --approval <id> [--reason "..."] [--actor owner]
@@ -331,9 +273,16 @@ altro `vibe.yaml`.
 
 ## 9. Dashboard (`vibe serve`)
 
+Usa un workspace inizializzato nella sezione 3. Nel prodotto, la dashboard
+mostra le run registrate e accetta le azioni dell’owner supportate. La
+creazione di run, l’esecuzione agentica, la ripresa e l’adattamento del PRD
+descritti qui sotto riguardano le fixture legacy. Nel prodotto queste
+operazioni restituiscono `isolation unavailable`. Usa l’indirizzo loopback
+e la porta stampati; il server verifica l’header Host prima del routing.
+
 ```bash
 export VIBE_AUTH_TOKEN="$(openssl rand -hex 32)"
-vibe serve [--port 8787] [--bind 127.0.0.1]
+vibe serve --port 8787 --bind 127.0.0.1
 # vibe dashboard on http://127.0.0.1:8787 (mutations require VIBE_AUTH_TOKEN bearer)
 ```
 
@@ -508,7 +457,7 @@ costruzione.)
   dopo aver toccato prompt, schemi, config degli agenti o l'adapter.
 - `docs/it/DEBUGGING.md` — log, bundle e loop di debug.
 - `docs/it/SECURITY.md` — modello delle minacce, secret, auth.
-- `docs/it/INVARIANTS.md` — i dodici invarianti applicati e i test
+- `docs/it/INVARIANTS.md` — gli invarianti applicati e i test
   che li fissano.
 - `docs/it/PROJECT-CONTRACT.md` — le dieci decisioni pinnate.
 - `docs/it/adr/` — architecture decision records.
