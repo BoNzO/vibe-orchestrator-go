@@ -16,6 +16,12 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
+const (
+	splitImpl  = "internal/cli/reconcile_duplicates_strict.go"
+	splitTest  = "internal/cli/m5_functional_v2_test.go"
+	splitCheck = "p1-task-functional-fr01"
+)
+
 type splitFixture struct {
 	red   bool
 	db    *storage.DB
@@ -42,14 +48,14 @@ func newSplitFixture(t *testing.T, red bool) splitFixture {
 	chainGit(t, repo, "add", ".")
 	chainGit(t, repo, "commit", "-qm", "baseline")
 	base := chainGit(t, repo, "rev-parse", "HEAD")
-	chainWrite(t, filepath.Join(repo, "a", "a.go"), "package a\n\nfunc One() int { return 1 }\n")
+	chainWrite(t, filepath.Join(repo, splitImpl), "package cli\n\nfunc preScanStrictDuplicates() int { return 1 }\n")
 	chainGit(t, repo, "add", ".")
 	if red {
-		chainWrite(t, filepath.Join(repo, "a", "a_test.go"), `package a
+		chainWrite(t, filepath.Join(repo, "internal/cli/local_test.go"), `package cli
 import "testing"
 func TestLocal(t *testing.T) { t.Fatal("local regression") }
 `)
-		chainGit(t, repo, "add", "a/a_test.go")
+		chainGit(t, repo, "add", "internal/cli/local_test.go")
 	}
 	chainGit(t, repo, "commit", "-qm", "candidate A")
 	candA := chainGit(t, repo, "rev-parse", "HEAD")
@@ -58,10 +64,10 @@ func TestLocal(t *testing.T) { t.Fatal("local regression") }
 	chainGit(t, repo, "commit", "-qm", "candidate B")
 	candB := chainGit(t, repo, "rev-parse", "HEAD")
 	protected := filepath.Join(root, "protected")
-	chainWrite(t, filepath.Join(protected, "internal", "vibe_test.go"), `package split
-import ("testing"; "split/a"; "split/b")
-func TestBound(t *testing.T) {
- if a.One()+b.Two()!=3 { t.Fatal("incomplete integration") }
+	chainWrite(t, filepath.Join(protected, splitTest), `package cli
+import ("testing"; "split/b")
+func TestM5V2P1FR01StrictDuplicateRefusal(t *testing.T) {
+ if preScanStrictDuplicates()+b.Two()!=3 { t.Fatal("incomplete integration") }
 }
 `)
 
@@ -92,7 +98,7 @@ func TestBound(t *testing.T) {
 	plan := contracts.Plan{SchemaVersion: contracts.SchemaVersion,
 		Requirements: []contracts.Requirement{{ID: "FR-01", Text: "split requirement", AcceptanceCriteria: "works"}},
 		Tasks: []contracts.PlanTask{
-			{ID: "t1", Title: "Diagnostic", Description: "first part", DependsOn: []string{}, RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"a"}, ExpectedFiles: []string{"a/a.go"}, Verification: []string{"go test ./..."}},
+			{ID: "t1", Title: "Diagnostic", Description: "first part", DependsOn: []string{}, RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"a"}, ExpectedFiles: []string{splitImpl}, Verification: []string{"go test ./..."}},
 			{ID: "t2", Title: "Wiring", Description: "second part", DependsOn: []string{"t1"}, RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"b"}, ExpectedFiles: []string{"b/b.go"}, Verification: []string{"go test ./..."}},
 		}, Risks: []string{}, OpenQuestions: []string{}}
 	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
@@ -113,21 +119,21 @@ func TestBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	protectedHash, err := verification.ProtectedIdentity(protected, []string{"internal/vibe_test.go"})
+	protectedHash, err := verification.ProtectedIdentity(protected, []string{splitTest})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = verification.SavePolicy(ctx, db, runID, verification.Policy{
 		CriteriaVersion: criteria.Criteria.Version,
 		Checks: []verification.Check{
-			{ID: "task-check", Command: []string{"go", "test", "./..."}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask},
-			{ID: "functional", Command: []string{"go", "test", "-v", "-count=1", "-run", "^TestBound$", "./..."}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeRun},
+			{ID: "p1-task-test", Command: []string{"go", "test", "./..."}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask},
+			{ID: splitCheck, Command: []string{"go", "test", "-v", "-count=1", "-run", "^TestM5V2P1FR01StrictDuplicateRefusal$", "./..."}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeRun},
 		},
-		ProtectedPaths:        []string{"internal/vibe_test.go"},
-		RunOnlyProtectedPaths: []string{"internal/vibe_test.go"},
+		ProtectedPaths:        []string{splitTest},
+		RunOnlyProtectedPaths: []string{splitTest},
 		ProtectedTestsHash:    protectedHash, RuntimeIdentity: "fake-split/v1", DependencyIdentity: dependency,
 		FunctionalBindingVersion: verification.FunctionalBindingVersion,
-		FunctionalBindings:       []verification.FunctionalBinding{{RequirementID: "FR-01", CheckID: "functional", TestFile: "internal/vibe_test.go", TestName: "TestBound"}},
+		FunctionalBindings:       []verification.FunctionalBinding{{RequirementID: "FR-01", CheckID: splitCheck, TestFile: splitTest, TestName: "TestM5V2P1FR01StrictDuplicateRefusal"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +162,7 @@ func runSplitGo(t *testing.T, req verification.RuntimeRequest) (verification.Run
 	return verification.RuntimeOutcome{ExitCode: cmd.ProcessState.ExitCode(), Stdout: string(output)}, nil
 }
 
-func (f splitFixture) approveTask(t *testing.T, taskID, attemptID, implementation, symbol, baseline, candidate string) {
+func (f splitFixture) verifyTask(t *testing.T, taskID, attemptID, implementation, symbol, baseline, candidate string) {
 	t.Helper()
 	if err := f.db.Transact(f.ctx, func(ctx context.Context, conn storage.Conn) error {
 		if _, err := conn.ExecContext(ctx, `UPDATE tasks SET status='verifying' WHERE id=? AND run_id=?`, taskID, f.runID); err != nil {
@@ -184,22 +190,35 @@ func (f splitFixture) approveTask(t *testing.T, taskID, attemptID, implementatio
 		}
 		return
 	}
-	raw, err := json.Marshal(map[string]any{
+	claim := map[string]any{
 		"version": 1, "interface": taskID + " interface",
 		"implementation": implementation, "implementation_ref": "ref:" + implementation + "#" + symbol,
-		"proof": "functional", "test_file": "internal/vibe_test.go",
-	})
+		"proof": splitCheck, "test_file": splitTest,
+	}
+	if taskID == "t1" {
+		claim["interface"] = "reconcile --fail-on-duplicates (opt-in pre-scan refusal with DUPLICATE_INPUT, exit code 2, before output is opened)"
+		f.review(t, taskID, attemptID, "reviewer", claim)
+		claim["interface"] = "reconcile --fail-on-duplicates (pre-scan of left and right sources by grouping key; DUPLICATE_INPUT diagnostic with source, key and row count, no row contents)"
+	}
+	f.review(t, taskID, attemptID, "architect", claim)
+}
+
+func (f splitFixture) review(t *testing.T, taskID, attemptID, reviewer string, claim map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(claim)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.Transact(f.ctx, func(ctx context.Context, conn storage.Conn) error {
-		return f.db.CreateReview(ctx, conn, "rev-"+attemptID, f.runID, taskID, attemptID, "architect", contracts.Review{
-			SchemaVersion: contracts.SchemaVersion, TaskID: taskID, Verdict: contracts.VerdictApprove,
-			RequirementEvidence: map[string]string{"FR-01": string(raw)}, Rationale: "split task complete",
-		})
+	if err := f.db.CreateReview(f.ctx, f.db, reviewer+"-"+attemptID, f.runID, taskID, attemptID, reviewer, contracts.Review{
+		SchemaVersion: contracts.SchemaVersion, TaskID: taskID, Verdict: contracts.VerdictApprove, RequirementEvidence: map[string]string{"FR-01": string(raw)}, Rationale: "split task complete",
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (f splitFixture) approveTask(t *testing.T, taskID, attemptID, implementation, symbol, baseline, candidate string) {
+	t.Helper()
+	f.verifyTask(t, taskID, attemptID, implementation, symbol, baseline, candidate)
 	in, err := orchestrator.BuildApprovalInput(f.ctx, f.db, taskID, attemptID, "architect")
 	if err != nil || in.Functional == nil || !in.Functional.Complete {
 		t.Fatalf("partial task local matrix incomplete: %+v err=%v", in.Functional, err)
@@ -229,7 +248,7 @@ func (f splitFixture) runIntegratedManifest(t *testing.T, stdout string) {
 func TestFunctionalSplitRequirementApprovalAndIntegratedDelivery(t *testing.T) {
 	t.Run("split requirement approves partial tasks and verifies only on integrated candidate", func(t *testing.T) {
 		f := newSplitFixture(t, false)
-		f.approveTask(t, "t1", "att-split-1", "a/a.go", "One", f.base, f.candA)
+		f.approveTask(t, "t1", "att-split-1", splitImpl, "preScanStrictDuplicates", f.base, f.candA)
 		f.approveTask(t, "t2", "att-split-2", "b/b.go", "Two", f.candA, f.candB)
 		journal := orchestrator.NewLocalLoopJournal(f.db)
 		m, err := orchestrator.BuildDeliveryManifest(f.ctx, f.db, journal, f.runID)
@@ -248,7 +267,7 @@ func TestFunctionalSplitRequirementApprovalAndIntegratedDelivery(t *testing.T) {
 			t.Fatalf("expected integrated proof bound to both split tasks: %+v", m.Functional[0].Proofs)
 		}
 		for _, proof := range m.Functional[0].Proofs {
-			if proof.CandidateCommit != f.candB || proof.ProofOrigin != "verification_manifest" || proof.TestName != "TestBound" {
+			if proof.CandidateCommit != f.candB || proof.ProofOrigin != "verification_manifest" || proof.TestName != "TestM5V2P1FR01StrictDuplicateRefusal" {
 				t.Fatalf("integrated proof provenance wrong: %+v", proof)
 			}
 		}
@@ -258,7 +277,7 @@ func TestFunctionalSplitRequirementApprovalAndIntegratedDelivery(t *testing.T) {
 	})
 	t.Run("unobserved integrated evidence keeps requirement unverified", func(t *testing.T) {
 		f := newSplitFixture(t, false)
-		f.approveTask(t, "t1", "att-split-1", "a/a.go", "One", f.base, f.candA)
+		f.approveTask(t, "t1", "att-split-1", splitImpl, "preScanStrictDuplicates", f.base, f.candA)
 		f.approveTask(t, "t2", "att-split-2", "b/b.go", "Two", f.candA, f.candB)
 		f.runIntegratedManifest(t, "ok  \tsplit/internal\t0.01s\n")
 		journal := orchestrator.NewLocalLoopJournal(f.db)
@@ -274,5 +293,32 @@ func TestFunctionalSplitRequirementApprovalAndIntegratedDelivery(t *testing.T) {
 
 func TestFunctionalRedTaskGateBlocksReview(t *testing.T) {
 	f := newSplitFixture(t, true)
-	f.approveTask(t, "t1", "att-split-1", "a/a.go", "One", f.base, f.candA)
+	f.verifyTask(t, "t1", "att-split-1", splitImpl, "preScanStrictDuplicates", f.base, f.candA)
+}
+
+func TestFunctionalSplitRejectsConflictingEvidence(t *testing.T) {
+	for field, value := range map[string]any{
+		"version":            2,
+		"interface":          " ",
+		"proof":              "p1-task-functional-fr02",
+		"test_file":          "internal/cli/other_test.go",
+		"implementation":     "internal/cli/other.go",
+		"implementation_ref": "ref:" + splitImpl + "#Other",
+	} {
+		t.Run(field, func(t *testing.T) {
+			f := newSplitFixture(t, false)
+			f.verifyTask(t, "t1", "att-split-1", splitImpl, "preScanStrictDuplicates", f.base, f.candA)
+			claim := map[string]any{
+				"version": 1, "interface": "strict duplicates",
+				"implementation": splitImpl, "implementation_ref": "ref:" + splitImpl + "#preScanStrictDuplicates",
+				"proof": splitCheck, "test_file": splitTest,
+			}
+			claim[field] = value
+			f.review(t, "t1", "att-split-1", "additional", claim)
+			err := orchestrator.ApplyTaskApproval(f.ctx, f.db, "t1", "att-split-1", 1, "architect", "owner", "c")
+			if err == nil || !strings.Contains(err.Error(), "proof_tampered for FR-01") {
+				t.Fatalf("expected conflicting evidence rejection, got %v", err)
+			}
+		})
+	}
 }

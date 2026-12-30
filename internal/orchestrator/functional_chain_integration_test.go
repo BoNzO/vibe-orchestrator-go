@@ -123,7 +123,7 @@ func chainClaim(t *testing.T, id, iface, impl, proof, testFile string) map[strin
 func TestFunctionalIntegratedEvidenceChainApprovesAndDelivers(t *testing.T) { runEvidenceChain(t, "") }
 
 func TestFunctionalClaimCannotInventCoverage(t *testing.T) {
-	for _, mode := range []string{"missing-test", "missing-symbol", "unauthorized", "conflict", "production-as-test", "unrelated-file", "empty-test", "untested", "missing-output", "tampered-output"} {
+	for _, mode := range []string{"missing-test", "missing-symbol", "unauthorized", "conflict", "task-description", "production-as-test", "unrelated-file", "empty-test", "untested", "missing-output", "tampered-output"} {
 		t.Run(mode, func(t *testing.T) { runEvidenceChain(t, mode) })
 	}
 }
@@ -261,6 +261,8 @@ func runEvidenceChain(t *testing.T, mode string) {
 			ev["FR-02"] = strings.Replace(ev["FR-02"], "a/a_test.go", "a/a.go", 1)
 		case "missing-symbol":
 			ev["FR-02"] = strings.Replace(ev["FR-02"], "ref:a/a.go#Two", "ref:a/a.go#Absent", 1)
+		case "task-description":
+			ev["FR-01"] = chainClaim(t, "FR-01", "Another description", "a/a.go", "task-test", "a/a_test.go")["FR-01"]
 		case "conflict":
 			ev["FR-01"] = strings.Replace(ev["FR-02"], "Feature two", "Other", 1)
 		}
@@ -279,7 +281,7 @@ func runEvidenceChain(t *testing.T, mode string) {
 			want = "UNVERIFIED"
 		}
 		idx := 1
-		if mode == "conflict" {
+		if mode == "conflict" || mode == "task-description" {
 			idx = 0
 		}
 		if string(in.Functional.Rows[idx].Status) != want {

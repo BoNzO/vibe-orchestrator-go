@@ -117,6 +117,7 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 		return input, err
 	}
 	claims := map[string]functionalClaim{}
+	differentDescriptions := map[string]bool{}
 	input.InvalidBindings = map[string]bool{}
 	for _, r := range reviews {
 		var ev map[string]string
@@ -131,8 +132,20 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 				continue
 			}
 			c, ok := parseFunctionalClaim(ev[rid])
-			if prior, seen := claims[rid]; !ok || (seen && prior != c) {
+			if !ok {
 				input.InvalidBindings[rid] = true
+				continue
+			}
+			if prior, seen := claims[rid]; seen {
+				// Keep the first description. Only run-scope bindings allow
+				// different wording, and all structured fields must still match.
+				if prior.Interface != c.Interface {
+					differentDescriptions[rid] = true
+					c.Interface = prior.Interface
+				}
+				if prior != c {
+					input.InvalidBindings[rid] = true
+				}
 				continue
 			}
 			claims[rid] = c
@@ -159,6 +172,9 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 	} else {
 		check, checkErr := verification.CheckTaskApprovalTx(ctx, db, conn, task.ID, attemptID)
 		if checkErr == nil && !check.Enforced {
+			for rid := range differentDescriptions {
+				input.InvalidBindings[rid] = true
+			}
 			localFunctionalEvidence(ctx, conn, task, attemptID, claims, rows, &input)
 			return input, nil
 		}
@@ -226,7 +242,7 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 				input.InvalidBindings[rid] = true
 				continue
 			}
-		} else if claim.Proof != binding.CheckID && claim.Proof != gateRef {
+		} else if differentDescriptions[rid] || (claim.Proof != binding.CheckID && claim.Proof != gateRef) {
 			input.InvalidBindings[rid] = true
 			continue
 		}

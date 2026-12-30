@@ -113,7 +113,7 @@ blocks while it still contains placeholders.
 `go test -race`, the coverage floor ratchet, `gitleaks` and `govulncheck`. A missing tool fails the
 gate instead of being skipped; `make tools` installs the exact pinned
 versions, and CI runs the same script. The quality contract lives in
-[docs/en/INVARIANTS.md](docs/en/INVARIANTS.md) (316 invariants, each
+[docs/en/INVARIANTS.md](docs/en/INVARIANTS.md) (317 invariants, each
 pinned by tests), [docs/en/ACCEPTED-RISKS.md](docs/en/ACCEPTED-RISKS.md)
 (closed tradeoffs, not bugs) and
 [docs/en/SMOKE.md](docs/en/SMOKE.md) (the manual real-agent check the
