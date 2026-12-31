@@ -1,0 +1,91 @@
+# Validazione personal-v1 con provider reale
+
+Questa nota registra la prima validazione con provider reale del lifecycle
+autonomo `personal-v1` prodotto dal commit `2ec4e00` (Fase 3 di
+stabilizzazione, branch `rc3-integration`). Non modifica codice di prodotto:
+registra i risultati osservati, le run riuscite, un rifiuto fail-closed e i
+passi operativi richiesti dall'ambiente.
+
+## Configurazione fissa
+
+Entrambe le run riuscite hanno usato lo stesso baseline
+`a067f47dfca0ff90c59342c954efc14a9be64ede`, lo stesso PRD (fixture greeting),
+gli stessi test protetti e la stessa policy, con questo profilo fisso:
+
+| Impostazione | Valore |
+| --- | --- |
+| Planner, developer, reviewer | `vibe-gateway/deepseek-v4.1-flash` |
+| `provider_max_requests` | 20 per intent |
+| `provider_max_cost_usd` | 3.21 per intent |
+| `max_cost_usd` | 10.0 per run |
+| `recovery_reserve_usd` | 0.01 |
+| `max_input_tokens` / `max_output_tokens` | 2000000 / 100000 |
+| `max_attempts` / `max_replans` | 1 / 0 |
+| `max_wall_seconds` | 900 |
+| `wall_semantics` | `active-v2` |
+
+Il tetto run di 10.0 USD limita le prenotazioni conservative per richiesta; il
+costo monetario osservato di ciascuna run riuscita e' stato inferiore a
+0,008 USD.
+
+## Risultati
+
+| Run | Esito | Candidato | SHA-256 delivery manifest | FR-01 / FR-02 |
+| --- | --- | --- | --- | --- |
+| `personal-06` | completed | `ea7d9bbfed403b47ee9a13b7cc56f4ca3cd04873` | `2c103968b0cdf5c3474084beb12b9d5de24ba6212575ace25b0bcc10273ee4c4` | VERIFIED / VERIFIED |
+| `personal-07` | completed | `3ed692ac3338c12b51ce5652c045cc3b8f3aad9d` | `667b0bc157367e451c2a9dac4018b2d69dbbe84f433503fa7bbb40e482005f46` | VERIFIED / VERIFIED |
+| `personal-08` | blocked (fail-closed) | nessuno | nessuno | rifiutata |
+
+Conteggi journal per `personal-06` e `personal-07`: 7 intenti (6 completed,
+1 aborted iniziale), 29 richieste, 7 grant revocati, 0 incidenti aperti,
+0 effect expected, 0 approval pendenti. Costo osservato: 0,0078136 USD per
+`personal-06` e 0,0075229 USD per `personal-07`. Digest criteria:
+`0f3b54edf3d8aeba8356fe4fcb751f939866ef4defb9305ede2ab78aa5c3de5b`
+(`personal-06`) e `fb66726b703aa6ed8198c623214481c7af4aa666dcaf10abcc2489aba139666c`
+(`personal-07`).
+
+`personal-08` si e' fermata in stato `blocked` dopo un'iterazione con
+l'errore esatto `orchestrator: task approval requires complete functional
+coverage: proof_tampered for FR-01: invalid or conflicting evidence
+binding`. La policy richiedeva correttamente il binding di FR-01 al check
+run-scope `trial-fr01`. Il reviewer aveva indicato la prova di requisito
+corretta; il supervisore build ha copiato il riferimento del gate task. Il
+controllo ha rifiutato la claim incoerente in modo fail-closed. La gestione
+delle risposte di review e' stata corretta nel commit `7b3ff67` con una
+regressione sulla claim esatta e una richiesta di correzione limitata entro
+il budget di retry autorizzato. La verifica di ripetibilita' (tre successi
+consecutivi) resta aperta e ripartira' su un nuovo commit con configurazione
+fissa.
+
+## Evidenze
+
+- `~/VibeTrial-personal-06` — stato, configurazione, delivery manifest e log
+  del primo successo (creato originariamente in `~/VibeTrial`).
+- `~/VibeTrial-personal-07` — stato, configurazione, delivery manifest e log
+  del secondo successo.
+- `~/VibeTrial-personal-08-failed` — stato e log preservati del rifiuto
+  fail-closed, con `SHA256SUMS` per i log archiviati.
+- `~/VibeTrial-personal-attempt1` .. `~/VibeTrial-personal-attempt5` —
+  tentativi di avviamento conservati come evidenza; documentano le
+  correzioni di configurazione (budget input sopra il cap per richiesta,
+  tetto costo che copre le prenotazioni per richiesta, prenotazioni
+  worst-case piu' economiche per i modelli).
+- `~/VibeTrial-run1`, `~/VibeTrial-run2`, `~/VibeTrial-run3`,
+  `~/VibeTrial-negative` — prova verticale precedente `trial-v1` sintetica e
+  prova negativa, non toccate.
+
+## Interventi operativi osservati
+
+1. Una fixture appena ricreata richiede il riavvio della VM `vibe-trial-01`
+   affinche' il mount `/fence` segua la directory condivisa ricreata.
+2. Tra run pulite vanno svuotati il runtime della VM (container e network
+   nello storage dedicato) e la directory output di staging
+   `stages/.outputs`; stato journal, authority e continuity vengono ricreati
+   per ciascuna identita' di run.
+3. La chiave provider usata per le run era un file privato temporaneo fuori
+   dalla radice condivisa ed e' stato rimosso al termine; nessuna
+   configurazione con token e' nel repository.
+4. La sessione OpenCode era confinata dal sandbox macOS e non poteva
+   scrivere worktree o home; VibeGO ha eseguito direttamente queste run
+   operative con il GO dell'owner. Nessun codice di prodotto e' stato
+   modificato.
