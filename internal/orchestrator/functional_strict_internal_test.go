@@ -30,6 +30,26 @@ func TestStrictFunctionalClaim(t *testing.T) {
 	}
 }
 
+func TestFunctionalGoMethodReferences(t *testing.T) {
+	source := []byte(`package example
+type T[P any] struct{}
+type U[P, Q any] struct{}
+func (*T[P]) Append() {}
+func (U[P, Q]) Append() {}
+// (*Other).Append
+`)
+	for symbol, want := range map[string]bool{
+		"Append": true, "(*T).Append": true, "U.Append": true,
+		"T.Append": false, "(*U).Append": false, "(*Other).Append": false,
+		"(*T).Missing": false, "(*T[P]).Append": false,
+	} {
+		claim := functionalClaim{Implementation: "example.go", ImplementationRef: "ref:example.go#" + symbol}
+		if got := validImplementationReference(claim, source); got != want {
+			t.Errorf("%s: valid = %t, want %t", symbol, got, want)
+		}
+	}
+}
+
 // SeedLocalCheck runs the mandatory gate in an actual temporary repository.
 func SeedLocalCheck(t *testing.T, db *storage.DB, run, task, attempt, id, file string) {
 	t.Helper()

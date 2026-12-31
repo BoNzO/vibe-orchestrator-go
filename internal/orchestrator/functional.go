@@ -59,6 +59,11 @@ func parseFunctionalClaim(raw string) (functionalClaim, bool) {
 	return c, true
 }
 
+func sameFunctionalBinding(a, b functionalClaim) bool {
+	a.Interface = b.Interface
+	return a == b
+}
+
 func functionalContractDigest(task storage.Task) string {
 	payload, _ := json.Marshal(struct {
 		Requirements []string `json:"requirements"`
@@ -141,9 +146,8 @@ func taskFunctionalInputTx(ctx context.Context, db *storage.DB, conn storage.Con
 				// different wording, and all structured fields must still match.
 				if prior.Interface != c.Interface {
 					differentDescriptions[rid] = true
-					c.Interface = prior.Interface
 				}
-				if prior != c {
+				if !sameFunctionalBinding(prior, c) {
 					input.InvalidBindings[rid] = true
 				}
 				continue
@@ -602,7 +606,7 @@ func validImplementationReference(c functionalClaim, impl []byte) bool {
 		return false
 	}
 	if strings.HasSuffix(c.Implementation, ".go") {
-		if !qualified || !token.IsIdentifier(symbol) || symbol == "_" {
+		if !qualified || symbol == "_" {
 			return false
 		}
 		source, err := parser.ParseFile(token.NewFileSet(), c.Implementation, impl, parser.SkipObjectResolution)
@@ -643,7 +647,40 @@ func validFunctionalReference(c functionalClaim, testName string, impl, test []b
 	return false
 }
 
+// goReceiverName renders the declared receiver type without type parameters.
+func goReceiverName(expr ast.Expr) string {
+	switch v := expr.(type) {
+	case *ast.Ident:
+		return v.Name
+	case *ast.StarExpr:
+		name := goReceiverName(v.X)
+		if name == "" {
+			return ""
+		}
+		return "(*" + name + ")"
+	case *ast.IndexExpr:
+		return goReceiverName(v.X)
+	case *ast.IndexListExpr:
+		return goReceiverName(v.X)
+	default:
+		return ""
+	}
+}
+
 func declaresSymbol(file *ast.File, symbol string) bool {
+	if strings.Contains(symbol, ".") {
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv == nil || len(fn.Recv.List) != 1 {
+				continue
+			}
+			receiver := goReceiverName(fn.Recv.List[0].Type)
+			if receiver != "" && receiver+"."+fn.Name.Name == symbol {
+				return true
+			}
+		}
+		return false
+	}
 	for _, decl := range file.Decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:

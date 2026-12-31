@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -225,28 +226,37 @@ func functionalBindingSummary(policy verification.Policy, requirementIDs []strin
 	return b.String()
 }
 
-// reviewBindingCorrection checks the claim identifiers for run-scope
-// requirements before a review is stored. Candidate and observed proof
-// validation remain the responsibility of approval and delivery.
-func reviewBindingCorrection(review contracts.Review, task contracts.PlanTask, policy verification.Policy) string {
+// reviewBindingCorrection checks approval claims on the verified candidate
+// before recording them. Observed functional proof is still checked separately.
+func reviewBindingCorrection(review contracts.Review, task contracts.PlanTask, policy verification.Policy, manifest verification.Manifest, priorEvidence map[string]string) string {
 	if review.Verdict != contracts.VerdictApprove {
 		return ""
+	}
+	scope := taskScope(task)
+	validReference := func(claim functionalClaim, binding verification.FunctionalBinding) bool {
+		if claim.Proof != binding.CheckID || claim.TestFile != binding.TestFile ||
+			claim.Implementation == binding.TestFile || !slices.Contains(scope, claim.Implementation) {
+			return false
+		}
+		source, ok := candidateFile(manifest.Workspace, manifest.CandidateCommit, claim.Implementation)
+		return ok && validImplementationReference(claim, source)
 	}
 	var correction strings.Builder
 	for _, id := range task.RequirementIDs {
 		binding, ok := verification.FunctionalBindingFor(policy, id)
-		if !ok {
+		if !ok || !slices.ContainsFunc(policy.Checks, func(check verification.Check) bool {
+			return check.ID == binding.CheckID && check.Scope == verification.ScopeRun
+		}) {
 			continue
 		}
-		for _, check := range policy.Checks {
-			if check.ID != binding.CheckID || check.Scope != verification.ScopeRun {
-				continue
-			}
-			claim, valid := parseFunctionalClaim(review.RequirementEvidence[id])
-			if !valid || claim.Proof != binding.CheckID || claim.TestFile != binding.TestFile {
-				fmt.Fprintf(&correction, " For %q, return a valid v1 requirement_evidence claim with proof exactly %q and test_file exactly %q. Copy only the check ID in proof.", id, binding.CheckID, binding.TestFile)
-			}
-			break
+		claim, parsed := parseFunctionalClaim(review.RequirementEvidence[id])
+		prior, hasPrior := parseFunctionalClaim(priorEvidence[id])
+		if hasPrior && validReference(prior, binding) && (!parsed || !sameFunctionalBinding(prior, claim)) {
+			fmt.Fprintf(&correction, " For %q, reconcile the claim with the independent review: implementation exactly %q, implementation_ref exactly %q, proof exactly %q and test_file exactly %q. Check that the reference supports the requirement before approving.", id, prior.Implementation, prior.ImplementationRef, binding.CheckID, binding.TestFile)
+			continue
+		}
+		if !parsed || !validReference(claim, binding) {
+			fmt.Fprintf(&correction, " For %q, return a valid v1 requirement_evidence claim with proof exactly %q and test_file exactly %q. Copy only the check ID in proof. Cite a declared symbol in a task source file using ref:<path>#<symbol> for Go (including T.Method or (*T).Method for methods), or ref:<path> for other files.", id, binding.CheckID, binding.TestFile)
 		}
 	}
 	return correction.String()
@@ -405,12 +415,24 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 	}
 	gateSummary := functionalBindingSummary(policy.Policy, task.RequirementIDs, proof.Summary)
 
+	var reviewCandidate verification.Manifest
+	if len(policy.Policy.FunctionalBindings) > 0 && len(task.RequirementIDs) > 0 {
+		err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+			check, err := verification.CheckTaskApprovalTx(ctx, db, conn, req.TaskID, req.AttemptID)
+			reviewCandidate = check.Manifest
+			return err
+		})
+		if err != nil {
+			return failReview(ctx, db, req, "review candidate lookup failed: "+logging.Redact(err.Error()))
+		}
+	}
+
 	history, err := priorGateHistory(ctx, db, req, attemptN)
 	if err != nil {
 		return failReview(ctx, db, req, "review history lookup failed: "+logging.Redact(err.Error()))
 	}
 
-	runReview := func(agent, model, reviewer string, prompt string) (contracts.Review, error) {
+	runReview := func(agent, model, reviewer string, prompt string, priorEvidence map[string]string) (contracts.Review, error) {
 		// Reviewer identity is part of the name: R and X judge the
 		// same attempt, and one overwriting the other would lose the
 		// evidence trail of what each was asked.
@@ -462,7 +484,7 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 				if review.TaskID != req.TaskID {
 					return contracts.Review{}, fmt.Errorf("%w: review targets task %q, want %q", ErrReviewTargetMismatch, review.TaskID, req.TaskID)
 				}
-				correction := reviewBindingCorrection(review, task, policy.Policy)
+				correction := reviewBindingCorrection(review, task, policy.Policy, reviewCandidate, priorEvidence)
 				if correction == "" {
 					break
 				}
@@ -470,6 +492,7 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 					return contracts.Review{}, errors.New("review: invalid functional evidence binding")
 				}
 				corrected = true
+				log.Info("review evidence correction requested", map[string]any{"task": req.TaskID, "attempt": req.AttemptID, "reviewer": reviewer})
 				message += " Functional evidence binding correction:" + correction
 				continue
 			}
@@ -535,12 +558,13 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		if perr != nil {
 			return failReview(ctx, db, req, "reviewer recipe: "+logging.Redact(perr.Error()))
 		}
-		if _, err := runReview(req.ReviewerAgent, req.ReviewerModel, req.ReviewerAgent, rPrompt); err != nil {
+		if _, err := runReview(req.ReviewerAgent, req.ReviewerModel, req.ReviewerAgent, rPrompt, nil); err != nil {
 			_ = RecordFailureClass(ctx, db, req.RunID, req.TaskID, req.AttemptID, err)
 			return failReview(ctx, db, req, "reviewer run failed: "+logging.Redact(err.Error()))
 		}
 	}
 	var prior string
+	var priorEvidence map[string]string
 	if req.ReviewerEnabled && persistedX == nil {
 		reviews, err := db.ListReviews(ctx, db, req.AttemptID)
 		if err != nil {
@@ -550,6 +574,11 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 		for _, r := range reviews {
 			fmt.Fprintf(&sb, "- %s verdict=%s rationale=%s findings=%s\n",
 				r.Reviewer, r.Verdict, r.Rationale, r.Findings)
+			if r.Reviewer == req.ReviewerAgent && contracts.Verdict(r.Verdict) == contracts.VerdictApprove {
+				if review, err := reviewFromRecord(r); err == nil {
+					priorEvidence = review.RequirementEvidence
+				}
+			}
 		}
 		prior = sb.String()
 	}
@@ -565,7 +594,7 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 			return failReview(ctx, db, req, "supervisor recipe: "+logging.Redact(xerr.Error()))
 		}
 		var err error
-		xReview, err = runReview(req.SupervisorAgent, req.SupervisorModel, req.SupervisorAgent, xPrompt)
+		xReview, err = runReview(req.SupervisorAgent, req.SupervisorModel, req.SupervisorAgent, xPrompt, priorEvidence)
 		if err != nil {
 			_ = RecordFailureClass(ctx, db, req.RunID, req.TaskID, req.AttemptID, err)
 			return failReview(ctx, db, req, "supervisor run failed: "+logging.Redact(err.Error()))

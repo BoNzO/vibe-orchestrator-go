@@ -42,7 +42,6 @@ func newSplitFixture(t *testing.T, red bool) splitFixture {
 
 func splitCandidates(t *testing.T, red, rename bool) splitFixture {
 	t.Helper()
-	ctx := context.Background()
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	if err := os.MkdirAll(repo, 0o755); err != nil {
@@ -84,6 +83,32 @@ func TestM5V2P1FR01StrictDuplicateRefusal(t *testing.T) {
 	}
 	chainWrite(t, filepath.Join(protected, splitTest), testSource)
 
+	plan := contracts.Plan{SchemaVersion: contracts.SchemaVersion,
+		Requirements: []contracts.Requirement{{ID: "FR-01", Text: "split requirement", AcceptanceCriteria: "works"}},
+		Tasks: []contracts.PlanTask{
+			{ID: "t1", Title: "Diagnostic", Description: "first part", DependsOn: []string{}, RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"a"}, ExpectedFiles: []string{splitImpl}, Verification: []string{"go test ./..."}},
+			{ID: "t2", Title: "Wiring", Description: "second part", DependsOn: []string{"t1"}, RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"b"}, ExpectedFiles: []string{"b/b.go"}, Verification: []string{"go test ./..."}},
+		}, Risks: []string{}, OpenQuestions: []string{}}
+	policy := verification.Policy{
+		Checks: []verification.Check{
+			{ID: "p1-task-test", Command: []string{"go", "test", "./..."}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask},
+			{ID: splitCheck, Command: []string{"go", "test", "-v", "-count=1", "-run", "^TestM5V2P1FR01StrictDuplicateRefusal$", "./..."}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeRun},
+		},
+		ProtectedPaths:        []string{splitTest},
+		RunOnlyProtectedPaths: []string{splitTest},
+
+		FunctionalBindingVersion: verification.FunctionalBindingVersion,
+		FunctionalBindings:       []verification.FunctionalBinding{{RequirementID: "FR-01", CheckID: splitCheck, TestFile: splitTest, TestName: "TestM5V2P1FR01StrictDuplicateRefusal"}},
+	}
+	fixture := setupFunctionalReviewFixture(t, root, repo, protected, plan, policy)
+	fixture.red, fixture.base, fixture.candA, fixture.candB = red, base, candA, candB
+	return fixture
+}
+
+func setupFunctionalReviewFixture(t *testing.T, root, repo, protected string, plan contracts.Plan, policy verification.Policy) splitFixture {
+	t.Helper()
+	ctx := context.Background()
+
 	runID := "run-split"
 	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
 	if err != nil {
@@ -108,12 +133,6 @@ func TestM5V2P1FR01StrictDuplicateRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := contracts.Plan{SchemaVersion: contracts.SchemaVersion,
-		Requirements: []contracts.Requirement{{ID: "FR-01", Text: "split requirement", AcceptanceCriteria: "works"}},
-		Tasks: []contracts.PlanTask{
-			{ID: "t1", Title: "Diagnostic", Description: "first part", DependsOn: []string{}, RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"a"}, ExpectedFiles: []string{splitImpl}, Verification: []string{"go test ./..."}},
-			{ID: "t2", Title: "Wiring", Description: "second part", DependsOn: []string{"t1"}, RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"b"}, ExpectedFiles: []string{"b/b.go"}, Verification: []string{"go test ./..."}},
-		}, Risks: []string{}, OpenQuestions: []string{}}
 	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		if err := db.CreateHardenedRun(ctx, conn, runID, "running", "h", "p"); err != nil {
 			return err
@@ -132,29 +151,20 @@ func TestM5V2P1FR01StrictDuplicateRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	protectedHash, err := verification.ProtectedIdentity(protected, []string{splitTest})
+	protectedHash, err := verification.ProtectedIdentity(protected, policy.ProtectedPaths)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = verification.SavePolicy(ctx, db, runID, verification.Policy{
-		CriteriaVersion: criteria.Criteria.Version,
-		Checks: []verification.Check{
-			{ID: "p1-task-test", Command: []string{"go", "test", "./..."}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeTask},
-			{ID: splitCheck, Command: []string{"go", "test", "-v", "-count=1", "-run", "^TestM5V2P1FR01StrictDuplicateRefusal$", "./..."}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeRun},
-		},
-		ProtectedPaths:        []string{splitTest},
-		RunOnlyProtectedPaths: []string{splitTest},
-		ProtectedTestsHash:    protectedHash, RuntimeIdentity: "fake-split/v1", DependencyIdentity: dependency,
-		FunctionalBindingVersion: verification.FunctionalBindingVersion,
-		FunctionalBindings:       []verification.FunctionalBinding{{RequirementID: "FR-01", CheckID: splitCheck, TestFile: splitTest, TestName: "TestM5V2P1FR01StrictDuplicateRefusal"}},
-	})
+	policy.CriteriaVersion = criteria.Criteria.Version
+	policy.ProtectedTestsHash, policy.RuntimeIdentity, policy.DependencyIdentity = protectedHash, "fake-split/v1", dependency
+	_, err = verification.SavePolicy(ctx, db, runID, policy)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := orchestrator.LoopConfig{RunID: runID, Offline: &orchestrator.OfflineExecution{
 		Runtime:       verification.FakeRuntime{Name: "fake-split/v1", Handler: func(req verification.RuntimeRequest) (verification.RuntimeOutcome, error) { return runSplitGo(t, req) }},
 		ProtectedRoot: protected, DependencyPaths: []string{"go.mod"}, Authority: auth, Guest: guest}}
-	return splitFixture{red: red, db: db, ctx: ctx, runID: runID, repo: repo, candA: candA, candB: candB, base: base, cfg: cfg}
+	return splitFixture{db: db, ctx: ctx, runID: runID, repo: repo, cfg: cfg}
 }
 
 func runSplitGo(t *testing.T, req verification.RuntimeRequest) (verification.RuntimeOutcome, error) {
@@ -175,7 +185,7 @@ func runSplitGo(t *testing.T, req verification.RuntimeRequest) (verification.Run
 	return verification.RuntimeOutcome{ExitCode: cmd.ProcessState.ExitCode(), Stdout: string(output)}, nil
 }
 
-func (f splitFixture) verifyTask(t *testing.T, taskID, attemptID, implementation, symbol, baseline, candidate string) {
+func (f splitFixture) recordTaskVerification(t *testing.T, taskID, attemptID, baseline, candidate string) {
 	t.Helper()
 	if err := f.db.Transact(f.ctx, func(ctx context.Context, conn storage.Conn) error {
 		if _, err := conn.ExecContext(ctx, `UPDATE tasks SET status='verifying' WHERE id=? AND run_id=?`, taskID, f.runID); err != nil {
@@ -193,6 +203,11 @@ func (f splitFixture) verifyTask(t *testing.T, taskID, attemptID, implementation
 	if err := orchestrator.NewLocalLoopJournal(f.db).VerifyTask(f.ctx, f.cfg, taskID, attemptID); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (f splitFixture) verifyTask(t *testing.T, taskID, attemptID, implementation, symbol, baseline, candidate string) {
+	t.Helper()
+	f.recordTaskVerification(t, taskID, attemptID, baseline, candidate)
 	if f.red {
 		dir := t.TempDir()
 		schema := filepath.Join(dir, "review.json")
