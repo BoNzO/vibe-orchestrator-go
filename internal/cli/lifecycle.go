@@ -13,9 +13,10 @@ import (
 // entry fail-closed.
 func (c *command) cmdLifecycle(args []string) int {
 	var o globalOpts
-	var check, plan, run bool
+	var check, plan, run, authorizeProvider bool
 	if _, ok := c.parseFlags("lifecycle", "", args, func(fs *flag.FlagSet) {
 		c.globals(fs, &o)
+		fs.BoolVar(&authorizeProvider, "authorize-provider", false, "authorize bounded personal provider calls for this planning action")
 		fs.BoolVar(&check, "check", false, "validate prerequisites without mutation")
 		fs.BoolVar(&plan, "plan", false, "produce the agentic plan and stop awaiting owner approval")
 		fs.BoolVar(&run, "run", false, "run the approved plan through the hardened scheduler")
@@ -39,6 +40,9 @@ func (c *command) cmdLifecycle(args []string) int {
 		argv = append(argv, "--plan")
 	case run:
 		argv = append(argv, "--run")
+	}
+	if authorizeProvider {
+		argv = append(argv, "--authorize-provider")
 	}
 	return phaseb.ProductMainWithIO(argv, os.Stdin, c.out, c.err)
 }

@@ -61,6 +61,47 @@ shared root with `mkdir -m 700 "$HOME/VibeTrial/share/stages/.outputs"` if absen
 The launcher requires a real, canonical directory and refuses symlinks.
 A successful `--check` does not verify this launcher prerequisite.
 
+### Personal lifecycle with OpenCode Go
+
+Use lifecycle JSON with `execution_mode: "personal-v1"` and
+`provider_mode: "real"`. Leave `campaign_id` and `synthetic_upstream`
+unset. Configure a private `provider_key_file` outside the shared runtime
+root. Choose allowlisted `vibe-gateway/…` models for the planner, developer
+and reviewer. The personal mode uses the same isolated VM, images, relay,
+authority, protected tests and verification policy as the hardened lifecycle.
+Use a private canonical `state_root` separate from the shared root.
+
+Set positive `provider_max_requests` and `provider_max_cost_usd` for each
+agent intent. Set the run caps `max_attempts`, `max_wall_seconds`,
+`max_input_tokens`, `max_output_tokens` and `max_cost_usd`, use
+`wall_semantics: "active-v2"`, and choose `max_replans` and
+`recovery_reserve_usd` explicitly. Each request reserves the model's upper
+cost bound against both ceilings. The run cost ceiling includes planning
+and review, and consumes reservations even when the included allowance
+makes the observed monetary cost zero. Choose caps that leave room for
+the model's maximum request size and output tokens.
+
+Use the lifecycle JSON for all three lifecycle commands. Use a separate
+workspace `vibe.yaml` for approvals, with a relative `storage.path` pointing
+to the same host journal. For example, put the YAML in `state_root` with
+`storage.path: state.db` and run the approval command from there.
+
+```sh
+vibe lifecycle --config /path/to/host/lifecycle.json --check
+vibe lifecycle --config /path/to/host/lifecycle.json --plan --authorize-provider
+# Review the plan JSON and copy its approval_id.
+(cd /path/to/host && vibe approve --config vibe.yaml --approval "$APPROVAL_ID" --actor owner)
+vibe lifecycle --config /path/to/host/lifecycle.json --run
+```
+
+`--check` reports configuration validation and `environment: "not_probed"`.
+Both live actions require a successful quota probe before inference.
+`--authorize-provider` records the owner's bounded planning consent before
+the planner sends an inference request. `--run` requires the owner's
+persisted approval of the active plan and the same lifecycle configuration.
+The gateway checks these facts alongside the durable request reservation.
+Campaign runs continue to require their campaign guard.
+
 ## 1. Prerequisites
 
 - **Go 1.25.0** is the product minimum because the verifier uses symlink

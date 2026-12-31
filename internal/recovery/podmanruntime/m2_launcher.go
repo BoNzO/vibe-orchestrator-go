@@ -186,19 +186,24 @@ func m2RealLimitsWithBytes(spec m2RealModel, timeout time.Duration, maxRequests 
 // Explicit budgets are used only by Phase B/M5 and keep the legacy M2 defaults
 // unchanged for every other caller.
 func ValidateRealProviderBudget(model string, maxRequests int, maxCostUSD float64, explicit bool) error {
+	_, err := RealProviderLimits(model, 90*time.Second, maxRequests, maxCostUSD, explicit)
+	return err
+}
+
+// RealProviderLimits derives the launcher policy for a pinned real model.
+func RealProviderLimits(model string, timeout time.Duration, maxRequests int, maxCostUSD float64, explicit bool) (gateway.Limits, error) {
 	if !strings.HasPrefix(model, M2RealProviderID+"/") {
-		return errors.New("M2 launcher: provider profile mismatch")
+		return gateway.Limits{}, errors.New("M2 launcher: provider profile mismatch")
 	}
 	modelID := strings.TrimPrefix(model, M2RealProviderID+"/")
 	if !m2Model.MatchString(modelID) {
-		return errors.New("M2 launcher: invalid model")
+		return gateway.Limits{}, errors.New("M2 launcher: invalid model")
 	}
 	spec, ok := m2RealModels[modelID]
 	if !ok {
-		return errors.New("M2 launcher: model not allowlisted")
+		return gateway.Limits{}, errors.New("M2 launcher: model not allowlisted")
 	}
-	_, err := validateM2RealBudget(spec, 90*time.Second, maxRequests, maxCostUSD, explicit)
-	return err
+	return validateM2RealBudget(spec, timeout, maxRequests, maxCostUSD, explicit)
 }
 
 func validateM2RealBudget(spec m2RealModel, timeout time.Duration, maxRequests int, maxCostUSD float64, explicit bool) (gateway.Limits, error) {

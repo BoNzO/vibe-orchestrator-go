@@ -113,6 +113,7 @@ type Gateway struct {
 	byToken  map[[32]byte]*grant
 	byIntent map[string]*grant
 	campaign CampaignGuard
+	personal *PersonalPolicy
 	// now and wallTick are test seams for the independent wall-clock request
 	// deadline watchdog. Production leaves them nil (time.Now, 250ms).
 	now      func() time.Time
@@ -241,6 +242,27 @@ func NewDurable(rawURL string, providerKey []byte, transport http.RoundTripper, 
 	return newGateway(rawURL, providerKey, transport, ledger)
 }
 
+// PersonalPolicy binds grants to host-derived limits and checks the owner
+// decision in the same journal transaction that reserves the upstream call.
+type PersonalPolicy struct {
+	ValidateGrant func(Route, Limits) bool
+	AdmitRequest  storage.GatewayRequestAdmission
+}
+
+// NewPersonalDurable creates a real-provider gateway with mandatory personal
+// admission and the same durable accounting as the campaign gateway.
+func NewPersonalDurable(rawURL string, key []byte, transport http.RoundTripper, db *storage.DB, policy PersonalPolicy) (*Gateway, error) {
+	if policy.ValidateGrant == nil || policy.AdmitRequest == nil {
+		return nil, errors.New("gateway: personal admission required")
+	}
+	g, err := NewDurable(rawURL, key, transport, db)
+	if err != nil {
+		return nil, err
+	}
+	g.personal = &policy
+	return g, nil
+}
+
 // NewCampaign builds the production provider proxy for benchmark arms that do
 // not use the M1 intent journal. The campaign guard is the durable accounting
 // authority for every call.
@@ -291,6 +313,10 @@ func (g *Gateway) Authorize(intent string, route Route, limits Limits, expires t
 	if !safeID.MatchString(intent) || route.Provider != "opencode-go" || !safeID.MatchString(route.Model) || (route.Path != "/openai/v1/responses" && route.Path != "/openai/v1/chat/completions" && route.Path != "/v1/chat/completions") || limits.MaxRequests < 1 || limits.MaxRequests > 100 || limits.MaxRequestBytes < 1 || limits.MaxRequestBytes > 1<<20 || limits.MaxResponseBytes < 1 || limits.MaxResponseBytes > 8<<20 || limits.MaxOutputTokens < 0 || limits.MaxOutputTokens > 8192 || (g.ledger != nil && limits.MaxOutputTokens == 0) || math.IsNaN(limits.MaxCostUSD) || math.IsInf(limits.MaxCostUSD, 0) || limits.MaxCostUSD < 0 || limits.MaxCostUSD > maxAuthorizationCostUSD || math.IsNaN(limits.MaxRequestCostUSD) || math.IsInf(limits.MaxRequestCostUSD, 0) || limits.MaxRequestCostUSD < 0 || limits.MaxRequestCostUSD > 1 || limits.Timeout < time.Second || limits.Timeout > 30*time.Minute {
 		return "", errors.New("gateway: invalid authorization policy")
 	}
+	if g.personal != nil && (!limits.StrictRequest || !limits.RequireIncludedAllowance ||
+		!limits.RequireSession || limits.MaxRequestCostUSD <= 0 || !g.personal.ValidateGrant(route, limits)) {
+		return "", errors.New("gateway: personal grant outside host policy")
+	}
 	var random [32]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return "", errors.New("gateway: token generation failed")
@@ -303,7 +329,14 @@ func (g *Gateway) Authorize(intent string, route Route, limits Limits, expires t
 		return "", errors.New("gateway: intent already authorized")
 	}
 	if g.ledger != nil {
-		if err := g.ledger.AuthorizeGateway(context.Background(), storage.GatewayAuthorization{IntentID: intent, TokenHash: hex.EncodeToString(hash[:]), Provider: route.Provider, Model: route.Model, Path: route.Path, ExpiresAt: expires, MaxRequests: limits.MaxRequests, MaxRequestBytes: limits.MaxRequestBytes, MaxResponseBytes: limits.MaxResponseBytes, MaxOutputTokens: limits.MaxOutputTokens, Timeout: limits.Timeout}); err != nil {
+		policy := storage.GatewayAuthorization{IntentID: intent, TokenHash: hex.EncodeToString(hash[:]), Provider: route.Provider, Model: route.Model, Path: route.Path, ExpiresAt: expires, MaxRequests: limits.MaxRequests, MaxRequestBytes: limits.MaxRequestBytes, MaxResponseBytes: limits.MaxResponseBytes, MaxOutputTokens: limits.MaxOutputTokens, Timeout: limits.Timeout}
+		if g.personal != nil {
+			policy.RequireCostBound = true
+			policy.MaxRequestCostUSD = limits.MaxRequestCostUSD
+			// The body byte cap is a conservative input token ceiling.
+			policy.MaxRequestInputTokens = limits.MaxRequestBytes
+		}
+		if err := g.ledger.AuthorizeGateway(context.Background(), policy); err != nil {
 			return "", err
 		}
 	}
@@ -384,6 +417,18 @@ func (g *Gateway) billingPolicyViolation(intent string, usage Usage) bool {
 	return true
 }
 
+// personalUsageViolation retains the observed accounting, then stops the
+// run if the provider reports usage outside the reserved envelope.
+func (g *Gateway) personalUsageViolation(state *grant, usage Usage) bool {
+	if g.personal == nil || (usage.InputTokens <= state.limits.MaxRequestBytes &&
+		usage.OutputTokens <= state.limits.MaxOutputTokens &&
+		usage.MonetaryCostUSD <= state.limits.MaxRequestCostUSD) {
+		return false
+	}
+	_, _ = g.ledger.QuarantineExecution(context.Background(), state.intent, "personal_provider_usage_outside_reservation")
+	return true
+}
+
 // Close wipes the in-memory provider credential and grant maps. It cannot
 // promise absolute zeroization of Go strings or runtime copies, only of the
 // slices and maps this gateway controls.
@@ -441,7 +486,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	guard := g.campaignGuard()
 	chat := state.route.Path == "/openai/v1/chat/completions" || state.route.Path == "/v1/chat/completions"
 	streaming := requestStreams(raw)
-	if guard != nil && chat && streaming {
+	if (guard != nil || g.personal != nil) && chat && streaming {
 		raw, err = campaignChatUsage(raw, state.limits.MaxRequestBytes)
 		if err != nil {
 			g.fail(state)
@@ -477,7 +522,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.ledger != nil {
 		recovery.Transition(ctx, "before.m2.gateway.reserve")
-		ordinal, err = g.ledger.ReserveGatewayRequest(ctx, state.intent, hex.EncodeToString(state.token[:]))
+		if g.personal != nil {
+			ordinal, err = g.ledger.ReserveGatewayRequestWithAdmission(ctx, state.intent, hex.EncodeToString(state.token[:]), g.personal.AdmitRequest)
+		} else {
+			ordinal, err = g.ledger.ReserveGatewayRequest(ctx, state.intent, hex.EncodeToString(state.token[:]))
+		}
 		if err != nil {
 			if guard != nil && campaignCall != "" {
 				_ = guard.Release(ctx, state.intent, campaignCall)
@@ -582,6 +631,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			campaignObserved = true
 		}
 		g.recordUsage(state, usage)
+		if g.personalUsageViolation(state, usage) {
+			g.fail(state)
+			http.Error(w, "gateway: provider usage outside the reservation", http.StatusBadGateway)
+			return
+		}
 		if state.limits.RequireIncludedAllowance && g.billingPolicyViolation(state.intent, usage) {
 			g.fail(state)
 			http.Error(w, "gateway: billing source outside the authorized allowance", http.StatusBadGateway)
@@ -622,7 +676,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		dumpFailureStream(stream)
 		diag := ClassifyStreamFailure(true, err)
-		log.Printf("gateway: stream usage unavailable class=%s %s usage_requested=%t stripped_chunks=%d", diag.Class, streamDiag(stream, state.route.Path), guard != nil && chat && streaming, stripped)
+		log.Printf("gateway: stream usage unavailable class=%s %s usage_requested=%t stripped_chunks=%d", diag.Class, streamDiag(stream, state.route.Path), (guard != nil || g.personal != nil) && chat && streaming, stripped)
 		g.fail(state)
 		return
 	}
@@ -650,6 +704,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		campaignObserved = true
 	}
 	g.recordUsage(state, usage)
+	if g.personalUsageViolation(state, usage) {
+		g.fail(state)
+		return
+	}
 	if state.limits.RequireIncludedAllowance && g.billingPolicyViolation(state.intent, usage) {
 		g.fail(state)
 		return

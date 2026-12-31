@@ -62,6 +62,48 @@ sotto la root condivisa con `mkdir -m 700 "$HOME/VibeTrial/share/stages/.outputs
 Il launcher richiede una directory reale e canonica e rifiuta i symlink.
 Un `--check` verde non verifica questo prerequisito del launcher.
 
+### Lifecycle personale con OpenCode Go
+
+Usa `execution_mode: "personal-v1"` e `provider_mode: "real"` nel JSON
+del lifecycle. Lascia vuoti `campaign_id` e `synthetic_upstream`. Configura
+un `provider_key_file` privato fuori dalla root condivisa del runtime. Scegli
+modelli `vibe-gateway/…` ammessi per planner, developer e reviewer. Il
+percorso personale usa gli stessi VM, immagini, relay, authority, test
+protetti e policy di verifica del lifecycle hardened. Usa uno `state_root`
+privato e canonico separato dalla root condivisa.
+
+Imposta valori positivi per `provider_max_requests` e
+`provider_max_cost_usd`, applicati a ogni intent. Configura i limiti del run
+`max_attempts`, `max_wall_seconds`, `max_input_tokens`, `max_output_tokens`
+e `max_cost_usd`, usa `wall_semantics: "active-v2"` e scegli
+`max_replans` e `recovery_reserve_usd`. Ogni chiamata prenota il costo massimo
+stimato del modello su entrambi i tetti. Il tetto del run comprende piano e
+review e scala le prenotazioni anche quando il costo monetario osservato è
+zero grazie alla quota inclusa. Dimensiona i limiti di token e costo per la
+dimensione massima delle richieste e dell'output del modello.
+
+Usa il JSON del lifecycle per i tre comandi lifecycle. Per decidere il piano
+usa un `vibe.yaml` separato con `storage.path` relativo allo stesso journal
+host. Per esempio, metti lo YAML in `state_root` con `storage.path: state.db`
+ed esegui da lì il comando di approvazione.
+
+```sh
+vibe lifecycle --config /path/to/host/lifecycle.json --check
+vibe lifecycle --config /path/to/host/lifecycle.json --plan --authorize-provider
+# Esamina il piano JSON e copia approval_id.
+(cd /path/to/host && vibe approve --config vibe.yaml --approval "$APPROVAL_ID" --actor owner)
+vibe lifecycle --config /path/to/host/lifecycle.json --run
+```
+
+`--check` indica la validità della configurazione e
+`environment: "not_probed"`. Entrambe le azioni live richiedono un
+preflight quota positivo prima delle chiamate di inferenza.
+`--authorize-provider` registra il consenso dell'owner al budget di
+pianificazione prima della prima inferenza. `--run` richiede l'approvazione
+persistita dall'owner per il piano attivo e la stessa configurazione
+lifecycle. Il gateway verifica queste condizioni nella prenotazione
+durevole della chiamata. I run di campagna mantengono il proprio guard.
+
 ## 1. Prerequisiti
 
 - **Go 1.25.0** è il minimo del prodotto perché il verificatore usa il

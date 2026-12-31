@@ -428,6 +428,10 @@ func TestPhaseBGuestMainHelper(t *testing.T) {
 		if c.SyntheticVariant == syntheticTrialV1 {
 			launcher.edit = applyTrialWrite
 		}
+		if c.personal() {
+			return &personalRetainedFixture{*launcher}, nil
+		}
+
 		return launcher, nil
 	}
 	args := []string{"--guest", "--config", configPath}

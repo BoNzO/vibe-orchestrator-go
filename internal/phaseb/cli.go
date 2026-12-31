@@ -22,7 +22,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 // receives guest or recovery flags: those are not part of the product boundary.
 type hostArgs struct {
 	config                                   string
-	check, plan, run                         bool
+	check, plan, run, authorizeProvider      bool
 	reconcileNetwork, reconcileAbsentNetwork bool
 	reconcileAbsentRelay                     bool
 	preserved                                string
@@ -38,6 +38,9 @@ func parseHostArgs(name string, args []string, product bool) (hostArgs, error) {
 	fs.BoolVar(&o.check, "check", false, "validate prerequisites without mutation")
 	fs.BoolVar(&o.plan, "plan", false, "produce the agentic plan and stop awaiting owner approval")
 	fs.BoolVar(&o.run, "run", false, "run the existing hardened scheduler once")
+	if product {
+		fs.BoolVar(&o.authorizeProvider, "authorize-provider", false, "authorize bounded personal provider calls for this planning action")
+	}
 	if !product {
 		fs.BoolVar(&o.reconcileNetwork, "reconcile-network", false, "attest and reconcile one interrupted private network creation in the host journal")
 		fs.BoolVar(&o.reconcileAbsentNetwork, "reconcile-absent-network", false, "attest an absent private network after preserving its partial config")
@@ -91,6 +94,10 @@ func MainWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	if cfg.personal() {
+		fmt.Fprintln(stderr, "phaseb: personal execution requires vibe lifecycle")
+		return 1
+	}
 	return hostMain(context.Background(), cfg, o, stdout, stderr)
 }
 
@@ -103,9 +110,21 @@ var runCompose = Compose
 
 func hostMain(parent context.Context, cfg Config, o hostArgs, stdout, stderr io.Writer) int {
 	if o.check {
-		out, _ := json.Marshal(map[string]any{"status": "validated", "run_id": cfg.RunID, "vm": cfg.VMName, "images_pinned": true})
+		response := map[string]any{"status": "validated", "run_id": cfg.RunID, "vm": cfg.VMName, "images_pinned": true}
+		if cfg.personal() {
+			response["execution_mode"] = personalMode
+			response["environment"] = "not_probed"
+		}
+		out, _ := json.Marshal(response)
 		fmt.Fprintln(stdout, string(out))
 		return 0
+	}
+	if cfg.personal() {
+		action := personalRun
+		if o.plan {
+			action = personalPlan
+		}
+		parent = context.WithValue(parent, personalActionKey{}, action)
 	}
 	ctx, cancel := commandContext(parent)
 	defer cancel()
@@ -151,7 +170,16 @@ func hostMain(parent context.Context, cfg Config, o hostArgs, stdout, stderr io.
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		out, _ := json.Marshal(map[string]any{"run_id": cfg.RunID, "status": run.Status, "config_fingerprint": fingerprint, "plan_material_sha256": material})
+		response := map[string]any{"run_id": cfg.RunID, "status": run.Status, "config_fingerprint": fingerprint, "plan_material_sha256": material}
+		if cfg.personal() {
+			approvalID, plan, err := personalPlanSummary(ctx, comp.DB, run)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			response["approval_id"], response["plan"] = approvalID, plan
+		}
+		out, _ := json.Marshal(response)
 		fmt.Fprintln(stdout, string(out))
 		return 0
 	}
@@ -261,6 +289,10 @@ func ProductMainContext(ctx context.Context, args []string, stdin io.Reader, std
 	}
 	if err := cfg.Validate(); err != nil {
 		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if o.authorizeProvider != (cfg.personal() && o.plan) {
+		fmt.Fprintln(stderr, "vibe lifecycle: --authorize-provider is required for personal-v1 --plan only")
 		return 1
 	}
 	return hostMain(ctx, cfg, o, stdout, stderr)

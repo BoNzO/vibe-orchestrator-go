@@ -110,6 +110,7 @@ type Config struct {
 	WallSemantics        string                `json:"wall_semantics,omitempty"`
 	PromptVariant        string                `json:"prompt_variant,omitempty"`
 	CampaignID           string                `json:"campaign_id,omitempty"`
+	ExecutionMode        string                `json:"execution_mode,omitempty"`
 	ProviderMode         string                `json:"provider_mode,omitempty"`
 	ProviderKeyFile      string                `json:"provider_key_file,omitempty"`
 	ProviderMaxRequests  int                   `json:"provider_max_requests,omitempty"`
@@ -379,6 +380,16 @@ func (c Config) Validate() error {
 		}
 	}
 
+	switch c.ExecutionMode {
+	case "":
+	case personalMode:
+		if err := validatePersonalConfig(c); err != nil {
+			return err
+		}
+	default:
+		return errors.New("phaseb: unknown execution_mode")
+	}
+
 	switch c.ProviderMode {
 	case "", "synthetic":
 		if !loopback(c.SyntheticUpstream) {
@@ -391,8 +402,8 @@ func (c Config) Validate() error {
 		if c.SyntheticUpstream != "" {
 			return errors.New("phaseb: synthetic upstream conflicts with real provider mode")
 		}
-		if c.CampaignID == "" {
-			return errors.New("phaseb: real provider requires campaign_id")
+		if c.CampaignID == "" && !c.personal() {
+			return errors.New("phaseb: real provider requires campaign_id or personal-v1")
 		}
 		if err := validateProviderKeyPath(c.ProviderKeyFile, c); err != nil {
 			return err
@@ -574,6 +585,14 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, errors.New("phaseb: relay artifact missing")
 	}
+	var personalPolicy gateway.PersonalPolicy
+	if c.personal() {
+		personalPolicy, err = personalGatewayPolicy(ctx, db, c)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
 	var gw *gateway.Gateway
 	if c.realProvider() {
 		key, err := readProviderKeyFile(c.ProviderKeyFile)
@@ -586,7 +605,11 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 				key[i] = 0
 			}
 		}()
-		gw, err = gateway.NewDurable("https://opencode.ai/inference/go", key, nil, db)
+		if c.personal() {
+			gw, err = newPersonalProviderGateway("https://opencode.ai/inference/go", key, nil, db, personalPolicy)
+		} else {
+			gw, err = gateway.NewDurable("https://opencode.ai/inference/go", key, nil, db)
+		}
 		if err != nil {
 			_ = db.Close()
 			return nil, err
@@ -618,6 +641,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 	}
 	if c.realProvider() {
 		if err := providerPreflight(ctx, gw); err != nil {
+			gw.Close()
 			_ = db.Close()
 			return nil, err
 		}
@@ -886,6 +910,23 @@ func (c *Composition) Seed(ctx context.Context) error {
 		req.Agent, req.Model, req.SchemaRef, req.Executable = c.Config.PlannerAgent, c.Config.PlannerModel, c.Config.PlanSchema, c.Config.Podman
 		req.Timeout, req.MaxOutputBytes, req.Env = c.Config.attemptTimeout(), 8<<20, []string{"PATH=/usr/bin:/bin"}
 	}
+	if c.Config.personal() {
+		if action, _ := ctx.Value(personalActionKey{}).(personalAction); action != personalPlan {
+			return errors.New("phaseb: personal planning consent missing")
+		}
+		isolated := planner
+		var recorded bool
+		planner = opencode.FuncRunner(func(ctx context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
+			if !recorded {
+				if err := recordPersonalConsent(ctx, c.DB, c.Config); err != nil {
+					return opencode.Outcome{}, err
+				}
+				recorded = true
+			}
+			return isolated.Run(ctx, cfg)
+		})
+	}
+
 	planned, err := orchestrator.PlanRun(ctx, c.DB, planner, req)
 	if err != nil {
 		return err

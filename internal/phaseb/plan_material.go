@@ -17,6 +17,7 @@ import (
 // planMaterial is the exact planning input recorded before an owner decision.
 // It is append-only audit data; it is not the run configuration fingerprint.
 type planMaterial struct {
+	PersonalDigest   string `json:"personal_digest,omitempty"`
 	RunID            string `json:"run_id"`
 	Project          string `json:"project,omitempty"`
 	PlanVersionID    string `json:"plan_version_id"`
@@ -42,6 +43,12 @@ func recordPlanMaterial(ctx context.Context, db *storage.DB, cfg Config, planned
 		RunID: cfg.RunID, Project: cfg.projectName(), PlanVersionID: planned.PlanVersionID, Version: planned.Version,
 		Deterministic: cfg.Plan != nil, PRDSHA256: contracts.SnapshotHash(cfg.PRD),
 	}
+	digest, err := personalDigest(cfg)
+	if err != nil {
+		return "", err
+	}
+	m.PersonalDigest = digest
+
 	if !m.Deterministic {
 		m.PlannerAgent, m.PlannerModel, m.PlanSchema, m.PromptVariant = cfg.PlannerAgent, cfg.PlannerModel, cfg.PlanSchema, cfg.PromptVariant
 		rawSchema, err := os.ReadFile(cfg.PlanSchema)
@@ -83,6 +90,11 @@ func verifyPlanMaterial(ctx context.Context, db *storage.DB, cfg Config, runPlan
 	if err := json.Unmarshal([]byte(payload), &recorded); err != nil {
 		return fmt.Errorf("phaseb: plan material corrupt: %w", err)
 	}
+	digest, err := personalDigest(cfg)
+	if err != nil || recorded.PersonalDigest != digest {
+		return errors.New("phaseb: personal execution contract changed after planning")
+	}
+
 	if recorded.Project != cfg.projectName() {
 		return fmt.Errorf("phaseb: recipe project changed after approval")
 	}

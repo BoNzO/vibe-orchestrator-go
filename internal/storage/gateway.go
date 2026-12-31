@@ -74,11 +74,26 @@ func (db *DB) AuthorizeGateway(ctx context.Context, p GatewayAuthorization) erro
 	})
 }
 
+// GatewayRequestAdmission checks additional host policy inside the same
+// transaction as the durable reservation.
+type GatewayRequestAdmission func(context.Context, Conn, string) error
+
 // ReserveGatewayRequest commits a unique ordinal before submitting a remote
 // request. An expected row survives SIGKILL and blocks subsequent admissions.
 func (db *DB) ReserveGatewayRequest(ctx context.Context, intentID, tokenHash string) (int, error) {
+	return db.ReserveGatewayRequestWithAdmission(ctx, intentID, tokenHash, nil)
+}
+
+// ReserveGatewayRequestWithAdmission enforces the optional host policy before
+// reserving an upstream call.
+func (db *DB) ReserveGatewayRequestWithAdmission(ctx context.Context, intentID, tokenHash string, admit GatewayRequestAdmission) (int, error) {
 	var ordinal int
 	err := db.Transact(ctx, func(ctx context.Context, c Conn) error {
+		if admit != nil {
+			if err := admit(ctx, c, intentID); err != nil {
+				return err
+			}
+		}
 		result, err := c.ExecContext(ctx, `UPDATE gateway_authorizations SET reserved=reserved+1,updated_at=?
 			WHERE intent_id=? AND token_hash=? AND state='active' AND expires_at>? AND reserved<max_requests
 			AND EXISTS(SELECT 1 FROM execution_intents WHERE id=? AND phase='authorized')
