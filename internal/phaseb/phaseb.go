@@ -369,10 +369,16 @@ func (c Config) Validate() error {
 		}
 	}
 	switch c.SyntheticVariant {
-	case "", "baseline", "tamper", "escape", "egress", "hostile-paths", "hang", "big":
+	case "", "baseline", syntheticTrialV1, "tamper", "escape", "egress", "hostile-paths", "hang", "big":
 	default:
 		return fmt.Errorf("phaseb: unknown synthetic_variant %q", c.SyntheticVariant)
 	}
+	if c.SyntheticVariant == syntheticTrialV1 {
+		if err := validateTrialConfig(c); err != nil {
+			return err
+		}
+	}
+
 	switch c.ProviderMode {
 	case "", "synthetic":
 		if !loopback(c.SyntheticUpstream) {

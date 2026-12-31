@@ -424,7 +424,11 @@ func TestPhaseBGuestMainHelper(t *testing.T) {
 	configPath := os.Getenv("PHASEB_GUEST_CONFIG")
 	newGuestRuntime = func(Config) (recovery.Runtime, error) { return idleGuestRuntime{}, nil }
 	newGuestLauncher = func(c Config, _ recovery.Runtime, journal offline.PipelineJournal, _ podmanruntime.M2Journal, _ podmanruntime.M2Gateway) (offline.Launcher, error) {
-		return &hermeticGuestLauncher{root: c.Stages, outputRoot: filepath.Join(c.Root, "stages"), j: journal, capture: os.Getenv("PHASEB_CAPTURE_DEVELOPER_PROMPTS")}, nil
+		launcher := &hermeticGuestLauncher{root: c.Stages, outputRoot: filepath.Join(c.Root, "stages"), j: journal, capture: os.Getenv("PHASEB_CAPTURE_DEVELOPER_PROMPTS")}
+		if c.SyntheticVariant == syntheticTrialV1 {
+			launcher.edit = applyTrialWrite
+		}
+		return launcher, nil
 	}
 	args := []string{"--guest", "--config", configPath}
 	if deadline := os.Getenv("PHASEB_GUEST_DEADLINE"); deadline != "" {
@@ -443,6 +447,7 @@ type hermeticGuestLauncher struct {
 	outputRoot string
 	j          offline.PipelineJournal
 	capture    string
+	edit       func(stage, prompt string) error
 }
 
 func (l *hermeticGuestLauncher) StagePath(id string) string {
@@ -493,24 +498,31 @@ func (l *hermeticGuestLauncher) LaunchRework(ctx context.Context, i recovery.Int
 	if err := l.j.ObserveEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
 		return opencode.Outcome{}, err
 	}
-	marker := "V1_CONTROLLER_IN_VM_OK\n"
-	publicFailure := os.Getenv("PHASEB_FAIL_FIRST_PUBLIC_TASK") == "1"
-	if publicFailure {
-		marker = "V0_CONTROLLER_IN_VM_INCOMPLETE\n"
-	}
-	if tree != (workspace.ReworkTree{}) {
-		prior, err := os.ReadFile(filepath.Join(stage, "app.txt"))
-		if err != nil || string(prior) != marker {
-			return opencode.Outcome{}, fmt.Errorf("rework stage missing prior app.txt")
+	if l.edit != nil {
+		if err := l.edit(stage, cfg.Message); err != nil {
+			return opencode.Outcome{}, err
 		}
-		marker = "V2_CONTROLLER_IN_VM_OK\n"
+	} else {
+		marker := "V1_CONTROLLER_IN_VM_OK\n"
+		publicFailure := os.Getenv("PHASEB_FAIL_FIRST_PUBLIC_TASK") == "1"
 		if publicFailure {
-			marker = "V1_CONTROLLER_IN_VM_OK\n"
+			marker = "V0_CONTROLLER_IN_VM_INCOMPLETE\n"
+		}
+		if tree != (workspace.ReworkTree{}) {
+			prior, err := os.ReadFile(filepath.Join(stage, "app.txt"))
+			if err != nil || string(prior) != marker {
+				return opencode.Outcome{}, fmt.Errorf("rework stage missing prior app.txt")
+			}
+			marker = "V2_CONTROLLER_IN_VM_OK\n"
+			if publicFailure {
+				marker = "V1_CONTROLLER_IN_VM_OK\n"
+			}
+		}
+		if err := os.WriteFile(filepath.Join(stage, "app.txt"), []byte(marker), 0o600); err != nil {
+			return opencode.Outcome{}, err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(stage, "app.txt"), []byte(marker), 0o600); err != nil {
-		return opencode.Outcome{}, err
-	}
+
 	name := "vibe-" + filepath.Base(stage)
 	if err := l.j.ExpectEffect(ctx, i.ID, "container", name, "fixture-image"); err != nil {
 		return opencode.Outcome{}, err

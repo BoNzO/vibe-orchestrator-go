@@ -22,6 +22,42 @@ Compila un binario con `go build -o vibe ./cmd/vibe` e usa `./vibe …`.
 (`make build` fa solo type-check; `make run` senza argomenti stampa
 l'help ed esce con 1.)
 
+### Trial Go indipendente
+
+Imposta `provider_mode: "synthetic"` e `synthetic_variant: "trial-v1"` nel
+JSON del lifecycle. Usa `http://127.0.0.1:9` in `synthetic_upstream` e lascia
+vuoti `campaign_id` e le credenziali del provider. Il gateway risponde in
+memoria. Usa le coppie agente/modello `plan / vibe-fixture/plan`,
+`build / vibe-fixture/synthetic` e `plan / vibe-fixture/review`. Mantieni
+l’approvazione dell’owner tra `--plan` e `--run`.
+
+Parti da un modulo Go committato, senza dipendenze, con package `greeting`
+e uno `scripts/check` eseguibile protetto che lancia `go test ./...`.
+Il PRD deve elencare entrambi i requisiti.
+
+| ID | Priority | Requirement | Acceptance |
+| --- | --- | --- | --- |
+| FR-01 | P0 | Normalizzare i nomi | Rimuovere gli spazi ai bordi, anche per input di soli spazi. |
+| FR-02 | P0 | Salutare una persona | Salutare il nome normalizzato o usare guest se il nome è vuoto. |
+
+T1 scrive `normalize.go`. T2 dipende da T1 e scrive `greeting.go`.
+Il check obbligatorio per task è `./scripts/check`. Imposta entrambi i
+requisiti come criteri obbligatori e usa `functional_binding_version: 1` con
+questi check run obbligatori. Ogni check copre il proprio requisito.
+
+| Requisito | ID del check | Nome esatto del test |
+| --- | --- | --- |
+| FR-01 | `trial-fr01` | `TestNormalizeNameAcceptance` |
+| FR-02 | `trial-fr02` | `TestGreetingAcceptance` |
+
+Per ogni check run usa `go test -count=1 -v -run ^TestName$ ./...` con il
+nome corrispondente. Tieni i due test indipendenti in `acceptance_test.go`
+sotto la root protetta ed elenca il file sia in `protected_paths` sia in
+`run_only_protected_paths`. Le claim della review indicano il check e il
+file protetto. La consegna richiede risultati osservati per i test nominati
+sul candidato integrato. La prova richiede la normale preparazione di VM,
+immagini, relay e authority. Il test ermetico simula questi confini del runtime.
+
 ## 1. Prerequisiti
 
 - **Go 1.25.0** è il minimo del prodotto perché il verificatore usa il

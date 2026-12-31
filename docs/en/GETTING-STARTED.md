@@ -21,6 +21,42 @@ repo root. Build a binary with `go build -o vibe ./cmd/vibe` and use
 `./vibe …` instead. (`make build` only type-checks; `make run` with no
 arguments prints the help and exits 1.)
 
+### Standalone Go trial
+
+Use `provider_mode: "synthetic"` and `synthetic_variant: "trial-v1"` in the
+lifecycle JSON. Set `synthetic_upstream` to `http://127.0.0.1:9` and leave
+`campaign_id` and provider credentials unset. The gateway answers in memory.
+Use agent/model pairs `plan / vibe-fixture/plan`, `build / vibe-fixture/synthetic`
+and `plan / vibe-fixture/review`. Use the normal owner approval between
+`--plan` and `--run`.
+
+Start from a committed, dependency-free Go module with package `greeting`
+and a protected executable `scripts/check` that runs `go test ./...`. The
+PRD must list both requirements:
+
+| ID | Priority | Requirement | Acceptance |
+| --- | --- | --- | --- |
+| FR-01 | P0 | Normalize names | Trim surrounding whitespace, including whitespace-only input. |
+| FR-02 | P0 | Greet a person | Greet the normalized name or use guest for an empty name. |
+
+T1 writes `normalize.go`. T2 depends on T1 and writes `greeting.go`.
+Set the mandatory task check to `./scripts/check`. Set both requirements as
+mandatory criteria and use `functional_binding_version: 1` with these mandatory
+run checks. Each check covers its own requirement.
+
+| Requirement | Check ID | Exact test name |
+| --- | --- | --- |
+| FR-01 | `trial-fr01` | `TestNormalizeNameAcceptance` |
+| FR-02 | `trial-fr02` | `TestGreetingAcceptance` |
+
+For each run check use `go test -count=1 -v -run ^TestName$ ./...` with the
+corresponding name. Keep the two independent tests in `acceptance_test.go`
+under the protected root and list the file in both `protected_paths` and
+`run_only_protected_paths`. The review claims name the check and protected
+file. Only observed results for the named tests on the integrated candidate
+can supply delivery evidence. The trial still needs the normal VM, images,
+relay and authority. The hermetic test substitutes those runtime boundaries.
+
 ## 1. Prerequisites
 
 - **Go 1.25.0** is the product minimum because the verifier uses symlink

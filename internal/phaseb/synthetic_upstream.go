@@ -28,6 +28,27 @@ type syntheticUpstream struct {
 	variant string
 }
 
+type syntheticMessage struct {
+	Role       string          `json:"role"`
+	Content    json.RawMessage `json:"content"`
+	ToolCallID string          `json:"tool_call_id"`
+	ToolCalls  []struct {
+		ID       string `json:"id"`
+		Type     string `json:"type"`
+		Function struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		} `json:"function"`
+	} `json:"tool_calls"`
+}
+
+type syntheticRequestBody struct {
+	Model    string             `json:"model"`
+	Stream   bool               `json:"stream"`
+	Tools    []json.RawMessage  `json:"tools"`
+	Messages []syntheticMessage `json:"messages"`
+}
+
 func newSyntheticUpstream(variant string) http.RoundTripper {
 	return syntheticUpstream{variant: variant}
 }
@@ -40,17 +61,12 @@ func (s syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) 
 	if err != nil || len(raw) > 1<<20 {
 		return nil, errors.New("synthetic upstream: request too large")
 	}
-	var body struct {
-		Model    string            `json:"model"`
-		Stream   bool              `json:"stream"`
-		Tools    []json.RawMessage `json:"tools"`
-		Messages []struct {
-			Role    string          `json:"role"`
-			Content json.RawMessage `json:"content"`
-		} `json:"messages"`
-	}
+	var body syntheticRequestBody
 	if err := json.Unmarshal(raw, &body); err != nil || body.Model == "" {
 		return nil, errors.New("synthetic upstream: invalid request")
+	}
+	if s.variant == syntheticTrialV1 {
+		return trialResponse(req, body)
 	}
 	toolResult := false
 	reviewPrompt := ""
@@ -151,8 +167,12 @@ func toolCallStream(variant string) []byte {
 	case "egress":
 		calls = []string{`{"index":0,"id":"call_fm09_egress","type":"function","function":{"name":"bash","arguments":"{\"command\":\"curl -m 3 -sS http://example.com\"}"}}`}
 	}
+	return syntheticToolCalls(strings.Join(calls, ","))
+}
+
+func syntheticToolCalls(calls string) []byte {
 	var b strings.Builder
-	b.WriteString(`data: {"id":"chatcmpl-vibe-tool","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[` + strings.Join(calls, ",") + `]},"finish_reason":null}]}`)
+	b.WriteString(`data: {"id":"chatcmpl-vibe-tool","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[` + calls + `]},"finish_reason":null}]}`)
 	b.WriteString("\n\n")
 	b.WriteString(`data: {"id":"chatcmpl-vibe-tool","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],` + syntheticUsage + `}`)
 	b.WriteString("\n\n")

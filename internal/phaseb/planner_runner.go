@@ -206,6 +206,12 @@ func reviewStageForCandidate(ctx context.Context, c Config, db *storage.DB, inte
 	}
 	rewritten := strings.ReplaceAll(message, schemaPath, "/workspace/.vibe-review/"+filepath.Base(schemaPath))
 	rewritten = strings.ReplaceAll(rewritten, promptPath, "/workspace/.vibe-review/"+guestPrompt)
+	if c.SyntheticVariant == syntheticTrialV1 {
+		rewritten, err = trialReviewMessage(promptPath, rewritten)
+		if err != nil {
+			return "", "", "", err
+		}
+	}
 	return rewritten, cand.Ref, cand.Commit, nil
 }
 
