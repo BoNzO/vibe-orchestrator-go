@@ -1,6 +1,6 @@
 # Stato hardening
 
-**Accettazione tecnica M1:** 2026-11-28, approvata dall'Architect nel perimetro offline personal-first verificato. È l'accettazione della milestone, non della release hardened v1 né del prodotto. Il [report finale M1](../../../M1-FINAL-REPORT.md) contiene la matrice requisito/test/evidenza e l'output completo dell'ultimo `make check`: **GATE GREEN, coverage 80,8%, floor 79%**.
+**Accettazione tecnica M1:** 2026-11-28, approvata dall'Architect nel perimetro offline personal-first verificato. È l'accettazione della milestone, non della release hardened v1 né del prodotto. Il [report finale M1](https://github.com/BoNzO/vibe-orchestrator-go/blob/ef603b855a02759d420fe40964b0df80ec0116c4/M1-FINAL-REPORT.md) contiene la matrice requisito/test/evidenza e l'output completo dell'ultimo `make check`: **GATE GREEN, coverage 80,8%, floor 79%**.
 
 Le decisioni D1–D65 sono registrate come obiettivi di disegno; la revisione 1.2 non estende l'accettazione tecnica M1. Gli ADR esistenti 0020–0028 restano in vigore (0020–0025 hanno ricevuto note di affinamento v1.2); i nuovi ADR di hardening 0029–0036 descrivono modifiche future. [HARDENING-SPEC](../../en/grill/HARDENING-SPEC.md) e [RELEASE-ACCEPTANCE](../../en/grill/RELEASE-ACCEPTANCE.md) sono stati aggiornati con i requisiti H08–H20. La [verifica di compatibilità](../../en/grill/V1.2-INTEGRATION.md) elenca le possibili modifiche incompatibili.
 

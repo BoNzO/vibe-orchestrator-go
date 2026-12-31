@@ -1,6 +1,6 @@
 # Vibe
 
-[Italiano](README.it.md) · Last updated: 2026-12-30
+[Italiano](README.it.md) · Last updated: 2026-12-31
 
 Vibe is an experimental local platform for orchestrating coding agents. An
 architect turns a product requirements document (PRD) into a plan, a developer
@@ -70,4 +70,4 @@ The repository has no project license yet.
 See the [security model](docs/en/SECURITY.md) and
 [project contract](docs/en/PROJECT-CONTRACT.md) for the controls and their
 tests. Milestone and campaign history lives in Git and the
-[historical docs](docs/en/M5-RELEASE-STATUS.md).
+[historical archive](docs/en/HISTORY.md).

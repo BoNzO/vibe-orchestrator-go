@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -87,10 +89,15 @@ func TestFailureCatalogIntegrity(t *testing.T) {
 		sources[s.Ref] = s.SHA256
 	}
 	for ref, want := range sources {
-		if !strings.HasPrefix(ref, "docs/en/") {
-			continue
+		var doc []byte
+		switch {
+		case strings.HasPrefix(ref, "docs/en/"):
+			doc, err = os.ReadFile(filepath.Join("..", "..", ref))
+		case strings.HasPrefix(ref, "git:"):
+			doc, err = readArchivedFailureSource(ref)
+		default:
+			continue // External, hashed campaign artifacts are not in the repository.
 		}
-		doc, err := os.ReadFile(filepath.Join("..", "..", ref))
 		if err != nil {
 			t.Fatalf("source %s: %v", ref, err)
 		}
@@ -169,4 +176,22 @@ func TestFailureCatalogIntegrity(t *testing.T) {
 			t.Fatalf("failure catalog doc missing %q", want)
 		}
 	}
+}
+
+// readArchivedFailureSource reads the original bytes from the same immutable
+// tree used by the archive integrity test, without fetching or using local
+// copies outside the repository.
+func readArchivedFailureSource(ref string) ([]byte, error) {
+	root := filepath.Join("..", "..")
+	raw, err := os.ReadFile(filepath.Join(root, "docs", "history", "REVISION"))
+	if err != nil {
+		return nil, err
+	}
+	revision, path, ok := strings.Cut(strings.TrimPrefix(ref, "git:"), ":")
+	decoded, decodeErr := hex.DecodeString(revision)
+	if !ok || decodeErr != nil || len(decoded) != 20 || revision != strings.TrimSpace(string(raw)) ||
+		!strings.HasPrefix(path, "docs/en/") || !filepath.IsLocal(path) || filepath.ToSlash(filepath.Clean(path)) != path {
+		return nil, fmt.Errorf("invalid archived evidence reference %q", ref)
+	}
+	return exec.Command("git", "-C", root, "show", revision+":"+path).Output()
 }
