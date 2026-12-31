@@ -55,7 +55,11 @@ under the protected root and list the file in both `protected_paths` and
 `run_only_protected_paths`. The review claims name the check and protected
 file. Only observed results for the named tests on the integrated candidate
 can supply delivery evidence. The trial still needs the normal VM, images,
-relay and authority. The hermetic test substitutes those runtime boundaries.
+relay and authority. The hermetic test substitutes those runtime boundaries. Before
+`vibe lifecycle --plan`, create a private `stages/.outputs` directory under the
+shared root with `mkdir -m 700 "$HOME/VibeTrial/share/stages/.outputs"` if absent.
+The launcher requires a real, canonical directory and refuses symlinks.
+A successful `--check` does not verify this launcher prerequisite.
 
 ## 1. Prerequisites
 

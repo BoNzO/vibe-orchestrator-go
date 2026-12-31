@@ -80,3 +80,68 @@ func TestSyntheticTrialRejectsWrongTaskScopeAndFollowup(t *testing.T) {
 		t.Fatal("developer followup accepted without the matching write call")
 	}
 }
+
+// OpenCode 1.18.34 emits a streamed title with two user messages before
+// the read-only agent turn. Its argv prompt is enclosed in literal quotes.
+const trialPlannerPrompt = "Read and follow the instructions in /workspace/.vibe-run/prompts/plan.md. Answer with a single JSON document only. The JSON must validate against /workspace/.vibe-run/schema.plan.schema.json."
+
+func trialClientContent(prompt string) []map[string]string {
+	return []map[string]string{
+		{"type": "text", "text": "\"" + prompt + "\""},
+		{"type": "text", "text": "<system-reminder>\nPlan mode ACTIVE\n</system-reminder>"},
+	}
+}
+
+func TestSyntheticTrialOpenCodeMessages(t *testing.T) {
+	const developer = "You are Developer Y. Implement only task rdHJpYWw.v1.tVDE: Normalize names.\nModify only these expected files: normalize.go.\n"
+	const review = "You are Reviewer R. Review the implementation of task rdHJpYWw.v1.tVDE: Normalize names.\nRead and follow the instructions in /workspace/.vibe-review/instructions.md. Answer with a single JSON document only."
+	for _, tc := range []struct {
+		name, model string
+		messages    []syntheticMessage
+		tools       []json.RawMessage
+		want        string
+		refuse      bool
+	}{
+		{name: "title", model: "plan", messages: []syntheticMessage{
+			{Role: "system", Content: trialRaw(t, "You are a title generator. You output ONLY a thread title. Nothing else.\n\n<task>")},
+			{Role: "user", Content: trialRaw(t, "Generate a title for this conversation:\n")},
+			{Role: "user", Content: trialRaw(t, trialClientContent(trialPlannerPrompt))},
+		}, want: "fixture turn"},
+		{name: "plan string", model: "plan", messages: []syntheticMessage{{Role: "user", Content: trialRaw(t, trialPlannerPrompt)}}, want: "Normalize names"},
+		{name: "plan structured", model: "plan", messages: []syntheticMessage{{Role: "user", Content: trialRaw(t, trialClientContent(trialPlannerPrompt))}}, want: "Normalize names"},
+		{name: "developer quoted multiline", model: "synthetic", messages: []syntheticMessage{{Role: "user", Content: trialRaw(t, "\""+developer+"\"")}},
+			tools: []json.RawMessage{json.RawMessage(`{"type":"function","function":{"name":"write"}}`)}, want: "/workspace/normalize.go"},
+		{name: "review structured", model: "review", messages: []syntheticMessage{{Role: "user", Content: trialRaw(t, trialClientContent(review))}}, want: "rdHJpYWw.v1.tVDE"},
+		{name: "unsupported part", model: "plan", messages: []syntheticMessage{{Role: "user", Content: trialRaw(t, []map[string]string{{"type": "text", "text": trialPlannerPrompt}, {"type": "image_url", "text": "unsupported"}})}}, refuse: true},
+		{name: "unknown prompt in text parts", model: "review", messages: []syntheticMessage{{Role: "user", Content: trialRaw(t, trialClientContent("unexpected"))}}, refuse: true},
+		{name: "title lookalike without system", model: "plan", messages: []syntheticMessage{
+			{Role: "user", Content: trialRaw(t, "Generate a title for this conversation:\n")},
+			{Role: "user", Content: trialRaw(t, trialClientContent(trialPlannerPrompt))},
+		}, refuse: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := trialRaw(t, syntheticRequestBody{Model: tc.model, Stream: true, Messages: tc.messages, Tools: tc.tools})
+			resp, err := newSyntheticUpstream(syntheticTrialV1).RoundTrip(syntheticRequest(t, string(body)))
+			if tc.refuse && err != nil {
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw := syntheticBody(t, resp)
+			if tc.refuse || !strings.Contains(raw, tc.want) || !strings.Contains(raw, "data: [DONE]") ||
+				(tc.name == "title" && strings.Contains(raw, "tool_calls")) {
+				t.Fatalf("unexpected stream: %s", raw)
+			}
+		})
+	}
+}
+
+func trialRaw(t *testing.T, value any) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}

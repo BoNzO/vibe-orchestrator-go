@@ -56,7 +56,11 @@ sotto la root protetta ed elenca il file sia in `protected_paths` sia in
 `run_only_protected_paths`. Le claim della review indicano il check e il
 file protetto. La consegna richiede risultati osservati per i test nominati
 sul candidato integrato. La prova richiede la normale preparazione di VM,
-immagini, relay e authority. Il test ermetico simula questi confini del runtime.
+immagini, relay e authority. Il test ermetico simula questi confini del runtime. Prima di
+`vibe lifecycle --plan`, se manca crea la directory privata `stages/.outputs`
+sotto la root condivisa con `mkdir -m 700 "$HOME/VibeTrial/share/stages/.outputs"`.
+Il launcher richiede una directory reale e canonica e rifiuta i symlink.
+Un `--check` verde non verifica questo prerequisito del launcher.
 
 ## 1. Prerequisiti
 

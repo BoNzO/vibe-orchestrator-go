@@ -58,7 +58,7 @@ type trialDelta struct {
 	} `json:"tool_calls"`
 }
 
-func trialGatewayTurn(model, prompt string, offerWrite bool, followup ...map[string]any) (trialDelta, error) {
+func trialGatewayTurn(model string, prompt any, offerWrite bool, followup ...map[string]any) (trialDelta, error) {
 	var delta trialDelta
 	gw, err := gateway.New("http://127.0.0.1:9", []byte("offline-trial"), newSyntheticUpstream(syntheticTrialV1))
 	if err != nil {
@@ -116,7 +116,7 @@ func trialGatewayTurn(model, prompt string, offerWrite bool, followup ...map[str
 }
 
 func applyTrialWrite(stage, prompt string) error {
-	delta, err := trialGatewayTurn("synthetic", prompt, true)
+	delta, err := trialGatewayTurn("synthetic", "\""+prompt+"\"", true)
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func applyTrialWrite(stage, prompt string) error {
 	if err := os.WriteFile(filepath.Join(stage, name), []byte(args.Content), 0o600); err != nil {
 		return err
 	}
-	_, err = trialGatewayTurn("synthetic", prompt, true,
+	_, err = trialGatewayTurn("synthetic", "\""+prompt+"\"", true,
 		map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"id": call.ID, "type": "function", "function": call.Function}}},
 		map[string]any{"role": "tool", "tool_call_id": call.ID, "content": "Wrote file."})
 	return err
@@ -388,7 +388,7 @@ func runTrialProduct(t *testing.T, mode string) {
 }
 
 func trialAgentOutcome(model, message string) (opencode.Outcome, error) {
-	delta, err := trialGatewayTurn(model, message, false)
+	delta, err := trialGatewayTurn(model, trialClientContent(message), false)
 	return opencode.Outcome{Result: opencode.Result{TerminalReason: "stop", Texts: []string{delta.Content}}}, err
 }
 

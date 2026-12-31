@@ -125,9 +125,14 @@ func trialResponse(req *http.Request, body syntheticRequestBody) (*http.Response
 	for len(messages) > 0 && messages[0].Role == "system" {
 		messages = messages[1:]
 	}
-	var prompt string
-	if len(messages) == 0 || messages[0].Role != "user" ||
-		json.Unmarshal(messages[0].Content, &prompt) != nil || strings.TrimSpace(prompt) == "" {
+	if isTrialStreamedTitle(body, messages) {
+		return streamResponse(req, textFinalStream("fixture turn")), nil
+	}
+	if len(messages) == 0 {
+		return nil, errTrialRequest
+	}
+	prompt, ok := trialUserText(messages[0])
+	if !ok {
 		return nil, errTrialRequest
 	}
 	if !body.Stream {
@@ -156,6 +161,65 @@ func trialResponse(req *http.Request, body syntheticRequestBody) (*http.Response
 		return nil, errTrialRequest
 	}
 	return task.develop(req, body.Tools, messages[1:])
+}
+
+// OpenCode 1.18.34 uses both scalar text and OpenAI-compatible text parts.
+// The CLI can also wrap its argv prompt in a literal pair of double quotes,
+// even when the prompt contains raw newlines.
+func trialUserText(message syntheticMessage) (string, bool) {
+	if message.Role != "user" || message.ToolCallID != "" || len(message.ToolCalls) != 0 {
+		return "", false
+	}
+	var text string
+	if err := json.Unmarshal(message.Content, &text); err == nil {
+		return trialUnquote(text)
+	}
+	var parts []struct {
+		Type string  `json:"type"`
+		Text *string `json:"text"`
+	}
+	if err := json.Unmarshal(message.Content, &parts); err != nil || len(parts) == 0 {
+		return "", false
+	}
+	var chunks []string
+	for _, part := range parts {
+		if part.Type != "text" || part.Text == nil {
+			return "", false
+		}
+		chunk, ok := trialUnquote(*part.Text)
+		if !ok {
+			return "", false
+		}
+		chunks = append(chunks, chunk)
+	}
+	return strings.Join(chunks, "\n"), true
+}
+
+func trialUnquote(text string) (string, bool) {
+	if len(text) >= 2 && text[0] == '"' && text[len(text)-1] == '"' {
+		text = text[1 : len(text)-1]
+	}
+	return text, strings.TrimSpace(text) != ""
+}
+
+// The streamed title is an auxiliary turn with no tools. Only the pinned
+// client's title prompt and message shape take this branch.
+func isTrialStreamedTitle(body syntheticRequestBody, messages []syntheticMessage) bool {
+	if !body.Stream || len(body.Tools) != 0 || len(messages) != 2 || len(body.Messages) != 3 {
+		return false
+	}
+	system := body.Messages[0]
+	var instruction string
+	if system.Role != "system" || json.Unmarshal(system.Content, &instruction) != nil ||
+		!strings.HasPrefix(instruction, "You are a title generator. You output ONLY a thread title. Nothing else.") {
+		return false
+	}
+	title, ok := trialUserText(messages[0])
+	if !ok || strings.TrimSpace(title) != "Generate a title for this conversation:" {
+		return false
+	}
+	_, ok = trialUserText(messages[1])
+	return ok
 }
 
 func (task trialTask) develop(req *http.Request, tools []json.RawMessage, history []syntheticMessage) (*http.Response, error) {
