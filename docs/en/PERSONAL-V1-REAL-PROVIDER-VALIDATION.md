@@ -72,6 +72,43 @@ incidents, 0 expected effects and 0 pending approvals in each journal. The
 repeatability count on `8f051ca` is 3/3; `personal-06` and `personal-07`
 remain valid evidence for the preceding commit `2ec4e00`.
 
+## First real-repository task
+
+A small real bug was used for the first development task on a real Go
+repository: `github.com/spf13/pflag` at baseline
+`c0c50b8b06a4356ae30eb663acf99017bf26d88b`, where `BoolSlice` accepts padded
+boolean values in `Set` but not in `SliceValue.Append` and
+`SliceValue.Replace`. OpenCode produced the read-only task card from the
+repository; the protected acceptance tests failed on the baseline and passed
+on the upstream fix. The fixture, policy, protected tests and fixed profile
+above were reused with new run identities and state.
+
+| Run | Commit | Outcome | Candidate | Manifest SHA-256 |
+| --- | --- | --- | --- | --- |
+| `real-pflag-01` | `e8a37b7` | blocked (fail-closed) | none | none |
+| `real-pflag-02` | `6ddca24` | completed | `765f49e93be599e00632f16688aebe56945b053d` | `4a64e2c4337d186dc66e381011be2fdb351de1f69828393d12bc2ca5d6d1da77` |
+
+`real-pflag-01` stopped at the approval gate with `proof_tampered for FR-01:
+invalid or conflicting evidence binding`: the two approval reviews cited the
+same proof and test file but different implementation references for FR-01
+(`(*boolSliceValue).Append` versus `boolSliceValue.fromString`), and the
+claim check saved both. Commit `6ddca24` validates implementation references
+against the verified task candidate, including receiver-qualified Go
+references, and requests one bounded correction when an approval review
+conflicts with the independent review; a persistent conflict stays blocked.
+The correction path is covered by the offline regression test.
+
+`real-pflag-02` completed with one attempt and 3 passed verification
+manifests. FR-01 and FR-02 are VERIFIED on candidate
+`765f49e9`; both approval reviews were already concordant on the
+receiver-qualified references, so no live correction was needed. Journal:
+8 intents (5 completed, 3 aborted), 34 requests, observed cost 0.0173183 USD,
+8 revoked grants, 0 open incidents, 0 expected effects, 0 pending approvals.
+The candidate diff is one line in `bool_slice.go` plus two regression tests
+in `bool_slice_test.go`; OpenCode reviewed it read-only and accepted it for
+the real repository. Preparation after the fix took about 3 minutes and the
+run took 1 minute 55 seconds (23:08:16–23:10:11).
+
 ## Evidence
 
 - `~/VibeTrial-personal-06` — full state, configuration, delivery manifest
@@ -83,6 +120,9 @@ remain valid evidence for the preceding commit `2ec4e00`.
   and logs of the three repeatability successes on `8f051ca`.
 - `~/VibeTrial-personal-08-failed` — preserved state and logs of the
   fail-closed rejection, with `SHA256SUMS` for the archived logs.
+- `~/VibeTrial-real-pflag-01-failed` and `~/VibeTrial-real-pflag-02` — full
+  state, configuration, stages, candidate, delivery manifest and logs of the
+  first real-repository task, with `SHA256SUMS` for the archived logs.
 - `~/VibeTrial-personal-attempt1` through `~/VibeTrial-personal-attempt5` —
   startup attempts kept as evidence; they document the configuration
   adjustments (input budget above the request cap, cost ceiling covering
