@@ -57,12 +57,32 @@ il budget di retry autorizzato. La verifica di ripetibilita' (tre successi
 consecutivi) resta aperta e ripartira' su un nuovo commit con configurazione
 fissa.
 
+## Ripetibilita' su `8f051ca`
+
+Dopo il fix, tre run consecutive con provider reale sono terminate sul commit
+`8f051ca` con fixture, stato e identita' di run nuovi e lo stesso profilo
+fisso indicato sopra. Ogni run ha rispettato tutti i criteri di successo:
+
+| Run | Candidato | SHA-256 delivery manifest | Intenti (completed/aborted) | Richieste | USD osservati | Grant revocati |
+| --- | --- | --- | --- | --- | --- | --- |
+| `personal-09` | `553ddb62db53d0b2885721c2b4a8be2d68b87a3e` | `2405a67816fcd1f70c77307ebb141aeb5f080fe4bd6734482e0f12424a8a6e40` | 7 (6/1) | 30 | 0.0064325 | 7 |
+| `personal-10` | `a9a9ac52fbaebde0a7be2bc791f2487817e883f6` | `401a2cb5b7ea8bfc346e0ef0351a630a4e162abdf2f6c2c61ad1e646d4590238` | 9 (6/3) | 38 | 0.0103471 | 9 |
+| `personal-11` | `038c4c3245170f985de1f8ab108400c20bf4e979` | `738723d78e189a8681d676ae435735345eaaa48d199742ea326e9c59d1f4c854` | 9 (8/1) | 38 | 0.0092392 | 9 |
+
+FR-01 e FR-02 risultano VERIFIED nei tre delivery manifest, con 0 incidenti
+aperti, 0 effect expected e 0 approval pendenti in ciascun journal. Il
+conteggio di ripetibilita' su `8f051ca` e' 3/3; `personal-06` e `personal-07`
+restano evidenze valide per il commit precedente `2ec4e00`.
+
 ## Evidenze
 
 - `~/VibeTrial-personal-06` — stato, configurazione, delivery manifest e log
   del primo successo (creato originariamente in `~/VibeTrial`).
 - `~/VibeTrial-personal-07` — stato, configurazione, delivery manifest e log
   del secondo successo.
+- `~/VibeTrial-personal-09`, `~/VibeTrial-personal-10`,
+  `~/VibeTrial-personal-11` — stato, configurazione, delivery manifest e log
+  completi dei tre successi di ripetibilita' su `8f051ca`.
 - `~/VibeTrial-personal-08-failed` — stato e log preservati del rifiuto
   fail-closed, con `SHA256SUMS` per i log archiviati.
 - `~/VibeTrial-personal-attempt1` .. `~/VibeTrial-personal-attempt5` —

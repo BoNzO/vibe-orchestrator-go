@@ -55,12 +55,32 @@ correction request under the authorized retry budget. The repeatability check
 of three consecutive successes remains open and restarts on a new commit with
 a fixed configuration.
 
+## Repeatability on `8f051ca`
+
+After the fix, three consecutive real-provider runs completed on commit
+`8f051ca` from fresh fixtures, state and run identities with the same fixed
+profile above. Each run met every success criterion:
+
+| Run | Candidate | Delivery manifest SHA-256 | Intents (completed/aborted) | Requests | Observed USD | Grants revoked |
+| --- | --- | --- | --- | --- | --- | --- |
+| `personal-09` | `553ddb62db53d0b2885721c2b4a8be2d68b87a3e` | `2405a67816fcd1f70c77307ebb141aeb5f080fe4bd6734482e0f12424a8a6e40` | 7 (6/1) | 30 | 0.0064325 | 7 |
+| `personal-10` | `a9a9ac52fbaebde0a7be2bc791f2487817e883f6` | `401a2cb5b7ea8bfc346e0ef0351a630a4e162abdf2f6c2c61ad1e646d4590238` | 9 (6/3) | 38 | 0.0103471 | 9 |
+| `personal-11` | `038c4c3245170f985de1f8ab108400c20bf4e979` | `738723d78e189a8681d676ae435735345eaaa48d199742ea326e9c59d1f4c854` | 9 (8/1) | 38 | 0.0092392 | 9 |
+
+FR-01 and FR-02 were VERIFIED in all three delivery manifests, with 0 open
+incidents, 0 expected effects and 0 pending approvals in each journal. The
+repeatability count on `8f051ca` is 3/3; `personal-06` and `personal-07`
+remain valid evidence for the preceding commit `2ec4e00`.
+
 ## Evidence
 
 - `~/VibeTrial-personal-06` — full state, configuration, delivery manifest
   and logs of the first success (originally created in `~/VibeTrial`).
 - `~/VibeTrial-personal-07` — full state, configuration, delivery manifest
   and logs of the second success.
+- `~/VibeTrial-personal-09`, `~/VibeTrial-personal-10`,
+  `~/VibeTrial-personal-11` — full state, configuration, delivery manifest
+  and logs of the three repeatability successes on `8f051ca`.
 - `~/VibeTrial-personal-08-failed` — preserved state and logs of the
   fail-closed rejection, with `SHA256SUMS` for the archived logs.
 - `~/VibeTrial-personal-attempt1` through `~/VibeTrial-personal-attempt5` —
