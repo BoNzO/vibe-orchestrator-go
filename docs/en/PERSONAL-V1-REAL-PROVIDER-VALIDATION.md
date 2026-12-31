@@ -129,9 +129,17 @@ intents (3 completed, 3 aborted), 35 requests, observed cost 0.0294 USD,
 Execution took 1 minute 41 seconds (23:20:42–23:22:23). Active work around it
 took about 10–11 minutes: issue selection and draft tests about 2 minutes,
 OpenCode card about 1 minute, fixture configuration about 3.5 minutes, plan
-and approval about 2 minutes, delivery verification about 2.5 minutes. A
-direct OpenCode flow on the same task is estimated at 2–4 minutes; that
-figure is to be measured.
+and approval about 2 minutes, delivery verification about 2.5 minutes.
+
+A direct OpenCode run on the same task was then measured: a fresh headless
+session on a clean baseline copy, given the same PRD and acceptance tests and
+no Vibe diff, finished in 12 seconds end to end with green tests and an
+equivalent one-file fix. It did not add regression tests because the PRD did
+not ask for them; the Vibe plan did. Test preparation, about 2 minutes, is
+common to both flows and reported separately. The comparison covers two flows
+with different delivery requirements: for small fixes like #582 direct
+OpenCode is the practical choice, while Vibe fits tasks that need explicit
+approval, isolation and verifiable delivery proofs.
 
 ## Evidence
 
@@ -148,6 +156,8 @@ figure is to be measured.
   `~/VibeTrial-real-pflag-03` — full state, configuration, stages, candidate,
   delivery manifest and logs of the real-repository tasks, with `SHA256SUMS`
   for the archived logs.
+- `~/VibeTrial-direct-opencode-03` — direct OpenCode comparison for issue
+  #582: prompt, run log, candidate diff and `SHA256SUMS`.
 - `~/VibeTrial-personal-attempt1` through `~/VibeTrial-personal-attempt5` —
   startup attempts kept as evidence; they document the configuration
   adjustments (input budget above the request cap, cost ceiling covering
