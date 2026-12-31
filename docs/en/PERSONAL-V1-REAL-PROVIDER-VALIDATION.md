@@ -109,6 +109,30 @@ in `bool_slice_test.go`; OpenCode reviewed it read-only and accepted it for
 the real repository. Preparation after the fix took about 3 minutes and the
 run took 1 minute 55 seconds (23:08:16–23:10:11).
 
+A second real task came from the open issue backlog of the same repository
+(issue #582: multi-record CSV flag values dropped after the first record).
+The protected tests `TestStringSliceMultilineCSVAcceptance` (FR-01) and
+`TestIPSliceMultilineCSVAcceptance` (FR-02) failed on the baseline and passed
+on the delivered candidate.
+
+| Run | Commit | Outcome | Candidate | Manifest SHA-256 |
+| --- | --- | --- | --- | --- |
+| `real-pflag-03` | `29caf07` | completed | `a5a592435b261fc855ca1f96d627cb5296365635` | `884325ad3a2525e02c535234fcb9d4adda71b12f74dcd54fb4d810dc1ebbf052` |
+
+FR-01 and FR-02 are VERIFIED on candidate `a5a59243`; 1 attempt and 3 passed
+verification manifests. The candidate changes `readAsCSV` in
+`string_slice.go` to read every CSV record and adds tests in
+`string_slice_test.go` and `ip_slice_test.go`; the two approval reviews were
+concordant and OpenCode's read-only review accepted the diff. Journal: 6
+intents (3 completed, 3 aborted), 35 requests, observed cost 0.0294 USD,
+6 revoked grants, 0 open incidents, 0 expected effects, 0 pending approvals.
+Execution took 1 minute 41 seconds (23:20:42–23:22:23). Active work around it
+took about 10–11 minutes: issue selection and draft tests about 2 minutes,
+OpenCode card about 1 minute, fixture configuration about 3.5 minutes, plan
+and approval about 2 minutes, delivery verification about 2.5 minutes. A
+direct OpenCode flow on the same task is estimated at 2–4 minutes; that
+figure is to be measured.
+
 ## Evidence
 
 - `~/VibeTrial-personal-06` — full state, configuration, delivery manifest
@@ -120,9 +144,10 @@ run took 1 minute 55 seconds (23:08:16–23:10:11).
   and logs of the three repeatability successes on `8f051ca`.
 - `~/VibeTrial-personal-08-failed` — preserved state and logs of the
   fail-closed rejection, with `SHA256SUMS` for the archived logs.
-- `~/VibeTrial-real-pflag-01-failed` and `~/VibeTrial-real-pflag-02` — full
-  state, configuration, stages, candidate, delivery manifest and logs of the
-  first real-repository task, with `SHA256SUMS` for the archived logs.
+- `~/VibeTrial-real-pflag-01-failed`, `~/VibeTrial-real-pflag-02` and
+  `~/VibeTrial-real-pflag-03` — full state, configuration, stages, candidate,
+  delivery manifest and logs of the real-repository tasks, with `SHA256SUMS`
+  for the archived logs.
 - `~/VibeTrial-personal-attempt1` through `~/VibeTrial-personal-attempt5` —
   startup attempts kept as evidence; they document the configuration
   adjustments (input budget above the request cap, cost ceiling covering

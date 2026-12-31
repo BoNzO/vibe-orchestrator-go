@@ -112,6 +112,30 @@ regressione in `bool_slice_test.go`; OpenCode l'ha esaminato in sola lettura
 accettandolo per il repository reale. La preparazione dopo il fix ha
 richiesto circa 3 minuti e la run 1 minuto 55 secondi (23:08:16-23:10:11).
 
+Un secondo compito reale e' arrivato dal backlog di issue aperte dello stesso
+repository (issue #582: valori CSV multi-record persi dopo il primo record).
+I test protetti `TestStringSliceMultilineCSVAcceptance` (FR-01) e
+`TestIPSliceMultilineCSVAcceptance` (FR-02) fallivano sulla baseline e
+passano sul candidato consegnato.
+
+| Run | Commit | Esito | Candidato | SHA-256 manifest |
+| --- | --- | --- | --- | --- |
+| `real-pflag-03` | `29caf07` | completed | `a5a592435b261fc855ca1f96d627cb5296365635` | `884325ad3a2525e02c535234fcb9d4adda71b12f74dcd54fb4d810dc1ebbf052` |
+
+FR-01 e FR-02 sono VERIFIED sul candidato `a5a59243`; 1 tentativo e 3
+manifest di verifica passed. Il candidato modifica `readAsCSV` in
+`string_slice.go` per leggere tutti i record CSV e aggiunge test in
+`string_slice_test.go` e `ip_slice_test.go`; le due review di approvazione
+erano concordi e la review in sola lettura di OpenCode ha accettato il diff.
+Journal: 6 intenti (3 completed, 3 aborted), 35 richieste, costo osservato
+0,0294 USD, 6 grant revocati, 0 incidenti aperti, 0 effect expected, 0
+approval pendenti. L'esecuzione ha richiesto 1 minuto 41 secondi
+(23:20:42-23:22:23). Il lavoro attivo attorno alla run circa 10-11 minuti:
+selezione issue e test bozza circa 2 minuti, scheda OpenCode circa 1 minuto,
+configurazione fixture circa 3,5 minuti, piano e approvazione circa 2 minuti,
+verifica della consegna circa 2,5 minuti. Un flusso diretto in OpenCode
+sullo stesso compito e' stimato in 2-4 minuti; la cifra va misurata.
+
 ## Evidenze
 
 - `~/VibeTrial-personal-06` — stato, configurazione, delivery manifest e log
@@ -123,9 +147,10 @@ richiesto circa 3 minuti e la run 1 minuto 55 secondi (23:08:16-23:10:11).
   completi dei tre successi di ripetibilita' su `8f051ca`.
 - `~/VibeTrial-personal-08-failed` — stato e log preservati del rifiuto
   fail-closed, con `SHA256SUMS` per i log archiviati.
-- `~/VibeTrial-real-pflag-01-failed` e `~/VibeTrial-real-pflag-02` — stato,
-  configurazione, stages, candidato, delivery manifest e log completi della
-  prima prova su repository reale, con `SHA256SUMS` per i log archiviati.
+- `~/VibeTrial-real-pflag-01-failed`, `~/VibeTrial-real-pflag-02` e
+  `~/VibeTrial-real-pflag-03` — stato, configurazione, stages, candidato,
+  delivery manifest e log completi delle prove su repository reale, con
+  `SHA256SUMS` per i log archiviati.
 - `~/VibeTrial-personal-attempt1` .. `~/VibeTrial-personal-attempt5` —
   tentativi di avviamento conservati come evidenza; documentano le
   correzioni di configurazione (budget input sopra il cap per richiesta,
