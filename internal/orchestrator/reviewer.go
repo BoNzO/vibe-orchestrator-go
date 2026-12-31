@@ -191,22 +191,18 @@ func supervisorBase(task contracts.PlanTask, scope []string, gateSummary, schema
 // functionalBindingSummary exposes the authoritative requirement bindings to
 // reviewers so requirement_evidence cites the bound check/test instead of
 // guessing from generic gate output.
-func functionalBindingSummary(ctx context.Context, db *storage.DB, runID string, requirementIDs []string, summary string) string {
-	policy, err := verification.LatestPolicy(ctx, db, runID)
-	if err != nil || len(policy.Policy.FunctionalBindings) == 0 {
-		return summary
-	}
+func functionalBindingSummary(policy verification.Policy, requirementIDs []string, summary string) string {
 	wanted := map[string]bool{}
 	for _, rid := range requirementIDs {
 		wanted[rid] = true
 	}
 	var lines []string
-	for _, b := range policy.Policy.FunctionalBindings {
+	for _, b := range policy.FunctionalBindings {
 		if !wanted[b.RequirementID] {
 			continue
 		}
 		scope := ""
-		for _, c := range policy.Policy.Checks {
+		for _, c := range policy.Checks {
 			if c.ID == b.CheckID {
 				scope = c.Scope
 				break
@@ -227,6 +223,33 @@ func functionalBindingSummary(ctx context.Context, db *storage.DB, runID string,
 		b.WriteString(line)
 	}
 	return b.String()
+}
+
+// reviewBindingCorrection checks the claim identifiers for run-scope
+// requirements before a review is stored. Candidate and observed proof
+// validation remain the responsibility of approval and delivery.
+func reviewBindingCorrection(review contracts.Review, task contracts.PlanTask, policy verification.Policy) string {
+	if review.Verdict != contracts.VerdictApprove {
+		return ""
+	}
+	var correction strings.Builder
+	for _, id := range task.RequirementIDs {
+		binding, ok := verification.FunctionalBindingFor(policy, id)
+		if !ok {
+			continue
+		}
+		for _, check := range policy.Checks {
+			if check.ID != binding.CheckID || check.Scope != verification.ScopeRun {
+				continue
+			}
+			claim, valid := parseFunctionalClaim(review.RequirementEvidence[id])
+			if !valid || claim.Proof != binding.CheckID || claim.TestFile != binding.TestFile {
+				fmt.Fprintf(&correction, " For %q, return a valid v1 requirement_evidence claim with proof exactly %q and test_file exactly %q. Copy only the check ID in proof.", id, binding.CheckID, binding.TestFile)
+			}
+			break
+		}
+	}
+	return correction.String()
 }
 
 // reviewFromRecord rebuilds a persisted review for reuse after a resume.
@@ -370,13 +393,17 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 	if err != nil {
 		return out, blockTask(ctx, db, req, "review gate proof rejected: "+logging.Redact(err.Error()))
 	}
-	gateSummary := proof.Summary
-	gateSummary = functionalBindingSummary(ctx, db, req.RunID, task.RequirementIDs, gateSummary)
 	if !proof.Passed {
 		// The attempt reached verifying with red recorded gates: do not
 		// spend reviewer calls on it, send it back for rework.
 		return reworkOrBlock(ctx, db, req, attemptN, "recorded gates are red")
 	}
+
+	policy, err := verification.LatestPolicy(ctx, db, req.RunID)
+	if err != nil && !errors.Is(err, verification.ErrNoPolicy) {
+		return failReview(ctx, db, req, "review policy lookup failed: "+logging.Redact(err.Error()))
+	}
+	gateSummary := functionalBindingSummary(policy.Policy, task.RequirementIDs, proof.Summary)
 
 	history, err := priorGateHistory(ctx, db, req, attemptN)
 	if err != nil {
@@ -432,7 +459,19 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 				review, runErr = DecodeReviewAnswer(text)
 			}
 			if runErr == nil {
-				break
+				if review.TaskID != req.TaskID {
+					return contracts.Review{}, fmt.Errorf("%w: review targets task %q, want %q", ErrReviewTargetMismatch, review.TaskID, req.TaskID)
+				}
+				correction := reviewBindingCorrection(review, task, policy.Policy)
+				if correction == "" {
+					break
+				}
+				if corrected || attempt >= 2 {
+					return contracts.Review{}, errors.New("review: invalid functional evidence binding")
+				}
+				corrected = true
+				message += " Functional evidence binding correction:" + correction
+				continue
 			}
 			if attempt >= 2 || errors.Is(runErr, opencode.ErrExecutionSettlementUncertain) ||
 				errors.Is(runErr, ErrReviewRuntimeUncertain) || errors.Is(runErr, ErrAmbiguousReview) || errors.Is(runErr, ErrReviewTargetMismatch) {
@@ -451,9 +490,6 @@ func RunTaskReviews(ctx context.Context, db *storage.DB, runner AgentRunner, req
 				continue
 			}
 			return contracts.Review{}, runErr
-		}
-		if review.TaskID != req.TaskID {
-			return contracts.Review{}, fmt.Errorf("%w: review targets task %q, want %q", ErrReviewTargetMismatch, review.TaskID, req.TaskID)
 		}
 		rid, err := ids.New("rev")
 		if err != nil {

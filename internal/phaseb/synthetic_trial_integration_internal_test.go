@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/gateway"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
@@ -259,9 +260,22 @@ func TestSyntheticTrialProductDelivery(t *testing.T) {
 	}
 }
 
+func TestPersonal08ReviewBindingRetry(t *testing.T) {
+	for _, mode := range []string{"binding-retry", "binding-blocked", "binding-missing"} {
+		t.Run(mode, func(t *testing.T) { runTrialProduct(t, mode) })
+	}
+}
+
+// Exact FR-01 claim from the persisted personal-08 supervisor review.
+const personal08Claim = `{"version":1,"interface":"NormalizeName(name string) string","implementation":"normalize.go","implementation_ref":"ref:normalize.go#NormalizeName","proof":"gate:trusted-vman_rykkf493318j2m1wrtf0-trial-task [\"./scripts/check\"]: pass (exit 0)","test_file":"acceptance_test.go"}`
+
 func runTrialProduct(t *testing.T, mode string) {
 	t.Helper()
-	cfg, configPath := setupTrialProduct(t, mode)
+	fixtureMode := mode
+	if mode == "binding-missing" {
+		fixtureMode = "missing"
+	}
+	cfg, configPath := setupTrialProduct(t, fixtureMode)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
@@ -272,6 +286,8 @@ func runTrialProduct(t *testing.T, mode string) {
 		newPlannerRunner, newReviewerRunner, newPodmanVerification, newHostAudit = oldPlanner, oldReviewer, oldVerify, oldAudit
 	})
 	planCompose = Compose
+	badBindingMode := strings.HasPrefix(mode, "binding-")
+	supervisorFR01Calls := 0
 	newPlannerRunner = func(c Config, _ *podmanruntime.OfflineLauncher, _ *storage.DB, _ string) (orchestrator.AgentRunner, error) {
 		return opencode.FuncRunner(func(_ context.Context, request opencode.RunConfig) (opencode.Outcome, error) {
 			message := strings.ReplaceAll(request.Message, c.runDir(), "/workspace/.vibe-run")
@@ -288,7 +304,25 @@ func runTrialProduct(t *testing.T, mode string) {
 			if err != nil {
 				return opencode.Outcome{}, err
 			}
-			return trialAgentOutcome("review", message)
+			out, err := trialAgentOutcome("review", message)
+			if err != nil || !badBindingMode || request.Agent != "build" || !strings.Contains(message, ".tVDE:") {
+				return out, err
+			}
+			supervisorFR01Calls++
+			if supervisorFR01Calls == 2 && (!strings.Contains(request.Message, "FR-01") || !strings.Contains(request.Message, "trial-fr01")) {
+				return opencode.Outcome{}, fmt.Errorf("correction did not carry the authoritative FR-01 binding")
+			}
+			if supervisorFR01Calls == 1 || mode == "binding-blocked" {
+				var review contracts.Review
+				if err := json.Unmarshal([]byte(out.Result.Texts[0]), &review); err != nil {
+					return opencode.Outcome{}, err
+				}
+				review.RequirementEvidence["FR-01"] = personal08Claim
+				raw, err := json.Marshal(review)
+				out.Result.Texts = []string{string(raw)}
+				return out, err
+			}
+			return out, nil
 		}), nil
 	}
 	newPodmanVerification = func(_ string, image string, ledger verification.RuntimeEffectLedger) (verification.Runtime, error) {
@@ -357,6 +391,33 @@ func runTrialProduct(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	code, out, diag := lifecycle("--run")
+	if badBindingMode && supervisorFR01Calls != 2 {
+		t.Fatalf("expected one corrected review on the same attempt, got %d supervisor calls: %s", supervisorFR01Calls, diag)
+	}
+	if mode == "binding-blocked" {
+		if code == 0 || !strings.Contains(diag, "functional evidence binding") {
+			t.Fatalf("second invalid review did not block: %d %s %s", code, out, diag)
+		}
+		var invalid, attempts int
+		err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM reviews WHERE reviewer='build'`).Scan(&invalid)
+		if err != nil || invalid != 0 {
+			t.Fatalf("invalid review persisted: %d %v", invalid, err)
+		}
+		err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM attempts WHERE run_id=?`, cfg.RunID).Scan(&attempts)
+		if err != nil || attempts != 1 {
+			t.Fatalf("unexpected developer retries: %d %v", attempts, err)
+		}
+		if _, err := os.Stat(filepath.Join(cfg.runDir(), "delivery-manifest.json")); !os.IsNotExist(err) {
+			t.Fatalf("unexpected delivery manifest: %v", err)
+		}
+		return
+	}
+	switch mode {
+	case "binding-retry":
+		mode = "pass"
+	case "binding-missing":
+		mode = "missing"
+	}
 	if mode == "pass" && (code != 0 || !strings.Contains(out, `"completed":true`)) {
 		t.Fatalf("run: %d %s %s", code, out, diag)
 	}
