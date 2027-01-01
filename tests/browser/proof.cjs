@@ -154,8 +154,9 @@ function httpGet(url, timeoutMs = 2000) {
   });
 }
 
-async function startServer(binary, fixtureDir, serverLog) {
-  const port = await freePort();
+async function startServer(binary, fixtureDir, serverLog, options = {}) {
+  const port = options.port || await freePort();
+  const startTimeoutMs = options.startTimeoutMs || TIMEOUTS.serverStartMs;
   const token = crypto.randomBytes(32).toString("hex");
   const logFd = fs.openSync(serverLog, "a", 0o600);
   const env = {
@@ -166,35 +167,83 @@ async function startServer(binary, fixtureDir, serverLog) {
     VIBE_AUTH_TOKEN: token,
   };
   const proc = spawn(binary, ["serve", "--config", "vibe.yaml", "--bind", "127.0.0.1", "--port", String(port)], {
-    cwd: fixtureDir, env, stdio: ["ignore", logFd, logFd],
+    cwd: fixtureDir, env, stdio: ["ignore", "pipe", "pipe"],
   });
-  let exited = false;
-  const exitPromise = new Promise((resolve) => proc.once("exit", (code, signal) => { exited = true; resolve({ code, signal }); }));
   const origin = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + TIMEOUTS.serverStartMs;
+  let exited = false;
+  let exitResult = null;
+  const exitPromise = new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      exited = true;
+      exitResult = value;
+      resolve(value);
+    };
+    proc.once("exit", (code, signal) => finish({ code, signal }));
+    proc.once("error", (err) => finish({ code: null, signal: null, error: err }));
+  });
+  const capture = (stream, chunk) => {
+    try { fs.writeSync(logFd, chunk); } catch { /* log closed */ }
+  };
+  let stdout = "";
+  let stderr = "";
+  proc.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); capture(proc.stdout, chunk); });
+  proc.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); capture(proc.stderr, chunk); });
+  const bindLine = new RegExp(`^vibe dashboard on http://127\\.0\\.0\\.1:${port}(?:\\s|$)`);
+  const stopChild = async () => {
+    if (!exited) {
+      try { proc.kill("SIGTERM"); } catch { /* already gone */ }
+      let timer;
+      const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve("timeout"), TIMEOUTS.shutdownMs); });
+      const stopped = await Promise.race([exitPromise, timeout]);
+      clearTimeout(timer);
+      if (stopped === "timeout") {
+        try { proc.kill("SIGKILL"); } catch { /* already gone */ }
+        await exitPromise;
+      }
+    }
+    try { fs.closeSync(logFd); } catch { /* already closed */ }
+  };
+  let bindTimer;
+  const bound = await new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(bindTimer);
+      fn(value);
+    };
+    proc.once("error", (err) => finish(reject, new Error(`cannot spawn server: ${err.message}`)));
+    proc.once("exit", (code, signal) => finish(reject, new Error(`server exited before confirming bind (code=${code}, signal=${signal}): ${stderr.trim()}`)));
+    proc.stdout.on("data", () => {
+      for (const line of stdout.split(/\r?\n/)) {
+        if (bindLine.test(line.trim())) finish(resolve, line.trim());
+      }
+    });
+    bindTimer = setTimeout(() => finish(reject, new Error(`server did not confirm bind on ${origin} within ${startTimeoutMs} ms: ${stderr.trim()}`)), startTimeoutMs);
+  }).catch(async (err) => {
+    await stopChild();
+    throw err;
+  });
+  if (!bound) {
+    await stopChild();
+    throw new Error("server bind confirmation was empty");
+  }
   let ready = false;
+  const deadline = Date.now() + startTimeoutMs;
   while (Date.now() < deadline && !exited) {
     if (await httpGet(`${origin}/healthz`) === 200) { ready = true; break; }
     await new Promise((r) => setTimeout(r, 100));
   }
   if (!ready) {
-    if (!exited) proc.kill("SIGTERM");
-    fs.closeSync(logFd);
-    throw new Error(`vibe serve did not become ready on ${origin}; see ${serverLog}`);
+    await stopChild();
+    throw new Error(`vibe serve did not answer healthz after bind on ${origin}; see ${serverLog}`);
   }
   return {
-    origin, token, proc, exitPromise, logFd,
-    async stop() {
-      if (!exited) {
-        proc.kill("SIGTERM");
-        const timeout = new Promise((resolve) => setTimeout(() => resolve("timeout"), TIMEOUTS.shutdownMs));
-        if (await Promise.race([exitPromise, timeout]) === "timeout") {
-          proc.kill("SIGKILL");
-          await exitPromise;
-        }
-      }
-      try { fs.closeSync(logFd); } catch { /* already closed */ }
-    },
+    origin, token, proc, exitPromise, logFd, port,
+    async stop() { await stopChild(); },
   };
 }
 
@@ -396,6 +445,34 @@ async function runScenario({ kind, name, scenarioDir, binary, expectedDigest, re
   }
 }
 
+function validateNegativeOutcome({ status, signal, error, stdout, stderr, resultPath, tracePath, expectedDigest }) {
+  const output = `${stdout || ""}${stderr || ""}`;
+  const failure = (message) => { throw new Error(`intentional wrong-digest scenario invalid: ${message}`); };
+  if (error) failure(`spawn error ${error.code || error.message}`);
+  if (status === null) failure(`child terminated without exit code (signal=${signal || "none"})`);
+  if (status !== 1) failure(`expected exit 1, got ${status}${signal ? ` signal=${signal}` : ""}`);
+  if (signal) failure(`unexpected signal ${signal}`);
+  if (!output.includes("BROWSER_ASSERTION_FAILED: verification manifest digest")) failure("expected digest assertion diagnostic missing");
+  if (!output.includes(expectedDigest)) failure("wrong expected digest missing from diagnostic");
+  let result;
+  try { result = JSON.parse(fs.readFileSync(resultPath, "utf8")); } catch (err) { failure(`cannot read structured result: ${err.message}`); }
+  if (result.verdict !== "failed") failure(`expected structured verdict failed, got ${result.verdict}`);
+  const assertions = Array.isArray(result.assertions) ? result.assertions : [];
+  const failed = assertions.filter((a) => !a.ok);
+  if (failed.length !== 1) failure(`expected exactly one failed assertion, got ${failed.length}`);
+  if (failed[0].assertion !== "verification manifest digest") failure(`failed assertion was ${failed[0].assertion}`);
+  if (!failed[0].detail || !failed[0].detail.includes(expectedDigest)) failure("failed assertion detail lacks the wrong expected digest");
+  if (!failed[0].detail.includes("shown=") || !failed[0].detail.includes("expected=")) failure("failed assertion detail lacks shown/expected comparison");
+  const trace = validateTrace(tracePath);
+  return {
+    name: "bad-digest", kind: "negative", verdict: "rejected_as_expected",
+    expected_exit: 1, actual_exit: 1, expected_assertion: "verification manifest digest",
+    expected_digest: expectedDigest, structured_result: resultPath,
+    failed_assertions: failed, artifacts: { trace: tracePath }, trace,
+  };
+}
+
+
 function publicScenarioSummary(scenario) {
   return {
     run_id: scenario.run_id, run_status: scenario.run_status, candidate_commit: scenario.candidate_commit,
@@ -468,7 +545,7 @@ async function runMain(args) {
     });
     result.scenarios.push(historical);
 
-    // Intentional negative: wrong expected digest must exit nonzero with the expected assertion.
+    // Intentional negative: wrong expected digest must exit 1 with only the digest assertion failed.
     const negativeDir = path.join(out, "scenarios", "bad-digest");
     const wrongDigest = "f".repeat(64);
     const negRun = spawnSync(process.execPath, [
@@ -477,19 +554,12 @@ async function runMain(args) {
     ], { encoding: "utf8", timeout: TIMEOUTS.fixtureMs + TIMEOUTS.serverStartMs + 60000 });
     const negOutput = `${negRun.stdout || ""}${negRun.stderr || ""}`;
     fs.writeFileSync(path.join(out, "scenarios", "bad-digest.log"), negOutput, { mode: 0o600 });
-    const negativePassed = negRun.status !== 0 &&
-      negOutput.includes("BROWSER_ASSERTION_FAILED: verification manifest digest") &&
-      negOutput.includes(wrongDigest);
     const tracePath = path.join(negativeDir, "trace.zip");
-    if (!negativePassed) {
-      throw new Error(`intentional wrong-digest scenario did not fail on the expected assertion (exit=${negRun.status}, output=${negOutput.trim()})`);
-    }
-    const trace = validateTrace(tracePath);
-    const negative = {
-      name: "bad-digest", kind: "negative", verdict: "rejected_as_expected",
-      expected_exit: "nonzero", actual_exit: negRun.status, expected_assertion: "verification manifest digest",
-      expected_digest: wrongDigest, artifacts: { trace: tracePath }, trace,
-    };
+    const negative = validateNegativeOutcome({
+      status: negRun.status, signal: negRun.signal, error: negRun.error,
+      stdout: negRun.stdout, stderr: negRun.stderr,
+      resultPath: path.join(negativeDir, "result.json"), tracePath, expectedDigest: wrongDigest,
+    });
     result.scenarios.push(negative);
     result.artifacts.negative_trace = tracePath;
     result.verdict = "passed";
@@ -533,8 +603,12 @@ async function main() {
   process.exit(await runMain(args));
 }
 
-main().catch((err) => {
-  const prefix = err.code === "BROWSER_PREREQUISITE_MISSING" ? "BROWSER_PREREQUISITE_MISSING" : "BROWSER_PROOF_FAILED";
-  process.stderr.write(`${prefix}: ${err.message}\n`);
-  process.exit(2);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    const prefix = err.code === "BROWSER_PREREQUISITE_MISSING" ? "BROWSER_PREREQUISITE_MISSING" : "BROWSER_PROOF_FAILED";
+    process.stderr.write(`${prefix}: ${err.message}\n`);
+    process.exit(2);
+  });
+}
+
+module.exports = { startServer, validateNegativeOutcome, validateTrace, validateVideo, TIMEOUTS };
