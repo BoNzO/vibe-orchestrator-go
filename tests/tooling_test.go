@@ -120,7 +120,7 @@ func TestCoverageRatchet(t *testing.T) {
 // floor. A fake toolchain keeps this integration test hermetic and fast.
 func TestCheckRejectsLoweredCoverageFloor(t *testing.T) {
 	repo := t.TempDir()
-	for _, name := range []string{"check", "coverage-ratchet"} {
+	for _, name := range []string{"check", "coverage-ratchet", "go-sdk"} {
 		body, err := os.ReadFile(filepath.Join("..", "scripts", name))
 		if err != nil {
 			t.Fatal(err)
@@ -132,6 +132,17 @@ func TestCheckRejectsLoweredCoverageFloor(t *testing.T) {
 		if err := os.WriteFile(path, body, 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	ciWorkflow, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ciDest := filepath.Join(repo, ".github", "workflows", "ci.yml")
+	if err := os.MkdirAll(filepath.Dir(ciDest), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ciDest, ciWorkflow, 0o644); err != nil {
+		t.Fatal(err)
 	}
 	floor := filepath.Join(repo, ".quality", "coverage-floor")
 	if err := os.MkdirAll(filepath.Dir(floor), 0o755); err != nil {
@@ -162,7 +173,16 @@ func TestCheckRejectsLoweredCoverageFloor(t *testing.T) {
 	}
 	goStub := `#!/bin/sh
 case "$1" in
-  env) printf '%s\n' "$VIBE_TEST_BIN" ;;
+  env)
+    if [ "${2:-}" = "GOVERSION" ]; then
+      if [ "${GOTOOLCHAIN:-}" != "local" ]; then
+        echo "GOVERSION probe requires GOTOOLCHAIN=local, got ${GOTOOLCHAIN:-unset}" >&2
+        exit 7
+      fi
+      printf 'go1.27.5\n'
+    else
+      printf '%s\n' "$VIBE_TEST_BIN"
+    fi ;;
   tool) printf 'total: (statements) 80.4%%\n' ;;
   test)
     for arg do
@@ -184,7 +204,7 @@ exit 0
 	}
 	cmd := exec.Command(filepath.Join(repo, "scripts", "check"))
 	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "VIBE_TEST_BIN="+bin)
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "VIBE_TEST_BIN="+bin, "GOTOOLCHAIN=auto")
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "coverage floor decreased") {
 		t.Fatalf("local gate accepted a lowered floor: err=%v\n%s", err, out)

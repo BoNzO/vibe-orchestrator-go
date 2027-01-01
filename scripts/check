@@ -10,6 +10,10 @@ set -u
 export GOTOOLCHAIN=local
 cd "$(dirname "$0")/.."
 
+# Reject a local Go SDK that differs from the CI reference before any build,
+# cache or scanner step. The check never downloads a toolchain.
+./scripts/go-sdk || exit 1
+
 # Tools installed by `make tools` land in GOBIN/GOPATH/bin, which is not
 # always on PATH for non-interactive shells.
 GOBIN_DIR="$(go env GOBIN)"; [ -n "$GOBIN_DIR" ] || GOBIN_DIR="$(go env GOPATH)/bin"
