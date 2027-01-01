@@ -136,7 +136,13 @@ func ExecImageInspector(cfg phaseb.Config) func(ctx context.Context, image strin
 		if err != nil {
 			return "", err
 		}
-		return strings.TrimSpace(string(out)), nil
+		// Podman may report a bare image ID. Compare the full canonical
+		// SHA-256 ID used by both the signed manifest and lifecycle config.
+		id := "sha256:" + strings.TrimPrefix(strings.TrimSpace(string(out)), "sha256:")
+		if !imageDigestPattern.MatchString(id) {
+			return "", errors.New("pilot: Podman returned an invalid SHA-256 image ID")
+		}
+		return id, nil
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BoNzO/vibe-boilerplate-go/internal/phaseb"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 )
 
@@ -175,5 +176,35 @@ func TestPilotSignedTaggedImagePullsByDigest(t *testing.T) {
 		if err == nil || calls != 0 {
 			t.Errorf("invalid reference reached pull: %q, %d calls", ref, calls)
 		}
+	}
+}
+
+func TestPilotImageInspectorCanonicalID(t *testing.T) {
+	hexID := strings.Repeat("9e252243", 8)
+	canonical := "sha256:" + hexID
+	for _, tc := range []struct {
+		name, output string
+		want         string
+	}{
+		{name: "bare Podman ID", output: hexID, want: canonical},
+		{name: "prefixed ID", output: canonical, want: canonical},
+		{name: "truncated ID", output: hexID[:12]},
+		{name: "wrong algorithm", output: "sha512:" + hexID},
+		{name: "two IDs", output: hexID + "\n" + hexID},
+		{name: "empty output"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			podman := filepath.Join(t.TempDir(), "fake-podman")
+			body := "#!/bin/sh\n" + "printf '%s\\n' '" + tc.output + "'\n"
+			if err := os.WriteFile(podman, []byte(body), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			cfg := phaseb.Config{Machine: "pilot-test", VMName: "pilot-test", Podman: podman,
+				PodmanStorageRoot: "/var/tmp/pilot-store", PodmanRunRoot: "/var/tmp/pilot-run"}
+			got, err := ExecImageInspector(cfg)(context.Background(), canonical)
+			if got != tc.want || (err != nil) != (tc.want == "") {
+				t.Fatalf("image inspect returned %q, err=%v, want %q", got, err, tc.want)
+			}
+		})
 	}
 }
