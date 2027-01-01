@@ -78,7 +78,14 @@ func beginTaskAttempt(ctx context.Context, db *storage.DB, req TaskAttemptReques
 			}
 			forcedAttempt = true
 		}
-		if n > req.MaxAttempts && !forced {
+		// Contained aborted attempts have status "unknown": they consume an
+		// audit row but not the productive attempt budget. The total rows stay
+		// bounded because contained rework only requeues while N < MaxAttempts.
+		var productive int
+		if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM attempts WHERE task_id=? AND status<>'unknown'`, req.TaskID).Scan(&productive); err != nil {
+			return err
+		}
+		if productive >= req.MaxAttempts && !forced {
 			if err := TransitionTask(cur, TaskBlocked); err != nil {
 				return err
 			}

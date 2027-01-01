@@ -138,7 +138,7 @@ func New(control, records, proofs string, db *storage.DB, runtime recovery.Runti
 	if err != nil {
 		return nil, err
 	}
-	v, err := resolver.New(proofs, d.Discover, 1000, 8<<20)
+	v, err := resolver.New(proofs, d.Discover, resolver.DefaultMaxEntries, resolver.DefaultMaxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +159,7 @@ func NewWithJournal(control, records, proofs string, journal PipelineJournal, ru
 	if err != nil {
 		return nil, err
 	}
-	v, err := resolver.New(proofs, d.Discover, 1000, 8<<20)
+	v, err := resolver.New(proofs, d.Discover, resolver.DefaultMaxEntries, resolver.DefaultMaxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -205,13 +205,46 @@ func (p *Pipeline) Quiesce(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// Preflight checks the runtime inventory before an attempt is consumed. It
+// reuses the same inventory that admission will require, so unknown or active
+// containers fail before any attempt/budget consumption.
+func (p *Pipeline) Preflight(ctx context.Context) error {
+	if p == nil || p.runtime == nil {
+		return errors.New("offline: preflight runtime unavailable")
+	}
+	workers, err := p.runtime.Inventory(ctx)
+	if err != nil {
+		return fmt.Errorf("offline preflight inventory: %w", err)
+	}
+	if len(workers) != 0 {
+		return errors.New("offline preflight: writer present; recovery required")
+	}
+	return nil
+}
+
 // ExecuteSettled runs through verified durable settlement and leaves result
 // binding for RecoverResult. A crash after this return never replays the
 // launcher; the pending settlement blocks fresh admission until completion.
 func (p *Pipeline) ExecuteSettled(ctx context.Context, req admission.Request, cfg opencode.RunConfig, changes []workspace.CandidateChange) (opencode.Outcome, error) {
+	if err := workspace.ValidateCandidateChanges(changes); err != nil {
+		return opencode.Outcome{}, fmt.Errorf("offline: invalid candidate scope: %w", err)
+	}
 	var candidate workspace.Checkpoint
 	launch := func(ctx context.Context, i recovery.Intent, source *workspace.Lease, cfg opencode.RunConfig) (opencode.Outcome, error) {
-		out, err := p.launcher.Launch(ctx, i, source, cfg)
+		var out opencode.Outcome
+		var previous storage.ExecutionResult
+		var err error
+		if req.AttemptID != "" {
+			previous, err = p.journal.ReworkResult(ctx, i.RunID, i.ID)
+			if err != nil {
+				return out, err
+			}
+		}
+		if previous.IntentID != "" {
+			out, err = p.launchRework(ctx, i, source, cfg, changes, previous)
+		} else {
+			out, err = p.launcher.Launch(ctx, i, source, cfg)
+		}
 		if err != nil {
 			return out, err
 		}
@@ -222,16 +255,25 @@ func (p *Pipeline) ExecuteSettled(ctx context.Context, req admission.Request, cf
 		if err != nil {
 			return opencode.Outcome{}, err
 		}
-		if err := p.journal.ExpectEffect(ctx, i.ID, "candidate", ref, i.CheckpointCommit); err != nil {
-			return opencode.Outcome{}, err
-		}
 		stage, err := workspace.Acquire(p.launcher.StagePath(i.ID))
 		if err != nil {
 			return opencode.Outcome{}, err
 		}
-		recovery.Transition(ctx, "before.candidate")
-		candidate, err = workspace.ImportCandidate(ctx, source, stage, i.RunID, "candidate-"+i.ID, i.CheckpointCommit, changes, p.limits)
-		err = errors.Join(err, stage.Release())
+		started := false
+		expect := func() error {
+			started = true
+			if err := p.journal.ExpectEffect(ctx, i.ID, "candidate", ref, i.CheckpointCommit); err != nil {
+				return err
+			}
+			recovery.Transition(ctx, "before.candidate")
+			return nil
+		}
+		candidate, err = workspace.ImportWorkerDelta(ctx, source, stage, i.RunID, "candidate-"+i.ID, i.CheckpointCommit, previous.CandidateCommit, changes, p.limits, expect)
+		releaseErr := stage.Release()
+		if !started && releaseErr == nil && ctx.Err() == nil && errors.Is(err, workspace.ErrNoWorkerCandidate) {
+			return out, podmanruntime.ContainedFailure(err)
+		}
+		err = errors.Join(err, releaseErr)
 		if err != nil {
 			return opencode.Outcome{}, err
 		}
@@ -250,9 +292,38 @@ func (p *Pipeline) ExecuteSettled(ctx context.Context, req admission.Request, cf
 	}
 	out, _, err := b.Execute(ctx, req, cfg)
 	if err != nil {
+		if podmanruntime.IsContainedFailure(err) {
+			if recErr := p.recoverContained(ctx, req.IntentID); recErr != nil {
+				return opencode.Outcome{}, fmt.Errorf("offline: cannot prove containment (%v): %w", err, recErr)
+			}
+		}
 		return opencode.Outcome{}, err
 	}
 	return out, nil
+}
+
+// recoverContained preserves and settles aborted a deterministic failure whose
+// external runtime effects are already contained (worker exited/inactive,
+// output preserved, M2 relay stopped/removed and grant revoked). Historical
+// intents are still audited by the trusted discovery/resolver before settlement.
+func (p *Pipeline) recoverContained(ctx context.Context, intentID string) error {
+	i, err := p.journal.GetIntent(ctx, intentID)
+	if err != nil {
+		return fmt.Errorf("offline: contained intent read: %w", err)
+	}
+	if i.Phase != "settled" {
+		if err := recovery.Recover(ctx, p.control, abortJournal{journal: p.journal}, p.runtime, verifiedAbortResolver{p.resolver}); err != nil {
+			return fmt.Errorf("offline: contained failure preservation: %w", err)
+		}
+	}
+	receipt, err := p.journal.ReadSettlement(ctx, intentID)
+	if err != nil {
+		return fmt.Errorf("offline: aborted receipt: %w", err)
+	}
+	if receipt.Intent.ID != intentID || receipt.Outcome != "aborted" {
+		return errors.New("offline: missing verified abort")
+	}
+	return p.resolver.VerifyAborted(ctx, receipt.Intent, receipt.Evidence)
 }
 
 // RecoverResult completes the durable result protocol after a controller crash
@@ -390,4 +461,34 @@ func (p *Pipeline) reconcileResult(ctx context.Context, id string) error {
 		return err
 	}
 	return controller.Recover(ctx)
+}
+
+// launchRework runs under both admission locks after the historical audit.
+// Only the disposable export changes. Checkpoint and import stay rooted at B.
+func (p *Pipeline) launchRework(ctx context.Context, i recovery.Intent, source *workspace.Lease, cfg opencode.RunConfig, changes []workspace.CandidateChange, r storage.ExecutionResult) (opencode.Outcome, error) {
+	var zero opencode.Outcome
+	ref, err := workspace.ExpectedCheckpointRef(i.RunID, "candidate-"+r.IntentID)
+	if err != nil || ref != r.CandidateRef {
+		return zero, storage.ErrIntentConflict
+	}
+	allowed, err := p.journal.CandidateScope(ctx, r.IntentID, i.RunID)
+	if err != nil || len(allowed) != len(changes) {
+		return zero, storage.ErrIntentConflict
+	}
+	for n, path := range allowed {
+		if changes[n].Path != path || changes[n].Delete {
+			return zero, storage.ErrIntentConflict
+		}
+	}
+	tree, err := workspace.VerifyReworkTree(ctx, source, i.RunID, i.ID, ref, r.CandidateCommit, i.CheckpointCommit, allowed)
+	if err != nil {
+		return zero, err
+	}
+	l, ok := p.launcher.(interface {
+		LaunchRework(context.Context, recovery.Intent, *workspace.Lease, opencode.RunConfig, workspace.ReworkTree) (opencode.Outcome, error)
+	})
+	if !ok {
+		return zero, errors.New("offline: launcher cannot isolate rework")
+	}
+	return l.LaunchRework(ctx, i, source, cfg, tree)
 }

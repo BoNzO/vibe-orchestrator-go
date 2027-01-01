@@ -1,0 +1,20 @@
+#!/bin/sh
+# Reject a local Go SDK that differs from the CI reference before any build,
+# cache or scanner runs. The reference is read from the pinned CI workflow.
+set -eu
+root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
+cd "$root"
+required=$(sed -n 's/^[[:space:]]*go-version:[[:space:]]*"\([^"]*\)".*/\1/p' .github/workflows/ci.yml | head -n 1)
+if [ -z "$required" ]; then
+  echo "FAIL: cannot read the required Go version from .github/workflows/ci.yml" >&2
+  exit 1
+fi
+if ! command -v go >/dev/null 2>&1; then
+  echo "FAIL: Go $required required; detected: go not found on PATH. Fix PATH: export PATH=\"\$HOME/sdk/go$required/bin:\$PATH\"" >&2
+  exit 1
+fi
+detected=$(GOTOOLCHAIN=local go env GOVERSION 2>/dev/null || true)
+if [ "$detected" != "go$required" ]; then
+  echo "FAIL: Go $required required; detected: ${detected:-unknown}. Fix PATH: export PATH=\"\$HOME/sdk/go$required/bin:\$PATH\"" >&2
+  exit 1
+fi

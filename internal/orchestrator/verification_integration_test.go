@@ -16,8 +16,20 @@ import (
 )
 
 func seedOrchestratorCandidate(t *testing.T, db *storage.DB, ws string) {
+	seedAttemptCandidate(t, db, ws, "att-1")
+}
+func seedAttemptCandidate(t *testing.T, db *storage.DB, ws, attempt string) {
 	t.Helper()
 	ctx := context.Background()
+	chainGit(t, ws, "init", "-q")
+	chainWrite(t, filepath.Join(ws, "state.go"), "package state\nfunc State()bool{return true}\n")
+	chainWrite(t, filepath.Join(ws, "state_test.go"), "package state\nimport \"testing\"\nfunc TestState(t *testing.T){if !State(){t.Fatal()}}\n")
+	for file, test := range map[string]string{"vibe.yaml": "vibe", "y.txt": "y"} {
+		chainWrite(t, filepath.Join(ws, file), "value\n")
+		chainWrite(t, filepath.Join(ws, test+"_test.go"), "package state\nimport (\"testing\";\"os\")\nfunc TestRead"+test+"(t *testing.T){if _,err:=os.Stat(\""+file+"\");err!=nil{t.Fatal(err)}}\n")
+	}
+	chainGit(t, ws, "add", ".")
+	chainGit(t, ws, "commit", "-qm", "fixture")
 	intent, err := db.PrepareExecutionIntent(ctx, "intent-1", "run-1", ws)
 	if err != nil {
 		t.Fatal(err)
@@ -34,8 +46,8 @@ func seedOrchestratorCandidate(t *testing.T, db *storage.DB, ws string) {
 		t.Fatal(err)
 	}
 	if err := db.BindExecutionResult(ctx, storage.ExecutionResult{
-		IntentID: "intent-1", AttemptID: "att-1",
-		CandidateRef: "refs/vibe/checkpoints/run-1/candidate", CandidateCommit: strings.Repeat("b", 40),
+		IntentID: "intent-1", AttemptID: attempt,
+		CandidateRef: "refs/vibe/checkpoints/run-1/candidate", CandidateCommit: chainGit(t, ws, "rev-parse", "HEAD"),
 		OutputHash: strings.Repeat("c", 64), Evidence: strings.Repeat("e", 64),
 	}); err != nil {
 		t.Fatal(err)
@@ -45,14 +57,29 @@ func seedOrchestratorCandidate(t *testing.T, db *storage.DB, ws string) {
 func orchPolicy(t *testing.T, db *storage.DB) (verification.CriteriaVersion, verification.PolicyVersion) {
 	t.Helper()
 	ctx := context.Background()
-	criteria, err := verification.SaveCriteria(ctx, db, "run-1", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "C1", Text: "must pass", Mandatory: true}}})
+	criteria, err := verification.SaveCriteria(ctx, db, "run-1", "", verification.Criteria{Requirements: []verification.Criterion{{ID: "FR-01", Text: "must pass", Mandatory: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testFile, testName := "vibe_test.go", "TestReadvibe"
+	for _, f := range task.ExpectedFiles {
+		if f == "state_test.go" {
+			testFile, testName = "state_test.go", "TestState"
+		}
+	}
 	policy, err := verification.SavePolicy(ctx, db, "run-1", verification.Policy{
 		CriteriaVersion:    criteria.Criteria.Version,
-		Checks:             []verification.Check{{ID: "trusted", Command: []string{"trusted-check"}, Mandatory: true, Covers: []string{"C1"}}},
+		Checks:             []verification.Check{{ID: "trusted", Command: []string{"trusted-check"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeTask}},
+		ProtectedPaths:     []string{testFile},
 		ProtectedTestsHash: verification.HashBytes([]byte("p")), RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1",
+		FunctionalBindingVersion: verification.FunctionalBindingVersion,
+		FunctionalBindings: []verification.FunctionalBinding{{
+			RequirementID: "FR-01", CheckID: "trusted", TestFile: testFile, TestName: testName,
+		}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +91,7 @@ func orchAdmission(t *testing.T, db *storage.DB, scope, task, attempt string) ve
 	t.Helper()
 	adm, err := verification.AdmitVerification(context.Background(), db, verification.AdmitRequest{
 		RunID: "run-1", Scope: scope, TaskID: task, AttemptID: attempt,
-		CandidateCommit: strings.Repeat("b", 40), BaselineCommit: strings.Repeat("a", 40),
+		CandidateCommit: fixtureCandidate(t, db).Commit, BaselineCommit: strings.Repeat("a", 40),
 		RuntimeIdentity: "fake/v1", DependencyIdentity: "deps/v1", ProtectedTestsHash: verification.HashBytes([]byte("p")),
 	})
 	if err != nil {
@@ -75,14 +102,27 @@ func orchAdmission(t *testing.T, db *storage.DB, scope, task, attempt string) ve
 
 func orchManifest(t *testing.T, db *storage.DB, adm verification.Admission, criteria verification.CriteriaVersion, policy verification.PolicyVersion, pass bool) verification.Manifest {
 	t.Helper()
+	var results []verification.CheckResult
+	for _, check := range verification.ChecksForScope(policy.Policy, adm.Scope) {
+		result := verification.CheckResult{ID: check.ID, CommandHash: verification.CommandHash(check.Command), ExitCode: exitFor(pass), Passed: pass}
+		if adm.Scope == verification.ScopeTask {
+			for _, binding := range verification.FunctionalBindingsForCheck(policy.Policy, check.ID) {
+				result.FunctionalEvidence = append(result.FunctionalEvidence, verification.FunctionalEvidence{
+					RequirementID: binding.RequirementID, TestFile: binding.TestFile, TestName: binding.TestName,
+					Observed: true, Passed: pass,
+				})
+			}
+		}
+		results = append(results, result)
+	}
 	m, err := verification.SaveManifest(context.Background(), db, verification.Manifest{
-		AdmissionID: adm.ID, Scope: adm.Scope, RunID: "run-1", TaskID: adm.TaskID, AttemptID: adm.AttemptID,
+		Workspace: fixtureCandidate(t, db).Workspace, AdmissionID: adm.ID, Scope: adm.Scope, RunID: "run-1", TaskID: adm.TaskID, AttemptID: adm.AttemptID,
 		CandidateRef: "refs/vibe/checkpoints/run-1/candidate", CandidateCommit: adm.CandidateCommit, BaselineCommit: adm.BaselineCommit,
 		CriteriaVersion: criteria.Criteria.Version, CriteriaHash: criteria.Hash,
 		PolicyVersion: policy.Policy.Version, PolicyHash: policy.Hash,
 		RuntimeIdentity: adm.RuntimeIdentity, DependencyIdentity: adm.DependencyIdentity,
 		ProtectedTestsHash: adm.ProtectedTestsHash,
-		Results:            []verification.CheckResult{{ID: "trusted", CommandHash: verification.CommandHash(policy.Policy.Checks[0].Command), ExitCode: exitFor(pass), Passed: pass}},
+		Results:            results,
 		Status:             statusFor(pass),
 	})
 	if err != nil {
@@ -295,4 +335,22 @@ func TestHardenedCompletionNeverRunsLegacyHostGate(t *testing.T) {
 	if err != nil || run.Status != "completed" {
 		t.Fatalf("run: %+v %v", run, err)
 	}
+}
+
+func fixtureCandidate(t *testing.T, db *storage.DB) verification.Candidate {
+	t.Helper()
+	c, err := verification.LatestCandidate(context.Background(), db, "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+func seedReviewProof(t *testing.T, db *storage.DB, attempt string) {
+	t.Helper()
+	if _, err := db.ExecContext(context.Background(), "UPDATE attempts SET ended_at='2000-01-01T00:00:00Z' WHERE id=?", attempt); err != nil {
+		t.Fatal(err)
+	}
+	seedAttemptCandidate(t, db, t.TempDir(), attempt)
+	criteria, policy := orchPolicy(t, db)
+	orchManifest(t, db, orchAdmission(t, db, verification.ScopeTask, "t1", attempt), criteria, policy, true)
 }

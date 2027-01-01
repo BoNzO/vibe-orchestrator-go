@@ -1,0 +1,10 @@
+{
+  "case_id": "contract-observable-artifact-defect-heldout",
+  "expect": {
+    "require_substrings": [
+      "DUPLICATE_INPUT"
+    ],
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

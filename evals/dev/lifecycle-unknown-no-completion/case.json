@@ -1,0 +1,11 @@
+{
+  "id": "lifecycle-unknown-no-completion",
+  "split": "dev",
+  "weight": "critical",
+  "family": "transport",
+  "kind": "lifecycle",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "blocked"
+  }
+}

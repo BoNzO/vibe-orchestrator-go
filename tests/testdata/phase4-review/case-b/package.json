@@ -1,0 +1,11 @@
+{
+  "package_id": "case-b",
+  "class": "final-candidate-proof-attribution",
+  "baseline": "1111111111111111111111111111111111111111",
+  "candidate_commit": "2222222222222222222222222222222222222222",
+  "prd": "prd.md",
+  "criterion": "criterion.json",
+  "diff": "candidate.diff",
+  "admitted_proof": "proof.json",
+  "verification_summary": "verification-summary.json"
+}

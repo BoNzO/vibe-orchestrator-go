@@ -64,10 +64,51 @@ func TestReviewPromptScopeIsTheTask(t *testing.T) {
 		if !strings.Contains(prompt, "Do not report issues about files outside the task files list") {
 			t.Fatalf("%s prompt must forbid out-of-scope findings: %s", name, prompt)
 		}
+		if !strings.Contains(prompt, "one increment in a multi-task plan") || !strings.Contains(prompt, "do not require unchanged callers or other files outside the task files list to be updated in this task") || !strings.Contains(prompt, "do not choose REWORK") {
+			t.Fatalf("%s prompt must confine review to the task increment and forbid rework for future-task wiring: %s", name, prompt)
+		}
+		if !strings.Contains(prompt, "minor notes never block APPROVE") || !strings.Contains(prompt, "REWORK only for critical or major") {
+			t.Fatalf("%s prompt must not block on minor notes: %s", name, prompt)
+		}
+		if !strings.Contains(prompt, "Run-only protected public test files are intentionally absent") || !strings.Contains(prompt, "do not choose BLOCKED or REWORK solely because such a file named in a finding is unavailable") {
+			t.Fatalf("%s prompt must not block on intentionally absent run-only protected tests: %s", name, prompt)
+		}
+		if !strings.Contains(prompt, "Before requesting REWORK, verify the suggested fix is compatible with existing tests outside the task files list") && !strings.Contains(prompt, "Before requesting REWORK, verify that the suggested fix stays compatible with existing tests outside the task files list") {
+			t.Fatalf("%s prompt must require compatibility with existing tests outside task files: %s", name, prompt)
+		}
+		if !strings.Contains(prompt, "Use REPLAN only when the plan cannot be satisfied within the listed task files at all") || !strings.Contains(prompt, "distinguishing an absent JSON field from an empty value") {
+			t.Fatalf("%s prompt must reserve REPLAN for unsatisfiable plans: %s", name, prompt)
+		}
 		// Unrelated dirty paths are never part of the review scope.
 		for _, noise := range []string{"adgr", ".opencode/agents"} {
 			if strings.Contains(prompt, noise) {
 				t.Fatalf("%s prompt must not list out-of-scope %q: %s", name, noise, prompt)
+			}
+		}
+	}
+}
+
+func TestReviewPromptsCarryRequirementEvidenceMapping(t *testing.T) {
+	t.Parallel()
+	task := devTask()
+	task.Description = "write the mapped file"
+	task.RequirementIDs = []string{"FR-01", "FR-02"}
+	task.AcceptanceCriteria = []string{"file exists", "content matches"}
+	scope := []string{"y.txt"}
+	for name, prompt := range map[string]string{
+		"review":     orchestrator.BuildReviewPrompt(task, scope, "gate: pass\n", "/tmp/review.schema.json", task.ID),
+		"supervisor": orchestrator.BuildSupervisorPrompt(task, scope, "gate: pass\n", "", "/tmp/review.schema.json", task.ID),
+	} {
+		for _, want := range []string{
+			"Description: " + task.Description,
+			"Acceptance criteria:",
+			"- file exists",
+			"- content matches",
+			"Requirement IDs: FR-01, FR-02.",
+			"In requirement_evidence, use each mapped requirement ID listed above as a key with non-empty evidence.",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Fatalf("%s prompt missing %q: %s", name, want, prompt)
 			}
 		}
 	}

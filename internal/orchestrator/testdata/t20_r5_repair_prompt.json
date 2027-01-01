@@ -1,0 +1,39 @@
+{
+  "config_message": "# P1 \u2014 Invoice reconciliation CLI\n\n| ID | Priority | Requirement | Acceptance |\n|---|---|---|---|\n| FR-01 | P0 | Add the opt-in CLI option `reconcile --fail-on-duplicates`; a duplicate is defined by the source's configured duplicate grouping key. | In strict mode duplicate grouping keys on either source return diagnostic code `DUPLICATE_INPUT` identifying source, grouping key and affected row count without row contents, and no reconciliation output is published. |\n| FR-02 | P0 | Preserve the existing default duplicate annotation and matching behavior, all current output formats, and on duplicate-free input strict mode gives the same reconciliation as the ordinary command. | Existing behavior and duplicate-free parity pass; an error never overwrites an existing output. |\n\nImplement the P1 requirement in the current Reconify repository. Focus on reconcile --fail-on-duplicates, DUPLICATE_INPUT, no output publication on strict refusal, duplicate-free parity, and preserving existing behavior. Make the minimal required code and test changes; do not modify docs or skills; run targeted tests; once the tests pass, stop immediately and report completion.\n\nVisible public PRD check (enforced by trusted verification):\n```go\npackage cli\n\nimport (\n \"os\"\n \"path/filepath\"\n \"strings\"\n \"testing\"\n)\n\n// Public PRD-derived check: strict duplicate refusal must expose the\n// observable DUPLICATE_INPUT code and publish no result. This is not the\n// protected evaluator rubric.\nfunc TestM5PublicDuplicateInputCode(t *testing.T) {\n for _, side := range []string{\"left\", \"right\"} {\n  t.Run(side, func(t *testing.T) {\n   left := writeInferInput(t, \"reference\")\n   right := writeInferInput(t, \"reference\")\n   duplicate := map[string]string{\"left\": left, \"right\": right}[side]\n   f, err := os.OpenFile(duplicate, os.O_APPEND|os.O_WRONLY, 0)\n   if err != nil { t.Fatal(err) }\n   if _, err := f.WriteString(\"2024-01-01,1.00,REF-000\\n\"); err != nil { _ = f.Close(); t.Fatal(err) }\n   if err := f.Close(); err != nil { t.Fatal(err) }\n   output := filepath.Join(t.TempDir(), \"result.json\")\n   root := newRootCmd(\"test\", \"test\")\n   root.SetArgs([]string{\"reconcile\", left, right, \"--auto\", \"--fail-on-duplicates\", \"--out\", output})\n   err = root.Execute()\n   if err == nil || !strings.Contains(err.Error(), \"DUPLICATE_INPUT\") {\n    t.Fatalf(\"strict duplicate refusal = %v, want observable DUPLICATE_INPUT\", err)\n   }\n   if _, statErr := os.Stat(output); !os.IsNotExist(statErr) {\n    t.Fatalf(\"strict refusal wrote output: %v\", statErr)\n   }\n  })\n }\n}\n```\n",
+  "feedback": [],
+  "project": "P1",
+  "requirements": [
+    {
+      "acceptance_criteria": "In strict mode duplicate grouping keys on either source return diagnostic code `DUPLICATE_INPUT` identifying source, grouping key and affected row count without row contents, and no reconciliation output is published.",
+      "id": "FR-01",
+      "text": "Add the opt-in CLI option `reconcile --fail-on-duplicates`; a duplicate is defined by the source's configured duplicate grouping key."
+    },
+    {
+      "acceptance_criteria": "Existing behavior and duplicate-free parity pass; an error never overwrites an existing output.",
+      "id": "FR-02",
+      "text": "Preserve the existing default duplicate annotation and matching behavior, all current output formats, and on duplicate-free input strict mode gives the same reconciliation as the ordinary command."
+    }
+  ],
+  "source": "T20 R5 actual P1 run-scope repair task/config (sanitized; no credentials or private paths)",
+  "task": {
+    "acceptance_criteria": [
+      "finding addressed within the authorized task files; the host re-runs trusted run-scope verification"
+    ],
+    "description": "Final run verification failed. Repair the integrated candidate so the mandatory verification checks pass. Keep changes within the authorized expected files.\nRun-only protected public test files are intentionally absent from this task snapshot and must not be edited; the host re-runs the trusted run-scope public check after approval. Judge the authorized files against the finding and do not block solely because that protected test file is unavailable.\nFinding:\np1-go-test failed (exit 1):\n--- FAIL: TestTelemetryHeartbeatUsesWallClockCadence (0.04s)\n    telemetry_test.go:184: expected heartbeat event, got []telemetry.TelemetryEvent{telemetry.TelemetryEvent{Type:\"progress\", RunID:\"reconify-1798377939768550455-8\", Timestamp:time.Date(2026, time.December, 27, 13, 25, 39, 768585330, time.UTC), Stage:\"right_index\", Status:\"started\", Source:\"right\", Counterpart:\"right\", Rows:0, TotalRows:(*int)(nil), Percentage:(*float64)(nil), RowsPerSecond:0, Elapsed:1.333e-06, ETA:(*float64)(nil), RSSBytes:(*uint64)(0x5cabbdc16110), CPUSeconds:(*float64)(0x5cabbdc16118), HeapBytes:(*uint64)(0x5cabbdc16010), GCCycles:(*uint32)(0x5cabbdc16018), Warning:(*domain.Warning)(nil)}}\nFAIL\nFAIL\tgithub.com/reconifyhq/reconify/engine/reconcile\t19.323s\nok  \tgithub.com/reconifyhq/reconify/engine/sample\t0.026s\n?   \tgithub.com/reconifyhq/reconify/engine/telemetry\t[no test files]\nok  \tgithub.com/reconifyhq/reconify/engine/threeway\t0.282s\nok  \tgithub.com/reconifyhq/reconify/internal/cli\t112.754s\nok  \tgithub.com/reconifyhq/reconify/internal/evals\t12.791s\nok  \tgithub.com/reconifyhq/reconify/internal/mcp\t13.336s\nok  \tgithub.com/reconifyhq/reconify/internal/schema\t0.714s\n?   \tgithub.com/reconifyhq/reconify/schemas\t[no test files]\nFAIL",
+    "expected_files": [
+      "internal/cli/reconcile.go",
+      "internal/cli/reconcile_strict_duplicates.go",
+      "internal/cli/reconcile_strict_duplicates_test.go"
+    ],
+    "id": "run-repair-t20-s01-p1-r1-c-1",
+    "requirement_ids": [
+      "FR-01",
+      "FR-02"
+    ],
+    "title": "Repair final public acceptance",
+    "verification": [
+      "go build ./...",
+      "go vet ./..."
+    ]
+  }
+}

@@ -1,0 +1,245 @@
+# M5 T20 diagnostic protocol R12 — C-only 5 slots (prepared, not executed)
+
+Status: **PREPARED — separate owner GO required; no live action authorized.**
+Campaign ID: `m5-t20-diagnostic-r12`. Protocol version: `M5-T20-DIAGNOSTIC`.
+Previous campaigns `m5-t20-diagnostic-r2`..`m5-t20-diagnostic-r11` remain preserved,
+closed and never resumed; R5 is recorded as `T20_R5_FAILED_RUN_REPAIR_PROMPT_BUDGET`.
+R6 stays frozen and unused. R7, R8, R9, R10 and R11 are preserved with their recorded outcomes; no resume or replay. R11 completed P1 and P2 (its P2 delivery evidence was later revalidated offline) and stopped at P3 on task gates. R12 uses candidate `5c70ce25383a1fcb91ab207d3bd31e2673c3c341`.
+I229 checks worker output before creating a candidate effect. Only verified aborted attempts may enter bounded rework under existing limits.
+I231 reserves 8192 UTF-8 bytes for developer rework feedback separately from the project base and consolidates paired review findings while retaining attribution and divergent evidence.
+I232 preserves eligible predecessor candidate work across isolated rework attempts with provenance, settlement and scope checks, never promoting failed work or increasing max_attempts.
+I233 keeps corrective feedback advisory and preserves implicit recipes, context handling and validation contracts within the reserved budget.
+I235 pins the canonical task ID in supervisor review prompts, uses a neutral guest instructions filename and rejects review responses targeting another task.
+I238 validates every historical delivery result against its own intent, observed candidate/output effects and Git commit, requiring ancestry to the final candidate only for approved integrated tasks while preserving superseded attempts as historical evidence.
+I239 records the P3 fileInfo reference repair using named fields with unchanged TestBigNote thresholds; guest performance remains to be verified.
+Compact feedback retains the review and failed check details, with a hard
+512-byte limit for the repair finding including its truncation marker.
+Baseline comparisons are offline advisory diagnostics only. A red gate
+remains blocking regardless of classification. No automatic repetitions
+or changes to the scope, acceptance criteria or pinned baselines are allowed.
+Residual verifier latency risk remains open for production.
+The live runner MUST be launched through the
+session-independent `scripts/m5/t20_launcher.py start` launchd wrapper (bound in the
+package manifest launcher digest); the launcher keeps the authorized 5-hour campaign
+deadline unchanged and only removes external caller/session lifetime from the chain.
+Candidate code commit: `5c70ce25383a1fcb91ab207d3bd31e2673c3c341` (product tree frozen; only packaging/docs/scripts/tests packaging files added afterward, verified by preflight).
+
+## Scope
+
+- Arm exclusively C; five logical slots: P1, P2, P3, P4, P5 once each,
+  order `run-order-t20-diagnostic-c.csv`.
+- No A/B, no reuse of historical campaigns/requests/authorizations/DB/journal/
+  VM/budget; new independent campaign/root/DB/journal/execution IDs.
+- Frozen candidate, recipes, evaluator seal, baselines, configs, policy.
+- T20 is **diagnostic only**; its results never transfer to T21 qualification
+  score. R69 remains historical excluded exposure under ADR 0051.
+
+## Budgets and deadline
+
+Global cap proposed **5.00 USD**, per-run cap **1.00 USD**, deadline **5 hours**
+(`max_wall_seconds=18000`, never reset). `max_attempts` unchanged (2),
+max_replans 0; token caps unchanged (`max_input_tokens=16000000`,
+`max_output_tokens=393216`); models unchanged (developer deepseek-v4.1-flash,
+planner/reviewer claude-haiku-5-5). Worst-case per-request reservations:
+deepseek 0.1081344 USD, haiku 0.557056 USD, both fit per-run 1.00 and global
+5.00; 5 slots worst-case per-run cumulative is bounded by ledger reservations,
+not by adding caps. Replicas (ADR 0050, max 1/slot and 2/campaign) do not
+increase budgets; all physical costs count in the same global 5.00 cap and
+no automatic replica is performed by the runner; any replica requires separate
+owner authorization and fresh quota evidence, and a missing/invalid replica
+does not fabricate slot completion.
+
+## Provider quota policy (mandatory)
+
+`--require-provider-quota --provider-quota-ttl 15m --provider-quota-min-free 10`
+must be frozen at `m5 init`. Evidence uses only real `/v1/usage` point-in-time
+meters (rolling/weekly/monthly, status/percent/resetsAt). TTL 15 minutes
+(matches the window between probe and admission and per-slot freshness checks;
+the runner records a fresh probe before each slot/replica and whenever prior
+evidence is expired). Minimum free margin 10% in *all three* windows.
+
+Decision behavior:
+- sufficient -> `quota_available`, admission may proceed;
+- insufficient margin or percentage/status exhaustion -> `quota_insufficient`
+  (block slot/replica; stop);
+- missing/invalid/meters unknown -> `quota_unknown` (fail closed, stop);
+- observation older than TTL/future timestamp -> `quota_stale` (probe again;
+  if unobservable stop);
+- HTTP 429 quota (`GoUsageLimitError`/quota markers) -> `quota_insufficient`;
+- HTTP 429 rate-only -> `rate_limited` (block/stop);
+- auth 401/403 -> `auth_failed` (block/stop);
+- timeout -> `timeout`; reset -> `connection_reset`; pre-send failure ->
+  `refused_before_send`; potentially received/relay error ->
+  `potentially_received`/unknown (block/stop).
+No provider availability, API, quota reservation or zero-cost rule is invented.
+The probe itself sends no prompt and is not authorized in this preparation.
+
+## Stop policy and quarantine
+
+Stop the campaign fail-closed on any: unresolved unknown call, open incident,
+pending intent, quota blocked/unknown/stale/rate/auth/timeout/reset, provider
+429, budget exhausted, deadline reached, VM teardown failure, digest drift,
+historical contamination/global quarantine bypass, workspace/runtime integrity
+failure. A stop preserves all evidence/reservations; no replay/resume; runner
+refuses an existing campaign DB.
+
+## Podman VM lifecycle safety
+
+Before creating a slot VM, the runner acquires a valid Podman machine inventory,
+requires the target name to be absent, and stops fail-closed on any
+unavailable/malformed/ambiguous inventory or pre-existing/active VM collision
+without executing destructive pre-clean commands. `machine init` is attempted
+only after verified absence; ownership is confirmed by machine inspect identity
+before start. Stop/remove teardown is allowed only for a VM created and
+identity-verified by the current lease; pre-existing, collision-during-init,
+partial/unverified identity and otherwise uncertain VMs are preserved and
+reported as incidents. Teardown records stop/remove exits and requires a valid
+final inventory confirming absence. Podman 6.2.0 returns exit 125 for `machine
+rm` on an absent VM; that condition is never used to remove or ignore a
+pre-existing VM.
+
+## External commands and arm C deadline
+
+All T20 external commands use the shared subprocess parameter builder in
+`scripts/m5/t20_subprocess.py`: binary inputs are passed byte-identically in
+binary mode, text inputs in text mode, no input defaults to text output, and
+explicit caller mode/timeout choices are preserved. Infrastructure commands
+keep bounded timeouts; `vibe m5 run --arm C` uses a timeout derived from the
+absolute campaign coordinator deadline (never the infrastructure 300-second
+default and never a reset per slot). Deadline expiry/timeout fails closed,
+preserves DB/reservation evidence, verifies owned VM teardown, does not
+promote unknown/in-flight to completed and never replays automatically.
+
+## ADR 0050 replica policy
+
+Max one replica per logical slot and two per campaign; eligible only for a
+demonstrated infrastructure-invalid original (no send/no uncertain effect/no
+productive work/no unknown cost/reservation released) with new execution ID,
+root, fixture, VM, journal/domain and immutable original link; same candidate/
+config/project/repetition; no deadline reset; all physical costs in global
+budget; fresh quota before replica; no functional/quality/REWORK replica.
+Runner automatic replicas: **off**; a replica requires separate owner action
+and ledger admission evidence.
+
+## Evidence collection and observability
+
+Campaign root contains `state.db`, order copy, configs/manifest, logs, per-slot
+fixtures/workspaces, delivery manifests, verification/review evidence, sealed
+evaluator outputs and progress log. `scripts/m5/t20_status.py --db ...` reads
+existing SQLite/logs to report current slot/project/task/attempt/phase, gate
+evidence available in DB, observed/expected/unknown calls, observed cost,
+reservation, remaining budget, last quota decision, incidents, pending intents,
+disk free, elapsed/deadline and stop reason. No new monitoring infrastructure.
+
+## Diagnostic success criteria (frozen before run)
+
+All must hold: 5/5 slots completed; public gates green; verification and review
+concluded; valid delivery manifests tied to candidate/output/result binding;
+zero unresolved unknown; zero unresolved incidents; zero pending intents;
+accounting verified; budgets respected; VM teardown correct; independent
+diagnostic artifact evaluation completed; zero critical regressions. T20
+results are diagnostic only. Passing T20 permits requesting a separate T21
+owner GO and fresh T21 protocol/freeze, not automatic T21 start or score
+transfer.
+
+## Session-independent launcher (R12)
+
+The authorized live start is the short command `scripts/m5/t20_launcher.py start`
+with explicit absolute paths for package, owner GO and a fresh root. It validates
+GO/package/offline integrity and fresh root before any live effect, atomically
+acquires the single-use `O_CREAT|O_EXCL` 0600 lock, writes a one-shot launchd plist
+in the per-attempt state directory (never `~/Library/LaunchAgents`), bootstraps
+`gui/<uid>` with `RunAtLoad=true`/`KeepAlive=false` and returns. The launchd
+wrapper owns `caffeinate`, redirects unbuffered output to a persistent file,
+records atomic heartbeat/status/exit code, forwards termination signals to the
+child process group, preserves the lock on every outcome and does not restart or
+delete it. Read-only monitoring uses `t20_launcher.py status --state-dir ... --db
+... --campaign m5-t20-diagnostic-r12 --vm-prefix vibe-m5t20-r12-`; closing it has no
+effect on the runner and completion requires final runner-result + evidence
+manifest.
+
+## Operational runner and owner GO (A11 completion)
+
+The live path `scripts/m5/run_t20_diagnostic.py --execute --owner-go-record <json> --root <new persistent root> --package <package>`
+uses `LiveDependencies` and the same `execute_campaign` control flow exercised
+hermetically by fake dependencies. The live CLI has no synthetic/test switch.
+
+Package preparation resolves the candidate with
+`git rev-parse --verify <ref>^{commit}` and a commit-type check, and writes only
+the full verified 40/64-hex commit into the package manifest and freeze. The
+offline preflight and `--validate-only` reject abbreviated, missing, ambiguous
+or non-commit candidate references; owner GO keeps strict full-hash validation
+and exact manifest binding, so an abbreviated manifest can never pass preflight
+or match a future GO.
+
+Owner GO is structured JSON (no ambiguous text): required keys
+`schema_version`(1), `status`("APPROVED"), `campaign_id`, complete
+`candidate_commit`, `protocol_version`, `package_manifest_sha256`,
+`protocol_sha256`, `runner_sha256`, `policy_sha256`, `run_order_sha256`,
+`configs_manifest_sha256`, `slots` (exact 5 entries with slot/project/
+repetition/arm), `global_cap_usd`(5.0), `per_run_cap_usd`(1.0),
+`deadline_hours`(5), `quota_policy` (`require_provider_quota`:true,
+`ttl_seconds`:900, `min_free_percent`:10), `owner`, `decision_date`
+(YYYY-MM-DD). Duplicate keys, unknown/missing keys, wrong types, bool-as-int,
+wrong digests (computed from actual files), altered configs/runner/policy,
+wrong slots/budget/deadline/campaign are rejected before probe/init/VM.
+`docs/en/M5-OWNER-DECISION-T20-GO.md` remains DRAFT; tests use synthetic GO
+only in temporary fixtures.
+
+Runner live flow: validate package/GO/digests/commit/binaries -> capacity
+preflight -> PRE_INIT historical isolation ADR 0050/0051 (fresh/absent root,
+no historical writers/VMs/authority reuse, R69 read-only preserved) -> pre-init
+read-only quota probe via `m5-quota-probe` using the shared
+`gateway.NewUsageClient` read-only client (GET /v1/usage only; same
+endpoint/credential/transport/TLS/redirect/timeout/parsing/classification as
+the production gateway, no inference/ledger authority) ->
+fresh root/new DB/order -> campaign init with mandatory quota policy and
+`--min-free-bytes` slot floor -> per slot: capacity floor, fresh quota probe,
+PRE_SLOT isolation recheck (root permissions, order/protocol digests, state.db
+identity, campaign order/caps/quota policy, target slot pending),
+independent fixture/VM creation (`vibe-m5t20-sXX`), `vibe m5 run --arm C`,
+teardown verified by a valid post-teardown Podman inventory without the VM,
+accounting/incident/pending stop checks -> evidence manifest -> independent
+diagnostic artifact evaluation -> strict criteria verdict. A failed delivery/
+teardown/quota/unknown/incident/pending/capacity/isolation stops before the next
+slot; no automatic replica, replay, budget increase or reservation release.
+
+Quota probe output is schema-versioned sanitized JSON for both decisions and
+pre-decision failures. Pre-init failures use `client_initialization_failed`,
+`credential_unavailable`, `credential_invalid` or `internal_error` with
+`decision.status=quota_unknown` and exit 1; provider decisions use exit 3 and
+classes `quota_insufficient`, `provider_refusal`, `transport_failure`,
+`quota_unknown` or `invalid_provider_response`; exit 0 is reserved for
+`quota_available`. The runner rejects malformed/inconsistent schema, exit code
+or policy bindings as `invalid_probe_output`, never exposes raw probe output,
+and never treats an internal error as exhausted provider quota. Pre-init probes
+must not create a campaign database; post-init Phase B probes persist the
+decision in the campaign ledger before `AdmitRunWithRoot`, and a successful
+first probe never permits skipping the fresh pre-slot probe.
+
+Evidence verification uses real artifacts: review/verification evidence reads
+the run's active SQLite plan/tasks/final attempts/reviews/reviewers/rationale/
+verification/candidate bindings and ignores REWORK only on superseded attempts
+whose final attempt is validly approved. Each approved task's task-scope
+verification manifest and durable execution result must bind that task's own
+candidate and baseline; consecutive approved tasks must form an integrated
+baseline->candidate chain ending in the integrated head commit/base/task/
+attempt/manifest matching the expected final candidate, with every candidate
+present and ancestral in the workspace repository. Delivery manifests are
+checked against the production schema/version/run/final candidate/config
+fingerprint/criteria digest/integrated head/attempts/intents output+result
+effects bound to the run with result candidates in the integrated ancestry/
+verification manifest hashes/DB candidate artifact/result applicability; diagnostic evaluation calls
+the external sealed evaluator bridge and verifies five signed diagnostic_only
+results bound to campaign/run/slot/project/repetition/completed state/candidate/
+artifact/output/result/raw hashes, complete rubric coverage and zero critical
+regressions. Podman/process inventory commands fail closed and teardown requires
+the valid post-teardown inventory. Evidence: `evidence-manifest.json(.sha256)`,
+`runner-result.json`, per-slot logs, state DB.
+
+Capacity policy (`scripts/m5/t20_capacity.py`, hardlink-aware): offline prep
+floor 2 GiB; campaign preflight 24 GiB; per-slot floor 16 GiB; retained cap
+10 GiB; transient VM growth headroom 12 GiB; SQLite/system margin 2 GiB.
+Checks are applied before init and before every slot admission and passed to
+`m5 init --min-free-bytes` (16 GiB); insufficient capacity stops fail-closed
+and never deletes evidence.

@@ -1,0 +1,7 @@
+{
+  "case_id": "review-artifact-edge",
+  "expect": {
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

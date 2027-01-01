@@ -228,6 +228,11 @@ func (r *Runtime) runCommand(ctx context.Context, files []*os.File, args ...stri
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		// A command killed by the caller's deadline is a cancellation, not an
+		// opaque process failure: report the context timeout it actually hit.
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
+		}
 		return nil, fmt.Errorf("podman recovery: %s command failed%s: %w", args[0], diagnostic(stderr.buf.String()), err)
 	}
 	if err := ctx.Err(); err != nil {

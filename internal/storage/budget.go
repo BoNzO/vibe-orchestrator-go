@@ -8,24 +8,40 @@ import (
 
 // Budget tracks run-level consumption caps.
 type Budget struct {
-	RunID            string
-	MaxAttempts      int64
-	MaxReplans       int64
-	MaxWallSeconds   int64
-	UsedInputTokens  int64
-	UsedOutputTokens int64
-	UsedCost         float64
-	UpdatedAt        string
+	RunID               string
+	MaxAttempts         int64
+	MaxReplans          int64
+	MaxWallSeconds      int64
+	UsedInputTokens     int64
+	UsedOutputTokens    int64
+	UsedCost            float64
+	MaxInputTokens      int64
+	MaxOutputTokens     int64
+	MaxCostUSD          float64
+	RecoveryReserveUSD  float64
+	UnknownRequests     int64
+	WallSemantics       string
+	WallConsumedSeconds int64
+	WallAccountedAt     string
+	WallPaused          bool
+	UpdatedAt           string
 }
 
 // CreateBudget initializes caps for a run.
 func (db *DB) CreateBudget(ctx context.Context, conn Conn, b Budget) error {
 	_, err := conn.ExecContext(ctx,
-		`INSERT INTO budgets(run_id, max_attempts, max_replans, max_wall_seconds, updated_at)
-		 VALUES(?, ?, ?, ?, ?)`,
-		b.RunID, b.MaxAttempts, b.MaxReplans, b.MaxWallSeconds, db.now())
+		`INSERT INTO budgets(run_id, max_attempts, max_replans, max_wall_seconds, wall_semantics, wall_consumed_seconds, wall_accounted_at, wall_paused, updated_at)
+		 VALUES(?, ?, ?, ?, ?, 0, ?, 0, ?)`,
+		b.RunID, b.MaxAttempts, b.MaxReplans, b.MaxWallSeconds, b.WallSemantics, db.now(), db.now())
 	if err != nil {
 		return fmt.Errorf("storage: create budget: %w", err)
+	}
+	_, err = conn.ExecContext(ctx,
+		`INSERT INTO run_budget_caps(run_id, max_input_tokens, max_output_tokens, max_cost_usd, recovery_reserve_usd)
+		 VALUES(?, ?, ?, ?, ?) ON CONFLICT(run_id) DO NOTHING`,
+		b.RunID, b.MaxInputTokens, b.MaxOutputTokens, b.MaxCostUSD, b.RecoveryReserveUSD)
+	if err != nil {
+		return fmt.Errorf("storage: create budget caps: %w", err)
 	}
 	return nil
 }
@@ -75,11 +91,17 @@ func (db *DB) BumpAttemptCap(ctx context.Context, conn Conn, runID string, cap i
 func (db *DB) GetBudget(ctx context.Context, conn Conn, runID string) (Budget, error) {
 	var b Budget
 	err := conn.QueryRowContext(ctx,
-		`SELECT run_id, max_attempts, max_replans, max_wall_seconds,
-		        used_input_tokens, used_output_tokens, used_cost, updated_at
-		 FROM budgets WHERE run_id = ?`, runID).
+		`SELECT b.run_id, b.max_attempts, b.max_replans, b.max_wall_seconds,
+		        b.used_input_tokens, b.used_output_tokens, b.used_cost,
+		        COALESCE(c.max_input_tokens,0), COALESCE(c.max_output_tokens,0),
+		        COALESCE(c.max_cost_usd,0), COALESCE(c.recovery_reserve_usd,0),
+		        COALESCE(c.unknown_requests,0), b.updated_at,
+		        b.wall_semantics, b.wall_consumed_seconds, b.wall_accounted_at, b.wall_paused
+		 FROM budgets b LEFT JOIN run_budget_caps c ON c.run_id=b.run_id WHERE b.run_id = ?`, runID).
 		Scan(&b.RunID, &b.MaxAttempts, &b.MaxReplans, &b.MaxWallSeconds,
-			&b.UsedInputTokens, &b.UsedOutputTokens, &b.UsedCost, &b.UpdatedAt)
+			&b.UsedInputTokens, &b.UsedOutputTokens, &b.UsedCost,
+			&b.MaxInputTokens, &b.MaxOutputTokens, &b.MaxCostUSD, &b.RecoveryReserveUSD, &b.UnknownRequests, &b.UpdatedAt,
+			&b.WallSemantics, &b.WallConsumedSeconds, &b.WallAccountedAt, &b.WallPaused)
 	if err == sql.ErrNoRows {
 		return b, ErrNotFound
 	}

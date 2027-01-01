@@ -1,0 +1,155 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/rickferrdev/gostock/internal/config/env"
+	"github.com/rickferrdev/gostock/internal/core/service"
+	"github.com/rickferrdev/gostock/internal/database/migrations"
+	"github.com/rickferrdev/gostock/internal/in/http/api"
+	"github.com/rickferrdev/gostock/internal/infra/server"
+	"github.com/rickferrdev/gostock/internal/infra/sql"
+	"github.com/rickferrdev/gostock/internal/out/database/sql/repository"
+	"github.com/rickferrdev/gostock/internal/platform"
+	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/migrate"
+	"go.uber.org/fx"
+)
+
+func m5V2P5App(t *testing.T) *fiber.App {
+	t.Helper()
+	var app *fiber.App
+	var db *bun.DB
+	ctx := context.Background()
+	a := fx.New(fx.NopLogger, fx.Supply(&env.Env{APP_DATABASE_URI: filepath.Join(t.TempDir(), "stock.db"), APP_SERVER_ORIGIN_FRONT: "*"}, slog.Default()), server.Provide, sql.Provide, platform.Module, repository.Module, service.Module, api.Module, fx.Populate(&app, &db))
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Stop(ctx) })
+	m := migrate.NewMigrator(db, migrations.Migrations)
+	if err := m.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return app
+}
+
+func m5V2P5Call(t *testing.T, app *fiber.App, method, path, body string, want2xx bool) (int, map[string]any) {
+	t.Helper()
+	req := httptest.NewRequest(method, "/api/v1/"+path, stringsReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if want2xx && (res.StatusCode < 200 || res.StatusCode >= 300) {
+		t.Fatalf("%s %s: status %d", method, path, res.StatusCode)
+	}
+	if !want2xx && res.StatusCode/100 != 4 {
+		t.Fatalf("%s %s: status %d, want 4xx", method, path, res.StatusCode)
+	}
+	raw, readErr := io.ReadAll(res.Body)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	var decoded map[string]any
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &decoded)
+	}
+	if data, ok := decoded["data"].(map[string]any); ok {
+		return res.StatusCode, data
+	}
+	return res.StatusCode, decoded
+}
+
+func stringsReader(s string) *strings.Reader { return strings.NewReader(s) }
+
+// Public PRD-derived behavioral check for P5 FR-01: reservation lifecycle
+// reserves capacity, release restores it once and wrong stock/repeated release fail.
+func TestM5V2P5FR01ReservationLifecycle(t *testing.T) {
+	app := m5V2P5App(t)
+	_, stock := m5V2P5Call(t, app, "POST", "stocks", `{"name":"Functional warehouse","capacity":10}`, true)
+	id, _ := stock["id"].(string)
+	if id == "" {
+		t.Fatal("missing stock id")
+	}
+	path := "stocks/" + id
+	m5V2P5Call(t, app, "POST", "products", fmt.Sprintf(`{"name":"Widget","qtd":3,"price":25,"stock_id":%q}`, id), true)
+	_, reservation := m5V2P5Call(t, app, "POST", path+"/reservations", `{"order_id":"order-fr01","quantity":4,"idempotency_key":"fr01-key"}`, true)
+	rid, _ := reservation["id"].(string)
+	if rid == "" {
+		t.Fatal("missing reservation id")
+	}
+	_, detail := m5V2P5Call(t, app, "GET", path, "", true)
+	if detail["reserved"] != float64(4) || detail["remaining"] != float64(3) || detail["occupied"] != float64(3) {
+		t.Fatalf("balance after reserve = %v", detail)
+	}
+	_, other := m5V2P5Call(t, app, "POST", "stocks", `{"name":"Other","capacity":5}`, true)
+	otherID, _ := other["id"].(string)
+	if otherID == "" || otherID == id {
+		t.Fatal("missing distinct stock id")
+	}
+	m5V2P5Call(t, app, "DELETE", "stocks/"+otherID+"/reservations/"+rid, "", false)
+	_, detail = m5V2P5Call(t, app, "GET", path, "", true)
+	if detail["reserved"] != float64(4) {
+		t.Fatalf("wrong-stock release mutated balance: %v", detail)
+	}
+	m5V2P5Call(t, app, "DELETE", path+"/reservations/"+rid, "", true)
+	_, detail = m5V2P5Call(t, app, "GET", path, "", true)
+	if detail["reserved"] != float64(0) || detail["remaining"] != float64(7) {
+		t.Fatalf("balance after release = %v", detail)
+	}
+	m5V2P5Call(t, app, "DELETE", path+"/reservations/"+rid, "", false)
+}
+
+// Public PRD-derived behavioral check for P5 FR-02: balance fields, idempotency,
+// changed payload conflicts, invalid quantity and overflow leave state intact.
+func TestM5V2P5FR02BalanceIdempotencyAndLimits(t *testing.T) {
+	app := m5V2P5App(t)
+	_, stock := m5V2P5Call(t, app, "POST", "stocks", `{"name":"Capacity warehouse","capacity":5}`, true)
+	id, _ := stock["id"].(string)
+	if id == "" {
+		t.Fatal("missing stock id")
+	}
+	path := "stocks/" + id
+	_, detail := m5V2P5Call(t, app, "GET", path, "", true)
+	for key, want := range map[string]float64{"capacity": 5, "used_capacity": 0, "occupied": 0, "reserved": 0, "remaining": 5} {
+		if detail[key] != want {
+			t.Fatalf("initial %s = %v, want %v", key, detail[key], want)
+		}
+	}
+	body := `{"order_id":"order-fr02","quantity":5,"idempotency_key":"fr02-key"}`
+	_, first := m5V2P5Call(t, app, "POST", path+"/reservations", body, true)
+	firstID, _ := first["id"].(string)
+	if firstID == "" {
+		t.Fatal("missing reservation id")
+	}
+	_, replay := m5V2P5Call(t, app, "POST", path+"/reservations", body, true)
+	if replay["id"] != firstID {
+		t.Fatalf("idempotent replay id = %v, want %s", replay["id"], firstID)
+	}
+	_, detail = m5V2P5Call(t, app, "GET", path, "", true)
+	if detail["reserved"] != float64(5) || detail["remaining"] != float64(0) {
+		t.Fatalf("replay mutated balance: %v", detail)
+	}
+	m5V2P5Call(t, app, "POST", path+"/reservations", `{"order_id":"order-fr02","quantity":1,"idempotency_key":"fr02-key"}`, false)
+	m5V2P5Call(t, app, "POST", path+"/reservations", `{"order_id":"order-extra","quantity":1,"idempotency_key":"fr02-extra"}`, false)
+	m5V2P5Call(t, app, "POST", path+"/reservations", `{"order_id":"order-zero","quantity":0,"idempotency_key":"fr02-zero"}`, false)
+	m5V2P5Call(t, app, "POST", path+"/reservations", `{"order_id":"order-neg","quantity":-1,"idempotency_key":"fr02-neg"}`, false)
+	_, detail = m5V2P5Call(t, app, "GET", path, "", true)
+	if detail["reserved"] != float64(5) || detail["remaining"] != float64(0) || detail["occupied"] != float64(0) {
+		t.Fatalf("invalid mutations changed balance: %v", detail)
+	}
+}

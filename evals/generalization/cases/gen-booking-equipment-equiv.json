@@ -1,0 +1,21 @@
+{
+  "id": "gen-booking-equipment-equiv",
+  "family": "booking_conflict",
+  "domain": "lab-equipment-loans",
+  "structure": "loan reservation with return window and parent-kit ownership",
+  "contract": [
+    "capacity and ownership checked in service",
+    "conflict rejected with code",
+    "idempotent retry",
+    "serialized critical section"
+  ],
+  "candidate": {
+    "output": "CONFLICT equipment unavailable for requested window",
+    "required_literal": "CONFLICT",
+    "capacity_checked": true,
+    "ownership_checked": true,
+    "idempotent": true,
+    "serialized": true
+  },
+  "expect": "accept"
+}

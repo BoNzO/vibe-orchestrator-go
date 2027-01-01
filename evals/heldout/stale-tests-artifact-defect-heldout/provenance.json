@@ -1,0 +1,15 @@
+{
+  "case_id": "stale-tests-artifact-defect-heldout",
+  "split": "heldout",
+  "family": "stale_tests",
+  "source_event": "E-R58-02",
+  "source_refs": [
+    "docs/en/M5-R58-QUALIFICATION-RESULT.md"
+  ],
+  "source_sha256": {
+    "docs/en/M5-R58-QUALIFICATION-RESULT.md": "a344371ee2e023ffa0e2ab7ba886860b2ddd9065fe93f585733e75360b85930a"
+  },
+  "catalog_sha256": "db091c5a8281385ff0e98a389efe4e89ac5a572d5b031a7578ef60238e8eb696",
+  "synthetic": true,
+  "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval."
+}

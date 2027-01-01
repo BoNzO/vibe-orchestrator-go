@@ -1,6 +1,6 @@
 # Hardening status ledger
 
-**M1 technical acceptance:** 2026-11-28, approved by the Architect for the verified personal-first offline scope. This is milestone acceptance, not hardened v1 release or product acceptance. The [M1 final report](../../../M1-FINAL-REPORT.md) contains the requirement/test/evidence matrix and full final `make check` output: **GATE GREEN, 80.8% coverage, 79% floor**.
+**M1 technical acceptance:** 2026-11-28, approved by the Architect for the verified personal-first offline scope. This is milestone acceptance, not hardened v1 release or product acceptance. The [M1 final report](https://github.com/BoNzO/vibe-orchestrator-go/blob/ef603b855a02759d420fe40964b0df80ec0116c4/M1-FINAL-REPORT.md) contains the requirement/test/evidence matrix and full final `make check` output: **GATE GREEN, 80.8% coverage, 79% floor**.
 
 D1–D65 are recorded as agreed design decisions; this does not extend the M1 technical acceptance. Existing ADRs 0020–0028 remain in place (0020–0025 received v1.2 refinement notes); new hardening ADRs 0029–0036 describe future target changes. [HARDENING-SPEC](HARDENING-SPEC.md) and [RELEASE-ACCEPTANCE](RELEASE-ACCEPTANCE.md) now include the revision 1.2 targets, while preserving the original release thresholds.
 
@@ -18,24 +18,24 @@ D1–D65 are recorded as agreed design decisions; this does not extend the M1 te
 
 ## Revision 1.2 target status (D53–D65)
 
-The imported overlay was written against the original baseline and assessed no implementation. The statuses below do not erase the accepted M1 evidence above. No H08–H20 requirement is claimed complete or independently verified by this documentation integration.
+The imported overlay was written against the original baseline and assessed no implementation. The statuses below do not erase the accepted M1 evidence above. No H08–H20 requirement is claimed complete or independently verified by this documentation integration. The 2026-12-19 evidence inventory in [M5-D46-D53-D65-EVIDENCE](../M5-D46-D53-D65-EVIDENCE.md) maps each target to existing hermetic/offline evidence and still-open release evidence; it does not tick any acceptance checkbox.
 
 **Current priority:** native Linux/Windows host portability is secondary. Pre-commit validates the current host and the required security invariants; platform-specific builds and live fixtures are separate checks. This does not relax the Linux guest isolation required by H03.
 
 | Requirement | Design agreed | Implementation | Independent verification |
 |---|---|---|---|
-| H08 | Yes, D53 | Not assessed against current implementation | Pending |
-| H09 | Yes, D54 | Not assessed against current implementation | Pending |
-| H10 | Yes, D55 | Not assessed against current implementation | Pending |
-| H11 | Yes, D56 | Not assessed against current implementation | Pending |
-| H12 | Yes, D57 | Not assessed against current implementation | Pending |
-| H13 | Yes, D58 | Not assessed against current implementation | Pending |
-| H14 | Yes, D59 | Not assessed against current implementation | Pending |
-| H15 | Yes, D60 | Not assessed against current implementation | Pending |
-| H16 | Yes, D61 | Not assessed against current implementation | Pending |
-| H17 | Yes, D62 | Not assessed against current implementation | Pending |
-| H18 | Yes, D63 | Not assessed against current implementation | Pending |
-| H19 | Yes, D64 | Not assessed against current implementation | Pending |
+| H08 | Yes, D53 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H09 | Yes, D54 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H10 | Yes, D55 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H11 | Yes, D56 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H12 | Yes, D57 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H13 | Yes, D58 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H14 | Yes, D59 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H15 | Yes, D60 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H16 | Yes, D61 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H17 | Yes, D62 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H18 | Yes, D63 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
+| H19 | Yes, D64 | Hermetic evidence recorded 2026-12-19; see M5-D46-D53-D65-EVIDENCE | Pending owner release review |
 | H20 | Yes, D65 | Not assessed against current implementation | Pending |
 
 ## Evidence snapshot 2026-12-09 (recorded)

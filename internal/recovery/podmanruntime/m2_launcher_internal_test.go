@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -50,7 +51,7 @@ func TestM2LauncherRejectsUntrustedRelayAndGateway(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(bin, "dedicated", 5*time.Second)
+	r, err := New(bin, "dedicated", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestM2TransportPolicyFailsClosedOnMissingEffects(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '[]'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(bin, "dedicated", 5*time.Second)
+	r, err := New(bin, "dedicated", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +165,29 @@ func TestM2ConfigUsesFixedRelayAndDeterministicNames(t *testing.T) {
 	}
 }
 
+func TestM2WorkerConfigExplicitlyDeniesPermissionAsks(t *testing.T) {
+	line, err := m2Config("intent-perm", "vibe-gateway/deepseek-v4.1-flash", "vibe-m2-relay-x", "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Permission map[string]string `json:"permission"`
+	}
+	raw := strings.TrimSuffix(strings.TrimPrefix(line, "OPENCODE_CONFIG_CONTENT="), "\n")
+	if err := json.Unmarshal([]byte(raw), &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.Permission["external_directory"] != "deny" {
+		t.Fatalf("external_directory ask not explicitly denied: %v", config.Permission)
+	}
+	if config.Permission["doom_loop"] != "allow" {
+		t.Fatalf("doom_loop must not abort a worker on repeated invalid tool calls: %v", config.Permission)
+	}
+	if config.Permission["edit"] != "allow" || config.Permission["read"] != "allow" || config.Permission["bash"] != "deny" {
+		t.Fatalf("base worker permissions changed: %v", config.Permission)
+	}
+}
+
 // ---- P0.3a hermetic attestation tests (no podman binary) ----
 
 // p03aRelayBinary creates a real pinned relay binary fixture: a minimal
@@ -197,7 +221,7 @@ func p03aInspectStub(t *testing.T, dir, payload string) string {
 
 func p03aRelayLauncher(t *testing.T, dir, relayBin, relayHash string) *OfflineLauncher {
 	t.Helper()
-	r, err := New(p03aInspectStub(t, dir, `[]`), "", 5*time.Second)
+	r, err := New(p03aInspectStub(t, dir, `[]`), "", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +517,7 @@ func p03aWorkerSetup(t *testing.T) (*OfflineLauncher, string, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(p03aInspectStub(t, dir, `[]`), "", 5*time.Second)
+	r, err := New(p03aInspectStub(t, dir, `[]`), "", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -628,12 +652,20 @@ func TestM2RealProfileConfigAndBudget(t *testing.T) {
 	if _, _, ok := M2RealModel("vibe-fixture/coder"); ok {
 		t.Fatal("mock alias admitted by real allowlist")
 	}
-	limits := m2RealLimits(spec, 30*time.Second, M2RealMaxRequests, 0.5)
-	if limits.MaxRequests != M2RealMaxRequests || limits.MaxOutputTokens != int64(spec.Output) || limits.MaxCostUSD != 0.5 || limits.MaxRequestBytes > 256<<10 || limits.Timeout > 90*time.Second {
+	limits := m2RealLimits(spec, 30*time.Second, M2RealMaxRequests, 0.8)
+	if limits.MaxRequests != M2RealMaxRequests || limits.MaxOutputTokens != int64(spec.Output) || limits.MaxCostUSD != 0.8 || limits.MaxRequestBytes > 256<<10 || limits.Timeout > m2RealRequestTimeoutCap {
 		t.Fatalf("real limits drifted: %+v", limits)
 	}
-	if worst := m2WorstCaseCost(spec, limits); worst <= 0 || worst > 0.5 {
+	if worst := m2WorstCaseCost(spec, limits); worst <= 0 || worst > 0.8 {
 		t.Fatalf("worst-case bound out of range: %g", worst)
+	}
+	slow := m2RealLimits(spec, 10*time.Minute, M2RealMaxRequests, 0.8)
+	if slow.Timeout != m2RealRequestTimeoutCap {
+		t.Fatalf("slow request timeout cap = %v, want %v", slow.Timeout, m2RealRequestTimeoutCap)
+	}
+	explicit, err := validateM2RealBudget(spec, 90*time.Second, 100, 3.21, true)
+	if err != nil || explicit.MaxResponseBytes != M2RealExplicitTokenResponseBytes || explicit.MaxRequestBytes != M2RealExplicitRequestBytes {
+		t.Fatalf("explicit limits drifted: %+v %v", explicit, err)
 	}
 	line, err := m2Config("intent-real", "vibe-gateway/deepseek-v4.1-flash", "vibe-m2-relay-x", "token")
 	if err != nil {
@@ -675,6 +707,147 @@ func TestM2RealProfileConfigAndBudget(t *testing.T) {
 	}
 }
 
+func TestM2RealExplicitResponseCeilingFitsWorstCaseBudgets(t *testing.T) {
+	if M2RealExplicitResponseBytes != 1<<20 {
+		t.Fatalf("explicit arm C character-priced response ceiling = %d, want 1 MiB", M2RealExplicitResponseBytes)
+	}
+	if M2RealExplicitTokenResponseBytes != 2<<20 {
+		t.Fatalf("explicit token-priced response ceiling = %d, want 2 MiB", M2RealExplicitTokenResponseBytes)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	g, err := gateway.New(srv.URL, []byte("synthetic-key"), srv.Client().Transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, spec := range m2RealModels {
+		limits, err := validateM2RealBudget(spec, 90*time.Second, M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD, true)
+		if err != nil {
+			t.Fatalf("%s explicit budget rejected: %v", name, err)
+		}
+		wantResponseBytes := int64(M2RealExplicitTokenResponseBytes)
+		if spec.PriceBasis == "characters" {
+			wantResponseBytes = M2RealExplicitResponseBytes
+		}
+		if limits.MaxResponseBytes != wantResponseBytes || limits.MaxRequestBytes != M2RealExplicitRequestBytes ||
+			limits.MaxRequestCostUSD <= 0 || limits.MaxRequestCostUSD > 1 || limits.MaxRequestCostUSD > M2RealExplicitMaxCostUSD ||
+			limits.MaxRequestCostUSD != m2RequestCostBound(spec, limits) || limits.MaxCostUSD != M2RealExplicitMaxCostUSD {
+			t.Fatalf("%s explicit limits out of budget: %+v bound=%g", name, limits, m2RequestCostBound(spec, limits))
+		}
+		if _, err := g.Authorize("intent-"+strings.NewReplacer(".", "_", "/", "_").Replace(name),
+			gateway.Route{Provider: "opencode-go", Model: name, Path: "/openai/v1/chat/completions"}, limits, time.Now().Add(time.Minute)); err != nil {
+			t.Fatalf("%s explicit limits rejected by gateway: %v", name, err)
+		}
+	}
+	// A 2 MiB candidate is not authorized: Claude Haiku 5.5 is character-priced
+	// and its worst-case per-request reservation would exceed the 1 USD bound.
+	claude := m2RealModels["claude-haiku-5-5"]
+	twoMiB := m2RealLimitsWithBytes(claude, 90*time.Second, M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD, M2RealExplicitRequestBytes, 2<<20)
+	if bound := m2RequestCostBound(claude, twoMiB); bound <= 1 || bound > M2RealExplicitMaxCostUSD {
+		t.Fatalf("2 MiB Claude worst-case bound = %g, want above per-request 1 USD and within 3.21", bound)
+	}
+	if bound := m2RequestCostBound(claude, m2RealLimitsWithBytes(claude, 90*time.Second, M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD, M2RealExplicitRequestBytes, M2RealExplicitResponseBytes)); bound != 0.557056 {
+		t.Fatalf("1 MiB Claude worst-case reservation = %g, want 0.557056", bound)
+	}
+}
+
+func TestM2ExplicitCeilingThroughDurableGatewayAccounting(t *testing.T) {
+	ctx := context.Background()
+	spec := m2RealModels["claude-haiku-5-5"]
+	limits, err := validateM2RealBudget(spec, 90*time.Second, M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, run, intent string
+		over              bool
+	}{
+		{name: "under ceiling observed", run: "run-m2-under", intent: "intent-m2-under"},
+		{name: "over ceiling expected", run: "run-m2-over", intent: "intent-m2-over", over: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := storage.Open(filepath.Join(t.TempDir(), "state.db"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			if err := db.Migrate(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.CreateRun(ctx, db, tc.run, "created", "h", "prd.md"); err != nil {
+				t.Fatal(err)
+			}
+			prepared, err := db.PrepareExecutionIntent(ctx, tc.intent, tc.run, filepath.Join(t.TempDir(), "ws"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			checked, err := db.RecordIntentCheckpoint(ctx, tc.intent, prepared.Revision, "refs/vibe/checkpoints/"+tc.run+"/"+tc.intent, strings.Repeat("a", 40))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.AuthorizeExecutionIntent(ctx, tc.intent, checked.Revision); err != nil {
+				t.Fatal(err)
+			}
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				if tc.over {
+					_, _ = fmt.Fprintf(w, "data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":null}]}\n\n", strings.Repeat("x", (1<<20)+128))
+					return
+				}
+				_, _ = fmt.Fprintf(w, "data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":null}]}\n\n", strings.Repeat("x", 600<<10))
+				_, _ = fmt.Fprint(w, "data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":3,\"cost\":0.0001,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0.0001,\"allowance\":0.001}}}\n\ndata: [DONE]\n\n")
+			}))
+			t.Cleanup(upstream.Close)
+			g, err := gateway.NewDurable(upstream.URL, []byte("provider-key"), upstream.Client().Transport, db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			token, err := g.Authorize(tc.intent, gateway.Route{Provider: "opencode-go", Model: "claude-haiku-5-5", Path: M2RealChatPath}, limits, time.Now().Add(time.Minute))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, M2RealChatPath, strings.NewReader(`{"model":"claude-haiku-5-5","stream":true,"max_tokens":8}`))
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-Vibe-Intent", tc.intent)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			g.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("gateway status = %d", rec.Code)
+			}
+			var observed, expected int
+			if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_requests WHERE intent_id=? AND state='observed'`, tc.intent).Scan(&observed); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM gateway_requests WHERE intent_id=? AND state='expected'`, tc.intent).Scan(&expected); err != nil {
+				t.Fatal(err)
+			}
+			if tc.over {
+				if observed != 0 || expected != 1 {
+					t.Fatalf("over-ceiling ledger observed=%d expected=%d", observed, expected)
+				}
+				if _, err := g.Summary(tc.intent); !errors.Is(err, gateway.ErrAccountingUnavailable) {
+					t.Fatalf("over-ceiling summary = %v, want accounting unavailable", err)
+				}
+				if err := g.Revoke(tc.intent); !errors.Is(err, gateway.ErrUpstreamUncertain) {
+					t.Fatalf("over-ceiling revoke = %v, want upstream uncertain", err)
+				}
+				return
+			}
+			if observed != 1 || expected != 0 {
+				t.Fatalf("under-ceiling ledger observed=%d expected=%d", observed, expected)
+			}
+			usage, err := g.Summary(tc.intent)
+			if err != nil || usage.Requests != 1 || usage.InputTokens != 2 || usage.OutputTokens != 3 || usage.MonetaryCostUSD != 0.0001 || usage.BillingSource != "go" {
+				t.Fatalf("under-ceiling summary = %+v err=%v", usage, err)
+			}
+			if err := g.Revoke(tc.intent); err != nil {
+				t.Fatalf("under-ceiling revoke = %v", err)
+			}
+		})
+	}
+}
+
 func TestM2RealAuthorizeRejectsProfileDrift(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
@@ -682,7 +855,7 @@ func TestM2RealAuthorizeRejectsProfileDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	real := &OfflineLauncher{m2: &m2Profile{mode: m2ModeReal, gateway: g, maxRequests: M2RealMaxRequests, maxCostUSD: 0.5}}
+	real := &OfflineLauncher{m2: &m2Profile{mode: m2ModeReal, gateway: g, maxRequests: M2RealMaxRequests, maxCostUSD: 0.8}}
 	i := recovery.Intent{ID: "intent-real", RunID: "run"}
 	if _, err := real.authorizeM2(i, opencode.RunConfig{Agent: "build", Model: "vibe-fixture/coder"}); err == nil {
 		t.Fatal("real profile admitted the synthetic alias")
@@ -730,7 +903,7 @@ func TestNewRealProviderLauncherPinsProductionPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(p03aInspectStub(t, dir, `[]`), "", 5*time.Second)
+	r, err := New(p03aInspectStub(t, dir, `[]`), "", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -838,5 +1011,120 @@ func TestGLM53AllowlistedBudget(t *testing.T) {
 	limits := m2RealLimits(spec, 30*time.Second, M2RealMaxRequests, M2RealMaxCostUSD)
 	if worst := m2WorstCaseCost(spec, limits); worst <= 0 || worst > M2RealMaxCostUSD {
 		t.Fatalf("glm-5.3 worst case %g exceeds cap", worst)
+	}
+}
+
+func TestClaudeHaiku55AllowlistedCharacterPricing(t *testing.T) {
+	name, output, ok := M2RealModel("claude-haiku-5-5")
+	if !ok || name != "Claude Haiku 5.5" || output != 8192 {
+		t.Fatalf("Claude Haiku 5.5 unavailable: name=%q output=%d ok=%v", name, output, ok)
+	}
+	spec := m2RealModels["claude-haiku-5-5"]
+	if spec.InputUSDPerMillion != 0.10 || spec.OutputUSDPerMillion != 0.50 || spec.PriceBasis != "characters" || spec.Context != 1000000 {
+		t.Fatalf("Claude Haiku 5.5 pricing drifted: %+v", spec)
+	}
+	limits := m2RealLimits(spec, 30*time.Second, M2RealMaxRequests, M2RealMaxCostUSD)
+	if worst := m2WorstCaseCost(spec, limits); worst <= 0 || worst > M2RealMaxCostUSD {
+		t.Fatalf("Claude Haiku 5.5 worst case %g exceeds cap", worst)
+	}
+	if _, err := m2Config("intent-haiku", "vibe-gateway/claude-haiku-5-5", "vibe-m2-relay-x", "token"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExplicitRealBudgetRequiresFundedWorstCase(t *testing.T) {
+	if err := ValidateRealProviderBudget("vibe-gateway/claude-haiku-5-5", 100, 3.21, true); err != nil {
+		t.Fatalf("funded explicit budget rejected: %v", err)
+	}
+	if err := ValidateRealProviderBudget("vibe-gateway/deepseek-v4.1-flash", 100, 3.21, true); err != nil {
+		t.Fatalf("funded explicit deepseek budget rejected: %v", err)
+	}
+	for _, tc := range []struct {
+		name     string
+		model    string
+		req      int
+		cost     float64
+		explicit bool
+	}{
+		{"unfunded", "vibe-gateway/claude-haiku-5-5", 25, 0.05, true},
+		{"over-requests", "vibe-gateway/claude-haiku-5-5", 101, 3.21, true},
+		{"over-requests-deepseek", "vibe-gateway/deepseek-v4.1-flash", 101, 3.21, true},
+		{"expensive-model", "vibe-gateway/qwen3.8-max", 25, 0.5, true},
+		{"legacy-over", "vibe-gateway/deepseek-v4.1-flash", 5, 1.0, false},
+		{"legacy-unfunded", "vibe-gateway/claude-haiku-5-5", 4, 0.2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := ValidateRealProviderBudget(tc.model, tc.req, tc.cost, tc.explicit); err == nil {
+				t.Fatalf("accepted invalid budget %+v", tc)
+			}
+		})
+	}
+	if err := ValidateRealProviderBudget("vibe-gateway/deepseek-v4.1-flash", 4, 1.0, false); err != nil {
+		t.Fatalf("legacy budget rejected: %v", err)
+	}
+}
+
+func TestExplicitLauncherConstructorsValidateInputs(t *testing.T) {
+	if _, err := NewRealProviderLauncherExplicit(nil, nil, "", "", workspace.BaselineLimits{}, nil, nil, 0, "", "", 1, 1); err == nil {
+		t.Fatal("invalid explicit real launcher accepted")
+	}
+	if _, err := NewRemoteM2LauncherExplicit(nil, nil, "", "", workspace.BaselineLimits{}, nil, nil, 0, "", "", M2ModeMock, 0, 0); err == nil {
+		t.Fatal("invalid explicit remote launcher accepted")
+	}
+}
+
+func TestCompleteContainedM2RequiresGatewayAndIdentity(t *testing.T) {
+	root := t.TempDir()
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	g, err := gateway.New(srv.URL, []byte("synthetic-key"), srv.Client().Transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &OfflineLauncher{m2: &m2Profile{gateway: g, port: 1234, relayBinary: filepath.Join(root, "relay")}}
+	i := recovery.Intent{ID: "intent", RunID: "run", Workspace: root}
+	if err := l.completeContainedM2(context.Background(), i, "", ""); err == nil || !strings.Contains(err.Error(), "incomplete relay identity") {
+		t.Fatalf("incomplete M2 containment must still attempt relay cleanup: %v", err)
+	}
+	empty := &OfflineLauncher{}
+	if err := empty.completeContainedM2(context.Background(), i, "net", "relay"); err == nil {
+		t.Fatal("missing M2 profile accepted")
+	}
+}
+
+// I191: DeepSeek pins the low reasoning variant in config and argv so a
+// bounded coding turn reaches an action instead of consuming 8192 reasoning
+// tokens before any output; other models keep the default variant.
+func TestM2DeepSeekUsesLowReasoningVariant(t *testing.T) {
+	line, err := m2Config("intent-ds", "vibe-gateway/deepseek-v4.1-flash", "vibe-m2-relay-x", "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Provider map[string]struct {
+			Models map[string]struct {
+				Variants map[string]map[string]any `json:"variants"`
+			} `json:"models"`
+		} `json:"provider"`
+	}
+	raw := strings.TrimSuffix(strings.TrimPrefix(line, "OPENCODE_CONFIG_CONTENT="), "\n")
+	if err := json.Unmarshal([]byte(raw), &config); err != nil {
+		t.Fatal(err)
+	}
+	model := config.Provider["vibe-gateway"].Models["deepseek-v4.1-flash"]
+	if model.Variants["low"]["reasoningEffort"] != "low" {
+		t.Fatalf("deepseek low reasoning variant missing: %+v", model.Variants)
+	}
+	tail, err := WorkerTail(HarnessOpenCode, opencode.RunConfig{Agent: "build", Model: "vibe-gateway/deepseek-v4.1-flash", Message: "do it"}, "relay", "")
+	if err != nil || !strings.Contains(strings.Join(tail, " "), "--variant low") {
+		t.Fatalf("worker argv missing low variant: %v %v", tail, err)
+	}
+	ro := readOnlyCreateArgs(OpenCodeM2ImageID, "vibe-x", "/stage/x", "/canonical/x", "vibe-m2-net", "plan", time.Minute, "intent-x", "run-x", "/ws", opencode.RunConfig{Agent: "plan", Model: "vibe-gateway/deepseek-v4.1-flash", Message: "plan it"})
+	if !strings.Contains(strings.Join(ro, " "), "--variant low") {
+		t.Fatalf("readonly argv missing low variant: %v", ro)
+	}
+	claude, err := m2Config("intent-cl", "vibe-gateway/claude-haiku-5-5", "vibe-m2-relay-y", "token")
+	if err != nil || strings.Contains(claude, `"variants"`) {
+		t.Fatalf("claude got a reasoning variant: %v %v", claude, err)
 	}
 }

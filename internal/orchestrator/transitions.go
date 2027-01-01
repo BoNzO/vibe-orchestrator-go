@@ -11,6 +11,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/gates"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/traceability"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
@@ -92,22 +93,12 @@ func BuildApprovalInput(ctx context.Context, db *storage.DB, taskID, attemptID, 
 			return fmt.Errorf("orchestrator: attempt %s is %s, approvals require a succeeded attempt", attemptID, attempt.Status)
 		}
 		in.RequirementIDs = append([]string(nil), task.RequirementIDs...)
-		gates, err := db.ListGateResults(ctx, conn, attemptID)
+		proof, err := taskGateProofTx(ctx, db, conn, taskID, attemptID)
 		if err != nil {
-			return err
+			return fmt.Errorf("orchestrator: no valid gate proof for attempt %s: %w", attemptID, err)
 		}
-		if len(gates) == 0 {
-			return fmt.Errorf("orchestrator: no recorded gate results for attempt %s", attemptID)
-		}
-		in.GatePassed = true
-		var parts []string
-		for _, g := range gates {
-			if !g.Passed {
-				in.GatePassed = false
-			}
-			parts = append(parts, g.CommandJSON+"="+itoa(g.ExitCode))
-		}
-		in.GateEvidence = strings.Join(parts, " ")
+		in.GatePassed = proof.Passed
+		in.GateEvidence = strings.TrimSpace(proof.Summary)
 		reviews, err := db.ListReviews(ctx, conn, attemptID)
 		if err != nil {
 			return err
@@ -140,6 +131,11 @@ func BuildApprovalInput(ctx context.Context, db *storage.DB, taskID, attemptID, 
 		if in.XVerdict == "" {
 			return fmt.Errorf("orchestrator: no supervisor review recorded for attempt %s", attemptID)
 		}
+		functional, err := taskFunctionalMatrixTx(ctx, db, conn, task, attemptID, "")
+		if err != nil {
+			return err
+		}
+		in.Functional = functional
 		return nil
 	})
 	if err != nil {
@@ -168,6 +164,14 @@ func ApplyTaskApproval(ctx context.Context, db *storage.DB, taskID, attemptID st
 		}
 		if attemptCount < task.AttemptCount {
 			return fmt.Errorf("orchestrator: attempt count cannot regress (%d < %d)", attemptCount, task.AttemptCount)
+		}
+		freshFunctional, ferr := taskFunctionalMatrixTx(ctx, db, conn, task, attemptID, "")
+		if ferr != nil {
+			return ferr
+		}
+		in.Functional = freshFunctional
+		if in.Functional == nil || !in.Functional.Complete {
+			return fmt.Errorf("orchestrator: task approval requires complete functional coverage: %v", traceability.Diagnostics(in.Functional))
 		}
 		if err := ApproveTaskTransition(TaskStatus(task.Status), in); err != nil {
 			return err

@@ -3,11 +3,15 @@ package orchestrator
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 )
@@ -30,6 +34,10 @@ func ConfigFingerprint(cfg LoopConfig) string {
 		fmt.Sprintf("max_attempts=%d", cfg.MaxAttempts),
 		fmt.Sprintf("max_replans=%d", cfg.MaxReplans),
 		fmt.Sprintf("gate=%s", strings.Join(cfg.GateCommand, " ")),
+		fmt.Sprintf("max_input_tokens=%d", cfg.MaxInputTokens),
+		fmt.Sprintf("max_output_tokens=%d", cfg.MaxOutputTokens),
+		fmt.Sprintf("max_cost_usd=%s", strconv.FormatFloat(cfg.MaxCostUSD, 'g', -1, 64)),
+		fmt.Sprintf("recovery_reserve_usd=%s", strconv.FormatFloat(cfg.RecoveryReserveUSD, 'g', -1, 64)),
 	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
 	return hex.EncodeToString(sum[:])
@@ -51,14 +59,67 @@ func CriteriaDigest(tasks []storage.Task) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// RecordRunConfig appends the fingerprint event once per run start. It
-// is best-effort metadata: a failure never blocks execution, and the
-// manifest declares the missing fingerprint instead of inventing one.
+// ErrConfigDrift means a run already recorded a different configuration. The
+// effective configuration is immutable for the life of the run.
+var ErrConfigDrift = errors.New("orchestrator: run configuration changed during the run")
+
+// RecordRunConfig appends the fingerprint event once per run start.
 func RecordRunConfig(ctx context.Context, db *storage.DB, runID, fingerprint, actor, corrID string) error {
 	payload := `{"fingerprint":"` + fingerprint + `"}`
 	return db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
 		return db.AppendEvent(ctx, conn, runID, "", EventRunConfig, actor, payload, corrID)
 	})
+}
+
+// EnsureRunConfig records the configuration exactly once and refuses a
+// different one afterwards. A persistence failure is returned, never ignored:
+// a run without its material configuration cannot claim complete attestations.
+func EnsureRunConfig(ctx context.Context, db *storage.DB, runID, fingerprint, actor, corrID string) error {
+	if db == nil {
+		return errors.New("orchestrator: run configuration needs a durable store")
+	}
+	if fingerprint == "" {
+		return errors.New("orchestrator: run configuration fingerprint is required")
+	}
+	existing, err := RecordedRunConfig(ctx, db, runID)
+	if err != nil {
+		return err
+	}
+	insert := fingerprint
+	if existing != "" {
+		insert = existing
+	}
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		_, err := conn.ExecContext(ctx, `INSERT INTO run_configs(run_id,fingerprint,created_at) VALUES(?,?,?) ON CONFLICT(run_id) DO NOTHING`, runID, insert, db.Now().Format(time.RFC3339Nano))
+		return err
+	}); err != nil {
+		return err
+	}
+	stored, err := RecordedRunConfig(ctx, db, runID)
+	if err != nil {
+		return err
+	}
+	if stored == "" {
+		return errors.New("orchestrator: run configuration not persisted")
+	}
+	if stored != fingerprint {
+		return ErrConfigDrift
+	}
+	return nil
+}
+
+// RecordedRunConfig returns the authoritative configuration binding: the
+// durable table first, then the legacy event for runs created before it.
+func RecordedRunConfig(ctx context.Context, db *storage.DB, runID string) (string, error) {
+	var fp string
+	err := db.QueryRowContext(ctx, `SELECT fingerprint FROM run_configs WHERE run_id=?`, runID).Scan(&fp)
+	if err == nil {
+		return fp, nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return LastConfigFingerprint(ctx, db, runID)
+	}
+	return "", err
 }
 
 // LastConfigFingerprint returns the newest recorded fingerprint, or ""

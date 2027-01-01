@@ -36,8 +36,11 @@ type HostJournal interface {
 	QuarantineDomain(context.Context, string, string) (storage.DomainIncident, error)
 	GatewayAuthorizationExists(context.Context, string) (bool, error)
 	AbortedSettlement(context.Context, string) (string, bool, error)
+	ReworkResult(context.Context, string, string) (storage.ExecutionResult, error)
 	CandidateScope(context.Context, string, string) ([]string, error)
 	VerifiedAttemptClaim(context.Context, string, string) (bool, error)
+	AuthorizedRoot(context.Context, string) (string, error)
+	VerifyHistorical(context.Context, string) error
 }
 
 var _ HostJournal = (*StorageJournal)(nil)
@@ -151,11 +154,44 @@ func (j *StorageJournal) QuarantineDomain(ctx context.Context, key, code string)
 func (j *StorageJournal) AbortedSettlement(ctx context.Context, id string) (string, bool, error) {
 	return j.local().AbortedSettlement(ctx, id)
 }
+func (j *StorageJournal) ReworkResult(ctx context.Context, runID, intentID string) (storage.ExecutionResult, error) {
+	return j.local().ReworkResult(ctx, runID, intentID)
+}
 func (j *StorageJournal) CandidateScope(ctx context.Context, id, runID string) ([]string, error) {
 	return j.local().CandidateScope(ctx, id, runID)
 }
 func (j *StorageJournal) VerifiedAttemptClaim(ctx context.Context, id, runID string) (bool, error) {
 	return j.local().VerifiedAttemptClaim(ctx, id, runID)
+}
+
+// AuthorizedRoot exposes only the root registry bound to the trusted verifier.
+// It never reads a caller-supplied path and fails closed without that binding.
+func (j *StorageJournal) AuthorizedRoot(_ context.Context, runID string) (string, error) {
+	if j == nil || j.verifier == nil || runID == "" {
+		return "", fmt.Errorf("%w: run root authority unavailable", ErrUnauthorized)
+	}
+	authority, ok := j.verifier.(interface {
+		AuthorizedRoot(string) (string, error)
+	})
+	if !ok {
+		return "", fmt.Errorf("%w: run root authority unavailable", ErrUnauthorized)
+	}
+	return authority.AuthorizedRoot(runID)
+}
+
+// VerifyHistorical delegates to the trusted verifier for physical checks
+// through the historical run's authorized root.
+func (j *StorageJournal) VerifyHistorical(ctx context.Context, intentID string) error {
+	if j == nil || j.verifier == nil || intentID == "" {
+		return fmt.Errorf("%w: historical verifier unavailable", ErrUnauthorized)
+	}
+	authority, ok := j.verifier.(interface {
+		VerifyHistorical(context.Context, string) error
+	})
+	if !ok {
+		return fmt.Errorf("%w: historical verifier unavailable", ErrUnauthorized)
+	}
+	return authority.VerifyHistorical(ctx, intentID)
 }
 func (j *StorageJournal) GatewayAuthorizationExists(ctx context.Context, id string) (bool, error) {
 	var exists bool
@@ -338,6 +374,12 @@ func dispatchJournalCall(ctx context.Context, j HostJournal, method string, payl
 			Evidence string
 			Aborted  bool
 		}{evidence, aborted}, err
+	case "rework_result":
+		var r struct{ RunID, IntentID string }
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		return j.ReworkResult(ctx, r.RunID, r.IntentID)
 	case "candidate_scope":
 		var r struct{ IntentID, RunID string }
 		if err := decodeStrict(payload, &r); err != nil {
@@ -350,6 +392,19 @@ func dispatchJournalCall(ctx context.Context, j HostJournal, method string, payl
 			return nil, err
 		}
 		return j.VerifiedAttemptClaim(ctx, r.IntentID, r.RunID)
+	case "authorized_root":
+		var r struct{ RunID string }
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		root, err := j.AuthorizedRoot(ctx, r.RunID)
+		return struct{ Root string }{root}, err
+	case "verify_historical":
+		var r struct{ IntentID string }
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		return nil, j.VerifyHistorical(ctx, r.IntentID)
 	case "gateway_exists":
 		var r intentPayload
 		if err := decodeStrict(payload, &r); err != nil {

@@ -27,6 +27,7 @@ type PipelineJournal interface {
 	QuarantineDomain(context.Context, string, string) (storage.DomainIncident, error)
 	GatewayAuthorizationExists(context.Context, string) (bool, error)
 	AbortedSettlement(context.Context, string) (string, bool, error)
+	ReworkResult(context.Context, string, string) (storage.ExecutionResult, error)
 	CandidateScope(context.Context, string, string) ([]string, error)
 	VerifiedAttemptClaim(context.Context, string, string) (bool, error)
 	SettleWithOutcome(context.Context, recovery.Intent, string, string) error

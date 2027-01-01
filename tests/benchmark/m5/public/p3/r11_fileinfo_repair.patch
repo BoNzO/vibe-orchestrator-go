@@ -1,0 +1,5 @@
+--- a/internal/index/index.go
++++ b/internal/index/index.go
+@@ -605 +605 @@
+-	structural, rewritten, err := ix.applyFile(ctx, tx, id, fileInfo{info.ModTime().UnixNano(), info.Size()}, old, &st)
++	structural, rewritten, err := ix.applyFile(ctx, tx, id, fileInfo{mtime: info.ModTime().UnixNano(), size: info.Size()}, old, &st)

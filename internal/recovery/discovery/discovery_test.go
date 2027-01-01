@@ -50,9 +50,17 @@ func (j *journal) ObserveEffect(_ context.Context, id, kind, resource, identity 
 }
 
 type observer struct {
-	parent  string
-	effects []podmanruntime.RetainedEffect
-	err     error
+	parent        string
+	effects       []podmanruntime.RetainedEffect
+	err           error
+	workspacePath func(string) (string, error)
+}
+
+func (o *observer) WorkspacePath(p string) (string, error) {
+	if o.workspacePath != nil {
+		return o.workspacePath(p)
+	}
+	return p, nil
 }
 
 func (o *observer) StagePath(id string) string {
@@ -357,5 +365,127 @@ func TestDiscoverySequentialHistory(t *testing.T) {
 	j.history = []recovery.Intent{first}
 	if err := d.AuditIdle(ctx, src); err == nil {
 		t.Fatal("audit accepted an altered historical candidate")
+	}
+}
+
+// R7: a grounded REWORK leaves the first task attempt settled and starts a
+// second attempt. Both isolated reviewers bind results to the same task
+// candidate ref and commit as the worker attempt, so discovery sees the same
+// candidate checkpoint more than once. Admission before the second worker must
+// still verify it once and preserve every effect/result binding.
+// R7 fixture: a grounded REWORK leaves the first task attempt settled and
+// both isolated reviewers bind results to the same task candidate ref and
+// commit as the worker attempt, so discovery sees the same candidate
+// checkpoint more than once.
+func reworkDiscoveryFixture(t *testing.T) (context.Context, string, *journal, *observer, *discovery.Discovery) {
+	ctx := context.Background()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, stage, records := filepath.Join(root, "src"), filepath.Join(root, "stage"), filepath.Join(root, "records")
+	for _, p := range []string{src, stage, records, filepath.Join(stage, ".outputs")} {
+		mkdir(t, p)
+	}
+	git(t, src, "init", "-q")
+	git(t, src, "config", "user.name", "Fixture")
+	git(t, src, "config", "user.email", "fixture@example.invalid")
+	write(t, filepath.Join(src, "app"), "base")
+	git(t, src, "add", "app")
+	git(t, src, "commit", "-qm", "base")
+	base := git(t, src, "rev-parse", "HEAD")
+	lease, err := workspace.Acquire(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lease.Release() })
+
+	workerID, reviewerID, supervisorID := "intent-worker", "intent-review", "intent-supervisor"
+	checkpoints := map[string]workspace.Checkpoint{}
+	for _, id := range []string{workerID, reviewerID, supervisorID} {
+		cp, err := workspace.CreateCheckpoint(ctx, lease, "run", id, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkpoints[id] = cp
+	}
+	o := &observer{parent: stage}
+	for _, id := range []string{workerID, reviewerID, supervisorID} {
+		mkdir(t, o.StagePath(id))
+	}
+	write(t, filepath.Join(o.StagePath(workerID), "app"), "candidate")
+	agent, err := workspace.Acquire(o.StagePath(workerID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := workspace.ImportCandidate(ctx, lease, agent, "run", "candidate-"+workerID, base,
+		[]workspace.CandidateChange{{Path: "app"}}, workspace.CandidateLimits{MaxChanges: 1, MaxFileBytes: 1024, MaxTotalBytes: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.Release(); err != nil {
+		t.Fatal(err)
+	}
+
+	j := &journal{
+		effects: map[string][]discovery.Effect{},
+		results: map[string]discovery.Result{},
+	}
+	for _, id := range []string{workerID, reviewerID, supervisorID} {
+		cp := checkpoints[id]
+		outputPath := filepath.Join(stage, ".outputs", filepath.Base(o.StagePath(id))+".jsonl")
+		write(t, outputPath, "captured "+id+"\n")
+		digest := sha256.Sum256([]byte("captured " + id + "\n"))
+		outputHash := hex.EncodeToString(digest[:])
+		containerID := sha256hex("container-" + id)
+		o.effects = append(o.effects, podmanruntime.RetainedEffect{
+			IntentID: id, ID: containerID, Status: "exited", Stage: o.StagePath(id),
+		})
+		j.effects[id] = []discovery.Effect{
+			{Kind: "checkpoint", Resource: cp.Ref, ExpectedIdentity: base, State: "observed", Identity: base},
+			{Kind: "staging", Resource: o.StagePath(id), ExpectedIdentity: base, State: "observed", Identity: base},
+			{Kind: "container", Resource: "vibe-" + filepath.Base(o.StagePath(id)), ExpectedIdentity: "image", State: "observed", Identity: containerID},
+			{Kind: "output", Resource: outputPath, ExpectedIdentity: outputHash, State: "observed", Identity: outputHash},
+			{Kind: "candidate", Resource: candidate.Ref, ExpectedIdentity: base, State: "observed", Identity: candidate.Commit},
+		}
+		j.results[id] = discovery.Result{
+			IntentID: id, CandidateRef: candidate.Ref, CandidateCommit: candidate.Commit,
+			OutputHash: outputHash, Evidence: outputHash,
+		}
+		j.history = append(j.history, recovery.Intent{
+			ID: id, RunID: "run", Workspace: src, Phase: "settled", Revision: 4,
+			CheckpointRef: cp.Ref, CheckpointCommit: base,
+		})
+	}
+	d, err := discovery.New(j, o, records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ctx, src, j, o, d
+}
+func TestDiscoveryDeduplicatesSharedCandidateCheckpointAfterRework(t *testing.T) {
+	ctx, src, _, _, d := reworkDiscoveryFixture(t)
+	if err := d.AuditIdle(ctx, src); err != nil {
+		t.Fatalf("admission after rework rejected shared candidate checkpoint: %v", err)
+	}
+}
+
+// R8: the guest sees the same execution workspace through two views: worker
+// intents were prepared with /fence paths while host-side reviewer intents were
+// journaled with the host fixture root. Discovery must localize historical
+// workspaces before Git verification, or the second worker's recovery fails on
+// the host path that does not exist inside the guest.
+func TestDiscoveryLocalizesHistoricalWorkspaceForVerification(t *testing.T) {
+	ctx, src, j, o, d := reworkDiscoveryFixture(t)
+	const hostRoot = "/host/fixture"
+	o.workspacePath = func(p string) (string, error) {
+		if p == hostRoot {
+			return src, nil
+		}
+		return p, nil
+	}
+	j.history[1].Workspace = hostRoot
+	if err := d.AuditIdle(ctx, src); err != nil {
+		t.Fatalf("historical workspace view was not localized: %v", err)
 	}
 }

@@ -1,0 +1,14 @@
+{
+  "case_id": "fixtures-defect-transcript",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "fixed fixture ID collision in shared SQLite table"
+    ],
+    "require_substrings": [
+      "unique UUID fixture rows inserted without collision"
+    ],
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

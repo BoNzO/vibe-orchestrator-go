@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,13 +142,47 @@ func recordGateAndReview(t *testing.T, db *storage.DB, attempt, reviewer string,
 		}); err != nil {
 			return err
 		}
+		task, _ := db.GetTask(ctx, conn, "t1")
+		impl, testFile := "", ""
+		for _, f := range task.ExpectedFiles {
+			if strings.HasSuffix(f, "_test.go") {
+				if testFile == "" {
+					testFile = f
+				}
+			} else if impl == "" {
+				impl = f
+			}
+		}
+		if testFile == "" && impl != "" {
+			testFile = "vibe_test.go"
+		}
+		transformed := map[string]string{}
+		for k, v := range evidence {
+			if strings.HasPrefix(strings.TrimSpace(v), "{") {
+				transformed[k] = v
+				continue
+			}
+			if task.Title == "" || impl == "" {
+				transformed[k] = v
+				continue
+			}
+			ref := "ref:" + impl
+			if impl == "state.go" {
+				ref += "#State"
+			}
+			raw, _ := json.Marshal(map[string]any{
+				"version": 1, "interface": task.Title, "implementation": impl,
+				"implementation_ref": ref, "proof": "trusted", "test_file": testFile,
+			})
+			transformed[k] = string(raw)
+		}
 		rid, err := ids.New("rev")
 		if err != nil {
 			return err
 		}
 		return db.CreateReview(ctx, conn, rid, "run-1", "t1", attempt, reviewer, contracts.Review{
 			SchemaVersion: contracts.SchemaVersion, TaskID: "t1", Verdict: verdict,
-			Findings: findings, RequirementEvidence: evidence, Rationale: "r",
+			Findings: findings, RequirementEvidence: transformed, Rationale: "r",
 		})
 	})
 	if err != nil {
@@ -164,6 +199,7 @@ func TestApplyTaskApprovalEndToEnd(t *testing.T) {
 		map[string]string{"FR-01": "gate green"}, nil)
 	recordGateAndReview(t, db, "att-1", "architect", contracts.VerdictApprove,
 		map[string]string{"FR-01": "gate green"}, nil)
+	seedReviewProof(t, db, "att-1")
 	if err := orchestrator.ApplyTaskApproval(ctx, db, "t1", "att-1", 1, "architect", "X", "corr"); err != nil {
 		t.Fatalf("guarded approval failed: %v", err)
 	}

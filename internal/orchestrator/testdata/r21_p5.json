@@ -1,0 +1,139 @@
+{
+  "plan": {
+    "schema_version": 1,
+    "requirements": [
+      {
+        "id": "FR-01",
+        "text": "Add POST /api/v1/stocks/{id}/reservations with order_id, positive integer quantity and idempotency_key. Reservations atomically reduce available capacity; release restores capacity exactly once; identical key+payload returns recorded outcome; changed payload conflicts; unknown stock, zero/negative quantity and overflow fail without mutation; concurrent reservations cannot overcommit; restart preserves reservations; read balance reports capacity, occupied, reserved and remaining with occupied+reserved+remaining=capacity while existing product occupancy remains counted independently.",
+        "acceptance_criteria": "Atomic capacity consumption, single winner under concurrent last-unit contention, idempotent replay and changed payload conflict, release-once semantics, invalid request fail-closed behavior, independent product occupancy, balance equation, restart persistence and unavailable-storage failure are verified."
+      },
+      {
+        "id": "FR-02",
+        "text": "Preserve existing stock and product APIs and their occupancy behavior while adding durable capacity reservations.",
+        "acceptance_criteria": "Existing product/stock tests pass unchanged; existing product occupancy remains counted independently of reservations."
+      }
+    ],
+    "tasks": [
+      {
+        "id": "T1",
+        "title": "Add reservation domain model, ReservationRepository port and its mocks, with domain tests for quantity validation and the balance equation",
+        "description": "In internal/core/domain/reservation.go define the Reservation type, quantity validation (positive, overflow-safe), Reserve and Release methods that check capacity and state, and the balance computation remaining=capacity-occupied-reserved. Add the ReservationRepository interface to internal/core/ports/impl.go and mock implementations in internal/tests/mocks/ports.go. Cover all cases in reservation_test.go.",
+        "depends_on": [],
+        "requirement_ids": [
+          "FR-01"
+        ],
+        "acceptance_criteria": [
+          "Domain Reserve and Release reject zero, negative and overflowing quantities and check capacity and state before returning new state.",
+          "Balance equation occupied+reserved+remaining=capacity holds in domain tests; product occupancy is counted separately from reservations.",
+          "Release is rejected for an already-released reservation, and mocks in internal/tests/mocks/ports.go satisfy the port with go test ./... green."
+        ],
+        "expected_files": [
+          "internal/core/domain/reservation.go",
+          "internal/core/domain/reservation_test.go",
+          "internal/core/ports/impl.go",
+          "internal/tests/mocks/ports.go"
+        ],
+        "verification": [
+          "go build ./...",
+          "go vet ./...",
+          "go test ./...",
+          "go test -race ./..."
+        ]
+      },
+      {
+        "id": "T2",
+        "title": "Add reservations SQLite migration and bun repository with atomic capacity consumption, idempotent replay, changed-payload conflict, release-once, and restart and unavailable-storage tests",
+        "description": "Add migration 20260501000000_reservations up/down creating a reservations table with unique (stock_id, idempotency_key). Define the bun model in schema/reservation.go; implement transactional reserve and release in handlers/reservation/reservation.go; register in module.go; test in reservation_test.go.",
+        "depends_on": [
+          "T1"
+        ],
+        "requirement_ids": [
+          "FR-01",
+          "FR-02"
+        ],
+        "acceptance_criteria": [
+          "Reserve is one SQLite transaction with a conditional capacity update, so concurrent last-unit requests yield exactly one winner in a real-DB test.",
+          "Same idempotency key with identical payload returns the recorded outcome; a changed payload returns a conflict error without a second write.",
+          "Release restores capacity exactly once; a repeated release is a no-op; reservations persist after reopening the SQLite file.",
+          "Unknown stock, zero, negative and overflowing quantities and a closed database return errors with unchanged row counts; go test ./... stays green."
+        ],
+        "expected_files": [
+          "internal/database/migrations/20260501000000_reservations.up.sql",
+          "internal/database/migrations/20260501000000_reservations.down.sql",
+          "internal/out/database/sql/repository/schema/reservation.go",
+          "internal/out/database/sql/repository/handlers/reservation/reservation.go",
+          "internal/out/database/sql/repository/handlers/reservation/reservation_test.go",
+          "internal/out/database/sql/repository/module.go"
+        ],
+        "verification": [
+          "go build ./...",
+          "go vet ./...",
+          "go test ./...",
+          "go test -race ./..."
+        ]
+      },
+      {
+        "id": "T3",
+        "title": "Add ReservationService port, reservation service with input validation, error mapping and service tests, and register it in the service module",
+        "description": "In internal/core/service/reservation/reservation.go, implement reservation create and release: validate stock ID, order_id, positive integer quantity and idempotency_key; guard lookup-through-write with a sync.Mutex; map repository errors to domain errors. Register the service in internal/core/service/module.go and add the service mocks in internal/tests/mocks/ports.go.",
+        "depends_on": [
+          "T1"
+        ],
+        "requirement_ids": [
+          "FR-01"
+        ],
+        "acceptance_criteria": [
+          "Non-positive, overflowing or unknown-stock requests fail before any repository write, asserted by mock call counts.",
+          "Mutex spans idempotency lookup through capacity write; mock-only concurrent test shows one winner for the last unit.",
+          "Same key with changed payload returns a conflict; identical key and payload returns the recorded outcome in tests.",
+          "Release moves a reservation to released once; a second release fails without changing capacity, mock-only test."
+        ],
+        "expected_files": [
+          "internal/core/ports/impl.go",
+          "internal/tests/mocks/ports.go",
+          "internal/core/service/reservation/reservation.go",
+          "internal/core/service/reservation/reservation_test.go",
+          "internal/core/service/module.go"
+        ],
+        "verification": [
+          "go build ./...",
+          "go vet ./...",
+          "go test ./...",
+          "go test -race ./..."
+        ]
+      },
+      {
+        "id": "T4",
+        "title": "Add POST /api/v1/stocks/{id}/reservations and GET /api/v1/stocks/{id}/balance HTTP handlers with DTOs and tests, leaving existing stock and product routes unchanged",
+        "description": "In internal/in/http/api/handlers/reservation/reservation.go, implement POST /api/v1/stocks/{id}/reservations and GET /api/v1/stocks/{id}/balance using DTOs from internal/core/ports/types.go; map service errors to HTTP statuses. Register both routes in internal/in/http/api/module.go only.",
+        "depends_on": [
+          "T3"
+        ],
+        "requirement_ids": [
+          "FR-01",
+          "FR-02"
+        ],
+        "acceptance_criteria": [
+          "POST rejects zero, negative or non-integer quantity with 400 and does not invoke the service; mock-service handler test via the api router.",
+          "POST maps service conflict errors to 409 and returns the recorded outcome on identical replay, asserted in reservation_test.go.",
+          "GET balance returns the service's capacity, occupied, reserved and remaining values unchanged, asserted via the api router.",
+          "Existing stock and product route tests pass unchanged; module.go adds only the two reservation routes."
+        ],
+        "expected_files": [
+          "internal/core/ports/types.go",
+          "internal/core/ports/helpers/reservation.go",
+          "internal/in/http/api/handlers/reservation/reservation.go",
+          "internal/in/http/api/handlers/reservation/reservation_test.go",
+          "internal/in/http/api/module.go"
+        ],
+        "verification": [
+          "go build ./...",
+          "go vet ./...",
+          "go test ./...",
+          "go test -race ./..."
+        ]
+      }
+    ]
+  },
+  "message": "Implement the P5 requirement in the current gostock repository. Focus on POST /api/v1/stocks/{id}/reservations with order_id, positive integer quantity and idempotency_key, atomic capacity consumption, release exactly once, idempotent replay/conflict, validation, concurrency without overcommit, restart persistence and capacity/occupied/reserved/remaining balance accounting. Make the minimal required code and test changes; do not modify docs or skills; run targeted tests; once the tests pass, stop immediately and report completion."
+}

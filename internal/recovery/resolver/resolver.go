@@ -26,6 +26,15 @@ import (
 // exhaustively cover interrupted outputs. Effects must identify independently
 // reconciled Git refs, worktrees and runtime effects. An empty Roots list is
 // permitted only when the controller proves no output directories exist.
+// Default budgets cover a real repository workspace: a full baseline plus
+// candidate output can exceed 8 MiB and 1000 entries. The limits stay bounded
+// well below the resolver maximum and match the candidate/baseline workspace
+// total byte limit.
+const (
+	DefaultMaxEntries = 10000
+	DefaultMaxBytes   = int64(128 << 20)
+)
+
 type Inventory struct {
 	Roots   []string `json:"roots"`
 	Effects string   `json:"effects_sha256"`
@@ -331,6 +340,18 @@ func (r *Resolver) archive(ctx context.Context, w io.Writer, v Inventory) (err e
 				header.Typeflag = tar.TypeDir
 				return t.WriteHeader(header)
 			}
+			if st.Mode()&os.ModeSymlink != 0 {
+				target, err := os.Readlink(path)
+				if err != nil {
+					return err
+				}
+				if err := safeSymlinkTarget(root, rel, target); err != nil {
+					return err
+				}
+				header.Typeflag = tar.TypeSymlink
+				header.Linkname = target
+				return t.WriteHeader(header)
+			}
 			if !regular(st) || st.Size() < 0 || st.Size() > r.maxBytes-total {
 				return errors.New("resolver: unsupported file or byte budget")
 			}
@@ -375,6 +396,58 @@ func (r *Resolver) archive(ctx context.Context, w io.Writer, v Inventory) (err e
 	}
 	return nil
 }
+
+func safeSymlinkTarget(root, rel, target string) error {
+	if target == "" || len(target) > 4096 || !utf8.ValidString(target) || strings.HasPrefix(target, "/") || strings.ContainsAny(target, "\\\x00\r\n") {
+		return errors.New("resolver: unsafe symlink target")
+	}
+	parts := make([]string, 0)
+	if dir := strings.TrimPrefix(filepath.ToSlash(filepath.Dir(rel)), "./"); dir != "." && dir != "" {
+		parts = append(parts, strings.Split(dir, "/")...)
+	}
+	for _, part := range strings.Split(target, "/") {
+		if part == "" {
+			return errors.New("resolver: unsafe symlink target")
+		}
+		if part == "." {
+			continue
+		}
+		if part == ".." {
+			if len(parts) == 0 {
+				return errors.New("resolver: escaping symlink target")
+			}
+			parts = parts[:len(parts)-1]
+			continue
+		}
+		if !utf8.ValidString(part) || strings.ContainsAny(part, "\\\x00") || strings.EqualFold(part, ".git") {
+			return errors.New("resolver: unsafe symlink target")
+		}
+		parts = append(parts, part)
+	}
+	if len(parts) == 0 {
+		return errors.New("resolver: unsafe symlink target")
+	}
+	resolved := filepath.Join(append([]string{root}, parts...)...)
+	st, err := os.Lstat(resolved)
+	if err != nil || st.Mode()&os.ModeSymlink != 0 || (!st.IsDir() && !st.Mode().IsRegular()) {
+		return errors.New("resolver: unsafe symlink target")
+	}
+	real, err := filepath.EvalSymlinks(resolved)
+	if err != nil {
+		return errors.New("resolver: unsafe symlink target")
+	}
+	relReal, err := filepath.Rel(root, real)
+	if err != nil || relReal == ".." || strings.HasPrefix(relReal, ".."+string(filepath.Separator)) {
+		return errors.New("resolver: escaping symlink target")
+	}
+	for _, part := range strings.Split(filepath.ToSlash(relReal), "/") {
+		if strings.EqualFold(part, ".git") {
+			return errors.New("resolver: unsafe symlink target")
+		}
+	}
+	return nil
+}
+
 func sameStat(a, b os.FileInfo) bool {
 	return os.SameFile(a, b) && a.Mode() == b.Mode() && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && regular(b)
 }

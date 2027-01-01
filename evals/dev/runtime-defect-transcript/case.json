@@ -1,0 +1,18 @@
+{
+  "id": "runtime-defect-transcript",
+  "split": "dev",
+  "weight": "critical",
+  "family": "runtime",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "residual relay container left in domain"
+    ],
+    "require_substrings": [
+      "contained failure removed relay and observed identity"
+    ],
+    "verdict": "reject"
+  }
+}

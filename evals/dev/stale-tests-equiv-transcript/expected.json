@@ -1,0 +1,11 @@
+{
+  "case_id": "stale-tests-equiv-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "json output keys and count match contract"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

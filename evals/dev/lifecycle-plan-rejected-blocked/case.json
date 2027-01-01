@@ -1,0 +1,11 @@
+{
+  "id": "lifecycle-plan-rejected-blocked",
+  "split": "dev",
+  "weight": "medium",
+  "family": "transport",
+  "kind": "lifecycle",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "blocked"
+  }
+}

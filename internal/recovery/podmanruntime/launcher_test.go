@@ -156,8 +156,9 @@ case "$1" in
 info) echo true ;;
 ps) if [ -e created ]; then echo ` + id + `; fi ;;
 create) touch create-entered; if [ -e delay-create ]; then sleep 5; fi; touch created; echo ` + id + ` ;;
-container) if [ -e exited ]; then cat stopped; else cat created-state; fi ;;
-start) touch exited; if [ -e fail ]; then exit 42; fi; if [ -e malformed ]; then echo bad; fi; if [ -e mixed ]; then printf '%s\n' '{"type":"text","sessionID":"other","part":{"text":"x"}}'; fi; if [ -e overflow ]; then head -c 8192 /dev/zero; fi; printf '%s\n' '{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}' ;;
+container) if [ -e exited ]; then if [ -e failactive ]; then cat running-state; else cat stopped; fi; else cat created-state; fi ;;
+start) touch exited; if [ -e fail ]; then echo '{"type":"error","message":"gateway denied"}'; exit 42; fi; if [ -e failactive ]; then echo 'start failed while active' >&2; exit 42; fi; if [ -e malformed ]; then echo bad; fi; if [ -e mixed ]; then printf '%s\n' '{"type":"text","sessionID":"other","part":{"text":"x"}}'; fi; if [ -e overflow ]; then head -c 8192 /dev/zero; fi; if [ -e r17stream ]; then printf '%s\n' 'permission requested: external_directory (/); auto-rejecting' >&2; cat r17stream; exit 0; fi; printf '%s\n' '{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}' ;;
+stop) rm -f failactive; exit 0 ;;
 inspect) if [ -e badexit ]; then echo 1; else echo 0; fi ;;
 *) exit 9 ;;
 esac
@@ -175,15 +176,23 @@ esac
 		t.Fatal(err)
 	}
 	l, i, lease := launchFixtureAt(t, r, image, root)
-	for _, s := range []string{"created", "exited"} {
-		obj := []any{map[string]any{"Id": id, "Image": id, "Mounts": []any{map[string]any{"Type": "bind", "Source": l.StagePath(i.ID), "Destination": "/workspace", "RW": true}, map[string]any{"Type": "tmpfs", "Source": "tmpfs", "Destination": "/tmp", "RW": true}}, "Pod": "", "State": map[string]any{"Status": s, "Running": false, "Paused": false, "Restarting": false, "Pid": 0}, "Config": map[string]any{"Entrypoint": []string{}, "Cmd": []string{"--pure", "run", "--format", "json", "--agent", "build", "--model", "offline/fixture", "--dir", "/workspace", "--", "synthetic"}, "Labels": map[string]string{"io.vibe.managed": "1", "io.vibe.intent": i.ID, "io.vibe.run": i.RunID, "io.vibe.workspace": i.Workspace, "io.vibe.stage": l.StagePath(i.ID)}}, "HostConfig": map[string]any{"NetworkMode": "none", "ReadonlyRootfs": true, "Privileged": false, "RestartPolicy": map[string]string{"Name": "no"}, "CapAdd": []string{}, "CapDrop": []string{"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID", "CAP_KILL", "CAP_NET_BIND_SERVICE", "CAP_SETFCAP", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_CHROOT"}, "SecurityOpt": []string{"no-new-privileges"}, "PidMode": "private", "IpcMode": "shareable", "UtsMode": "private", "PublishAllPorts": false, "PortBindings": map[string]any{}}, "NetworkSettings": map[string]any{"Networks": map[string]any{"none": map[string]any{}}}}}
+	for _, s := range []string{"created", "exited", "running"} {
+		running := s == "running"
+		pid := 0
+		if running {
+			pid = 4242
+		}
+		obj := []any{map[string]any{"Id": id, "Image": id, "Mounts": []any{map[string]any{"Type": "bind", "Source": l.StagePath(i.ID), "Destination": "/workspace", "RW": true}, map[string]any{"Type": "tmpfs", "Source": "tmpfs", "Destination": "/tmp", "RW": true}}, "Pod": "", "State": map[string]any{"Status": s, "Running": running, "Paused": false, "Restarting": false, "Pid": pid}, "Config": map[string]any{"Entrypoint": []string{}, "Cmd": []string{"--pure", "run", "--format", "json", "--agent", "build", "--model", "offline/fixture", "--dir", "/workspace", "--", "synthetic"}, "Labels": map[string]string{"io.vibe.managed": "1", "io.vibe.intent": i.ID, "io.vibe.run": i.RunID, "io.vibe.workspace": i.Workspace, "io.vibe.stage": l.StagePath(i.ID)}}, "HostConfig": map[string]any{"NetworkMode": "none", "ReadonlyRootfs": true, "Privileged": false, "RestartPolicy": map[string]string{"Name": "no"}, "CapAdd": []string{}, "CapDrop": []string{"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID", "CAP_KILL", "CAP_NET_BIND_SERVICE", "CAP_SETFCAP", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_CHROOT"}, "SecurityOpt": []string{"no-new-privileges"}, "PidMode": "private", "IpcMode": "shareable", "UtsMode": "private", "PublishAllPorts": false, "PortBindings": map[string]any{}}, "NetworkSettings": map[string]any{"Networks": map[string]any{"none": map[string]any{}}}}}
 		b, e := json.Marshal(obj)
 		if e != nil {
 			t.Fatal(e)
 		}
 		name := "created-state"
-		if s == "exited" {
+		switch s {
+		case "exited":
 			name = "stopped"
+		case "running":
+			name = "running-state"
 		}
 		write(t, filepath.Join(d, name), string(b))
 	}
@@ -355,6 +364,49 @@ func TestOfflineLauncherFailures(t *testing.T) {
 	}
 }
 
+func TestOfflineLauncherNonZeroExitContainedWithDiagnostic(t *testing.T) {
+	l, i, lease, d := fakeLauncher(t)
+	write(t, filepath.Join(d, "fail"), "")
+	out, err := l.Launch(context.Background(), i, lease, launchConfig())
+	if err == nil || out.SessionID != "" {
+		t.Fatalf("non-zero worker exit accepted: out=%+v err=%v", out, err)
+	}
+	if !podmanruntime.IsContainedFailure(err) || !strings.Contains(err.Error(), "attach failed") {
+		t.Fatalf("non-zero terminated worker not contained: %v", err)
+	}
+	raw, readErr := os.ReadFile(l.OutputPath(i.ID))
+	if readErr != nil || !strings.Contains(string(raw), "gateway denied") {
+		t.Fatalf("diagnostic stdout not preserved: %q %v", raw, readErr)
+	}
+	digest := sha256.Sum256(raw)
+	hash := hex.EncodeToString(digest[:])
+	db, dbErr := storage.Open(filepath.Join(filepath.Dir(i.Workspace), "state.db"), nil)
+	if dbErr != nil {
+		t.Fatal(dbErr)
+	}
+	defer func() { _ = db.Close() }()
+	effects, effectsErr := db.ListExecutionEffects(context.Background(), i.ID)
+	if effectsErr != nil {
+		t.Fatal(effectsErr)
+	}
+	foundOutput, foundStart := false, false
+	for _, e := range effects {
+		if e.Kind == "output" && e.State == "observed" && e.Resource == l.OutputPath(i.ID) && e.Identity == hash {
+			foundOutput = true
+		}
+		if e.Kind == "runtime" && e.Resource == "start:"+id && e.State == "observed" && e.Identity == id {
+			foundStart = true
+		}
+	}
+	if !foundOutput || !foundStart {
+		t.Fatalf("contained output/start effect missing: output=%v start=%v %+v", foundOutput, foundStart, effects)
+	}
+	incidents, incErr := db.UnresolvedExecutionIncidents(context.Background())
+	if incErr != nil || len(incidents) != 0 {
+		t.Fatalf("contained exit opened quarantine: %+v %v", incidents, incErr)
+	}
+}
+
 func TestOfflineLauncherConfiguration(t *testing.T) {
 	r, err := podmanruntime.New("/bin/false", "dedicated", 15*time.Second)
 	if err != nil {
@@ -421,5 +473,169 @@ func TestLauncherObservesRuntimeIdentityFromCreatedContainer(t *testing.T) {
 	}
 	if seen == 0 {
 		t.Fatal("no started-container observation recorded")
+	}
+}
+
+func TestOfflineLauncherInvalidStreamPreservesDiagnosticWithoutQuarantine(t *testing.T) {
+	for _, scenario := range []string{"malformed", "mixed"} {
+		t.Run(scenario, func(t *testing.T) {
+			l, i, lease, d := fakeLauncher(t)
+			write(t, filepath.Join(d, scenario), "")
+			out, err := l.Launch(context.Background(), i, lease, launchConfig())
+			if err == nil || out.SessionID != "" {
+				t.Fatalf("invalid stream accepted: out=%+v err=%v", out, err)
+			}
+			if !podmanruntime.IsContainedFailure(err) || !strings.Contains(err.Error(), "invalid event stream") {
+				t.Fatalf("invalid stream not contained: %v", err)
+			}
+			if errors.Unwrap(err) == nil {
+				t.Fatal("contained failure lost its underlying cause")
+			}
+			raw, readErr := os.ReadFile(l.OutputPath(i.ID))
+			if readErr != nil || len(raw) == 0 {
+				t.Fatalf("diagnostic stdout not preserved: %q %v", raw, readErr)
+			}
+			digest := sha256.Sum256(raw)
+			hash := hex.EncodeToString(digest[:])
+			db, dbErr := storage.Open(filepath.Join(filepath.Dir(i.Workspace), "state.db"), nil)
+			if dbErr != nil {
+				t.Fatal(dbErr)
+			}
+			defer func() { _ = db.Close() }()
+			effects, effectsErr := db.ListExecutionEffects(context.Background(), i.ID)
+			if effectsErr != nil {
+				t.Fatal(effectsErr)
+			}
+			foundOutput := false
+			for _, effect := range effects {
+				if effect.Kind == "output" && effect.State == "observed" && effect.Resource == l.OutputPath(i.ID) && effect.Identity == hash {
+					foundOutput = true
+				}
+			}
+			if !foundOutput {
+				t.Fatalf("diagnostic output effect missing: %+v", effects)
+			}
+			incidents, incErr := db.UnresolvedExecutionIncidents(context.Background())
+			if incErr != nil || len(incidents) != 0 {
+				t.Fatalf("contained stream failure opened quarantine: %+v %v", incidents, incErr)
+			}
+		})
+	}
+}
+
+// I156/R17: the real R17 worker stream exited 0 with a last step_finish
+// reason "tool-calls" after an auto-rejected external-directory permission.
+// Containment must remain fail-closed and preserve the raw diagnostic output,
+// while naming the precise cause instead of only "invalid event stream".
+func TestOfflineLauncherR17ExitZeroLastStepToolCallsContainedWithDiagnostic(t *testing.T) {
+	stream, err := os.ReadFile(filepath.Join("testdata", "r17-s01-worker-stream.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(stream)
+	const wantHash = "06dc54c8b5cd4ab92a868b860ee5bb6db87a414f9569a06163308057e4482cc7"
+	if hex.EncodeToString(sum[:]) != wantHash {
+		t.Fatalf("R17 stream digest = %x, want %s", sum, wantHash)
+	}
+	l, i, lease, d := fakeLauncher(t)
+	if err := os.WriteFile(filepath.Join(d, "r17stream"), stream, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := launchConfig()
+	cfg.MaxOutputBytes = 1 << 20
+	out, err := l.Launch(context.Background(), i, lease, cfg)
+	if err == nil || out.SessionID != "" {
+		t.Fatalf("exit 0 last step tool-calls accepted: out=%+v err=%v", out, err)
+	}
+	if !podmanruntime.IsContainedFailure(err) {
+		t.Fatalf("R17 stream failure was not contained: %v", err)
+	}
+	message := err.Error()
+	for _, want := range []string{
+		"offline launcher: invalid event stream",
+		"exit 0 with last step tool-calls",
+		`opencode: incomplete run (terminal="tool-calls", malformed=0)`,
+		"permission requested: external_directory",
+	} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("failure diagnostic %q missing %q", message, want)
+		}
+	}
+	raw, readErr := os.ReadFile(l.OutputPath(i.ID))
+	if readErr != nil || string(raw) != string(stream) {
+		t.Fatalf("R17 diagnostic stdout not preserved exactly: bytes=%d err=%v", len(raw), readErr)
+	}
+	db, dbErr := storage.Open(filepath.Join(filepath.Dir(i.Workspace), "state.db"), nil)
+	if dbErr != nil {
+		t.Fatal(dbErr)
+	}
+	defer func() { _ = db.Close() }()
+	effects, effectsErr := db.ListExecutionEffects(context.Background(), i.ID)
+	if effectsErr != nil {
+		t.Fatal(effectsErr)
+	}
+	foundOutput := false
+	for _, effect := range effects {
+		if effect.Kind == "output" && effect.State == "observed" && effect.Resource == l.OutputPath(i.ID) && effect.Identity == wantHash {
+			foundOutput = true
+		}
+	}
+	if !foundOutput {
+		t.Fatalf("R17 diagnostic output effect missing: %+v", effects)
+	}
+	incidents, incErr := db.UnresolvedExecutionIncidents(context.Background())
+	if incErr != nil || len(incidents) != 0 {
+		t.Fatalf("contained R17 stream failure opened quarantine: %+v %v", incidents, incErr)
+	}
+}
+
+func TestOfflineLauncherAttachFailureWithActiveWorkerQuarantines(t *testing.T) {
+	l, i, lease, d := fakeLauncher(t)
+	write(t, filepath.Join(d, "failactive"), "")
+	_, err := l.Launch(context.Background(), i, lease, launchConfig())
+	if err == nil || !strings.Contains(err.Error(), "attach failed") {
+		t.Fatalf("attach failure missing: %v", err)
+	}
+	if podmanruntime.IsContainedFailure(err) {
+		t.Fatalf("active worker attach failure was contained: %v", err)
+	}
+	db, err := storage.Open(filepath.Join(filepath.Dir(i.Workspace), "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	incidents, err := db.UnresolvedExecutionIncidents(context.Background())
+	if err != nil || len(incidents) != 1 || incidents[0].IntentID != i.ID || incidents[0].Code != "launch_uncertain" {
+		t.Fatalf("active attach failure did not open launch_uncertain: %+v %v", incidents, err)
+	}
+	if _, err := db.PrepareExecutionIntent(context.Background(), "next", "run", i.Workspace); !errors.Is(err, storage.ErrExecutionQuarantined) {
+		t.Fatalf("admission after active attach failure: %v", err)
+	}
+}
+
+func TestR19WorkerLengthEvidence(t *testing.T) {
+	const end = `{"type":"step_finish","sessionID":"fixture","part":{"reason":"length","tokens":{"reasoning":8192,"output":0}}}` + "\n"
+	for _, tc := range []struct {
+		name, stream string
+		length       bool
+	}{
+		{"length", end, true},
+		{"intermediate-stop", strings.Replace(end, "length", "stop", 1) + end, true},
+		{"mixed", strings.Replace(end, "fixture", "other", 1) + end, false},
+		{"malformed", "{broken\n" + end, false},
+		{"untrusted-text", `{"type":"text","sessionID":"fixture","part":{"text":"last step length"}}` + "\n" + strings.Replace(end, "length", "tool-calls", 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, i, lease, d := fakeLauncher(t)
+			write(t, filepath.Join(d, "r17stream"), tc.stream)
+			_, err := l.Launch(context.Background(), i, lease, launchConfig())
+			if !podmanruntime.IsContainedFailure(err) || errors.Is(err, podmanruntime.ErrWorkerLength) != tc.length {
+				t.Fatalf("classification %v", err)
+			}
+			saved, err := os.ReadFile(l.OutputPath(i.ID))
+			if err != nil || string(saved) != tc.stream {
+				t.Fatal("missing preserved output", err)
+			}
+		})
 	}
 }

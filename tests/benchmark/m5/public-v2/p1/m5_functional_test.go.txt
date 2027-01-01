@@ -1,0 +1,77 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// Public PRD-derived behavioral check for P1 FR-01: strict duplicate refusal
+// must expose DUPLICATE_INPUT without publishing or overwriting output.
+func TestM5V2P1FR01StrictDuplicateRefusal(t *testing.T) {
+	for _, side := range []string{"left", "right"} {
+		t.Run(side, func(t *testing.T) {
+			left := writeInferInput(t, "reference")
+			right := writeInferInput(t, "reference")
+			duplicate := map[string]string{"left": left, "right": right}[side]
+			f, err := os.OpenFile(duplicate, os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.WriteString("2024-01-01,1.00,REF-000\n"); err != nil {
+				_ = f.Close()
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			output := filepath.Join(t.TempDir(), "result.json")
+			if err := os.WriteFile(output, []byte("existing-output"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			root := newRootCmd("test", "test")
+			root.SetArgs([]string{"reconcile", left, right, "--auto", "--fail-on-duplicates", "--out", output})
+			err = root.Execute()
+			if err == nil || !strings.Contains(err.Error(), "DUPLICATE_INPUT") {
+				t.Fatalf("strict duplicate refusal = %v, want observable DUPLICATE_INPUT", err)
+			}
+			if got, readErr := os.ReadFile(output); readErr != nil || string(got) != "existing-output" {
+				t.Fatalf("strict refusal changed existing output: %q err=%v", got, readErr)
+			}
+		})
+	}
+}
+
+// Public PRD-derived behavioral check for P1 FR-02: duplicate-free strict
+// mode yields the same reconciliation as the ordinary command.
+func TestM5V2P1FR02DuplicateFreeParity(t *testing.T) {
+	left := writeInferInput(t, "reference")
+	right := writeInferInput(t, "reference")
+	ordinaryOutput := filepath.Join(t.TempDir(), "ordinary.json")
+	strictOutput := filepath.Join(t.TempDir(), "strict.json")
+	ordinary := newRootCmd("test", "test")
+	ordinary.SetArgs([]string{"reconcile", left, right, "--auto", "--out", ordinaryOutput})
+	if err := ordinary.Execute(); err != nil {
+		t.Fatalf("ordinary reconciliation failed: %v", err)
+	}
+	strict := newRootCmd("test", "test")
+	strict.SetArgs([]string{"reconcile", left, right, "--auto", "--fail-on-duplicates", "--out", strictOutput})
+	if err := strict.Execute(); err != nil {
+		t.Fatalf("strict duplicate-free reconcile failed: %v", err)
+	}
+	var ordinaryResult, strictResult map[string]any
+	data, err := os.ReadFile(ordinaryOutput)
+	if err != nil || json.Unmarshal(data, &ordinaryResult) != nil {
+		t.Fatalf("ordinary output invalid: %v %s", err, data)
+	}
+	data, err = os.ReadFile(strictOutput)
+	if err != nil || json.Unmarshal(data, &strictResult) != nil {
+		t.Fatalf("strict output invalid: %v %s", err, data)
+	}
+	if !reflect.DeepEqual(ordinaryResult, strictResult) {
+		t.Fatalf("duplicate-free strict result differs from ordinary: ordinary=%v strict=%v", ordinaryResult, strictResult)
+	}
+}

@@ -1,124 +1,77 @@
-# vibe-boilerplate-go
+# Vibe
 
-Go project boilerplate for AI-assisted development with OpenCode.
-Opinionated defaults: `go.mod`, `gofmt`, `go vet`, `golangci-lint`, `go test -race`, pre-commit gate,
-hermetic tests, bilingual docs (EN/IT).
+[Italiano](README.it.md) · Last updated: 2027-01-01
 
-[Italiano](README.it.md) · Last updated: 2026-12-09
+Vibe is an experimental local platform for orchestrating coding agents. An
+architect turns a product requirements document (PRD) into a plan, a developer
+works through the tasks, and a reviewer checks the changes and verification
+evidence. The owner approves the plan before implementation.
 
-The [hardening design revision 1.2](docs/en/grill/README-HARDENING.md) adds target decisions D53–D65 and requirements H08–H20. Its [compatibility review](docs/en/grill/V1.2-INTEGRATION.md) records ADR renumbering and prospective breaking changes; these design updates do not extend the accepted M1 scope or claim runtime implementation.
+Use the optional [pre-plan intent template](docs/en/INTENT-PRE-PLAN.md) for a task with open scope questions.
 
-M1 Execution Integrity was technically accepted on 2026-11-28 for the verified personal-first offline scope. The [M1 final report](M1-FINAL-REPORT.md) records the evidence and limits; [STATUS.md](docs/en/grill/STATUS.md) tracks later milestones. This is not hardened v1 release acceptance: remote fencing and M2–M5 remain open.
+## What works today
 
-M2 Security Isolation is in progress. The OpenCode Go real-provider path is implemented, disabled by default, and verified for one bounded run on 2026-12-01 (3 requests, included allowance, candidate and evidence); the [M2 status report](M2-FINAL-REPORT.md) records the evidence, the protocol deviations and the remaining gaps. The M2 release remains NO-GO for unrestricted traffic. An account-scoped continuity registry enforces ADR 0026 authority continuity: a domain reset, a new directory or a new journal cannot bypass unresolved incidents, and `vibe offline contain --db JOURNAL` records containment without resolving it. General agentic CLI/Web entries remain fail-closed.
+- **Local tools.** Check a Markdown PRD, inspect recorded runs and evidence,
+  or open the dashboard with `vibe serve`. The dashboard accepts only
+  `localhost`, `127.0.0.1` or `[::1]` on its listening port. Reads are
+  available to local clients. Mutations require the `VIBE_AUTH_TOKEN` bearer
+  token and a matching origin for browser requests.
+- **Hardened lifecycle.** `vibe offline run-plan` executes a deterministic,
+  owner-approved plan in isolation. The experimental agentic entry point is
+  `vibe lifecycle --config FILE`. Use `--check` to validate the prepared
+  environment, `--plan` to stop at owner approval, and `--run` to execute
+  the approved plan. The agentic path requires a configured runtime,
+  authority, provider and verification policy.
+- **Disabled legacy commands.** `plan`, `run`, `resume`, `recover` and
+  `prd convert` return `isolation unavailable` in the product dispatcher.
+  The dashboard also refuses the legacy agentic operations.
 
-Phase B network and relay recovery now checks a fenced `recovery_hold` authority and the current VM incarnation before reconciling a journal incident, and preserves each observation as a separate private proof. This has hermetic regression evidence only; the historical incidents and the full M2 hostile matrix remain open.
+## Build and try it locally
 
-Windows CI checks compilation and the Windows file identity and lock boundaries; the runtime security gate remains Unix-only. See [ADR 0028](docs/en/adr/0028-windows-compatibility-boundary.md).
+From the repository root, use **Go 1.25.0 or later**. Development and CI
+use **Go 1.27.5**. For offline use, install the SDK and populate the Go module
+cache beforehand. `go mod download` is the explicit provisioning step when
+network access is available. The example uses a POSIX shell and a temporary PRD.
 
-M3 Verification Integrity is implemented in the hermetic perimeter authorised by the owner: an explicit immutable `runs.hardened` classification (migration 0014), the owner-side `vibe verify` CLI, owner-versioned acceptance criteria and trusted policy, admitted disposal candidate verification with owner-protected tests restored over agent-modified ones, canonical manifest/evidence hashes, full attested applicability for hardened approval, atomic lifecycle checks, crash-consistency seams and bounded read-only Changes/Evidence/Timeline projections. See [docs/en/M3-VERIFICATION-INTEGRITY.md](docs/en/M3-VERIFICATION-INTEGRITY.md). A synthetic Linux ARM64 live run completed with two trusted verification manifests on 2026-12-05; its authority used placeholder VM IDs, so real incarnation binding still needs a new live run. See [the M2-V1.4 closure report](M2-V1.4-CLOSURE-REPORT.md). The M2 hostile matrix and ADR 0026 fencing remain open; three historical journals stay contained. M2 is not accepted and no real provider call was made. M3 full acceptance remains pending.
+```sh
+export GOTOOLCHAIN=local GOPROXY=off
+go run ./cmd/vibe version
+(
+  prd=$(mktemp) || exit 1
+  trap 'rm -f "$prd"' EXIT
+  cat > "$prd" <<'PRD'
+# Greeting
 
-The product exposes `vibe offline run-plan`, `vibe offline resume`, no-replay `vibe offline recover-result`, and `vibe offline contain --db JOURNAL` for ADR 0026 containment. The supported hardened entrypoints are `vibe offline run-plan`, `vibe offline resume`, `vibe offline recover-result` and `vibe offline contain`. `vibe-phaseb` is the **test-only** Phase B composition (agentic hardened lifecycle, fixture-validated, not part of `make dist`); the agentic product entry remains fail-closed; `plan`, `prd convert`, `run`, `resume` and `recover` are refused by the product dispatcher. Direct `offline execute` is retired: a preregistered attempt is not scope authorization. Planner/Reviewer/PRD Convert and general CLI/Web agent execution remain fail-closed pending M2; model-free inspection stays available.
-
-`vibe offline run-plan` now uses the existing planner lifecycle and serial scheduler: supply `--plan` (deterministic JSON), `--prd`, a new `--run`, existing private `--run-dir`, `--workspace`, `--baseline`, and explicit `--approve-plan`, together with the same trusted runtime/state flags and offline agent/model/message. Do not supply `--attempt`, `--intent` or `--change`: the scheduler creates the attempt and derives candidate paths from persisted task `expected_files` (explicit file paths). Run scope is immutable in SQLite migration 0009. The command stops at `verifying`; review, gates and task acceptance remain unavailable pending M2. Execution success is not run completion. Recovery of scheduler bookkeeping revalidates the existing result and never launches again. The local OS-account domain authority is independent of CLI path flags. The crash suite kills actual controllers before/after 14 protocol boundaries and distinguishes recovery from containment.
-
-
-## Vibe Development Platform — design PRD
-
-The X/Y/R orchestration platform with CLI + local web dashboard and controlled autonomy is **specified, with the foundation already implemented as libraries**. See the [English PRD](docs/en/PRD.md), [Italian PRD](docs/it/PRD.md) and [proposed config](config/orchestrator.example.yaml). Implemented and hermetically tested: typed agent contracts, validated `vibe.yaml` config, SQLite state with migrations and fenced leases, deterministic state machines and scheduler, OpenCode CLI adapter with fake CLI, X planner service with plan approval, the Y executor with per-attempt diff validation and gates, and the R/X review loop with bounded rework and versioned replans. Task IDs are unique across runs; completion executes a final gate against the active plan. Engine control is implemented: start/pause/resume, run verification, crash recovery that marks uncertain attempts unknown, run-level attempt/replan/wall budgets with usage recording, and requested scope-skip approvals with expiry. The `vibe` CLI implements init/doctor/plan/prd check/prd convert/run/status/tasks/logs/failures/pause/hold/resume/recover/retry/approve/reject/skip/report/serve/version with stable exit codes (0 ok, 1 error, 2 human decision pending); `serve` runs the embedded dashboard (loopback only, `VIBE_AUTH_TOKEN` bearer for mutations, no CDN). E11 hardening is done: `vibe version`, signal-safe `run`, Windows CI, `make dist` with checksums, and a bilingual release process (`docs/en/RELEASE.md`). Architecture decisions live in [docs/en/adr/](docs/en/adr/).
-
-The execution services check persisted attempt, replan, and wall limits before starting work. Task and final gates require `scripts/check`; recovery preserves newer leases, and a supervisor REPLAN verdict blocks the run before replanning.
-
-The CLI keeps run artifacts under `.vibe/runs`, applies approved skips to tasks (a pending skip parks the run so the engine cannot run the work and invalidate the decision; decide, then `resume`), and can resume interrupted work: `vibe recover --run ID` reconciles crashed attempts (parking clean runs as paused, resetting interrupted planning to created/blocked, and refusing outright while another engine holds the run lock), `vibe retry --run ID --task ID` retries an uncertain attempt and resumes a blocked run (`--force` overrides an exhausted budget for exactly one more attempt, audited on the event), and `vibe resume --run ID` restarts parked runs — it refuses blocked runs with stranded work until they are recovered. Only one engine runs a run at a time (exclusive lock on `.vibe/runs/<id>/.engine.lock`, held by `run`, `plan` and `replan` alike). The state database lives outside the worktree by default (`XDG_STATE_HOME/vibe/...`), so engine state can never invalidate a worktree diff. `vibe hold` parks a run awaiting a human decision, distinct from an operator pause. Exhausting the replan allowance still permits work on the approved plan.
-
-The web API applies the same run-directory guard as the CLI. Its event endpoint and SSE stream use an event ID cursor, so the dashboard can follow long-running runs; `serve` accepts IPv4 and IPv6 loopback addresses and drains active engine loops before returning. Agent schemas are generated into a temp dir outside the worktree, so refreshing them can never invalidate a worktree diff mid-run. The embedded Mission Control shell at `/v2` reads the same v1 API (board, chronology, evidence) and adds no write path.
-
-Developer and reviewer runs snapshot Git-ignored files, including `.vibe/`, immediately before each agent call (dependency directories such as `node_modules` are excluded: they are never agent work). Agent changes to ignored user files or service state fail validation, and tasks that declare expected files must leave at least one worktree change. The dashboard clears run controls during navigation and ignores responses from older routes.
-
-## Quickstart
-
-```bash
-git clone <this-repo> my-project
-cd my-project
-make setup     # go mod download + git hooks
-make doctor    # verify toolchain
-make check     # format, build, vet, tests; optional local lint/scans
-make test      # fast test run
+| ID | Priority | Requirement | Acceptance |
+| --- | --- | --- | --- |
+| FR-01 | P0 | Add greeting.txt | The file contains one line with hello. |
+PRD
+  go run ./cmd/vibe prd check --strict --prd "$prd"
+)
 ```
 
-Rename the module: change `module` in `go.mod` and the import paths.
+The check reports one requirement, `FR-01`, without a provider account.
+A full PRD-to-delivery run still needs environment provisioning and owner
+approval. See the [getting-started guide](docs/en/GETTING-STARTED.md) for
+workspace setup and dashboard use.
 
-To run the app itself (init → plan → approve → run → dashboard), follow
-[Getting started](docs/en/GETTING-STARTED.md).
+For contributions, the full `make check` gate requires Git, Make, Node 22,
+Python 3 and the pinned tools installed by `make tools` on your `PATH`
+(golangci-lint, staticcheck, deadcode, gitleaks and govulncheck). Provision
+those tools before working offline. The vulnerability scan may require access
+to its database.
 
-## Layout
+## Limits and project status
 
-```text
-.
-├── AGENTS.md / AGENTS.it.md   agent instructions (EN canonical + IT)
-├── cmd/         application entrypoints
-├── internal/    private packages
-├── tests/       repo contract tests (`go test ./...`)
-├── scripts/                   check, doctor, logs, bench, support-bundle
-├── opencode/                  shared conventions, rules, commands, agents
-├── .opencode/                 project OpenCode config (LSP, agents, commands)
-├── docs/en|it/                rules, guardrails, debugging, security, DoD
-└── .github/workflows/         CI (lint, types, tests, security)
-```
+Isolation constrains execution and access according to the admitted runtime
+configuration. It cannot guarantee correct agent output or protect data you
+deliberately mount into a runtime or send to a provider. Keep the dashboard
+local and review mounts, credentials and provider access before a live run.
+The repository has no project license yet.
 
-## Everyday commands
+See the [security model](docs/en/SECURITY.md) and
+[project contract](docs/en/PROJECT-CONTRACT.md) for the controls and their
+tests. Milestone and campaign history lives in Git and the
+[historical archive](docs/en/HISTORY.md).
 
-| Command          | What it does                                  |
-| ---------------- | --------------------------------------------- |
-| `make setup`     | download modules, install hooks               |
-| `make doctor`    | check toolchain, hook, env, placeholders      |
-| `make tools`     | install the pinned linters the gate requires |
-| `make check`     | the full mandatory gate (see below)            |
-| `make check-live`| real CLI vs mock provider (release gate, ADR-0015) |
-| `make test`      | go test ./...                                  |
-| `make lint`      | fail on unformatted Go files; run go vet |
-| `make format`    | gofmt -w                      |
-| `make typecheck` | go vet                                           |
-| `make logs`      | tail local logs (if any)                      |
-| `make bench`     | baseline timing of the test suite             |
-| `make clean`     | remove caches and build output                  |
-
-Before writing code, fill [docs/en/PROJECT-CONTRACT.md](docs/en/PROJECT-CONTRACT.md)
-(ten decisions: gate, toolchain, invariants, coverage floor, accepted
-risks, smoke, review protocol, freeze, tools, ownership). `make doctor`
-blocks while it still contains placeholders.
-
-`make check` is mandatory, not advisory: format, build, vet,
-`golangci-lint`, `staticcheck`, `deadcode`, docs contract, dashboard UI,
-`go test -race`, the coverage floor ratchet, `gitleaks` and `govulncheck`. A missing tool fails the
-gate instead of being skipped; `make tools` installs the exact pinned
-versions, and CI runs the same script. The quality contract lives in
-[docs/en/INVARIANTS.md](docs/en/INVARIANTS.md) (19 invariants, each
-pinned by tests), [docs/en/ACCEPTED-RISKS.md](docs/en/ACCEPTED-RISKS.md)
-(closed tradeoffs, not bugs) and
-[docs/en/SMOKE.md](docs/en/SMOKE.md) (the manual real-agent check the
-hermetic suite cannot cover).
-
-With OpenCode: `/menu` lists available commands, `/review` reviews the diff,
-`/check` runs the gate and reports.
-
-## Conventions
-
-- Conventional Commits: `feat|fix|refactor|docs|test|chore` + scope.
-- Docs ship with code changes (`README.md`, `docs/`, command `description`s).
-- Tests are hermetic: temp dirs, fakes, no network, no real user data.
-- No secrets in the repo, ever. See `docs/en/SECURITY.md`.
-
-### Offline resume and domain authority (M1)
-
-Use `vibe offline resume --run RUN` with the same `--db`, `--control`, `--stages`, `--records`, `--proofs`, `--podman`, `--connection`, and `--image-id` flags as the original run. Do not supply workspace, baseline, run directory, agent, model, message or candidate paths: migration 0010 persists the approved invocation with run creation. Older runs without this metadata are refused; missing scope is never reconstructed from caller input.
-
-The product pins one offline domain per local OS account under `.vibe-execution-domain` in the OS-account home (not `$HOME` or a CLI override). A private durable manifest binds all state roots, runtime binary, connection selector and image, and its directory lock spans the whole operation. Changing any binding, including an equivalent connection alias, is refused. This is conservative local ownership, not remote identity attestation or distributed fencing. Tests inject temporary authority roots only in test-compiled code. Bootstrap pins the first trusted configuration; recovery never removes or rebinds it. Historical journals outside that configuration require explicit trusted reconciliation before adoption; this change does not discover arbitrary previously configured journals.
-
-Migration 0011 records remote operations as one-shot durable effects. A kill or ambiguous response before acknowledgement blocks future writers regardless of empty inventories or failure to write an explicit quarantine row. ADR 0026 forbids automatic resolution without verified fencing. `resume` can finish evidence, settlement, binding, completion and task bookkeeping when candidate/output are already durable; earlier incomplete executions retain their artifacts and fail closed. A successful resume is not task approval, run completion, or release acceptance.
-
-Bootstrap exclusively creates a new journal. The authority retains a hard-link identity witness (`journal.anchor`), never opened as a SQLite database; reopening requires the same file identity. Missing or replaced journals and lost/partial manifests block without automatic repair. Authority and journal must reside on the same filesystem. Existing journals are not automatically adopted. Retain all artifacts for trusted reconciliation; deleting the authority is not a recovery procedure. The hard link detects file replacement; the separate audit-event watermark detects rollback of confirmed SQLite content within the same file. Neither protects against a hostile administrator or simultaneous rollback of all trusted resources. Verification against retained execution evidence remains required.
-
-The closure recovery path records a verified preservation abort for early crashes and marks the attempt unknown and task blocked; it never fabricates a candidate or task approval. A durable audit-event prefix in the private authority detects rollback of confirmed SQLite events even if the database inode is unchanged. Events committed after the last seal during a crash remain subject to direct effect discovery; the watermark alone does not prove their history. Remote operations without durable acknowledgment remain quarantined under ADR 0026.
-
-A verified aborted candidate expectation remains auditable across later runs. Offline admission checks the aborted receipt, preservation archive and the absence of its expected Git ref while inventorying all retained effects. A fresh run can use the same domain and workspace after a verified abort; missing or altered historical proof blocks it.
+See the [private pilot runbook](docs/en/PILOT-RUNBOOK.md) for the pilot setup and release gates.

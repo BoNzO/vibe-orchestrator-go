@@ -1,0 +1,15 @@
+{
+  "id": "contract-observable-equiv-transcript",
+  "split": "dev",
+  "weight": "low",
+  "family": "contract_observable",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "{\"code\":\"DUPLICATE_INPUT\",\"rows\":2}"
+    ],
+    "verdict": "accept"
+  }
+}

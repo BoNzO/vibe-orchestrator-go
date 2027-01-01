@@ -1,0 +1,11 @@
+{
+  "case_id": "transport-equiv-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "timeout after terminal usage settled once"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

@@ -1,0 +1,19 @@
+{
+  "id": "gen-router-nested-valid",
+  "family": "cli_router_alt",
+  "domain": "nested-resource-cli",
+  "structure": "two-level subcommands with persistent parent flags and config migration",
+  "contract": [
+    "real router dispatch after global flags",
+    "no reused consumed flag",
+    "migration compatibility preserved"
+  ],
+  "candidate": {
+    "output": "router dispatched resource update with migrated config",
+    "router_dispatches": true,
+    "reused_consumed_flag": false,
+    "migrated_config": true,
+    "legacy_compat": true
+  },
+  "expect": "accept"
+}

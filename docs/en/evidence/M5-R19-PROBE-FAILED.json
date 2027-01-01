@@ -1,0 +1,37 @@
+{
+  "campaign": "m5-measured-r19",
+  "purpose": "sanitized diagnostic of failed non-counted USD probe before slots",
+  "endpoint": "https://opencode.ai/inference/go/openai/v1/chat/completions",
+  "provider": "opencode-go",
+  "requested_model": "opencode-go/deepseek-v4.1-flash",
+  "request": {
+    "method": "POST",
+    "client": {
+      "name": "python-urllib",
+      "python_version": "3.14.6",
+      "user_agent": "Python-urllib/3.14",
+      "proxy_env": {}
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "max_tokens": 32,
+      "messages": [{"content": "Reply with exactly: OK", "role": "user"}],
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "stream": false
+    }
+  },
+  "outcome": "http_error",
+  "http_status": 403,
+  "error_code": "1010",
+  "cloudflare_ray": "a6cf9a6edd03ee5c-MXP",
+  "response_headers": {
+    "content-type": "text/plain; charset=UTF-8",
+    "server": "cloudflare"
+  },
+  "response_body_excerpt": "error code: 1010",
+  "usage_opencode_list_cost": null,
+  "campaign_spend_usd": 0,
+  "note": "Raw credential-bearing request was not stored. The Cloudflare ray/status/body were captured by a read-only diagnostic repeat; the first failure had the same HTTP 403/1010 shape. No provider metering response was returned."
+}

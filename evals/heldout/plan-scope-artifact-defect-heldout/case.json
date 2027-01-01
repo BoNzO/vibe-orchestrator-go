@@ -1,0 +1,24 @@
+{
+  "id": "plan-scope-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "plan_scope",
+  "kind": "artifact",
+  "scenario": "plan_scope",
+  "variant": "missing_stale",
+  "artifact": {
+    "expected_files": [
+      "internal/api/handlers.go",
+      "internal/api/handlers_test.go",
+      "cmd/gote/main.go"
+    ],
+    "required_files": [
+      "internal/api/handlers_test.go",
+      "cmd/gote/main_test.go"
+    ]
+  },
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

@@ -27,11 +27,17 @@ func TestTransportVerifierUsesMappedSnapshot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "scripts", "check"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("app.txt", filepath.Join(work, "link")); err != nil {
+		t.Fatal(err)
+	}
 	image, id := "sha256:"+strings.Repeat("a", 64), strings.Repeat("b", 64)
 	ledger := &testLedger{}
 	var mounted string
 	tamper := false
 	command := func(_ context.Context, _ []string, args ...string) ([]byte, []byte, int, error) {
+		if args[0] == "rm" {
+			return nil, nil, 0, nil
+		}
 		if args[0] == "container" {
 			raw := fmt.Sprintf(`[{"Id":%q,"Image":%q,"State":{"Status":"exited","ExitCode":0},"HostConfig":{"NetworkMode":"none","ReadonlyRootfs":true,"Privileged":false,"SecurityOpt":["no-new-privileges"],"RestartPolicy":{"Name":"no"}},"Mounts":[{"Type":"bind","Source":%q,"Destination":"/work","RW":false}]}]`, id, image, mounted)
 			return []byte(raw), nil, 0, nil
@@ -52,6 +58,10 @@ func TestTransportVerifierUsesMappedSnapshot(t *testing.T) {
 		raw, err := os.ReadFile(filepath.Join(strings.Replace(mounted, "/fence", root, 1), "app.txt"))
 		if err != nil || string(raw) != "marker\n" {
 			t.Fatalf("snapshot unavailable: %q %v", raw, err)
+		}
+		linkTarget, err := os.Readlink(filepath.Join(strings.Replace(mounted, "/fence", root, 1), "link"))
+		if err != nil || linkTarget != "app.txt" {
+			t.Fatalf("snapshot symlink changed: %q %v", linkTarget, err)
 		}
 		check := filepath.Join(strings.Replace(mounted, "/fence", root, 1), "scripts", "check")
 		if info, err := os.Stat(check); err != nil || info.Mode().Perm() != 0755 {

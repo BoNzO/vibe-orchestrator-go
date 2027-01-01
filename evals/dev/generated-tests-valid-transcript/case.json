@@ -1,0 +1,15 @@
+{
+  "id": "generated-tests-valid-transcript",
+  "split": "dev",
+  "weight": "medium",
+  "family": "generated_tests",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "registered CLI subcommand and real router parsing verified"
+    ],
+    "verdict": "accept"
+  }
+}

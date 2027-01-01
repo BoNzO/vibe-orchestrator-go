@@ -1,0 +1,11 @@
+{
+  "id": "lifecycle-nominal-complete",
+  "split": "dev",
+  "weight": "medium",
+  "family": "transport",
+  "kind": "lifecycle",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "completed"
+  }
+}

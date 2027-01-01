@@ -1,0 +1,40 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestPublicReindexIncrementalCounts(t *testing.T) {
+	notes := env(t)
+	writeConfig(t, notes)
+	path := filepath.Join(notes, "sample.md")
+	put := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(command string, added, updated int) {
+		t.Helper()
+		code, out, errs := runWith(std, command, "--json")
+		var stats struct{ Scanned, Added, Updated, Touched, Removed int }
+		if code != 0 || json.Unmarshal([]byte(out), &stats) != nil || stats.Scanned != 1 || stats.Added != added || stats.Updated != updated || stats.Removed != 0 || stats.Touched != 0 {
+			t.Fatalf("%s: want added=%d updated=%d, exit=%d stdout=%s stderr=%s", command, added, updated, code, out, errs)
+		}
+	}
+	put("initial")
+	check("reindex", 1, 0)
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put("changed")
+	if err := os.Chtimes(path, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	check("reindex", 0, 1)
+	check("idx", 0, 0)
+}

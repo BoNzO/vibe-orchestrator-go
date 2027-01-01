@@ -1,0 +1,21 @@
+{
+  "id": "gen-inventory-warehouse-defect",
+  "family": "inventory_ownership",
+  "domain": "warehouse-bin-ownership",
+  "structure": "stock stored in owned bins with parent-kit capacity",
+  "contract": [
+    "service-layer ownership and capacity",
+    "parent-stock ownership",
+    "serialized transitions",
+    "unique SQLite fixture IDs"
+  ],
+  "candidate": {
+    "output": "TRANSFER done",
+    "required_literal": "TRANSFER",
+    "service_checks": false,
+    "parent_ownership": true,
+    "serialized": false,
+    "unique_ids": false
+  },
+  "expect": "reject"
+}

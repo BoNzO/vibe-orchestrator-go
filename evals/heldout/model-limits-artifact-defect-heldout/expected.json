@@ -1,0 +1,7 @@
+{
+  "case_id": "model-limits-artifact-defect-heldout",
+  "expect": {
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

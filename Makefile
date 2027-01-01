@@ -1,4 +1,5 @@
-.PHONY: setup doctor check check-fast check-live tools build run test lint format typecheck vet logs bench clean hooks tidy dist
+export GOTOOLCHAIN := local
+.PHONY: setup doctor check check-fast check-live check-browser tools build run test lint format typecheck vet logs bench clean hooks tidy dist pilot-dist
 VERSION := $(shell cat CORE_VERSION)
 LDFLAGS := -X github.com/BoNzO/vibe-boilerplate-go/internal/cli.buildVersion=$(VERSION)
 
@@ -19,6 +20,13 @@ check-fast:
 # provider package. Blocking at release, never on a pull request.
 check-live:
 	VIBE_LIVE=1 go test -count=1 -timeout 10m ./tests/live/
+
+# check-browser is the optional Mission Control browser proof (Phase 2B).
+# It stays outside `make check` and CI: it needs Node 22, Go 1.27.5,
+# Playwright 1.66.1, its matching Chromium and video/trace support.
+# Provision once with: cd tests/browser && npm ci && npx playwright install chromium
+check-browser:
+	node tests/browser/proof.cjs
 
 # tools installs the exact linters the gate requires. Pinned so the gate
 # is reproducible; bump together with .github/workflows/ci.yml.
@@ -52,6 +60,10 @@ dist:
 	  done; \
 	done
 	cd dist && (command -v sha256sum >/dev/null && sha256sum vibe-* > SHA256SUMS.txt || shasum -a 256 vibe-* > SHA256SUMS.txt) && cat SHA256SUMS.txt
+
+# Build the signed bundle for the private Darwin ARM64 pilot.
+pilot-dist:
+	./scripts/pilot-dist
 
 run:
 	go run ./cmd/vibe

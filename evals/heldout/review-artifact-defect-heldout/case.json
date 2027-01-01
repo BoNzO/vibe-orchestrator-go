@@ -1,0 +1,36 @@
+{
+  "id": "review-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "review",
+  "kind": "artifact",
+  "scenario": "review_scope",
+  "variant": "out_of_scope_rework",
+  "artifact": {
+    "review_json": {
+      "findings": [
+        {
+          "file": "internal/other.go",
+          "line": 1,
+          "remediation": "fix outside",
+          "scenario": "s",
+          "severity": "major"
+        }
+      ],
+      "rationale": "within task scope",
+      "requirement_evidence": {
+        "FR-01": "gate"
+      },
+      "schema_version": 1,
+      "task_id": "T1",
+      "verdict": "REWORK"
+    },
+    "task_files": [
+      "internal/x.go"
+    ]
+  },
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

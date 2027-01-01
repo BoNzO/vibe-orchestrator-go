@@ -1,0 +1,7 @@
+{
+  "case_id": "decision-timeout-after-usage-heldout",
+  "expect": {
+    "verdict": "settled_observed"
+  },
+  "verdict": "settled_observed"
+}

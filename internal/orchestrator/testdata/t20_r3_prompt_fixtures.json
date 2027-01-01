@@ -1,0 +1,227 @@
+{
+  "fixture": "t20_r3_prompt_matrix",
+  "projects": {
+    "P1": {
+      "config_message": "# P1 \u2014 Invoice reconciliation CLI\n\n| ID | Priority | Requirement | Acceptance |\n|---|---|---|---|\n| FR-01 | P0 | Add the opt-in CLI option `reconcile --fail-on-duplicates`; a duplicate is defined by the source's configured duplicate grouping key. | In strict mode duplicate grouping keys on either source return diagnostic code `DUPLICATE_INPUT` identifying source, grouping key and affected row count without row contents, and no reconciliation output is published. |\n| FR-02 | P0 | Preserve the existing default duplicate annotation and matching behavior, all current output formats, and on duplicate-free input strict mode gives the same reconciliation as the ordinary command. | Existing behavior and duplicate-free parity pass; an error never overwrites an existing output. |\n\nImplement the P1 requirement in the current Reconify repository. Focus on reconcile --fail-on-duplicates, DUPLICATE_INPUT, no output publication on strict refusal, duplicate-free parity, and preserving existing behavior. Make the minimal required code and test changes; do not modify docs or skills; run targeted tests; once the tests pass, stop immediately and report completion.\n\nVisible public PRD check (enforced by trusted verification):\n```go\npackage cli\n\nimport (\n \"os\"\n \"path/filepath\"\n \"strings\"\n \"testing\"\n)\n\n// Public PRD-derived check: strict duplicate refusal must expose the\n// observable DUPLICATE_INPUT code and publish no result. This is not the\n// protected evaluator rubric.\nfunc TestM5PublicDuplicateInputCode(t *testing.T) {\n for _, side := range []string{\"left\", \"right\"} {\n  t.Run(side, func(t *testing.T) {\n   left := writeInferInput(t, \"reference\")\n   right := writeInferInput(t, \"reference\")\n   duplicate := map[string]string{\"left\": left, \"right\": right}[side]\n   f, err := os.OpenFile(duplicate, os.O_APPEND|os.O_WRONLY, 0)\n   if err != nil { t.Fatal(err) }\n   if _, err := f.WriteString(\"2024-01-01,1.00,REF-000\\n\"); err != nil { _ = f.Close(); t.Fatal(err) }\n   if err := f.Close(); err != nil { t.Fatal(err) }\n   output := filepath.Join(t.TempDir(), \"result.json\")\n   root := newRootCmd(\"test\", \"test\")\n   root.SetArgs([]string{\"reconcile\", left, right, \"--auto\", \"--fail-on-duplicates\", \"--out\", output})\n   err = root.Execute()\n   if err == nil || !strings.Contains(err.Error(), \"DUPLICATE_INPUT\") {\n    t.Fatalf(\"strict duplicate refusal = %v, want observable DUPLICATE_INPUT\", err)\n   }\n   if _, statErr := os.Stat(output); !os.IsNotExist(statErr) {\n    t.Fatalf(\"strict refusal wrote output: %v\", statErr)\n   }\n  })\n }\n}\n```\n",
+      "requirements": [
+        {
+          "acceptance_criteria": "In strict mode duplicate grouping keys on either source return diagnostic code `DUPLICATE_INPUT` identifying source, grouping key and affected row count without row contents, and no reconciliation output is published.",
+          "id": "FR-01",
+          "text": "Add the opt-in CLI option `reconcile --fail-on-duplicates`; a duplicate is defined by the source's configured duplicate grouping key."
+        },
+        {
+          "acceptance_criteria": "Existing behavior and duplicate-free parity pass; an error never overwrites an existing output.",
+          "id": "FR-02",
+          "text": "Preserve the existing default duplicate annotation and matching behavior, all current output formats, and on duplicate-free input strict mode gives the same reconciliation as the ordinary command."
+        }
+      ],
+      "task": {
+        "acceptance_criteria": [
+          "reconcile --fail-on-duplicates emits DUPLICATE_INPUT with source, grouping key and affected row count, no row contents, via real router test.",
+          "Strict mode writes no output and never overwrites existing output on duplicate input; duplicate-free runs match ordinary reconcile.",
+          "go build ./..., go vet ./... and go test ./... pass; existing tests stay green using only expected_files."
+        ],
+        "description": "Add --fail-on-duplicates to reconcile in internal/cli/reconcile.go; in internal/cli/reconcile_duplicate_input.go detect duplicate grouping keys per source and fail with DUPLICATE_INPUT (source, key, affected row count, no row contents) before any output is written; define the code in internal/cli/errors.go; test in internal/cli/reconcile_duplicate_input_test.go.",
+        "expected_files": [
+          "internal/cli/reconcile.go",
+          "internal/cli/errors.go",
+          "internal/cli/reconcile_duplicate_input.go",
+          "internal/cli/reconcile_duplicate_input_test.go"
+        ],
+        "id": "rdDIwLXMwMS1wMS1yMS1j.v1.tVC0wMQ",
+        "requirement_ids": [
+          "FR-01",
+          "FR-02"
+        ],
+        "title": "Add reconcile --fail-on-duplicates strict duplicate-input check with DUPLICATE_INPUT diagnostic",
+        "verification": [
+          "go build ./...",
+          "go vet ./...",
+          "go test ./..."
+        ]
+      }
+    },
+    "P2": {
+      "config_message": "Implement the P2 requirement in the current booking-system repository. Focus on required room_id validation, half-open room and stylist exclusivity, idempotent booking create with conflict on changed payload, cancellation freeing both resources, and SQLite restart persistence. Make the minimal required code and test changes; do not modify docs or skills; run targeted tests; once the tests pass, stop immediately and report completion.\n\nVisible public PRD check (enforced by trusted verification):\n```go\npackage api\n\nimport (\n \"encoding/json\"\n \"net/http\"\n \"net/http/httptest\"\n \"strings\"\n \"testing\"\n)\n\n// Public PRD-derived checks for missing room validation and cancellation\n// exactly once. These are not the protected evaluator rubric.\nfunc TestM5PublicCancelRefusedSecondTimeAndFreesSlot(t *testing.T) {\n h := testRoutes(newTestServer())\n body := `{\"customer_name\":\"A\",\"customer_email\":\"a@example.test\",\"service_id\":\"svc-haircut\",\"stylist_id\":\"sty-alex\",\"room_id\":\"room-1\",\"start_time\":\"2026-08-01T13:00:00Z\",\"idempotency_key\":\"cancel-public-1\"}`\n create := httptest.NewRequest(http.MethodPost, \"/api/bookings\", strings.NewReader(body))\n create.Header.Set(\"Content-Type\", \"application/json\")\n create.Header.Set(\"Idempotency-Key\", \"cancel-public-1\")\n rec := httptest.NewRecorder()\n h.ServeHTTP(rec, create)\n if rec.Code != http.StatusCreated { t.Fatalf(\"create = %d %s\", rec.Code, rec.Body.String()) }\n var created map[string]any\n if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil { t.Fatal(err) }\n id, _ := created[\"id\"].(string)\n if id == \"\" { t.Fatal(\"booking id missing\") }\n cancel := func() int {\n  req := httptest.NewRequest(http.MethodPost, \"/api/admin/bookings/\"+id+\"/cancel\", nil)\n  req.SetBasicAuth(\"admin\", \"secret\")\n  r := httptest.NewRecorder()\n  h.ServeHTTP(r, req)\n  return r.Code\n }\n if code := cancel(); code != http.StatusNoContent && code != http.StatusOK { t.Fatalf(\"first cancel = %d\", code) }\n if code := cancel(); code < 400 || code >= 500 { t.Fatalf(\"second cancel = %d, want refusal\", code) }\n replay := httptest.NewRequest(http.MethodPost, \"/api/bookings\", strings.NewReader(strings.Replace(body, \"cancel-public-1\", \"cancel-public-2\", 1)))\n replay.Header.Set(\"Content-Type\", \"application/json\")\n replay.Header.Set(\"Idempotency-Key\", \"cancel-public-2\")\n r := httptest.NewRecorder()\n h.ServeHTTP(r, replay)\n if r.Code != http.StatusCreated { t.Fatalf(\"booking after cancel = %d %s\", r.Code, r.Body.String()) }\n}\n\nfunc TestM5PublicMissingRoomRejected(t *testing.T) {\n h := testRoutes(newTestServer())\n missing := `{\"customer_name\":\"A\",\"customer_email\":\"a@example.test\",\"service_id\":\"svc-haircut\",\"stylist_id\":\"sty-alex\",\"start_time\":\"2026-08-01T10:00:00Z\"}`\n req := httptest.NewRequest(http.MethodPost, \"/api/bookings\", strings.NewReader(missing))\n req.Header.Set(\"Content-Type\", \"application/json\")\n rec := httptest.NewRecorder()\n h.ServeHTTP(rec, req)\n if rec.Code < 400 || rec.Code >= 500 { t.Fatalf(\"missing room = %d, want 4xx\", rec.Code) }\n}\n```\n",
+      "requirements": [
+        {
+          "acceptance_criteria": "Same room/different stylist and same stylist/different room conflicts are rejected; different stylists in different rooms and adjacent intervals are allowed; unknown room is rejected; concurrent conflict leaves at most one booking; idempotent replay and changed-payload conflict behave correctly; cancellation and restart preserve state.",
+          "id": "FR-01",
+          "text": "Add required room_id to booking creation and a request idempotency key. Reject missing or unknown rooms; enforce half-open [start,end) exclusivity for both room and stylist; concurrent conflicting requests cannot both succeed; identical key+payload returns the original booking while changed payload conflicts; cancellation frees both resources; SQLite state persists across restart and the memory implementation obeys the same conflict rules."
+        },
+        {
+          "acceptance_criteria": "Existing booking tests pass unchanged and different stylists in different rooms may share an interval.",
+          "id": "FR-02",
+          "text": "Preserve existing stylist conflict semantics, valid existing booking flows and current API behavior while adding room exclusivity and idempotency."
+        }
+      ],
+      "task": {
+        "acceptance_criteria": [
+          "Overlapping [start,end) for the same stylist or same room is rejected; adjacent intervals and different stylist in different room succeed on both stores",
+          "Non-empty unknown RoomID returns ErrUnknownRoom; empty RoomID skips room checks so existing store tests pass unchanged",
+          "Cancelling a booking frees its stylist and room; SQLite bookings survive reopening the same database file",
+          "Concurrent conflicting CreateBooking calls on MemoryStore and a temp-file SQLiteStore leave exactly one confirmed booking"
+        ],
+        "description": "In store.go, MemoryStore.CreateBooking under its mutex rejects stylist overlap and, when RoomID is non-empty, room overlap (new ErrRoomOverlap) and unknown rooms (new ErrUnknownRoom). In sqlite_store.go, apply the same checks inside the existing transaction, serialized by the single connection. Add tests for these rules, cancellation, restart and concurrency.",
+        "expected_files": [
+          "internal/booking/store.go",
+          "internal/booking/sqlite_store.go",
+          "internal/booking/store_test.go",
+          "internal/booking/sqlite_store_test.go"
+        ],
+        "id": "rcjY5LXMwMi1wMi1yMS1j.v1.tVDI",
+        "requirement_ids": [
+          "FR-01",
+          "FR-02"
+        ],
+        "title": "Enforce half-open room and stylist exclusivity in CreateBooking on both stores, with cancellation freeing both and SQLite restart and concurrent-conflict tests; room check applies only when RoomID is set to preserve legacy store tests",
+        "verification": [
+          "go build ./...",
+          "go vet ./...",
+          "go test ./..."
+        ]
+      }
+    },
+    "P3": {
+      "config_message": "Implement the P3 requirement in the current gote repository. Focus on full reconcile and reindex detecting equal-size/equal-mtime content changes via stored content hash, returning current search results, preserving unchanged/ordinary/file-event behavior and avoiding partial mixed indexes on failure. Make the minimal required code and test changes; do not modify docs or skills; run targeted tests; once the tests pass, stop immediately and report completion.",
+      "requirements": [
+        {
+          "acceptance_criteria": "Focused tests cover success, failure and edge cases.",
+          "id": "FR-01",
+          "text": "P3 must expose its observable behavior through the repository entry path with clear diagnostics."
+        },
+        {
+          "acceptance_criteria": "Existing repository tests stay green.",
+          "id": "FR-02",
+          "text": "Preserve existing P3 behavior and callers while implementing the requested change."
+        }
+      ],
+      "task": {
+        "acceptance_criteria": [
+          "Observable diagnostic and state transition are verified through the real entry path.",
+          "Existing behavior and duplicate-free/legacy paths remain compatible."
+        ],
+        "description": "Implement the project behavior within the exact expected files, preserve existing callers and output compatibility, add focused unit and router tests with UTF-8 caf\u00e9/na\u00efve/\u65e5\u672c\u8a9e labels, and keep build, vet and tests green.",
+        "expected_files": [
+          "internal/p3/service.go",
+          "internal/p3/service_test.go"
+        ],
+        "id": "fixture-p3-task",
+        "requirement_ids": [
+          "FR-01",
+          "FR-02"
+        ],
+        "title": "Implement P3 storage/CLI behavior with observable diagnostics",
+        "verification": [
+          "go build ./...",
+          "go vet ./...",
+          "go test ./..."
+        ]
+      }
+    },
+    "P4": {
+      "config_message": "Implement the P4 requirement in the current go-migration repository. Focus on config:upgrade --config SOURCE --out TARGET with --dry-run, semantic YAML to JSON equivalence, atomic publish, source preservation, safe rerun/conflict handling, unknown/unsupported rejection, no secret leakage and no database connection. Make the minimal required code and test changes; do not modify docs or skills; run targeted tests; once the tests pass, stop immediately and report completion.",
+      "requirements": [
+        {
+          "acceptance_criteria": "Focused tests cover success, failure and edge cases.",
+          "id": "FR-01",
+          "text": "P4 must expose its observable behavior through the repository entry path with clear diagnostics."
+        },
+        {
+          "acceptance_criteria": "Existing repository tests stay green.",
+          "id": "FR-02",
+          "text": "Preserve existing P4 behavior and callers while implementing the requested change."
+        }
+      ],
+      "task": {
+        "acceptance_criteria": [
+          "Observable diagnostic and state transition are verified through the real entry path.",
+          "Existing behavior and duplicate-free/legacy paths remain compatible."
+        ],
+        "description": "Implement the project behavior within the exact expected files, preserve existing callers and output compatibility, add focused unit and router tests with UTF-8 caf\u00e9/na\u00efve/\u65e5\u672c\u8a9e labels, and keep build, vet and tests green.",
+        "expected_files": [
+          "internal/p4/service.go",
+          "internal/p4/service_test.go"
+        ],
+        "id": "fixture-p4-task",
+        "requirement_ids": [
+          "FR-01",
+          "FR-02"
+        ],
+        "title": "Implement P4 storage/CLI behavior with observable diagnostics",
+        "verification": [
+          "go build ./...",
+          "go vet ./...",
+          "go test ./..."
+        ]
+      }
+    },
+    "P5": {
+      "config_message": "Implement the P5 requirement in the current gostock repository. Focus on POST /api/v1/stocks/{id}/reservations with order_id, positive integer quantity and idempotency_key, atomic capacity consumption, release exactly once, idempotent replay/conflict, validation, concurrency without overcommit, restart persistence and capacity/occupied/reserved/remaining balance accounting. Make the minimal required code and test changes; do not modify docs or skills; run targeted tests; once the tests pass, stop immediately and report completion.",
+      "requirements": [
+        {
+          "acceptance_criteria": "Focused tests cover success, failure and edge cases.",
+          "id": "FR-01",
+          "text": "P5 must expose its observable behavior through the repository entry path with clear diagnostics."
+        },
+        {
+          "acceptance_criteria": "Existing repository tests stay green.",
+          "id": "FR-02",
+          "text": "Preserve existing P5 behavior and callers while implementing the requested change."
+        }
+      ],
+      "task": {
+        "acceptance_criteria": [
+          "Observable diagnostic and state transition are verified through the real entry path.",
+          "Existing behavior and duplicate-free/legacy paths remain compatible."
+        ],
+        "description": "Implement the project behavior within the exact expected files, preserve existing callers and output compatibility, add focused unit and router tests with UTF-8 caf\u00e9/na\u00efve/\u65e5\u672c\u8a9e labels, and keep build, vet and tests green.",
+        "expected_files": [
+          "internal/p5/service.go",
+          "internal/p5/service_test.go"
+        ],
+        "id": "fixture-p5-task",
+        "requirement_ids": [
+          "FR-01",
+          "FR-02"
+        ],
+        "title": "Implement P5 storage/CLI behavior with observable diagnostics",
+        "verification": [
+          "go build ./...",
+          "go vet ./...",
+          "go test ./..."
+        ]
+      }
+    },
+    "generic": {
+      "config_message": "Generic Go service instructions: keep public behavior compatible, add focused tests, and use the provided repository entry path.",
+      "requirements": [
+        {
+          "acceptance_criteria": "Focused tests pass.",
+          "id": "FR-01",
+          "text": "Generic service behavior must remain correct and observable."
+        }
+      ],
+      "task": {
+        "acceptance_criteria": [
+          "Behavior and diagnostics are verified."
+        ],
+        "description": "Implement generic Go service behavior within expected files and keep existing tests green.",
+        "expected_files": [
+          "internal/service/service.go",
+          "internal/service/service_test.go"
+        ],
+        "id": "fixture-generic-task",
+        "requirement_ids": [
+          "FR-01"
+        ],
+        "title": "Generic Go service change",
+        "verification": [
+          "go build ./...",
+          "go test ./..."
+        ]
+      }
+    }
+  },
+  "sanitized": true
+}

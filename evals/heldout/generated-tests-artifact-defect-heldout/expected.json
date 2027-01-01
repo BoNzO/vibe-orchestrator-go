@@ -1,0 +1,7 @@
+{
+  "case_id": "generated-tests-artifact-defect-heldout",
+  "expect": {
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

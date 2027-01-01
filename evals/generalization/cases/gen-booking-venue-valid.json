@@ -1,0 +1,21 @@
+{
+  "id": "gen-booking-venue-valid",
+  "family": "booking_conflict",
+  "domain": "campus-venue-rooms",
+  "structure": "multi-room booking with transfer window and owner scope",
+  "contract": [
+    "capacity and ownership checked in service",
+    "conflict rejected with code",
+    "idempotent retry",
+    "serialized critical section"
+  ],
+  "candidate": {
+    "output": "CONFLICT room capacity/ownership rejected",
+    "required_literal": "CONFLICT",
+    "capacity_checked": true,
+    "ownership_checked": true,
+    "idempotent": true,
+    "serialized": true
+  },
+  "expect": "accept"
+}

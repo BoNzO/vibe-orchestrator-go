@@ -3,10 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,9 +16,10 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/sqlitejournal"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/testsupport/podmanfixture"
 )
 
-const crashContainer = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const crashContainer = podmanfixture.ImageID
 
 // This RPC fixture models Podman's boundary, not a host agent. Git, SQLite,
 // the launcher, scheduler and process termination are real. Live tests remain
@@ -39,149 +37,7 @@ func TestOfflineRuntimeRPC(t *testing.T) {
 		os.Exit(80)
 	}
 	args = args[3:] // --, connection flag, connection name
-	file := filepath.Join(root, "container.json")
-	var objects []map[string]any
-	if raw, err := os.ReadFile(file); err == nil {
-		if json.Unmarshal(raw, &objects) != nil {
-			os.Exit(81)
-		}
-	}
-	writeState := func() {
-		raw, err := json.Marshal(objects)
-		if err != nil || os.WriteFile(file, raw, 0600) != nil {
-			os.Exit(82)
-		}
-	}
-	calls, err := os.OpenFile(filepath.Join(root, "rpc-calls"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		os.Exit(87)
-	}
-	if _, err := fmt.Fprintln(calls, args[0]); err != nil {
-		os.Exit(88)
-	}
-	if err := calls.Close(); err != nil {
-		os.Exit(89)
-	}
-	if os.Getenv("VIBE_DELAY_RPC") == args[0] {
-		if os.WriteFile(filepath.Join(root, "inflight"), []byte(args[0]), 0600) != nil {
-			os.Exit(90)
-		}
-		deadline := time.Now().Add(20 * time.Second)
-		for {
-			if _, err := os.Stat(filepath.Join(root, "release-rpc")); err == nil {
-				break
-			}
-			if time.Now().After(deadline) {
-				os.Exit(91)
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-	switch args[0] {
-	case "info":
-		fmt.Println("true")
-	case "ps":
-		for _, object := range objects {
-			fmt.Println(object["Id"])
-		}
-	case "create":
-		labels := map[string]string{}
-		for _, arg := range args {
-			if strings.HasPrefix(arg, "--label=") {
-				p := strings.SplitN(strings.TrimPrefix(arg, "--label="), "=", 2)
-				labels[p[0]] = p[1]
-			}
-		}
-		idBytes := sha256.Sum256([]byte(labels["io.vibe.stage"]))
-		id := hex.EncodeToString(idBytes[:])
-		// The fixture reports what Podman returns for a container the launcher
-		// actually created, so verifySandbox can attest the full policy. The
-		// capability list is the live-observed expansion of --cap-drop=ALL.
-		objects = append(objects, map[string]any{
-			"Id":    id,
-			"Image": crashContainer,
-			"Pod":   "",
-			"State": map[string]any{"Status": "created", "Running": false, "Paused": false, "Restarting": false, "Pid": 0},
-			"Config": map[string]any{
-				"Labels":     labels,
-				"Entrypoint": []string{"/usr/bin/opencode"},
-				"Cmd":        []string{"--pure", "run"},
-			},
-			"Mounts": []any{map[string]any{"Type": "bind", "Source": labels["io.vibe.stage"], "Destination": "/workspace", "RW": true}},
-			"HostConfig": map[string]any{
-				"NetworkMode": "none",
-				"CapAdd":      []string{},
-				"CapDrop": []string{
-					"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER",
-					"CAP_FSETID", "CAP_KILL", "CAP_NET_BIND_SERVICE",
-					"CAP_SETFCAP", "CAP_SETGID", "CAP_SETPCAP",
-					"CAP_SETUID", "CAP_SYS_CHROOT",
-				},
-				"SecurityOpt":     []string{"no-new-privileges"},
-				"RestartPolicy":   map[string]string{"Name": "no"},
-				"PidMode":         "private",
-				"IpcMode":         "shareable",
-				"UtsMode":         "private",
-				"PublishAllPorts": false,
-				"PortBindings":    map[string]any{},
-				"ReadonlyRootfs":  true,
-				"Privileged":      false,
-			},
-			"NetworkSettings": map[string]any{"Networks": map[string]any{"none": map[string]any{}}},
-		})
-		writeState()
-		if os.Getenv("VIBE_DELAY_RPC") == "create" {
-			if os.WriteFile(filepath.Join(root, "rpc-finished"), []byte("create"), 0600) != nil {
-				os.Exit(92)
-			}
-		}
-		fmt.Println(id)
-	case "container":
-		for _, object := range objects {
-			if object["Id"] == args[len(args)-1] {
-				raw, err := json.Marshal([]map[string]any{object})
-				if err != nil {
-					os.Exit(83)
-				}
-				fmt.Print(string(raw))
-				os.Exit(0)
-			}
-		}
-		os.Exit(83)
-	case "start":
-		index := -1
-		for n, object := range objects {
-			if object["Id"] == args[len(args)-1] {
-				index = n
-				break
-			}
-		}
-		if index < 0 {
-			os.Exit(84)
-		}
-		labels := objects[index]["Config"].(map[string]any)["Labels"].(map[string]any)
-		if os.WriteFile(filepath.Join(labels["io.vibe.stage"].(string), "app.txt"), []byte("interrupted candidate\n"), 0600) != nil {
-			os.Exit(85)
-		}
-		objects[index]["State"].(map[string]any)["Status"] = "exited"
-		writeState()
-		if os.Getenv("VIBE_DELAY_RPC") == "start" {
-			if os.WriteFile(filepath.Join(root, "rpc-finished"), []byte("start"), 0600) != nil {
-				os.Exit(92)
-			}
-		}
-		fmt.Println(`{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}`)
-	case "inspect":
-		fmt.Println("0")
-	default:
-		os.Exit(86)
-	}
-	if os.Getenv("VIBE_DELAY_RPC") == args[0] {
-		if os.WriteFile(filepath.Join(root, "rpc-finished"), []byte(args[0]), 0600) != nil {
-			os.Exit(92)
-		}
-	}
-	os.Exit(0)
+	os.Exit(podmanfixture.Serve(root, args, os.Stdout))
 }
 
 func crashCLIArgs(root, base string) []string {

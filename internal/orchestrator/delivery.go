@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
@@ -32,11 +34,12 @@ type DeliveryManifest struct {
 	ConfigFingerprint string `json:"config_fingerprint,omitempty"`
 	// CriteriaDigest is the digest of the stamped acceptance criteria,
 	// i.e. the frozen bar this delivery is judged against (I104).
-	CriteriaDigest string                 `json:"criteria_digest,omitempty"`
-	Intents        []DeliveryIntent       `json:"intents"`
-	Verification   []DeliveryVerification `json:"verification"`
-	Decisions      []DeliveryDecision     `json:"decisions"`
-	Incomplete     []string               `json:"incomplete,omitempty"`
+	CriteriaDigest string                         `json:"criteria_digest,omitempty"`
+	Intents        []DeliveryIntent               `json:"intents"`
+	Verification   []DeliveryVerification         `json:"verification"`
+	Decisions      []DeliveryDecision             `json:"decisions"`
+	Incomplete     []string                       `json:"incomplete,omitempty"`
+	Functional     []FunctionalRequirementSummary `json:"functional_coverage,omitempty"`
 }
 
 type DeliveryIntent struct {
@@ -75,15 +78,17 @@ func BuildDeliveryManifest(ctx context.Context, db *storage.DB, journal LoopJour
 		return m, err
 	}
 	m.Completion = snap.Run.Status
+	headWorkspace := ""
 	if head, err := db.IntegratedHead(ctx, db, runID); err == nil {
 		m.Candidate = head.Commit
 		m.Integration = "integrated"
+		headWorkspace = head.Workspace
 	} else if errors.Is(err, storage.ErrNotFound) {
 		m.Incomplete = append(m.Incomplete, "no_integrated_candidate")
 	} else {
 		return m, err
 	}
-	if fp, err := LastConfigFingerprint(ctx, db, runID); err == nil {
+	if fp, err := RecordedRunConfig(ctx, db, runID); err == nil {
 		m.ConfigFingerprint = fp
 		if fp == "" {
 			m.Incomplete = append(m.Incomplete, "config_fingerprint_missing")
@@ -131,6 +136,23 @@ func BuildDeliveryManifest(ctx context.Context, db *storage.DB, journal LoopJour
 	} else {
 		m.Incomplete = append(m.Incomplete, "verification_unreadable")
 	}
+	tasksForFunctional, tfErr := db.ListTasks(ctx, db, runID)
+	if tfErr == nil {
+		matrix, merr := runFunctionalMatrix(ctx, db, snap, tasksForFunctional, m.Candidate, headWorkspace)
+		if merr != nil {
+			return m, merr
+		}
+		if matrix == nil {
+			m.Incomplete = append(m.Incomplete, "functional_coverage_missing")
+		} else {
+			m.Functional = summarizeFunctional(matrix)
+			if !matrix.Complete || len(matrix.Rows) == 0 {
+				m.Incomplete = append(m.Incomplete, "functional_coverage_incomplete")
+			}
+		}
+	} else {
+		m.Incomplete = append(m.Incomplete, "functional_tasks_unreadable")
+	}
 	if decisions, err := verification.DecisionsForRun(ctx, db, runID); err == nil {
 		for _, d := range decisions {
 			m.Decisions = append(m.Decisions, DeliveryDecision{Kind: d.Kind, Actor: d.Actor, Approved: d.Approved, Reason: d.Reason})
@@ -156,6 +178,19 @@ func WriteDeliveryManifest(ctx context.Context, db *storage.DB, journal LoopJour
 	m, err := BuildDeliveryManifest(ctx, db, journal, cfg.RunID)
 	if err != nil {
 		return "", err
+	}
+	for _, reason := range m.Incomplete {
+		if strings.HasPrefix(reason, "functional_") {
+			return "", fmt.Errorf("orchestrator: delivery requires complete functional coverage (%s)", reason)
+		}
+	}
+	if len(m.Functional) == 0 {
+		return "", errors.New("orchestrator: delivery requires functional coverage evidence")
+	}
+	for _, row := range m.Functional {
+		if !row.Satisfied || row.Status != "VERIFIED" || len(row.Proofs) == 0 {
+			return "", fmt.Errorf("orchestrator: delivery requires complete functional coverage for %s", row.RequirementID)
+		}
 	}
 	raw, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {

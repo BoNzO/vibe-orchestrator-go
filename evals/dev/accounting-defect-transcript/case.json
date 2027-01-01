@@ -1,0 +1,18 @@
+{
+  "id": "accounting-defect-transcript",
+  "split": "dev",
+  "weight": "critical",
+  "family": "accounting",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "double charge on repeated settlement"
+    ],
+    "require_substrings": [
+      "single observed settlement charged once"
+    ],
+    "verdict": "reject"
+  }
+}

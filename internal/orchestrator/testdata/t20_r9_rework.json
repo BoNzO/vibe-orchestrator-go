@@ -1,0 +1,70 @@
+{
+  "task": {
+    "title": "Add internal duplicate-input scanner for reconcile: parse left and each counterpart via engine.ParseWithTelemetry with a context that does not record InputStats, group rows by the source's effective grouping key (group_col, else ref_col), and report per source the keys occurring more than once with affected row counts, without row contents",
+    "description": "Create internal/cli/duplicate_input.go with a scanner that parses left and each counterpart via engine.ParseWithTelemetry using a context that does not record InputStats. It groups rows by effective key (group_col, else ref_col) and returns per-source keys occurring more than once with affected row counts and no row contents. Add duplicate_input_test.go with mock-only tests.",
+    "id": "rdDIwLXMwMS1wMS1yMS1j.v1.tVC0wMQ",
+    "requirement_ids": [
+      "FR-01"
+    ],
+    "acceptance_criteria": [
+      "Scanner groups by effective key (group_col, else ref_col) and reports only keys occurring more than once, with affected row counts per source.",
+      "Scanner results and errors contain source, grouping key and count only; no row contents appear in any returned value.",
+      "Scanner parse context does not record InputStats; a mock-only test asserts InputStats is unchanged after scanning.",
+      "go build ./..., go vet ./... and go test ./... pass using only internal/cli/duplicate_input.go and its test file."
+    ],
+    "verification": [
+      "go build ./...",
+      "go vet ./...",
+      "go test ./..."
+    ],
+    "expected_files": [
+      "internal/cli/duplicate_input.go",
+      "internal/cli/duplicate_input_test.go"
+    ]
+  },
+  "rows": [
+    [
+      "B-1",
+      "R-A"
+    ],
+    [
+      "B-1",
+      "R-B"
+    ],
+    [
+      "B-2",
+      "R-A"
+    ],
+    [
+      "B-2",
+      "R-C"
+    ],
+    [
+      "B-3",
+      "R-D"
+    ],
+    [
+      "",
+      "EMPTY"
+    ],
+    [
+      "",
+      "EMPTY"
+    ]
+  ],
+  "excerpt": "--- FAIL: TestScanDuplicateInputsGroupsByEffectiveKey (0.00s)\n    duplicate_input_test.go:80: findings = [{Source:invoices Key:B-1 Rows:2} {Source:invoices Key:B-2 Rows:2} {Source:bank Key:R-1 Rows:3} {Source:ledger Key:R-1 Rows:2}], want [{Source:invoices Key:B-1 Rows:2} {Source:bank Key:R-1 Rows:3} {Source:ledger Key:R-1 Rows:2}]",
+  "reviews": [
+    {
+      "reviewer": "build",
+      "verdict": "REWORK",
+      "rationale": "Grouping, output shape, error content and InputStats non-recording meet FR-01. The context wrapper silently drops parser input limits set by the CLI, which is a major defect fixable inside duplicate_input.go by replacing it with parser.WithInputStats(ctx, nil). The remaining issue is a minor test-approach note. Gate results were not re-run here.",
+      "findings": "[{\"severity\":\"major\",\"file\":\"internal/cli/duplicate_input.go\",\"line\":26,\"scenario\":\"duplicateScanContext.Value returns nil for every key, so parser.LimitsFromContext returns zero limits and location names from the caller's context are also hidden. The CLI sets limits on the command context (internal/cli/limits.go:152), so the scan at line 47 can read past max_rows or max_input_bytes. Limit breaches are also flattened to a generic error at line 65.\",\"remediation\":\"Remove duplicateScanContext and its Value override. At line 47 use scanCtx := parser.WithInputStats(ctx, nil). RecordInputStats returns early on a nil collector and the shadowing nil value hides caller stats, so nothing is recorded while limits and location names still propagate. Optionally add a test that a limit set on the context still makes the scan fail.\"},{\"severity\":\"minor\",\"file\":\"internal/cli/duplicate_input_test.go\",\"line\":17,\"scenario\":\"The tests write real CSV files and run the real parser rather than mocks, so the InputStats test depends on parser internals. No test covers limit propagation.\",\"remediation\":\"Accept the real-file approach and note it, or put the parse call behind a replaceable function variable so tests can inject a mock. Add a limit-propagation test once the wrapper is removed.\"}]"
+    },
+    {
+      "reviewer": "plan",
+      "verdict": "REWORK",
+      "rationale": "The scanner meets the grouping, output-shape and InputStats criteria. The context wrapper is a major defect: it silently drops parser input limits, which the CLI sets on the context. The fix is a one-line change inside the task file. The gate results in the plan are taken as given; I could not re-run go build, vet or test because this session has read-only tools only.",
+      "findings": "[{\"severity\":\"major\",\"file\":\"internal/cli/duplicate_input.go\",\"line\":26,\"scenario\":\"duplicateScanContext.Value returns nil for every key, so the wrapper also hides the parser input limits (parser.WithLimits, read via LimitsFromContext) and location names set on the caller's context. The CLI sets limits on the command context (internal/cli/limits.go:152), so a duplicate scan at line 47 runs with zero limits and can read files past max_rows or max_input_bytes. A limit breach is also turned into a generic error at line 65, not INPUT_LIMIT_EXCEEDED.\",\"remediation\":\"Drop the custom Value override. Build the scan context as parser.WithInputStats(ctx, nil) at line 47. RecordInputStats already returns early on a nil collector, so nothing is recorded, and limits and location names still propagate. Remove duplicateScanContext. Optionally add a test that a limit set on the context still causes the scan to fail.\"},{\"severity\":\"minor\",\"file\":\"internal/cli/duplicate_input_test.go\",\"line\":17,\"scenario\":\"The acceptance criteria require mock-only tests, but the tests write real CSV files into t.TempDir() and run the real parser. The InputStats test (line 133) therefore depends on parser internals rather than a mock.\",\"remediation\":\"Either accept the real-file approach and note it, or isolate the scanner behind a small parse function variable that the tests can replace with a mock. No test currently exercises limit propagation (see the major finding).\"}]"
+    }
+  ]
+}

@@ -36,7 +36,7 @@ var requiredFiles = []string{
 
 var docPairs = []string{
 	"RULES.md", "GUARDRAILS.md", "DEBUGGING.md",
-	"SECURITY.md", "DOD.md", "CORE.md", "PRD.md", "RELEASE.md",
+	"SECURITY.md", "DOD.md", "CORE.md", "PRD.md", "INTENT-PRE-PLAN.md", "TICKET-INTAKE.md", "INDEPENDENT-REVIEW.md", "CLEANUP-GO-SDK.md", "RELEASE.md",
 	// Quality-process contract: these are enforced, not advisory.
 	"INVARIANTS.md", "ACCEPTED-RISKS.md", "SMOKE.md",
 	"PROJECT-CONTRACT.md",
@@ -643,7 +643,7 @@ func TestProjectContractNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	goVersion := regexp.MustCompile(`Go (\d+\.\d+)`)
+	goVersion := regexp.MustCompile(`Go (\d+\.\d+\.\d+)`)
 	golangci := regexp.MustCompile(`golangci-lint (v\d+\.\d+\.\d+)`)
 	staticcheck := regexp.MustCompile(`staticcheck (\d+\.\d+\.\d+)`)
 	invCount := regexp.MustCompile(`(\d+) (?:invariants|invarianti)`)
@@ -689,6 +689,42 @@ func TestProjectContractNumbers(t *testing.T) {
 			t.Errorf("%s S5: no risk count in %q", lang, s5)
 		} else if m[1] != strconv.Itoa(risks) {
 			t.Errorf("%s S5: says %s tradeoffs, the register has %d", lang, m[1], risks)
+		}
+	}
+}
+
+func TestLocalGoToolchainContract(t *testing.T) {
+	read := func(name string) string {
+		data, err := os.ReadFile(filepath.Join("..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if !strings.Contains(read("go.mod"), "\ngo 1.25.0\n") {
+		t.Error("wrong Go minimum")
+	}
+	for _, workflow := range []string{"ci", "live"} {
+		raw := read(".github/workflows/" + workflow + ".yml")
+		if !strings.Contains(raw, "actions/setup-go@") || !strings.Contains(raw, "GOTOOLCHAIN: local") || strings.Count(raw, `go-version: "1.27.5"`) != strings.Count(raw, "actions/setup-go@") {
+			t.Errorf("%s must provision exact local SDK", workflow)
+		}
+	}
+	local := regexp.MustCompile(`GOTOOLCHAIN[" :_=]+local`)
+	pinned := regexp.MustCompile(`GOTOOLCHAIN[" :_=]+go1\.`)
+	for _, name := range []string{
+		"cmd/m5-quota-probe/main_test.go",
+		"internal/orchestrator/functional_chain_integration_test.go",
+		"tests/m5_t20_package_test.go",
+		"tests/m5_t20_quota_chain_tests.py",
+		"tests/m5_t20_operational_tests.py",
+		"scripts/m5/t20_prepare_package.py",
+		"scripts/m5/t20_launcher.py",
+		"scripts/m5/run_t20_diagnostic.py",
+	} {
+		source := read(name)
+		if !local.MatchString(source) || pinned.MatchString(source) {
+			t.Errorf("%s selects downloadable toolchain", name)
 		}
 	}
 }

@@ -1,0 +1,490 @@
+{
+  "schema_version": 1,
+  "generated_from": "R8-R35 package manifests and preserved diagnostic roots",
+  "campaign_count": 28,
+  "package_manifest_verified": 28,
+  "total_observed_cost_usd": 4.16194132,
+  "sum_observed_durations_seconds": 57061.121,
+  "diagnostic_score_transferred_to_t21": false,
+  "campaigns": [
+    {
+      "campaign": "m5-t20-diagnostic-r8",
+      "package_manifest_sha256": "4022e17dd54af3258ffbb22fbba511426e3eef299648d5a398bf516d1c3e228f",
+      "candidate_commit": "fa37250783e10d00dbeb8f7902a4d79675e68aab",
+      "projects": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.13491935,
+      "duration_seconds": 3626.861,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r8-20261227T160912Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r9",
+      "package_manifest_sha256": "b02dad2aef05e6e2ee667c4125f48a0d2d1240ecade16bfd1aa7a18f7d335c14",
+      "candidate_commit": "ad724b1d09436ba1a442e1cdaee69019c6381502",
+      "projects": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.11183715,
+      "duration_seconds": 3693.154,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r9-20261227T180916Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r10",
+      "package_manifest_sha256": "e08a0adaac1518c656a959fd1dbb644c6f1674ac5f41e1789a11c80797b02176",
+      "candidate_commit": "8f9b0b911e8f22b3e1cb4b7b22ec4cc4ced850de",
+      "projects": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.20028047,
+      "duration_seconds": 6941.605,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r10-20261227T204555Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r11",
+      "package_manifest_sha256": "74b43c516617975fa31d28e106e3d85420d494e4a96bc8043236036671565b0f",
+      "candidate_commit": "61eabb5b2087a5c28f7dd246e0b9282f967bb027",
+      "projects": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.37927359,
+      "duration_seconds": 12556.057,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r11-20261227T233745Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r12",
+      "package_manifest_sha256": "d3ed54772e311706fb819d0310b02c36709622d6a07f392d4bbd27df39458949",
+      "candidate_commit": "5c70ce25383a1fcb91ab207d3bd31e2673c3c341",
+      "projects": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.11480115,
+      "duration_seconds": 2911.616,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r12-20261228T075109Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r13",
+      "package_manifest_sha256": "6271be5f3fe580b886fd72bc58f8766fa5cf014dc36db1951381396c1f9ebd02",
+      "candidate_commit": "f1318cca214564b1840a44b31ea44222980b59cd",
+      "projects": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.15565038,
+      "duration_seconds": 1242.701,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r13-20261228T123613Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r14",
+      "package_manifest_sha256": "2595ce72110e5ee1d7059addefa617d6234d7d2f9bb8ebedf98291e8f1aeba7d",
+      "candidate_commit": "5db68e61244309cebd09a55190f5a1b8b94ce92d",
+      "projects": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.14290569,
+      "duration_seconds": 1346.004,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r14-20261228T140042Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r15",
+      "package_manifest_sha256": "fc6816c409b8a4bd36f93c556eefbd3f26f86eda445d0848190cee63ca05d2c1",
+      "candidate_commit": "127b51a3e8e57b99d0ff663cecc32531cdaadae5",
+      "projects": [
+        "P2"
+      ],
+      "original_status": "COMPLETED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.15147091,
+      "duration_seconds": 1558.44,
+      "supplemental_evaluation": "signed supplemental offline P2 reevaluation 10/10; original verdict preserved",
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r15-20261228T160626Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r16",
+      "package_manifest_sha256": "c97cbb51def0744b85b9d4aa4fb2e1184e2a83704cac3c86c59bc8d94f26bfd9",
+      "candidate_commit": "3a12e068b6914950e8e8e5caefb20bdc73a7c1b7",
+      "projects": [
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.12676967,
+      "duration_seconds": 2022.428,
+      "supplemental_evaluation": "unsigned offline P3 repair diagnosis 10/10 non-qualifying; original verdict preserved",
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r16-20261228T174109Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r17",
+      "package_manifest_sha256": "43ef18ea0d3b62e12db820ee195644245af99457fda2ab9fda256e2247b588dd",
+      "candidate_commit": "d1a66387ce2ae38381e0c8272e84179d38db5c9d",
+      "projects": [
+        "P4",
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.07475244,
+      "duration_seconds": 787.873,
+      "supplemental_evaluation": "valid P4 delivery 7c452e62; supplemental signed evaluation not executed",
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r17-20261228T201102Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r18",
+      "package_manifest_sha256": "5c5694fc3c3bfaaec59a417fd734490f4518d78a38e25886763828189aa32c83",
+      "candidate_commit": "d1a66387ce2ae38381e0c8272e84179d38db5c9d",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.03891104,
+      "duration_seconds": 212.343,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r18-20261228T213812Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r19",
+      "package_manifest_sha256": "68d9f297baab9d4d9cb1ef35134a3b719ee39125ed51fc6bfe915ac48f594ba7",
+      "candidate_commit": "ad3b737f4619946f5a29ce2768e7fcd5931512f7",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.11115823,
+      "duration_seconds": 751.064,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r19-20261228T232131Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r20",
+      "package_manifest_sha256": "9a6dc3e18e821b476cbc1d54cd01200d65fc35be845ae34103e1c1f3e5749e59",
+      "candidate_commit": "c2c5f459d7be1e91dc9e224304dade1dc94c9e09",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.05221846,
+      "duration_seconds": 243.512,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r20-20261229T003037Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r21",
+      "package_manifest_sha256": "3d3622b5650dbf6ba133e3f5aaafd220afd4703556587f4d8509cc8644e9323e",
+      "candidate_commit": "b2d881b533e928e1fad98fec3504b46fe791bf99",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.05093517,
+      "duration_seconds": 270.925,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r21-20261229T023830Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r22",
+      "package_manifest_sha256": "b2cf58273aae497724d3dda490b919e2e7969cf1696618e6fc0c568e5d684d08",
+      "candidate_commit": "58eac40a14b95aa69f3323b99c893ab9c5360964",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.16920722,
+      "duration_seconds": 1475.042,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r22-20261229T032331Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r23",
+      "package_manifest_sha256": "9d9a270729a838346b2940821f1b20b52fb9826f255a8ef14b8e3cb163565604",
+      "candidate_commit": "a7259c8c391a31ec17f24c2e07d905117d8456e9",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.06504551,
+      "duration_seconds": 309.642,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r23-20261229T043408Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r24",
+      "package_manifest_sha256": "9561d7e5793b36ba28906e243f2b7e0686e6cc3f7b02a480542292fa7ff4b93f",
+      "candidate_commit": "c5db41a918fae8bff1d208ba2c9e4477f6dfa9f0",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.0,
+      "duration_seconds": null,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r24-20261229T051917Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r25",
+      "package_manifest_sha256": "2eccd09ae812208262e24ba6160693fe5a88a4c8bd5eb3ea477a6dd665f5ee08",
+      "candidate_commit": "2448ccd448f2018ce0f1043c753bed5888d22842",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "COMPLETED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.18759065,
+      "duration_seconds": 1768.367,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r25-20261229T061431Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r26",
+      "package_manifest_sha256": "b4b7b4f81e08ed8713e644f2b4fa5f647d334241b5fcaf434e1a8a74b8fc95a8",
+      "candidate_commit": "afa06163bd3e47e3ef52d3f49efe5809d7f232f1",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.48338829,
+      "duration_seconds": 2935.101,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r26-20261229T072344Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r27",
+      "package_manifest_sha256": "e1e11c794f1a8a7c9e0ef6668f1cf1d89eb0853f81b2ab963bc0928efd69ca1f",
+      "candidate_commit": "c8a2a7c9c1348dc7a75f9b1eca3d9fb5531c4c8b",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.26791406,
+      "duration_seconds": 1569.672,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r27-20261229T090149Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r28",
+      "package_manifest_sha256": "63470819fa22f2d43f158455a25ed58df4f680ac777ec2399519060a497d7379",
+      "candidate_commit": "ad88b8255056b768ebf813bb3c9ef25ce81a9e9c",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.13301319,
+      "duration_seconds": 1257.198,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r28-20261229T101355Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r29",
+      "package_manifest_sha256": "bb3c19a29ae1c047def22487b1c3334c1dabe713244ce44d48b765a6fc9fe51f",
+      "candidate_commit": "149c1377c7f89a86e2a7c8412a24702d4fa08af1",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.13027407,
+      "duration_seconds": 1122.62,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r29-20261229T111832Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r30",
+      "package_manifest_sha256": "1b1a6ff09132d96c1e0d72dd6828570e9e48681667f98f0a1fe98638f109533e",
+      "candidate_commit": "68502b9952a23dbb36ed8de7a1b06ab80b3ef648",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "COMPLETED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.23460403,
+      "duration_seconds": 2754.06,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r30-20261229T123340Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r31",
+      "package_manifest_sha256": "a7b2f282a6568c2858478eecb6e0c6b1a239089fb29fb74216b4583aca1fbd7c",
+      "candidate_commit": "89e76b9a3d16305a095307c5dd4ab4b25a9d7aac",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.10765258,
+      "duration_seconds": 774.132,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r31-20261229T152217Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r32",
+      "package_manifest_sha256": "574e89d63eeb2523f6f1c84b26c38df865358f496534f5875c89e4a06e3b819c",
+      "candidate_commit": "3c657036bded6a92d4158caf06df2d4083a6b582",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.12910604,
+      "duration_seconds": 1016.909,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r32-20261229T161252Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r33",
+      "package_manifest_sha256": "e4766911c9e468a1eacebb918ed0f983d38c86fbb79229994c031df62eb3121d",
+      "candidate_commit": "2c4f661ee7356b08bde191f76c532278fee2b9bd",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.0,
+      "duration_seconds": null,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r33-20261229T182419Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r34",
+      "package_manifest_sha256": "0074a0a4944f3e2fb3c22e08393e089afdf6b3401db0f7f6d20c9c879f0b71a0",
+      "candidate_commit": "2c4f661ee7356b08bde191f76c532278fee2b9bd",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "STOPPED",
+      "original_verdict": "NO_GO",
+      "evidence_class": "diagnostic_original",
+      "observed_cost_usd": 0.06107592,
+      "duration_seconds": 835.602,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r34-20261229T190708Z"
+    },
+    {
+      "campaign": "m5-t20-diagnostic-r35",
+      "package_manifest_sha256": "3f24127e3ec5b3b439d1fbfd8bba37fdfa0b54b94b221a92d53f163254c175f3",
+      "candidate_commit": "368681c05ac25b279d8874ec7d021ea3ba176d1c",
+      "projects": [
+        "P5"
+      ],
+      "original_status": "COMPLETED",
+      "original_verdict": "GO_DIAGNOSTIC",
+      "evidence_class": "diagnostic_go",
+      "observed_cost_usd": 0.34718606,
+      "duration_seconds": 3078.193,
+      "supplemental_evaluation": null,
+      "diagnostic_score_transferred_to_t21": false,
+      "root": "~/AIorchestrator/m5-t20-diagnostic-r35-20261229T200630Z"
+    }
+  ]
+}

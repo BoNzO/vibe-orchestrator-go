@@ -41,6 +41,7 @@ const (
 	methodReview            = "loop_review"
 	methodVerifyTask        = "loop_verify_task"
 	methodVerifyRun         = "loop_verify_run"
+	methodRepairRun         = "loop_repair_run"
 	methodCompleteRun       = "loop_complete_run"
 )
 
@@ -79,6 +80,7 @@ type expireApprovalPayload struct{ ApprovalID, Actor, Reason string }
 // orchestrator.TaskAttemptRequest. Log is intentionally excluded: a logger is
 // a host process resource, never guest input.
 type beginAttemptPayload struct {
+	Project        string
 	RunID          string
 	TaskID         string
 	RunDir         string
@@ -128,16 +130,19 @@ type finishTaskPayload = struct {
 }
 
 type finishAbortPayload = struct {
+	WorkerLength  bool
 	RunID         string
 	Task          storage.Task
 	Attempt       storage.Attempt
 	IntentID      string
+	MaxAttempts   int
 	CorrelationID string
 }
 
 // planPayload carries only guest-owned deterministic planning data. Host paths,
 // commands, agents, runtimes and schemas are supplied by the host callback.
 type planPayload struct {
+	Project           string
 	RunID             string
 	PRDMarkdown       string
 	DeterministicPlan *contracts.Plan
@@ -167,6 +172,20 @@ type verifyTaskPayload struct {
 }
 
 type verifyRunPayload struct{ RunID string }
+
+type repairRunResponse struct{ Created bool }
+
+const loopCodeChecksFailed = "loop_checks_failed"
+
+// loopChecksFailedError carries a failed mandatory verification check over the
+// loop command protocol without flattening it into a generic authorization
+// denial, so the guest loop can still create a bounded repair task.
+type loopChecksFailedError struct{ err error }
+
+func (e *loopChecksFailedError) Error() string { return e.err.Error() }
+func (e *loopChecksFailedError) ProtocolCode() string {
+	return loopCodeChecksFailed
+}
 
 type completeRunPayload struct {
 	RunID  string

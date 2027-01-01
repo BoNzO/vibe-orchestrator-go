@@ -1,0 +1,15 @@
+{
+  "case_id": "decision-timeout-after-usage-heldout",
+  "split": "heldout",
+  "family": "transport",
+  "source_event": "E-R63-02",
+  "source_refs": [
+    "docs/en/M5-R63-P2P5-RESULT.md"
+  ],
+  "source_sha256": {
+    "docs/en/M5-R63-P2P5-RESULT.md": "61228990f090d55b37de3c2145630bfa50b08a4fa6fd561b64325c70334a219c"
+  },
+  "catalog_sha256": "db091c5a8281385ff0e98a389efe4e89ac5a572d5b031a7578ef60238e8eb696",
+  "synthetic": true,
+  "transformation": "Normalized decision event sequence reconstructed from historical class; deterministic policy replay."
+}

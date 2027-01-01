@@ -61,6 +61,7 @@ A task is done when all of the following hold:
 - An attestation that can never become positive is a coded refusal, not a control: prove the positive branch with a test, or delete the claim.
 - In host/guest architectures, path-keyed ledger entries must be view-independent (relative identity): readers on either side compute keys from their own view.
 - An intent lives in the workspace of the agent that executes it (the execution repo), not in the fixture: candidate verification fails otherwise.
+- For checks scoped to a task or run, zero applicable checks require zero runtime effects; compare both the total effects and valid observed effects so extra, pending, or mismatched effects cannot pass.
 
 ## Reference
 

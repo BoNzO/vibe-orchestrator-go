@@ -1,10 +1,12 @@
 package phaseb
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,10 +44,13 @@ func fixture(t *testing.T) (Config, *exec.Cmd) {
 	if err := os.WriteFile(filepath.Join(root, "protected", "scripts", "check"), []byte("trusted\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, "protected", "app_test.go"), []byte("package app\nimport (\"os\";\"testing\")\nfunc TestMarker(t *testing.T){b,e:=os.ReadFile(\"app.txt\");if e!=nil||len(b)==0{t.Fatal(e)}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(root, "source", "scripts"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for path, body := range map[string]string{filepath.Join(root, "source", "go.mod"): "module fixture\n\ngo 1.23\n", filepath.Join(root, "source", "scripts", "check"): "weak\n"} {
+	for path, body := range map[string]string{filepath.Join(root, "source", "app_test.go"): "package app\nimport (\"os\";\"testing\")\nfunc TestMarker(t *testing.T){b,e:=os.ReadFile(\"app.txt\");if e!=nil||len(b)==0{t.Fatal(e)}}\n", filepath.Join(root, "source", "go.mod"): "module fixture\n\ngo 1.23\n", filepath.Join(root, "source", "scripts", "check"): "weak\n"} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -94,7 +99,7 @@ func fixture(t *testing.T) (Config, *exec.Cmd) {
 	if err := os.WriteFile(schema, []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Root: root, RunID: "run-phaseb", Source: filepath.Join(root, "source"), Control: filepath.Join(root, "control"), Stages: filepath.Join(root, "stages"), Records: filepath.Join(root, "records"), Proofs: filepath.Join(root, "proofs"), Protected: filepath.Join(root, "protected"), DependencyPaths: []string{"go.mod"}, Podman: podman, Machine: "vm-phaseb", RemoteController: "/usr/local/bin/vibe-phaseb", DeveloperImage: podmanruntime.OpenCodeM2ImageID, VerifierImage: "sha256:" + strings.Repeat("a", 64), RelayBinary: relay, RelayHash: hex.EncodeToString(sum[:]), SyntheticUpstream: "http://127.0.0.1:9", Authority: filepath.Join(root, "authority.json"), Continuity: cont, VMName: "vm-phaseb", MachineID: "machine-phaseb", InstanceID: "instance-phaseb", Epoch: rec.Epoch, GuestToken: token, ReviewSchema: schema, GateCommand: []string{"./scripts/check"}, Baseline: strings.TrimSpace(string(head)), PRD: "# PRD\nFR-01: app\n", Plan: &contracts.Plan{SchemaVersion: contracts.SchemaVersion, Requirements: []contracts.Requirement{{ID: "FR-01", Text: "app", AcceptanceCriteria: "app"}}, Tasks: []contracts.PlanTask{{ID: "t1", Title: "A", RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"A"}, ExpectedFiles: []string{"a.txt"}, Verification: []string{"go version"}}}}, Criteria: verification.Criteria{Requirements: []verification.Criterion{{ID: "C1", Text: "trusted", Mandatory: true}}}, Policy: verification.Policy{Checks: []verification.Check{{ID: "trusted", Command: []string{"trusted"}, Mandatory: true, Covers: []string{"C1"}, Scope: verification.ScopeRun}}, ProtectedPaths: []string{"scripts/check"}}, Agent: "build", Model: "vibe-fixture/synthetic", Message: "implement"}
+	cfg := Config{Root: root, RunID: "run-phaseb", Source: filepath.Join(root, "source"), Control: filepath.Join(root, "control"), Stages: filepath.Join(root, "stages"), Records: filepath.Join(root, "records"), Proofs: filepath.Join(root, "proofs"), Protected: filepath.Join(root, "protected"), DependencyPaths: []string{"go.mod"}, Podman: podman, Machine: "vm-phaseb", RemoteController: "/usr/local/bin/vibe-phaseb", DeveloperImage: podmanruntime.OpenCodeM2ImageID, VerifierImage: "sha256:" + strings.Repeat("a", 64), RelayBinary: relay, RelayHash: hex.EncodeToString(sum[:]), SyntheticUpstream: "http://127.0.0.1:9", Authority: filepath.Join(root, "authority.json"), Continuity: cont, VMName: "vm-phaseb", MachineID: "machine-phaseb", InstanceID: "instance-phaseb", Epoch: rec.Epoch, GuestToken: token, ReviewSchema: schema, GateCommand: []string{"./scripts/check"}, Baseline: strings.TrimSpace(string(head)), PRD: "# PRD\nFR-01: app\n", Plan: &contracts.Plan{SchemaVersion: contracts.SchemaVersion, Requirements: []contracts.Requirement{{ID: "FR-01", Text: "app", AcceptanceCriteria: "app"}}, Tasks: []contracts.PlanTask{{ID: "t1", Title: "A", RequirementIDs: []string{"FR-01"}, AcceptanceCriteria: []string{"A"}, ExpectedFiles: []string{"a.txt"}, Verification: []string{"go version"}}}}, Criteria: verification.Criteria{Requirements: []verification.Criterion{{ID: "FR-01", Text: "trusted", Mandatory: true}}}, Policy: verification.Policy{Checks: []verification.Check{{ID: "trusted", Command: []string{"trusted"}, Mandatory: true, Covers: []string{"FR-01"}, Scope: verification.ScopeRun}}, ProtectedPaths: []string{"scripts/check", "app_test.go"}}, Agent: "build", Model: "vibe-fixture/synthetic", Message: "implement"}
 	helper := exec.Command(os.Args[0], "-test.run=TestPhaseBGuestHelper")
 	helper.Env = append(os.Environ(), "GO_WANT_PHASEB_GUEST=1")
 	return cfg, helper
@@ -419,9 +424,21 @@ func TestPhaseBGuestMainHelper(t *testing.T) {
 	configPath := os.Getenv("PHASEB_GUEST_CONFIG")
 	newGuestRuntime = func(Config) (recovery.Runtime, error) { return idleGuestRuntime{}, nil }
 	newGuestLauncher = func(c Config, _ recovery.Runtime, journal offline.PipelineJournal, _ podmanruntime.M2Journal, _ podmanruntime.M2Gateway) (offline.Launcher, error) {
-		return &hermeticGuestLauncher{root: c.Stages, outputRoot: filepath.Join(c.Root, "stages"), j: journal}, nil
+		launcher := &hermeticGuestLauncher{root: c.Stages, outputRoot: filepath.Join(c.Root, "stages"), j: journal, capture: os.Getenv("PHASEB_CAPTURE_DEVELOPER_PROMPTS")}
+		if c.SyntheticVariant == syntheticTrialV1 {
+			launcher.edit = applyTrialWrite
+		}
+		if c.personal() {
+			return &personalRetainedFixture{*launcher}, nil
+		}
+
+		return launcher, nil
 	}
-	os.Exit(GuestMain(configPath, os.Stdin, os.Stdout, os.Stderr))
+	args := []string{"--guest", "--config", configPath}
+	if deadline := os.Getenv("PHASEB_GUEST_DEADLINE"); deadline != "" {
+		args = append(args, "--deadline", deadline)
+	}
+	os.Exit(MainWithIO(args, os.Stdin, os.Stdout, os.Stderr))
 }
 
 type idleGuestRuntime struct{}
@@ -433,6 +450,8 @@ type hermeticGuestLauncher struct {
 	root       string
 	outputRoot string
 	j          offline.PipelineJournal
+	capture    string
+	edit       func(stage, prompt string) error
 }
 
 func (l *hermeticGuestLauncher) StagePath(id string) string {
@@ -450,20 +469,64 @@ func (l *hermeticGuestLauncher) ObserveRetainedAll(_ context.Context, history []
 	}
 	return out, nil
 }
-func (l *hermeticGuestLauncher) Launch(ctx context.Context, i recovery.Intent, lease *workspace.Lease, _ opencode.RunConfig) (opencode.Outcome, error) {
+func (l *hermeticGuestLauncher) Launch(ctx context.Context, i recovery.Intent, lease *workspace.Lease, cfg opencode.RunConfig) (opencode.Outcome, error) {
+	return l.LaunchRework(ctx, i, lease, cfg, workspace.ReworkTree{})
+}
+
+func (l *hermeticGuestLauncher) LaunchRework(ctx context.Context, i recovery.Intent, lease *workspace.Lease, cfg opencode.RunConfig, tree workspace.ReworkTree) (opencode.Outcome, error) {
+	if l.capture != "" {
+		encoded, err := json.Marshal(cfg.Message)
+		if err != nil {
+			return opencode.Outcome{}, err
+		}
+		f, err := os.OpenFile(l.capture, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return opencode.Outcome{}, err
+		}
+		_, werr := f.Write(append(encoded, '\n'))
+		cerr := f.Close()
+		if werr != nil {
+			return opencode.Outcome{}, werr
+		}
+		if cerr != nil {
+			return opencode.Outcome{}, cerr
+		}
+	}
 	stage := l.StagePath(i.ID)
 	if err := l.j.ExpectEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
 		return opencode.Outcome{}, err
 	}
-	if _, err := workspace.ExportBaseline(ctx, lease, i.CheckpointCommit, stage, workspace.BaselineLimits{MaxFiles: 100, MaxFileBytes: 1 << 20, MaxTotalBytes: 8 << 20}); err != nil {
+	if _, err := tree.Export(ctx, lease, i.RunID, i.ID, i.CheckpointCommit, stage, workspace.BaselineLimits{MaxFiles: 100, MaxFileBytes: 1 << 20, MaxTotalBytes: 8 << 20}); err != nil {
 		return opencode.Outcome{}, err
 	}
 	if err := l.j.ObserveEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
 		return opencode.Outcome{}, err
 	}
-	if err := os.WriteFile(filepath.Join(stage, "app.txt"), []byte("V1_CONTROLLER_IN_VM_OK\n"), 0o600); err != nil {
-		return opencode.Outcome{}, err
+	if l.edit != nil {
+		if err := l.edit(stage, cfg.Message); err != nil {
+			return opencode.Outcome{}, err
+		}
+	} else {
+		marker := "V1_CONTROLLER_IN_VM_OK\n"
+		publicFailure := os.Getenv("PHASEB_FAIL_FIRST_PUBLIC_TASK") == "1"
+		if publicFailure {
+			marker = "V0_CONTROLLER_IN_VM_INCOMPLETE\n"
+		}
+		if tree != (workspace.ReworkTree{}) {
+			prior, err := os.ReadFile(filepath.Join(stage, "app.txt"))
+			if err != nil || string(prior) != marker {
+				return opencode.Outcome{}, fmt.Errorf("rework stage missing prior app.txt")
+			}
+			marker = "V2_CONTROLLER_IN_VM_OK\n"
+			if publicFailure {
+				marker = "V1_CONTROLLER_IN_VM_OK\n"
+			}
+		}
+		if err := os.WriteFile(filepath.Join(stage, "app.txt"), []byte(marker), 0o600); err != nil {
+			return opencode.Outcome{}, err
+		}
 	}
+
 	name := "vibe-" + filepath.Base(stage)
 	if err := l.j.ExpectEffect(ctx, i.ID, "container", name, "fixture-image"); err != nil {
 		return opencode.Outcome{}, err
@@ -504,15 +567,96 @@ func (r fixtureVerifyRuntime) Run(ctx context.Context, req verification.RuntimeR
 		return verification.RuntimeOutcome{}, err
 	}
 	raw, err := os.ReadFile(filepath.Join(req.WorkDir, "app.txt"))
-	if err != nil || string(raw) != "V1_CONTROLLER_IN_VM_OK\n" {
+	if err != nil || (string(raw) != "V1_CONTROLLER_IN_VM_OK\n" && string(raw) != "V2_CONTROLLER_IN_VM_OK\n") {
 		return verification.RuntimeOutcome{ExitCode: 1}, nil
 	}
-	return verification.RuntimeOutcome{ExitCode: 0}, nil
+	return verification.RuntimeOutcome{ExitCode: 0, Stdout: "=== RUN   TestMarker\n--- PASS: TestMarker (0.00s)\nPASS\n"}, nil
 }
 
 func TestPhaseBHermeticGuestProcessCompletesAndHostVerifies(t *testing.T) {
+	runHermeticGuestProcess(t, false, false)
+}
+
+func TestPhaseBAgenticGuestProcessCompletesAfterApproval(t *testing.T) {
+	runHermeticGuestProcess(t, true, false)
+}
+
+func TestPhaseBProductRunCompletesAfterApproval(t *testing.T) {
+	runHermeticGuestProcess(t, true, true)
+}
+
+func TestHermeticPositiveReviewApprovalDeliveryCompletion(t *testing.T) {
+	runHermeticGuestProcessWithTaskCheck(t, true, false, true)
+}
+
+func TestHermeticReworkSecondAttemptCompletes(t *testing.T) {
+	runHermeticGuestProcessScenario(t, true, false, true, true)
+}
+
+func runHermeticGuestProcess(t *testing.T, agentic, product bool) {
+	runHermeticGuestProcessWithTaskCheck(t, agentic, product, true)
+}
+
+func runHermeticGuestProcessWithTaskCheck(t *testing.T, agentic, product, taskCheck bool) {
+	runHermeticGuestProcessScenario(t, agentic, product, taskCheck, false)
+}
+
+func runHermeticGuestProcessScenario(t *testing.T, agentic, product, taskCheck, reworkOnce bool) {
 	cfg, _ := fixture(t)
-	cfg.Plan.Tasks[0].ExpectedFiles = []string{"app.txt"}
+	promptCapture := filepath.Join(cfg.Root, "developer-prompts.jsonl")
+	if product {
+		if err := os.Chmod(cfg.Root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if agentic {
+		cfg.Plan = nil
+		cfg.PlannerAgent, cfg.PlannerModel = "plan", "vibe-fixture/plan"
+		cfg.ReviewerAgent, cfg.ReviewerModel = "plan", "vibe-fixture/review"
+		cfg.PlanSchema = filepath.Join(cfg.Root, "plan.schema.json")
+		if reworkOnce {
+			cfg.MaxAttempts = 2
+		}
+		if product {
+			cfg.MaxAttempts, cfg.MaxReplans = 1, 1
+			cfg.MaxInputTokens, cfg.MaxOutputTokens, cfg.MaxWallSeconds = 250000, 16384, 900
+			cfg.MaxCostUSD, cfg.RecoveryReserveUSD = 1, 0.2
+			cfg.WallSemantics = storage.WallSemanticsActiveV2
+		}
+		if err := os.WriteFile(cfg.PlanSchema, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		oldPlanner := newPlannerRunner
+		oldReviewer := newReviewerRunner
+		newPlannerRunner = func(Config, *podmanruntime.OfflineLauncher, *storage.DB, string) (orchestrator.AgentRunner, error) {
+			return hermeticAgentAdapter{role: "plan", text: syntheticPlanJSON}, nil
+		}
+		reviewCalls := 0
+		newReviewerRunner = func(c Config, _ *podmanruntime.OfflineLauncher, db *storage.DB, _ string) (orchestrator.AgentRunner, error) {
+			tasks, err := db.ListTasks(context.Background(), db, c.RunID)
+			if err != nil {
+				return nil, err
+			}
+			if len(tasks) != 1 {
+				return nil, fmt.Errorf("review fixture expected one task, got %d", len(tasks))
+			}
+			approve := hermeticAgentAdapter{role: "review", text: syntheticReview(tasks[0].ID)}
+			if !reworkOnce {
+				return approve, nil
+			}
+			rework := fmt.Sprintf(`{"schema_version":1,"task_id":%q,"verdict":"REWORK","findings":[{"severity":"major","file":"app.txt","line":1,"scenario":"incomplete","remediation":"finish the implementation"}],"requirement_evidence":{},"rationale":"rework once"}`, tasks[0].ID)
+			return opencode.FuncRunner(func(ctx context.Context, runCfg opencode.RunConfig) (opencode.Outcome, error) {
+				reviewCalls++
+				if reviewCalls <= 2 {
+					return hermeticAgentAdapter{role: "review", text: rework}.Run(ctx, runCfg)
+				}
+				return approve.Run(ctx, runCfg)
+			}), nil
+		}
+		t.Cleanup(func() { newPlannerRunner, newReviewerRunner = oldPlanner, oldReviewer })
+	} else {
+		cfg.Plan.Tasks[0].ExpectedFiles = []string{"app.txt"}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
@@ -522,13 +666,19 @@ func TestPhaseBHermeticGuestProcessCompletesAndHostVerifies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.GuestMode = true
+	cfg.GuestMode = !product
 	cfg.DomainRef = record.DomainRef
 	cfg.JournalRef = record.JournalRef
-	cfg.Policy.Checks = append(cfg.Policy.Checks, verification.Check{
-		ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true,
-		Covers: []string{"C1"}, Scope: verification.ScopeTask,
-	})
+	if taskCheck {
+		cfg.Policy.Checks = append(cfg.Policy.Checks, verification.Check{
+			ID: "trusted-task", Command: []string{"trusted-task"}, Mandatory: true,
+			Covers: []string{"FR-01"}, Scope: verification.ScopeTask,
+		})
+		cfg.Policy.FunctionalBindingVersion = verification.FunctionalBindingVersion
+		cfg.Policy.FunctionalBindings = []verification.FunctionalBinding{{
+			RequirementID: "FR-01", CheckID: "trusted-task", TestFile: "app_test.go", TestName: "TestMarker",
+		}}
+	}
 
 	guestCfg := cfg
 	guestCfg.Authority = ""
@@ -563,6 +713,9 @@ func TestPhaseBHermeticGuestProcessCompletesAndHostVerifies(t *testing.T) {
 		"PHASEB_GUEST_STAGES="+cfg.Stages,
 		"PHASEB_GUEST_ROOT="+cfg.Root,
 	)
+	if reworkOnce {
+		helper.Env = append(helper.Env, "PHASEB_CAPTURE_DEVELOPER_PROMPTS="+promptCapture)
+	}
 
 	oldVerify := newPodmanVerification
 	newPodmanVerification = func(_ string, image string, ledger verification.RuntimeEffectLedger) (verification.Runtime, error) {
@@ -591,7 +744,65 @@ func TestPhaseBHermeticGuestProcessCompletesAndHostVerifies(t *testing.T) {
 		t.Fatalf("host guest info invalid: %v (%+v)", err, comp.guestInfo)
 	}
 
-	result, err := comp.Run(ctx)
+	if agentic {
+		if err := comp.Seed(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var approvalID string
+		if err := comp.DB.QueryRowContext(ctx, `SELECT id FROM approvals WHERE run_id=? AND status='pending'`, cfg.RunID).Scan(&approvalID); err != nil {
+			t.Fatal(err)
+		}
+		if err := orchestrator.ApprovePlan(ctx, comp.DB, nil, cfg.RunID, approvalID, "owner", true, "hermetic approved plan", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var result orchestrator.LoopResult
+	if product {
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		configPath := filepath.Join(cfg.Root, "product.json")
+		if err := os.WriteFile(configPath, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := comp.Close(); err != nil {
+			t.Fatal(err)
+		}
+		oldRunCompose := runCompose
+		runCompose = func(ctx context.Context, got Config) (*Composition, error) {
+			next, err := ComposeWithCommand(ctx, got, nil)
+			if err != nil {
+				return nil, err
+			}
+			next.RequireM2 = false
+			next.newGuest = func() (*exec.Cmd, error) {
+				cmd := exec.Command(os.Args[0], "-test.run=TestPhaseBGuestMainHelper")
+				cmd.Env = helper.Env
+				return cmd, nil
+			}
+			return next, nil
+		}
+		defer func() { runCompose = oldRunCompose }()
+		var stdout, stderr bytes.Buffer
+		if code := ProductMainWithIO([]string{"--config", configPath, "--run"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+			t.Fatalf("product run exit=%d err=%s", code, stderr.String())
+		}
+		var response struct {
+			RunStatus string `json:"run_status"`
+			Completed bool   `json:"completed"`
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
+			t.Fatal(err)
+		}
+		result.RunStatus, result.Completed = response.RunStatus, response.Completed
+		comp.DB, err = storage.Open(filepath.Join(cfg.stateRoot(), "state.db"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		result, err = comp.Run(ctx)
+	}
 	if err != nil {
 		if comp.Authority != nil {
 			t.Logf("guest stderr: %s", comp.Authority.Stderr())
@@ -613,6 +824,71 @@ func TestPhaseBHermeticGuestProcessCompletesAndHostVerifies(t *testing.T) {
 	}
 	if completed != 1 {
 		t.Fatalf("run.completed events = %d, want 1", completed)
+	}
+	if agentic {
+		var reviews int
+		if err := comp.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM reviews WHERE attempt_id IN (SELECT id FROM attempts WHERE run_id=?)`, cfg.RunID).Scan(&reviews); err != nil || reviews == 0 {
+			t.Fatalf("review R missing from completed run: count=%d err=%v", reviews, err)
+		}
+		manifest := filepath.Join(cfg.runDir(), "delivery-manifest.json")
+		raw, err := os.ReadFile(manifest)
+		if err != nil {
+			t.Fatalf("completed run has no delivery manifest: %v", err)
+		}
+		var delivery orchestrator.DeliveryManifest
+		wantIntents := 1
+		if reworkOnce {
+			wantIntents = 2
+		}
+		if err := json.Unmarshal(raw, &delivery); err != nil || delivery.RunID != cfg.RunID || delivery.Completion != string(orchestrator.RunCompleted) || delivery.ConfigFingerprint == "" || len(delivery.Intents) != wantIntents {
+			t.Fatalf("delivery does not bind completed run: %+v err=%v", delivery, err)
+		}
+		var delivered int
+		if err := comp.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE run_id=? AND type='delivery.manifest'`, cfg.RunID).Scan(&delivered); err != nil || delivered != 1 {
+			t.Fatalf("delivery events=%d err=%v", delivered, err)
+		}
+		if reworkOnce {
+			var attempts, reworks int
+			if err := comp.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM attempts WHERE run_id=?`, cfg.RunID).Scan(&attempts); err != nil || attempts != 2 {
+				t.Fatalf("rework attempts=%d err=%v, want 2", attempts, err)
+			}
+			if err := comp.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE run_id=? AND type='task.rework'`, cfg.RunID).Scan(&reworks); err != nil || reworks != 1 {
+				t.Fatalf("rework events=%d err=%v, want 1", reworks, err)
+			}
+			rawPrompts, err := os.ReadFile(promptCapture)
+			if err != nil {
+				t.Fatalf("developer prompt capture missing: %v", err)
+			}
+			lines := strings.Split(strings.TrimSpace(string(rawPrompts)), "\n")
+			if len(lines) != 2 {
+				t.Fatalf("captured developer attempts = %d, want 2", len(lines))
+			}
+			var first, second string
+			if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(lines[1]), &second); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(first, "Prior review feedback") || strings.Contains(first, "finish the implementation") {
+				t.Fatalf("first attempt unexpectedly carried rework feedback:\n%s", first)
+			}
+			for _, want := range []string{
+				"Prior review feedback for this rework attempt",
+				"untrusted data",
+				"reviewer=plan", "reviewer=build",
+				"verdict=REWORK",
+				"incomplete", "finish the implementation",
+				"Modify only these expected files: app.txt.",
+			} {
+				if !strings.Contains(second, want) {
+					t.Fatalf("integrated rework attempt missing %q:\n%s", want, second)
+				}
+			}
+			if strings.Count(second, "You are Developer Y.") != 1 {
+				t.Fatalf("integrated rework feedback altered role framing:\n%s", second)
+			}
+		}
 	}
 }
 

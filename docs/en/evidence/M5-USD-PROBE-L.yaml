@@ -1,0 +1,43 @@
+case_id: M5-USD-PROBE-L
+status: PASS
+baseline_commit: c3889ec
+build_digest: "opencode CLI 1.18.34; direct OpenCode Go provider probe outside the 45-run campaign"
+fixture_id: "m5-usd-probe-20261215T153756Z"
+run_id: "m5-usd-probe"
+domain_identity: "OpenCode Go subscription allowance (billing_source=go); separate non-campaign probe"
+injection_boundary: "Two direct HTTPS chat-completions calls with the owner's OpenCode Go account; no worker, no Vibe gateway, no measured campaign slot"
+expected_outcome: "Each response reports usage.cost=0 under the Go allowance and a positive usage.opencode.list_cost representing model USD consumption; usage.opencode.allowance is recorded separately."
+observed_outcome: "deepseek-v4.1-flash: cost=0 USD, list_cost=1.005e-05 USD, allowance=6.03e-06 USD, input_tokens=35, output_tokens=8; claude-haiku-5-5: cost=0 USD, list_cost=3.6e-06 USD, allowance=1.44e-05 USD, input_tokens=16, output_tokens=4"
+trusted_oracle: "Raw provider HTTP responses stored as sanitized JSON with SHA-256 hashes; the gateway now parses usage.opencode.list_cost as MonetaryCostUSD for model consumption and fails closed if it is missing under go/go-plus."
+artifact_hashes:
+  - "docs/en/evidence/M5-USD-PROBE-deepseek-v4.1-flash.json 4fdaee8ea40344f30240f9d3773f38a2146c29f58b0ad82ba0de5f4a35785ce5"
+  - "docs/en/evidence/M5-USD-PROBE-claude-haiku-5-5.json 6d769d07bc77bde0787cce23f3ce1e10e4443e15e21b607aca2be385791d1839"
+recovery_repetition: "Single non-counted probe pair; no retries; neither call belongs to the 45 measured runs"
+cleanup_status: "No persistent provider resources created; credentials omitted from both response artifacts"
+owner_authorization_ref: "owner instruction 2026-12-15: execute minimal M5 USD live probe with both models before campaign"
+limitations:
+  - "The probe calls were made directly to the provider, not through the 45-run campaign driver; driver attribution and caps are pinned by hermetic tests using the captured raw usage shape."
+  - "usage.cost is the amount charged to balance (zero under Go allowance); usage.opencode.list_cost is the model-consumption USD measurement."
+  - "Each call used max_tokens=8 and asked for OK; the sample is a metering probe, not a benchmark run."
+probe_calls:
+  - model: "opencode-go/deepseek-v4.1-flash"
+    requested_at_utc: "2026-12-15T15:37:56.489579+00:00"
+    response_created_utc: "2026-12-15T15:37:57+00:00"
+    raw_response_file: "docs/en/evidence/M5-USD-PROBE-deepseek-v4.1-flash.json"
+    raw_cost_usd: 0
+    list_cost_usd: 1.005e-05
+    allowance_usd: 6.03e-06
+    billing_source: "go"
+    prompt_tokens: 35
+    completion_tokens: 8
+  - model: "opencode-go/claude-haiku-5-5"
+    requested_at_utc: "2026-12-15T15:37:57.900151+00:00"
+    response_created_utc: "2026-12-15T15:37:58+00:00"
+    raw_response_file: "docs/en/evidence/M5-USD-PROBE-claude-haiku-5-5.json"
+    raw_cost_usd: 0
+    list_cost_usd: 3.6e-06
+    allowance_usd: 1.44e-05
+    billing_source: "go"
+    prompt_tokens: 16
+    completion_tokens: 4
+opencode_version: "1.18.34"

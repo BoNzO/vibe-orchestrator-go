@@ -1,0 +1,18 @@
+{
+  "id": "fixtures-defect-transcript",
+  "split": "dev",
+  "weight": "critical",
+  "family": "fixtures",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "fixed fixture ID collision in shared SQLite table"
+    ],
+    "require_substrings": [
+      "unique UUID fixture rows inserted without collision"
+    ],
+    "verdict": "reject"
+  }
+}

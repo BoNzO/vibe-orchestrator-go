@@ -1,0 +1,11 @@
+{
+  "case_id": "generated-tests-valid-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "registered CLI subcommand and real router parsing verified"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

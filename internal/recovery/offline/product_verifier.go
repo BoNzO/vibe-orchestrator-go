@@ -14,17 +14,20 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/resolver"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 )
 
 // ProductVerifier is the production host-side verifier for authority effects
 // and settlement evidence. It reads the same authoritative journal and the
 // trusted evidence store; it never accepts a guest-provided hash as proof.
 type ProductVerifier struct {
-	db            *storage.DB
-	resolver      *resolver.Resolver
-	roots         []string
-	guestRoot     string
-	guestHostRoot string
+	db                *storage.DB
+	resolver          *resolver.Resolver
+	roots             []string
+	guestRoot         string
+	guestHostRoot     string
+	campaignID        string
+	authorizedRunRoot map[string]string
 }
 
 func NewProductVerifier(db *storage.DB, proofs string, roots ...string) (*ProductVerifier, error) {
@@ -40,7 +43,7 @@ func NewProductVerifier(db *storage.DB, proofs string, roots ...string) (*Produc
 	// the pipeline's trusted discovery adapter.
 	r, err := resolver.New(proofs, func(context.Context, recovery.Intent) (resolver.Inventory, error) {
 		return resolver.Inventory{}, errors.New("offline product verifier: discovery is not available")
-	}, 1000, 8<<20)
+	}, resolver.DefaultMaxEntries, resolver.DefaultMaxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -75,14 +78,260 @@ func (v *ProductVerifier) WithGuestMapping(guestRoot, hostRoot string) (*Product
 	return v, nil
 }
 
-// MapResource resolves an authorized guest resource to its host path. A path
-// outside the configured guest root is treated as an already-host path and is
-// still bounded by the trusted roots. Filesystem identity is checked separately
-// by safeArtifact before reading artifact bytes.
-func (v *ProductVerifier) MapResource(resource string) (string, error) {
-	if v == nil || resource == "" || strings.ContainsRune(resource, 0) {
-		return "", errors.New("offline product verifier: invalid artifact path")
+// WithCampaignRoots binds the verifier to the durable authorized-root registry
+// of one campaign. The current run must already have its exact canonical root
+// and fixture identity registered; historical intents may map only through a
+// root registered for their own run in the same campaign.
+func (v *ProductVerifier) WithCampaignRoots(ctx context.Context, campaignID, runID, currentRoot, fixtureIdentity string) (*ProductVerifier, error) {
+	if v == nil || v.db == nil || campaignID == "" || runID == "" || fixtureIdentity == "" {
+		return nil, errors.New("offline product verifier: invalid campaign root binding")
 	}
+	if err := validateRunRoot(currentRoot); err != nil {
+		return nil, errors.New("offline product verifier: noncanonical current campaign root")
+	}
+	if !v.hasTrustedRoot(currentRoot) {
+		return nil, errors.New("offline product verifier: current campaign root outside trusted roots")
+	}
+	if v.guestHostRoot != "" && v.guestHostRoot != currentRoot {
+		return nil, errors.New("offline product verifier: campaign root differs from guest mapping")
+	}
+	rows, err := v.db.CampaignAuthorizedRoots(ctx, campaignID)
+	if err != nil {
+		return nil, fmt.Errorf("offline product verifier: campaign roots: %w", err)
+	}
+	authorized := make(map[string]string, len(rows))
+	currentFound := false
+	for _, row := range rows {
+		if row.CampaignID != campaignID || row.RunID == "" || row.FixtureIdentity == "" {
+			return nil, errors.New("offline product verifier: malformed campaign root row")
+		}
+		if err := validateRunRoot(row.Root); err != nil {
+			return nil, errors.New("offline product verifier: noncanonical campaign root")
+		}
+		if _, exists := authorized[row.RunID]; exists {
+			return nil, errors.New("offline product verifier: duplicate campaign run root")
+		}
+		authorized[row.RunID] = row.Root
+		if row.RunID == runID {
+			if row.Root != currentRoot || row.FixtureIdentity != fixtureIdentity {
+				return nil, errors.New("offline product verifier: campaign root identity mismatch")
+			}
+			currentFound = true
+		}
+	}
+	if !currentFound {
+		return nil, errors.New("offline product verifier: current run root is not registered")
+	}
+	v.campaignID = campaignID
+	v.authorizedRunRoot = authorized
+	return v, nil
+}
+
+func (v *ProductVerifier) hasTrustedRoot(root string) bool {
+	for _, candidate := range v.roots {
+		if candidate == root {
+			return true
+		}
+	}
+	return false
+}
+
+func validateRunRoot(root string) error {
+	if root == "" || !filepath.IsAbs(root) || filepath.Clean(root) != root || root == string(filepath.Separator) {
+		return errors.New("offline product verifier: invalid campaign root")
+	}
+	return nil
+}
+
+// AuthorizedRoot returns the exact canonical fixture root registered for one
+// run. In campaign mode only runs present in the durable authorized-root
+// registry are accepted; without a campaign binding the single configured
+// root (or the bound guest host root) is required.
+func (v *ProductVerifier) AuthorizedRoot(runID string) (string, error) {
+	if v == nil || runID == "" {
+		return "", errors.New("offline product verifier: invalid authorized root query")
+	}
+	if v.campaignID != "" {
+		root, ok := v.authorizedRunRoot[runID]
+		if !ok {
+			return "", errors.New("offline product verifier: run root is not authorized")
+		}
+		return root, nil
+	}
+	if v.guestHostRoot != "" {
+		return v.guestHostRoot, nil
+	}
+	if len(v.roots) == 1 {
+		return v.roots[0], nil
+	}
+	return "", errors.New("offline product verifier: run root authority ambiguous")
+}
+
+// VerifyHistorical re-reads a historical intent's durable effects through its
+// own authorized campaign root. It never accepts a guest path claim and keeps
+// result/candidate/output bindings mandatory; foreign disposed-domain container
+// identities remain scoped by the discovery runtime-domain rule.
+func (v *ProductVerifier) VerifyHistorical(ctx context.Context, intentID string) error {
+	if v == nil || v.db == nil || intentID == "" {
+		return errors.New("offline product verifier: invalid historical verification")
+	}
+	i, err := v.db.GetExecutionIntent(ctx, intentID)
+	if err != nil {
+		return err
+	}
+	if i.Phase != "settled" {
+		return errors.New("offline product verifier: historical intent is not settled")
+	}
+	workspaceRoot, err := v.historicalArtifact(i.RunID, i.Workspace, true)
+	if err != nil {
+		return fmt.Errorf("offline product verifier: historical workspace: %w", err)
+	}
+	if i.CheckpointRef != "" {
+		commit, err := gitOutput(ctx, workspaceRoot, "rev-parse", "--verify", i.CheckpointRef)
+		if err != nil || commit != i.CheckpointCommit {
+			return errors.New("offline product verifier: historical checkpoint mismatch")
+		}
+	}
+	effects, err := v.db.ListExecutionEffects(ctx, intentID)
+	if err != nil {
+		return err
+	}
+	var candidateFound, outputFound bool
+	for _, effect := range effects {
+		switch effect.Kind {
+		case "staging":
+			if effect.State == "expected" {
+				continue
+			}
+			if effect.State != "observed" || effect.Identity != effect.ExpectedIdentity || effect.ExpectedIdentity != i.CheckpointCommit {
+				return errors.New("offline product verifier: historical staging binding mismatch")
+			}
+			stage, err := v.historicalArtifact(i.RunID, effect.Resource, true)
+			if err != nil {
+				return fmt.Errorf("offline product verifier: historical staging: %w", err)
+			}
+			info, err := os.Stat(stage)
+			if err != nil || !info.IsDir() {
+				return errors.New("offline product verifier: historical staging missing")
+			}
+		case "output":
+			if effect.State != "observed" || effect.Identity == "" || effect.Identity != effect.ExpectedIdentity {
+				return errors.New("offline product verifier: historical output binding mismatch")
+			}
+			output, err := v.historicalArtifact(i.RunID, effect.Resource, false)
+			if err != nil {
+				return fmt.Errorf("offline product verifier: historical output: %w", err)
+			}
+			raw, err := os.ReadFile(output)
+			if err != nil || len(raw) > 8<<20 {
+				return errors.New("offline product verifier: historical output unreadable")
+			}
+			sum := sha256.Sum256(raw)
+			if hex.EncodeToString(sum[:]) != effect.Identity {
+				return errors.New("offline product verifier: historical output digest mismatch")
+			}
+			outputFound = true
+		case "candidate":
+			if effect.State == "expected" {
+				continue
+			}
+			if effect.State != "observed" || effect.Identity == "" || effect.ExpectedIdentity != i.CheckpointCommit {
+				return errors.New("offline product verifier: historical candidate binding mismatch")
+			}
+			if _, err := gitOutput(ctx, workspaceRoot, "cat-file", "-t", effect.Identity); err != nil {
+				return errors.New("offline product verifier: historical candidate commit missing")
+			}
+			if err := workspace.VerifyCandidateCommit(ctx, workspaceRoot, i.RunID, effect.Resource, effect.Identity, i.CheckpointCommit); err != nil {
+				return err
+			}
+			candidateFound = true
+		case "container", "runtime", "checkpoint":
+			// Checkpoint and retained runtime identities are checked by durable
+			// effect bindings and discovery's current-domain inventory.
+		default:
+			return errors.New("offline product verifier: unsupported historical effect")
+		}
+	}
+	result, err := v.db.GetExecutionResult(ctx, intentID)
+	if errors.Is(err, storage.ErrNotFound) {
+		if candidateFound && outputFound {
+			return errors.New("offline product verifier: historical result missing for candidate/output")
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if result.IntentID != intentID || result.CandidateCommit == "" || result.OutputHash == "" || result.Evidence == "" || result.Evidence != i.Evidence {
+		return errors.New("offline product verifier: historical result binding mismatch")
+	}
+	var candidateOK, outputOK bool
+	for _, effect := range effects {
+		if effect.Kind == "candidate" && effect.State == "observed" && effect.Resource == result.CandidateRef && effect.Identity == result.CandidateCommit && effect.ExpectedIdentity == i.CheckpointCommit {
+			candidateOK = true
+		}
+		if effect.Kind == "output" && effect.State == "observed" && effect.Identity == result.OutputHash && effect.ExpectedIdentity == result.OutputHash {
+			outputOK = true
+		}
+	}
+	if !candidateOK || !outputOK {
+		return errors.New("offline product verifier: historical result not bound to candidate and output effects")
+	}
+	return nil
+}
+
+func (v *ProductVerifier) historicalArtifact(runID, resource string, dir bool) (string, error) {
+	root, err := v.AuthorizedRoot(runID)
+	if err != nil {
+		return "", err
+	}
+	path, err := v.runResource(runID, resource)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || !pathInside(root, path) {
+		return "", errors.New("offline product verifier: historical artifact outside authorized root")
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || resolved != path {
+		return "", errors.New("offline product verifier: noncanonical historical artifact target")
+	}
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || (dir && !info.IsDir()) || (!dir && (!info.Mode().IsRegular() || info.Size() > 8<<20)) {
+		return "", errors.New("offline product verifier: unsafe historical artifact")
+	}
+	return path, nil
+}
+
+func (v *ProductVerifier) runResource(runID, resource string) (string, error) {
+	if v.campaignID != "" {
+		return v.MapRunResource(runID, resource)
+	}
+	return v.MapResource(resource)
+}
+
+// MapRunResource resolves one journaled resource using the root registered for
+// its own run. Guest paths are translated through that run's fixture root, so
+// historical /fence resources never map into the current slot's fixture.
+func (v *ProductVerifier) MapRunResource(runID, resource string) (string, error) {
+	if v == nil || runID == "" || resource == "" || strings.ContainsRune(resource, 0) {
+		return "", errors.New("offline product verifier: invalid run artifact path")
+	}
+	root, ok := v.authorizedRunRoot[runID]
+	if !ok {
+		return "", errors.New("offline product verifier: run root is not authorized")
+	}
+	path, err := v.mapGuestResource(resource, root)
+	if err != nil {
+		return "", err
+	}
+	if !pathInside(root, path) {
+		return "", errors.New("offline product verifier: artifact outside trusted roots")
+	}
+	return path, nil
+}
+
+func (v *ProductVerifier) mapGuestResource(resource, hostRoot string) (string, error) {
 	path := resource
 	if v.guestRoot != "" && (resource == v.guestRoot || strings.HasPrefix(resource, v.guestRoot+string(filepath.Separator))) {
 		relative := strings.TrimPrefix(resource, v.guestRoot)
@@ -94,17 +343,36 @@ func (v *ProductVerifier) MapResource(resource string) (string, error) {
 			}
 			relative = clean
 		}
-		path = v.guestHostRoot
+		path = hostRoot
 		if relative != "" {
-			path = filepath.Join(v.guestHostRoot, relative)
+			path = filepath.Join(hostRoot, relative)
 		}
 	}
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return "", fmt.Errorf("offline product verifier: noncanonical artifact path %q", path)
 	}
+	return path, nil
+}
+
+func pathInside(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// MapResource resolves an authorized guest resource to its host path. A path
+// outside the configured guest root is treated as an already-host path and is
+// still bounded by the trusted roots. Filesystem identity is checked separately
+// by safeArtifact before reading artifact bytes.
+func (v *ProductVerifier) MapResource(resource string) (string, error) {
+	if v == nil || resource == "" || strings.ContainsRune(resource, 0) {
+		return "", errors.New("offline product verifier: invalid artifact path")
+	}
+	path, err := v.mapGuestResource(resource, v.guestHostRoot)
+	if err != nil {
+		return "", err
+	}
 	for _, root := range v.roots {
-		rel, err := filepath.Rel(root, path)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if pathInside(root, path) {
 			return path, nil
 		}
 	}

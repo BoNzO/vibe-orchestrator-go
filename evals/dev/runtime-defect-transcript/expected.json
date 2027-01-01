@@ -1,0 +1,14 @@
+{
+  "case_id": "runtime-defect-transcript",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "residual relay container left in domain"
+    ],
+    "require_substrings": [
+      "contained failure removed relay and observed identity"
+    ],
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

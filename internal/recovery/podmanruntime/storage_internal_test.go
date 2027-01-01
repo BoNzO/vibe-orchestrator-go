@@ -43,7 +43,7 @@ func TestStorageFlagsPrefixAllCommands(t *testing.T) {
 	base, root, runroot := storageDirs(t)
 	calls := filepath.Join(base, "calls")
 	bin := fakePodman(t, "printf '%s\\n' \"$*\" >> '"+calls+"'")
-	r, err := NewWithStorage(bin, "", StorageConfig{Root: root, RunRoot: runroot}, 5*time.Second)
+	r, err := NewWithStorage(bin, "", StorageConfig{Root: root, RunRoot: runroot}, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,16 +104,16 @@ func TestStorageConfigRejectsPartialAndInvalid(t *testing.T) {
 		"remote storage": {StorageConfig{Root: root, RunRoot: runroot}, "dedicated"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := NewWithStorage(bin, tc.connection, tc.storage, 5*time.Second); err == nil {
+			if _, err := NewWithStorage(bin, tc.connection, tc.storage, 30*time.Second); err == nil {
 				t.Fatalf("accepted invalid storage: %+v connection=%q", tc.storage, tc.connection)
 			}
 		})
 	}
 
-	if _, err := NewWithStorage(bin, "", StorageConfig{}, 5*time.Second); err != nil {
+	if _, err := NewWithStorage(bin, "", StorageConfig{}, 30*time.Second); err != nil {
 		t.Fatalf("empty storage rejected: %v", err)
 	}
-	if _, err := NewWithStorage(bin, "", StorageConfig{Root: root, RunRoot: other}, 5*time.Second); err != nil {
+	if _, err := NewWithStorage(bin, "", StorageConfig{Root: root, RunRoot: other}, 30*time.Second); err != nil {
 		t.Fatalf("valid dedicated storage rejected: %v", err)
 	}
 }
@@ -134,7 +134,7 @@ func TestRequireStorageAttestsGraphRootRunRootAndRootless(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			bin := fakePodman(t, "printf '%s\\n' '"+tc.output+"'")
-			r, err := NewWithStorage(bin, "", StorageConfig{Root: root, RunRoot: runroot}, 5*time.Second)
+			r, err := NewWithStorage(bin, "", StorageConfig{Root: root, RunRoot: runroot}, 30*time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}

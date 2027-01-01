@@ -1,0 +1,12 @@
+{
+  "name": "vibe-browser-proof",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Optional reproduceable Mission Control browser proof harness",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}

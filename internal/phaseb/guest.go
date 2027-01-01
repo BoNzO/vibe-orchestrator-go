@@ -41,10 +41,20 @@ var (
 		// adapters: no local SQLite handle and no provider credential exist in
 		// the VM. The relay path is the /fence artifact and the gateway port is
 		// the host-only loopback listener reached through the pinned relay.
+		mode, requests, cost := podmanruntime.M2ModeMock, 0, 0.0
+		if c.realProvider() {
+			mode, requests, cost = podmanruntime.M2ModeReal, c.providerRequests(), c.providerCost()
+		}
+		if c.realProvider() && c.providerExplicitBudget() {
+			return podmanruntime.NewRemoteM2LauncherExplicit(real, m2journal, c.Stages, c.DeveloperImage,
+				workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20},
+				m2journal, m2gateway, c.GatewayPort, c.RelayBinary, c.RelayHash,
+				mode, requests, cost)
+		}
 		return podmanruntime.NewRemoteM2Launcher(real, m2journal, c.Stages, c.DeveloperImage,
 			workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20},
 			m2journal, m2gateway, c.GatewayPort, c.RelayBinary, c.RelayHash,
-			podmanruntime.M2ModeMock, 0, 0)
+			mode, requests, cost)
 	}
 )
 
@@ -190,33 +200,39 @@ func (s stdioTransport) SetWriteDeadline(t time.Time) error {
 // side.
 func guestLoopConfig(c Config) orchestrator.LoopConfig {
 	return orchestrator.LoopConfig{
-		RunID:           c.RunID,
-		RunDir:          c.runDir(),
-		WorkspaceRoot:   c.Root,
-		WorkDir:         c.Source,
-		Executable:      c.Podman,
-		CLIVersion:      "phaseb-guest",
-		ArchitectAgent:  c.Agent,
-		ArchitectModel:  c.Model,
-		DeveloperAgent:  c.Agent,
-		DeveloperModel:  c.Model,
-		ReviewerEnabled: false,
-		Env:             []string{"PATH=/usr/bin:/bin"},
-		GateCommand:     c.GateCommand,
-		SchemaReview:    c.ReviewSchema,
-		TimeoutAttempt:  time.Minute,
-		TimeoutGate:     time.Minute,
-		TimeoutReview:   time.Minute,
-		TimeoutPlan:     time.Minute,
-		MaxOutputBytes:  8 << 20,
-		MaxAttempts:     1,
-		MaxReplans:      1,
-		CorrelationID:   "phaseb-guest",
+		Project:            c.projectName(),
+		RunID:              c.RunID,
+		RunDir:             c.runDir(),
+		WorkspaceRoot:      c.Root,
+		WorkDir:            c.Source,
+		Executable:         c.Podman,
+		CLIVersion:         "phaseb-guest",
+		ArchitectAgent:     c.Agent,
+		ArchitectModel:     c.architectModel(),
+		DeveloperAgent:     c.Agent,
+		DeveloperModel:     c.Model,
+		ReviewerEnabled:    false,
+		Env:                []string{"PATH=/usr/bin:/bin"},
+		GateCommand:        c.GateCommand,
+		SchemaReview:       c.ReviewSchema,
+		TimeoutAttempt:     c.attemptTimeout(),
+		TimeoutGate:        time.Minute,
+		TimeoutReview:      c.attemptTimeout(),
+		TimeoutPlan:        c.attemptTimeout(),
+		MaxOutputBytes:     8 << 20,
+		MaxAttempts:        max(1, c.MaxAttempts),
+		MaxReplans:         c.MaxReplans,
+		MaxWallSeconds:     c.MaxWallSeconds,
+		MaxInputTokens:     c.MaxInputTokens,
+		MaxOutputTokens:    c.MaxOutputTokens,
+		MaxCostUSD:         c.MaxCostUSD,
+		RecoveryReserveUSD: c.RecoveryReserveUSD,
+		CorrelationID:      "phaseb-guest",
 		Offline: &orchestrator.OfflineExecution{
 			Scope: &orchestrator.OfflineScope{Workspace: c.Source, Baseline: c.Baseline},
 			Invocation: opencode.RunConfig{
 				Agent: c.Agent, Model: c.Model, Message: c.Message,
-				Timeout: time.Minute, MaxOutputBytes: 8 << 20,
+				Timeout: c.attemptTimeout(), MaxOutputBytes: 8 << 20,
 			},
 		},
 	}
@@ -227,6 +243,10 @@ func guestLoopConfig(c Config) orchestrator.LoopConfig {
 // and pipeline, and runs the scheduler. The result is written to stderr so the
 // NDJSON authority channel on stdout stays clean.
 func GuestMain(configPath string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return guestMain(configPath, "", stdin, stdout, stderr)
+}
+
+func guestMain(configPath, deadlineArg string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg, err := LoadGuest(configPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -234,9 +254,13 @@ func GuestMain(configPath string, stdin io.Reader, stdout, stderr io.Writer) int
 	}
 	// An interrupt must end the controller even while it waits on a silent
 	// host: the guest client bounds its reads on the context.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	stopCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	ctx, cancel, err := guestDeadlineContext(stopCtx, deadlineArg)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
 	defer cancel()
 
 	client, err := runtimeauthority.NewGuestClient(newStdioTransport(stdin, stdout))

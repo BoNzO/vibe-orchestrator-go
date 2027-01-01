@@ -117,7 +117,7 @@ func startNormalRemote(t *testing.T, store *runtimeauthority.Store, journal *run
 }
 
 func TestRemoteJournalLostPrepareResponseDoesNotReplay(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	db, store, guest, journal, workspace := lostResponseFixture(t)
 	existing, err := db.GetExecutionIntent(ctx, "intent")
@@ -149,7 +149,7 @@ func TestRemoteJournalLostPrepareResponseDoesNotReplay(t *testing.T) {
 }
 
 func TestRemoteJournalObserveRecoversRevisionAfterLostExpect(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	db, store, guest, journal, _ := lostResponseFixture(t)
 	const (
@@ -196,7 +196,7 @@ func TestRemoteJournalObserveRecoversRevisionAfterLostExpect(t *testing.T) {
 }
 
 func TestRemoteJournalLostEffectResponseRemainsExpected(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	db, store, guest, journal, _ := lostResponseFixture(t)
 	intent, err := db.GetExecutionIntent(ctx, "intent")

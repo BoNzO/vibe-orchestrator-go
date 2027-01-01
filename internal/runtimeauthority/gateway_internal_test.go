@@ -77,7 +77,7 @@ func TestFenceRevokesRealGatewayGrant(t *testing.T) {
 type jsonTransport struct{}
 
 func (jsonTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	body := `{"object":"chat.completion","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"cost":0.0,"opencode":{"billing_source":"go","allowance":0.0}}}`
+	body := `{"object":"chat.completion","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"cost":0.0,"opencode":{"billing_source":"go","list_cost":0,"allowance":0.0}}}`
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 }
 

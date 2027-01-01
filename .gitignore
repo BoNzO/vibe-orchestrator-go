@@ -12,6 +12,8 @@ coverage.html
 !.env.example
 *.pem
 *.key
+# Private pilot signing key (public key can be shared separately)
+pilot-key
 *token*
 *secret*
 id_rsa*
@@ -26,6 +28,9 @@ Thumbs.db
 .idea/
 
 # Runtime files (logs, local state)
+ADMISSIONS_SUSPENDED
+RESTORED_ARCHIVE
+.vibe-setup.json
 *.log
 .run/
 .local/
@@ -52,3 +57,6 @@ Thumbs.db
 # Real-provider live fixtures (created by opt-in tests)
 .vibe-m35-real-*/
 .vibe-m2-real-*/
+
+# Optional browser proof harness dependencies (provisioned locally)
+tests/browser/node_modules/

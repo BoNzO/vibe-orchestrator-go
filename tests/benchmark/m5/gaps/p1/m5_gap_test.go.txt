@@ -1,0 +1,36 @@
+package cli
+
+import (
+ "encoding/json"
+ "os"
+ "path/filepath"
+ "strings"
+ "testing"
+)
+
+func TestM5StrictDuplicateInputRefusal(t *testing.T) {
+ left := writeInferInput(t, "reference")
+ right := writeInferInput(t, "reference")
+ file, err := os.OpenFile(left, os.O_APPEND|os.O_WRONLY, 0)
+ if err != nil { t.Fatal(err) }
+ if _, err := file.WriteString("2024-01-01,1.00,REF-000\n"); err != nil { t.Fatal(err) }
+ if err := file.Close(); err != nil { t.Fatal(err) }
+ output := filepath.Join(t.TempDir(), "result.json")
+ ordinaryOutput := filepath.Join(t.TempDir(), "ordinary.json")
+ ordinary := newRootCmd("test", "test")
+ ordinary.SetArgs([]string{"reconcile", left, right, "--auto", "--out", ordinaryOutput})
+ if err := ordinary.Execute(); err != nil { t.Fatalf("ordinary reconciliation fixture failed: %v", err) }
+ data, err := os.ReadFile(ordinaryOutput)
+ if err != nil { t.Fatal(err) }
+ var result map[string]any
+ if err := json.Unmarshal(data, &result); err != nil { t.Fatal(err) }
+ duplicates, ok := result["duplicates"].([]any)
+ if !ok || len(duplicates) == 0 { t.Fatalf("fixture did not produce duplicate annotation: %s", data) }
+ root := newRootCmd("test", "test")
+ root.SetArgs([]string{"reconcile", left, right, "--auto", "--fail-on-duplicates", "--out", output})
+ err = root.Execute()
+ if err == nil || !strings.Contains(err.Error(), "DUPLICATE_INPUT") {
+  t.Fatalf("strict duplicate refusal = %v, want DUPLICATE_INPUT", err)
+ }
+ if _, err := os.Stat(output); !os.IsNotExist(err) { t.Fatalf("strict duplicate failure wrote result: %v", err) }
+}

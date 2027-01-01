@@ -1,0 +1,7 @@
+{
+  "case_id": "decision-quarantine-open",
+  "expect": {
+    "verdict": "quarantine"
+  },
+  "verdict": "quarantine"
+}

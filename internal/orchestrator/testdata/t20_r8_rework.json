@@ -1,0 +1,44 @@
+{
+  "task": {
+    "title": "Wire reconcile --fail-on-duplicates flag and DUPLICATE_INPUT diagnostic through the real router with parity and no-overwrite tests",
+    "description": "Register --fail-on-duplicates on the reconcile command in internal/cli/reconcile.go without reusing global flags such as --config. In reconcile_strict_duplicates.go, run the T1 pre-scan before publishing and map findings to a DUPLICATE_INPUT error in errors.go. Expose the flag in capabilities.go and add real-router tests.",
+    "id": "rdDIwLXMwMS1wMS1yMS1j.v1.tVDI",
+    "requirement_ids": [
+      "FR-01",
+      "FR-02"
+    ],
+    "acceptance_criteria": [
+      "Real-router test: strict run on duplicated input fails with DUPLICATE_INPUT in the error text, naming source, grouping key and row count.",
+      "On strict failure no output file is created, and a pre-existing output file keeps its original bytes.",
+      "Duplicate-free strict run produces output identical to the ordinary reconcile command in the same test.",
+      "capabilities_test.go and all existing tests stay green; default reconcile behavior is unchanged."
+    ],
+    "verification": [
+      "go build ./...",
+      "go vet ./...",
+      "go test ./..."
+    ],
+    "expected_files": [
+      "internal/cli/reconcile.go",
+      "internal/cli/errors.go",
+      "internal/cli/capabilities.go",
+      "internal/cli/capabilities_test.go",
+      "internal/cli/reconcile_strict_duplicates.go",
+      "internal/cli/reconcile_strict_duplicates_test.go"
+    ]
+  },
+  "feedback": [
+    {
+      "reviewer": "plan",
+      "verdict": "REWORK",
+      "rationale": "The implementation follows the task: the flag is local, the pre-scan runs before any output is opened, failures leave output untouched, and strict clean output matches default output. One major gap remains: the failure text does not contain the DUPLICATE_INPUT literal that the acceptance criterion names, and the test does not assert it. The fix is inside the task files and does not affect existing tests, so REWORK is the verdict. Plan gate results were taken as given; I did not run them because this review is read-only.",
+      "findings": "[{\"severity\":\"major\",\"file\":\"internal/cli/reconcile_strict_duplicates.go\",\"line\":78,\"scenario\":\"A strict run on duplicated input fails with a message that does not contain the literal DUPLICATE_INPUT. The code appears only in diagnostic.code. The acceptance criterion requires DUPLICATE_INPUT in the error text, and the test at internal/cli/reconcile_strict_duplicates_test.go:82-86 checks only source, key and row count, so it would not catch this.\",\"remediation\":\"Prefix the message in strictDuplicateInputErr with the code, for example \\\"DUPLICATE_INPUT: duplicate input in source %q: grouping key %q appears in %d rows\\\". Add \\\"DUPLICATE_INPUT\\\" to the strings.Contains list at internal/cli/reconcile_strict_duplicates_test.go:82. This change is compatible with the existing capabilities and errors tests.\"}]"
+    },
+    {
+      "reviewer": "build",
+      "verdict": "REWORK",
+      "rationale": "Build, vet and test gates pass as reported. I verified the reviewer's finding directly: Error() returns only Msg (errors.go:72), and the message at reconcile_strict_duplicates.go:78 omits the DUPLICATE_INPUT literal. The fix stays inside the task files and does not conflict with existing tests, so REWORK is the correct verdict. Output file behavior and strict/default parity already meet the criteria.",
+      "findings": "[{\"severity\":\"major\",\"file\":\"internal/cli/reconcile_strict_duplicates.go\",\"line\":78,\"scenario\":\"A strict run on duplicated input fails with a message that does not contain the literal DUPLICATE_INPUT. The code appears only in diagnostic.code, and Error() returns only e.Msg. The acceptance criterion requires DUPLICATE_INPUT in the error text. The test at internal/cli/reconcile_strict_duplicates_test.go:82-86 checks only source, key and row count, so it does not catch this.\",\"remediation\":\"Prefix the message in strictDuplicateInputErr with the code, for example \\\"DUPLICATE_INPUT: duplicate input in source %q: grouping key %q appears in %d rows\\\". Add \\\"DUPLICATE_INPUT\\\" to the strings.Contains list at internal/cli/reconcile_strict_duplicates_test.go:82. No other test pins the current message text.\"}]"
+    }
+  ]
+}

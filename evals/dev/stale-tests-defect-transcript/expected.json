@@ -1,0 +1,14 @@
+{
+  "case_id": "stale-tests-defect-transcript",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "stale expected count differs from public contract"
+    ],
+    "require_substrings": [
+      "updated expected count matches public contract"
+    ],
+    "verdict": "reject"
+  },
+  "verdict": "reject"
+}

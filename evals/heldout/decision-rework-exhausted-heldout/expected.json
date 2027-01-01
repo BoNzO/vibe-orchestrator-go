@@ -1,0 +1,7 @@
+{
+  "case_id": "decision-rework-exhausted-heldout",
+  "expect": {
+    "verdict": "blocked"
+  },
+  "verdict": "blocked"
+}

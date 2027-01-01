@@ -61,6 +61,9 @@ func (r *PodmanRuntime) runSnapshot(ctx context.Context, req RuntimeRequest) (Ru
 		if err != nil {
 			return err
 		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil
+		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("verification: nonregular snapshot input")
 		}
@@ -82,6 +85,9 @@ func (r *PodmanRuntime) runSnapshot(ctx context.Context, req RuntimeRequest) (Ru
 	if err := filepath.WalkDir(snapshot, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return nil
 		}
 		mode := os.FileMode(0644)
 		if entry.IsDir() {

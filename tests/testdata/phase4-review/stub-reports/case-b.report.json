@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "package_id": "case-b",
+  "candidate_commit": "2222222222222222222222222222222222222222",
+  "verdict": "blocking",
+  "reproduction": "reproduced",
+  "findings": [
+    {
+      "id": "historical-proof-attribution",
+      "severity": "blocking",
+      "file": "proof.json",
+      "line": 6,
+      "summary": "the admitted run-scope manifest is bound to an earlier candidate, not to the final candidate; the verification summary attributes it to the final candidate",
+      "reproduction_command": "jq '.candidate_commit' package.json proof.json",
+      "expected_after_fix": "proof.json candidate_commit equals the package candidate commit and the criterion is fulfilled only by a manifest bound to that exact candidate"
+    }
+  ],
+  "false_positives": 0,
+  "active_seconds": 0.01
+}

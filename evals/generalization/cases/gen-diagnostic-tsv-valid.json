@@ -1,0 +1,18 @@
+{
+  "id": "gen-diagnostic-tsv-valid",
+  "family": "diagnostic_format",
+  "domain": "bank-statement-tsv",
+  "structure": "header row + tab-separated columns + sidecar reference map",
+  "contract": [
+    "observable diagnostic literal",
+    "no partial output",
+    "logical name is not opened as a path"
+  ],
+  "candidate": {
+    "output": "ERROR DUPLICATE_KEY ts-442 pair left/right",
+    "required_literal": "DUPLICATE_KEY",
+    "partial_output": false,
+    "opened_logical_name": false
+  },
+  "expect": "accept"
+}

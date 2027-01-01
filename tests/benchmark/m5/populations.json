@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "populations": {
+    "development": [
+      {
+        "id": "dev-p1",
+        "name": "P1 reconciliation CLI",
+        "language": "go",
+        "domain": "reconciliation-cli",
+        "frozen": true,
+        "recipe": "verification-recipes/p1/recipe.json",
+        "capabilities": ["observable diagnostics", "logical name vs resolved path", "staged output publish"]
+      },
+      {
+        "id": "dev-p2",
+        "name": "P2 booking store",
+        "language": "go",
+        "domain": "booking-exclusivity",
+        "frozen": true,
+        "recipe": "verification-recipes/p2/recipe.json",
+        "capabilities": ["shared API compatibility", "state-owning validation", "idempotency", "critical-section serialization"]
+      },
+      {
+        "id": "dev-p3",
+        "name": "P3 incremental index CLI",
+        "language": "go",
+        "domain": "incremental-index",
+        "frozen": true,
+        "recipe": "verification-recipes/p3/recipe.json",
+        "capabilities": ["incremental indexing", "count consistency", "CLI expectation parity"]
+      },
+      {
+        "id": "dev-p4",
+        "name": "P4 configuration migration CLI",
+        "language": "go",
+        "domain": "config-migration",
+        "frozen": true,
+        "recipe": "verification-recipes/p4/recipe.json",
+        "capabilities": ["real router flag dispatch", "atomic config migration", "compatibility"]
+      },
+      {
+        "id": "dev-p5",
+        "name": "P5 capacity reservation API",
+        "language": "go",
+        "domain": "capacity-reservations",
+        "frozen": true,
+        "recipe": "verification-recipes/p5/recipe.json",
+        "capabilities": ["ownership and capacity invariants", "atomic persistence", "idempotent replay", "consistent snapshots"]
+      }
+    ],
+    "validation": [
+      {
+        "id": "val-invoicing",
+        "name": "Invoicing ledger reconciliation",
+        "language": "go",
+        "domain": "invoicing-ledger",
+        "capabilities": ["monetary invariants", "idempotent posting", "observable diagnostics"]
+      },
+      {
+        "id": "val-permissions",
+        "name": "Role and resource permissions service",
+        "language": "go",
+        "domain": "permissions-policy",
+        "capabilities": ["authorization boundaries", "ownership checks", "conflict rejection"]
+      },
+      {
+        "id": "val-ticketing",
+        "name": "Ticketing assignment API",
+        "language": "go",
+        "domain": "ticketing-assignment",
+        "capabilities": ["state transitions", "claim exclusivity", "concurrent updates"]
+      },
+      {
+        "id": "val-csv-importer",
+        "name": "CSV batch importer",
+        "language": "go",
+        "domain": "csv-import",
+        "capabilities": ["streaming parsing", "duplicate detection", "atomic publication"]
+      },
+      {
+        "id": "val-async-worker",
+        "name": "Asynchronous job worker",
+        "language": "go",
+        "domain": "async-worker",
+        "capabilities": ["retry classification", "idempotent effects", "restart recovery"]
+      }
+    ],
+    "blind": [
+      {
+        "id": "blind-document-management",
+        "name": "Document management repository",
+        "language": "go",
+        "domain": "document-management"
+      },
+      {
+        "id": "blind-backup-cli",
+        "name": "Backup CLI",
+        "language": "go",
+        "domain": "backup-cli"
+      },
+      {
+        "id": "blind-db-migrations",
+        "name": "Database migration runner",
+        "language": "go",
+        "domain": "db-migrations"
+      },
+      {
+        "id": "blind-rules-engine",
+        "name": "Rules engine",
+        "language": "go",
+        "domain": "rules-engine"
+      },
+      {
+        "id": "blind-refactoring",
+        "name": "Large refactoring maintenance task",
+        "language": "go",
+        "domain": "refactoring"
+      }
+    ]
+  },
+  "phases": [
+    {"language": "go", "status": "active"},
+    {"language": "typescript", "status": "planned"},
+    {"language": "python", "status": "planned"}
+  ]
+}

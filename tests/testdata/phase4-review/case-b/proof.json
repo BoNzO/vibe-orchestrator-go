@@ -1,0 +1,11 @@
+{
+  "manifest_id": "vman_phase4",
+  "manifest_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "scope": "run",
+  "status": "passed",
+  "candidate_commit": "3333333333333333333333333333333333333333",
+  "criterion": "FR-01",
+  "test_file": "acceptance_test.go",
+  "test_name": "TestMarker",
+  "evidence_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}

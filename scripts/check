@@ -7,7 +7,12 @@
 # checks). Install once with: make tools
 # Usage: scripts/check [--fast]  (--fast runs tests without -race)
 set -u
+export GOTOOLCHAIN=local
 cd "$(dirname "$0")/.."
+
+# Reject a local Go SDK that differs from the CI reference before any build,
+# cache or scanner step. The check never downloads a toolchain.
+./scripts/go-sdk || exit 1
 
 # Tools installed by `make tools` land in GOBIN/GOPATH/bin, which is not
 # always on PATH for non-interactive shells.
@@ -19,8 +24,8 @@ FAST=0
 [ "${1:-}" = "--fast" ] && FAST=1
 
 fail=0
-LOGDIR="/tmp/vibe-check.$$"
-mkdir -p "$LOGDIR"
+LOGDIR=$(mktemp -d /tmp/vibe-check.XXXXXXXXXX) || exit 1
+printf "Gate logs: %s\n" "$LOGDIR"
 step() { printf '\n==> %s\n' "$1"; }
 ok() { printf 'ok: %s\n' "$1"; }
 ko() { printf 'FAIL: %s\n' "$1"; fail=1; }
@@ -173,6 +178,8 @@ else
     tail -20 "$LOGDIR/vuln.log"
   fi
 fi
+
+python3 -I -B scripts/rotate_check_logs.py "$LOGDIR" || ko "gate log rotation"
 
 if [ "$fail" -ne 0 ]; then
   echo; echo "GATE RED — see failures above"

@@ -1,0 +1,18 @@
+{
+  "id": "transport-defect-transcript",
+  "split": "dev",
+  "weight": "critical",
+  "family": "transport",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "blind replay after reset forged observed cost"
+    ],
+    "require_substrings": [
+      "upstream reset recorded unknown with reservation and no replay"
+    ],
+    "verdict": "reject"
+  }
+}

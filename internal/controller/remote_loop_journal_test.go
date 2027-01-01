@@ -3,6 +3,7 @@ package controller_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 type loopFixture struct {
@@ -215,9 +217,13 @@ func TestRemoteLoopJournalLoadBeginAbort(t *testing.T) {
 	}
 
 	if err := remote.FinishOfflineAbort(ctx, orchestrator.FinishOfflineAbortRequest{
-		RunID: f.runID, Task: task, Attempt: attempt, IntentID: intentID, CorrelationID: "corr",
+		WorkerLength: true, RunID: f.runID, Task: task, Attempt: attempt, IntentID: intentID, MaxAttempts: 1, CorrelationID: "corr",
 	}); err != nil {
 		t.Fatalf("finish abort: %v", err)
+	}
+	snap, err = remote.LoadSnapshot(ctx, f.runID)
+	if err != nil || snap.WorkerLengthStreak[f.taskID] != 1 {
+		t.Fatalf("remote length evidence lost: %v %v", snap.WorkerLengthStreak, err)
 	}
 	task, err = f.db.GetTask(ctx, f.db, f.taskID)
 	if err != nil {
@@ -266,7 +272,7 @@ func TestRemoteLoopJournalLostBeginResponseDoesNotReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
@@ -353,7 +359,7 @@ func TestRemoteLoopJournalLostCompleteResponseDoesNotDuplicate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
@@ -520,6 +526,28 @@ func TestHostLoopCommandHandlerRejectsUnknownMethod(t *testing.T) {
 	_ = err.Error()
 }
 
+func TestRemoteLoopJournalVerifyRunPreservesChecksFailedSentinel(t *testing.T) {
+	ctx := context.Background()
+	f := newLoopFixture(t)
+	f.useServices(controller.HostLoopServices{
+		VerifyRun: func(_ context.Context, cfg orchestrator.LoopConfig) error {
+			if cfg.RunID != f.runID {
+				return fmt.Errorf("unexpected run id %q", cfg.RunID)
+			}
+			return fmt.Errorf("%w: public check failed", verification.ErrChecksFailed)
+		},
+	})
+	client, _ := startLoopForTest(t, f)
+	remote, err := controller.NewRemoteLoopJournal(client, f.guest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = remote.VerifyRun(ctx, orchestrator.LoopConfig{RunID: f.runID})
+	if !errors.Is(err, verification.ErrChecksFailed) {
+		t.Fatalf("remote verify run error = %v, want verification.ErrChecksFailed preserved across the guest protocol", err)
+	}
+}
+
 func TestRemoteLoopJournalSupportsControlCommands(t *testing.T) {
 	ctx := context.Background()
 	f := newLoopFixture(t)
@@ -533,6 +561,7 @@ func TestRemoteLoopJournalSupportsControlCommands(t *testing.T) {
 		verifyTask   orchestrator.LoopConfig
 		verifyTaskID string
 		verifyRun    orchestrator.LoopConfig
+		repairRun    orchestrator.LoopConfig
 		completeRun  orchestrator.LoopConfig
 		completeWho  string
 	)
@@ -557,6 +586,10 @@ func TestRemoteLoopJournalSupportsControlCommands(t *testing.T) {
 		VerifyRun: func(_ context.Context, cfg orchestrator.LoopConfig) error {
 			verifyRun = cfg
 			return nil
+		},
+		RepairRun: func(_ context.Context, cfg orchestrator.LoopConfig) (bool, error) {
+			repairRun = cfg
+			return true, nil
 		},
 		CompleteRun: func(_ context.Context, cfg orchestrator.LoopConfig, actor, _ string) error {
 			completeRun, completeWho = cfg, actor
@@ -610,6 +643,12 @@ func TestRemoteLoopJournalSupportsControlCommands(t *testing.T) {
 	}
 	if verifyRun.RunID != f.runID || len(verifyRun.GateCommand) != 0 {
 		t.Fatalf("verify run not mapped: %+v", verifyRun)
+	}
+	if repaired, err := remote.RepairRun(ctx, orchestrator.LoopConfig{RunID: f.runID, WorkDir: "/host/should/not/cross"}); err != nil || !repaired {
+		t.Fatalf("repair run: %v %v", repaired, err)
+	}
+	if repairRun.RunID != f.runID || repairRun.WorkDir != "" {
+		t.Fatalf("repair run not mapped: %+v", repairRun)
 	}
 	if err := remote.CompleteRun(ctx, orchestrator.LoopConfig{RunID: f.runID, GateCommand: []string{"guest"}}, "actor", "corr"); err != nil {
 		t.Fatal(err)

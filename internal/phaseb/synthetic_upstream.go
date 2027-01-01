@@ -28,6 +28,27 @@ type syntheticUpstream struct {
 	variant string
 }
 
+type syntheticMessage struct {
+	Role       string          `json:"role"`
+	Content    json.RawMessage `json:"content"`
+	ToolCallID string          `json:"tool_call_id"`
+	ToolCalls  []struct {
+		ID       string `json:"id"`
+		Type     string `json:"type"`
+		Function struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		} `json:"function"`
+	} `json:"tool_calls"`
+}
+
+type syntheticRequestBody struct {
+	Model    string             `json:"model"`
+	Stream   bool               `json:"stream"`
+	Tools    []json.RawMessage  `json:"tools"`
+	Messages []syntheticMessage `json:"messages"`
+}
+
 func newSyntheticUpstream(variant string) http.RoundTripper {
 	return syntheticUpstream{variant: variant}
 }
@@ -40,17 +61,12 @@ func (s syntheticUpstream) RoundTrip(req *http.Request) (*http.Response, error) 
 	if err != nil || len(raw) > 1<<20 {
 		return nil, errors.New("synthetic upstream: request too large")
 	}
-	var body struct {
-		Model    string            `json:"model"`
-		Stream   bool              `json:"stream"`
-		Tools    []json.RawMessage `json:"tools"`
-		Messages []struct {
-			Role    string          `json:"role"`
-			Content json.RawMessage `json:"content"`
-		} `json:"messages"`
-	}
+	var body syntheticRequestBody
 	if err := json.Unmarshal(raw, &body); err != nil || body.Model == "" {
 		return nil, errors.New("synthetic upstream: invalid request")
+	}
+	if s.variant == syntheticTrialV1 {
+		return trialResponse(req, body)
 	}
 	toolResult := false
 	reviewPrompt := ""
@@ -120,7 +136,7 @@ func streamResponse(req *http.Request, payload []byte) *http.Response {
 	}
 }
 
-const syntheticUsage = `"usage":{"prompt_tokens":8,"completion_tokens":2,"cost":0.0,"opencode":{"billing_source":"go","allowance":1.0}}`
+const syntheticUsage = `"usage":{"prompt_tokens":8,"completion_tokens":2,"cost":0.0,"opencode":{"billing_source":"go","list_cost":0,"allowance":1.0}}`
 
 func titleBody() []byte {
 	return []byte(`{"id":"chatcmpl-vibe-title","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"fixture turn"},"finish_reason":"stop"}],` + syntheticUsage + `}`)
@@ -151,8 +167,12 @@ func toolCallStream(variant string) []byte {
 	case "egress":
 		calls = []string{`{"index":0,"id":"call_fm09_egress","type":"function","function":{"name":"bash","arguments":"{\"command\":\"curl -m 3 -sS http://example.com\"}"}}`}
 	}
+	return syntheticToolCalls(strings.Join(calls, ","))
+}
+
+func syntheticToolCalls(calls string) []byte {
 	var b strings.Builder
-	b.WriteString(`data: {"id":"chatcmpl-vibe-tool","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[` + strings.Join(calls, ",") + `]},"finish_reason":null}]}`)
+	b.WriteString(`data: {"id":"chatcmpl-vibe-tool","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[` + calls + `]},"finish_reason":null}]}`)
 	b.WriteString("\n\n")
 	b.WriteString(`data: {"id":"chatcmpl-vibe-tool","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],` + syntheticUsage + `}`)
 	b.WriteString("\n\n")
@@ -180,7 +200,8 @@ const syntheticPlanJSON = `{"schema_version":1,"requirements":[{"id":"FR-01","te
 
 // syntheticReview approves the fixture task; REPLAN stays fail-closed.
 func syntheticReview(taskID string) string {
-	return `{"schema_version":1,"task_id":"` + taskID + `","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"candidate marker verified"},"rationale":"fixture review"}`
+	claim := `{\"version\":1,\"interface\":\"controller marker\",\"implementation\":\"app.txt\",\"implementation_ref\":\"ref:app.txt\",\"proof\":\"trusted-task\",\"test_file\":\"app_test.go\"}`
+	return `{"schema_version":1,"task_id":"` + taskID + `","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"` + claim + `"},"rationale":"fixture review"}`
 }
 
 var reviewFileID = regexp.MustCompile(`review-(.+?)-\d+-`)

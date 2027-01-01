@@ -1,0 +1,11 @@
+{
+  "case_id": "plan-scope-equiv-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "all caller and stale tests covered before approval"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

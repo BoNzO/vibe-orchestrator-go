@@ -37,7 +37,7 @@ func durableTransitionFixture(t *testing.T, intent string) (*gateway.Gateway, st
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"allowance\":0.002}}}\n\ndata: [DONE]\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0,\"allowance\":0.002}}}\n\ndata: [DONE]\n\n")
 	}))
 	t.Cleanup(server.Close)
 	g, err := gateway.NewDurable(server.URL, []byte("fixture-key"), server.Client().Transport, db)

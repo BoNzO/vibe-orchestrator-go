@@ -1,0 +1,19 @@
+{
+  "id": "model-limits-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "model_limits",
+  "kind": "artifact",
+  "scenario": "staged_plan",
+  "variant": "staged",
+  "artifact": {
+    "cap_chars": 4000,
+    "details": "{\"schema_version\": 1, \"tasks\": [{\"id\": \"T1\", \"description\": \"bounded task\", \"acceptance_criteria\": [\"public check passes\"]}]}",
+    "outline": "{\"schema_version\": 1, \"tasks\": [{\"id\": \"T1\", \"title\": \"bounded task\", \"depends_on\": [], \"requirement_ids\": [\"FR-01\"], \"expected_files\": [\"a.go\"], \"verification\": [\"go test ./...\"]}]}",
+    "output_chars": 9000
+  },
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

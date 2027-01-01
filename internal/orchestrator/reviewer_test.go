@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,7 +42,8 @@ func reviewOutcomeFor(t *testing.T, verdict contracts.Verdict, taskID string, ev
 	}
 	ev := "{}"
 	if len(evidence) > 0 {
-		ev = `{"FR-01":"gate green"}`
+		raw, _ := json.Marshal(evidence)
+		ev = string(raw)
 	}
 	doc := fmt.Sprintf(`{"schema_version":1,"task_id":%q,"verdict":%q,"findings":%s,"requirement_evidence":%s,"rationale":"reviewed"}`,
 		taskID, string(verdict), findings, ev)
@@ -54,7 +56,23 @@ func reviewOutcomeFor(t *testing.T, verdict contracts.Verdict, taskID string, ev
 	}
 }
 
+func claimEvidence(iface, impl, ref, proof, testFile string) map[string]string {
+	raw, _ := json.Marshal(map[string]any{
+		"version": 1, "interface": iface, "implementation": impl,
+		"implementation_ref": ref, "proof": proof, "test_file": testFile,
+	})
+	return map[string]string{"FR-01": string(raw)}
+}
+
+func devClaimEvidence() map[string]string {
+	return claimEvidence("Write Y", "y.txt", "ref:y.txt", "trusted", "vibe_test.go")
+}
+
 func setupReviewRun(t *testing.T, db *storage.DB, workDir string, status string) {
+	setupReviewAttempt(t, db, status)
+	seedReviewProof(t, db, "att-1")
+}
+func setupReviewAttempt(t *testing.T, db *storage.DB, status string) {
 	t.Helper()
 	ctx := context.Background()
 	err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
@@ -128,8 +146,8 @@ func TestRunTaskReviewsApprove(t *testing.T) {
 	workDir := initTaskRepo(t)
 	setupReviewRun(t, db, workDir, "verifying")
 	stub := &queueStub{outcomes: []opencode.Outcome{
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}),
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence()),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence()),
 	}}
 	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
 	if err != nil {
@@ -237,7 +255,7 @@ func TestRunTaskReviewsRejectsReviewerWorktreeChanges(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(workDir, "tampered.go"), []byte("package tampered\n"), 0o644); err != nil {
 			return opencode.Outcome{}, err
 		}
-		return reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}), nil
+		return reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence()), nil
 	})
 	res, err := orchestrator.RunTaskReviews(context.Background(), db, runner, reviewReq(t.TempDir(), workDir))
 	if err != nil || res.Action != orchestrator.ReviewActionBlocked {
@@ -268,8 +286,8 @@ func TestRunTaskReviewsAuditsIgnoredFiles(t *testing.T) {
 			}
 			setupReviewRun(t, db, workDir, "verifying")
 			stub := &queueStub{outcomes: []opencode.Outcome{
-				reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}),
-				reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}),
+				reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence()),
+				reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence()),
 			}}
 			stub.onRun = func(call int) {
 				if call == 1 && tc.write != "" {
@@ -351,7 +369,7 @@ func TestRunTaskReviewsWithoutReviewer(t *testing.T) {
 	workDir := initTaskRepo(t)
 	setupReviewRun(t, db, workDir, "verifying")
 	stub := &queueStub{outcomes: []opencode.Outcome{
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence()),
 	}}
 	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReqNoR(t.TempDir(), workDir))
 	if err != nil {
@@ -470,8 +488,20 @@ func seedPersistedReview(t *testing.T, db *storage.DB, id, reviewer, doc string)
 	}
 }
 
-const persistedDocApprove = `{"schema_version":1,"task_id":"t1","verdict":"APPROVE","findings":[],"requirement_evidence":{"FR-01":"gate green"},"rationale":"already judged"}`
-const persistedDocRework = `{"schema_version":1,"task_id":"t1","verdict":"REWORK","findings":[{"severity":"major","file":"a.go","line":1,"scenario":"bug","remediation":"fix"}],"requirement_evidence":{"FR-01":"partial"},"rationale":"already judged"}`
+func persistedReviewDoc(verdict contracts.Verdict, findings string) string {
+	body := map[string]any{
+		"schema_version": 1, "task_id": "t1", "verdict": verdict, "findings": json.RawMessage(findings),
+		"requirement_evidence": devClaimEvidence(), "rationale": "already judged",
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		panic(err)
+	}
+	return string(raw)
+}
+
+var persistedDocApprove = persistedReviewDoc(contracts.VerdictApprove, `[]`)
+var persistedDocRework = persistedReviewDoc(contracts.VerdictRework, `[{"severity":"major","file":"a.go","line":1,"scenario":"bug","remediation":"fix"}]`)
 
 func reviewCount(t *testing.T, db *storage.DB) int {
 	t.Helper()
@@ -547,7 +577,7 @@ func TestRunTaskReviewsOnlyRunsMissingSupervisor(t *testing.T) {
 	setupReviewRun(t, db, workDir, "verifying")
 	seedPersistedReview(t, db, "rev-r", "reviewer", persistedDocRework)
 	stub := &queueStub{outcomes: []opencode.Outcome{
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence()),
 	}}
 	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
 	if err != nil {
@@ -580,8 +610,8 @@ func TestRunTaskReviewsIgnoresOutOfScopeDirt(t *testing.T) {
 	}
 	runDir := t.TempDir()
 	stub := &queueStub{outcomes: []opencode.Outcome{
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "ok"}),
-		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", map[string]string{"FR-01": "gate green"}),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence()),
+		reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence()),
 	}}
 	if _, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(runDir, workDir)); err != nil {
 		t.Fatal(err)
@@ -600,6 +630,133 @@ func TestRunTaskReviewsIgnoresOutOfScopeDirt(t *testing.T) {
 		}
 		if !strings.Contains(prompt, "Do not report issues about files outside the task files list") {
 			t.Fatalf("%s must forbid out-of-scope findings:\n%s", name, prompt)
+		}
+	}
+}
+
+func TestRunTaskReviewsReworkAfterContainedAbortConsumesNoBudget(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	if err := db.Transact(ctx, func(ctx context.Context, conn storage.Conn) error {
+		if err := db.CreateRun(ctx, conn, "run-1", "running", "h", "p"); err != nil {
+			return err
+		}
+		plan := devTaskPlan()
+		if err := db.CreatePlanVersion(ctx, conn, "pv-1", "run-1", 1, plan); err != nil {
+			return err
+		}
+		if err := db.CreateTasks(ctx, conn, "run-1", "pv-1", "verifying", plan.Tasks); err != nil {
+			return err
+		}
+		if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "att-unknown", RunID: "run-1", TaskID: "t1", N: 1, Status: "unknown", LeaseToken: 1}); err != nil {
+			return err
+		}
+		if err := db.CreateAttempt(ctx, conn, storage.Attempt{ID: "att-1", RunID: "run-1", TaskID: "t1", N: 2, Status: "succeeded", LeaseToken: 2}); err != nil {
+			return err
+		}
+		if err := db.FinishAttempt(ctx, conn, "att-1", "succeeded", intPtr(0), "outhash", storage.AttemptAudit{}); err != nil {
+			return err
+		}
+		if err := db.CreateGateResult(ctx, conn, storage.GateResult{ID: "g-1", RunID: "run-1", TaskID: "t1", AttemptID: "att-1", CommandJSON: `["go","test","./..."]`, ExitCode: 0, OutputHash: "h", OutputExcerpt: "ok", Passed: true}); err != nil {
+			return err
+		}
+		_, err := conn.ExecContext(ctx, `UPDATE tasks SET attempt_count=2 WHERE id='t1'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stub := &queueStub{outcomes: []opencode.Outcome{
+		reviewOutcomeFor(t, contracts.VerdictRework, "t1", map[string]string{"FR-01": "partial"}),
+		reviewOutcomeFor(t, contracts.VerdictRework, "t1", map[string]string{"FR-01": "partial"}),
+	}}
+	req := reviewReq(t.TempDir(), workDir)
+	req.AttemptID = "att-1"
+	req.MaxAttempts = 2
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionRework {
+		t.Fatalf("one productive attempt plus one contained abort must still allow rework, got %+v", res)
+	}
+	task, err := db.GetTask(ctx, db, "t1")
+	if err != nil || task.Status != "rework" {
+		t.Fatalf("task: %+v %v", task, err)
+	}
+}
+
+type flakyReviewRunner struct {
+	calls int
+}
+
+func (f *flakyReviewRunner) Run(_ context.Context, _ opencode.RunConfig) (opencode.Outcome, error) {
+	f.calls++
+	if f.calls == 1 {
+		return opencode.Outcome{}, fmt.Errorf("agent run failed: %w", opencode.ErrInvalidStream)
+	}
+	return opencode.Outcome{SessionID: "ses", Result: opencode.Result{Texts: []string{persistedDocApprove}, TerminalReason: "stop"}}, nil
+}
+
+func TestRunTaskReviewsRetriesReadOnlyInvalidStream(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	workDir := initTaskRepo(t)
+	setupReviewRun(t, db, workDir, "verifying")
+	stub := &flakyReviewRunner{}
+	res, err := orchestrator.RunTaskReviews(ctx, db, stub, reviewReq(t.TempDir(), workDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != orchestrator.ReviewActionApprove || stub.calls < 2 {
+		t.Fatalf("reviewer retry failed: action=%+v calls=%d", res, stub.calls)
+	}
+}
+
+func TestReviewPriorGateCompatibility(t *testing.T) {
+	ctx := context.Background()
+	db := plannerDB(t)
+	work := initTaskRepo(t)
+	setupReviewAttempt(t, db, "verifying")
+	if err := db.CreateGateResult(ctx, db, storage.GateResult{ID: "previous", RunID: "run-1", TaskID: "t1", AttemptID: "att-1", CommandJSON: `["go","test"]`, ExitCode: 1, OutputExcerpt: "--- FAIL: TestBinaryE2E (1s)\n main_test.go:68: PRIVATE_BODY\n--- FAIL: TestStatusAndReindex (0s)\n--- FAIL: TestBad/PRIVATE_BODY\n"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, status := range []string{"unknown", "succeeded"} {
+		if err := db.CreateAttempt(ctx, db, storage.Attempt{ID: fmt.Sprintf("att-%d", i+2), RunID: "run-1", TaskID: "t1", N: i + 2, Status: status, LeaseToken: int64(i + 2)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO execution_intents(id,run_id,workspace,phase,revision,outcome,evidence,created_at,updated_at) VALUES('i','run-1','w','settled',4,'aborted','proof','now','now')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO execution_attempt_claims(attempt_id,intent_id,run_id,created_at) VALUES('att-2','i','run-1','now')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.FinishAttempt(ctx, db, "att-3", "succeeded", intPtr(0), "out", storage.AttemptAudit{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateGateResult(ctx, db, storage.GateResult{ID: "current", RunID: "run-1", TaskID: "t1", AttemptID: "att-3", CommandJSON: `["go","test","./..."]`, OutputHash: "h", Passed: true}); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	req := reviewReq(dir, work)
+	req.AttemptID = "att-3"
+	seedReviewProof(t, db, "att-3")
+	ok := reviewOutcomeFor(t, contracts.VerdictApprove, "t1", devClaimEvidence())
+	out, err := orchestrator.RunTaskReviews(ctx, db, &queueStub{outcomes: []opencode.Outcome{ok, ok}}, req)
+	if err != nil || out.Action != orchestrator.ReviewActionApprove {
+		t.Fatalf("%+v %v", out, err)
+	}
+	for _, role := range []string{"reviewer", "architect"} {
+		b, err := os.ReadFile(filepath.Join(dir, "prompts", "review-t1-3-"+role+".md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := string(b)
+		if !strings.Contains(p, "TestBinaryE2E, TestStatusAndReindex") || strings.Contains(p, "PRIVATE_BODY") || !strings.Contains(p, "prior gate") {
+			t.Errorf("%s missing isolated prior gate context", role)
 		}
 	}
 }

@@ -1,0 +1,732 @@
+diff --git a/internal/api/dto.go b/internal/api/dto.go
+index 5fbdb10..c125d58 100644
+--- a/internal/api/dto.go
++++ b/internal/api/dto.go
+@@ -38,39 +38,45 @@ func toStylistDTO(s booking.Stylist) StylistDTO {
+ }
+ 
+ type BookingDTO struct {
+-	ID            string `json:"id"`
+-	CustomerName  string `json:"customer_name"`
+-	CustomerEmail string `json:"customer_email"`
+-	CustomerPhone string `json:"customer_phone"`
+-	ServiceID     string `json:"service_id"`
+-	StylistID     string `json:"stylist_id"`
+-	StartTime     string `json:"start_time"`
+-	EndTime       string `json:"end_time"`
+-	Status        string `json:"status"`
++	ID             string `json:"id"`
++	CustomerName   string `json:"customer_name"`
++	CustomerEmail  string `json:"customer_email"`
++	CustomerPhone  string `json:"customer_phone"`
++	ServiceID      string `json:"service_id"`
++	StylistID      string `json:"stylist_id"`
++	RoomID         string `json:"room_id"`
++	IdempotencyKey string `json:"idempotency_key"`
++	StartTime      string `json:"start_time"`
++	EndTime        string `json:"end_time"`
++	Status         string `json:"status"`
+ }
+ 
+ func toBookingDTO(b booking.Booking) BookingDTO {
+ 	return BookingDTO{
+-		ID:            b.ID,
+-		CustomerName:  b.CustomerName,
+-		CustomerEmail: b.CustomerEmail,
+-		CustomerPhone: b.CustomerPhone,
+-		ServiceID:     b.ServiceID,
+-		StylistID:     b.StylistID,
+-		StartTime:     b.StartTime.Format(time.RFC3339),
+-		EndTime:       b.EndTime.Format(time.RFC3339),
+-		Status:        string(b.Status),
++		ID:             b.ID,
++		CustomerName:   b.CustomerName,
++		CustomerEmail:  b.CustomerEmail,
++		CustomerPhone:  b.CustomerPhone,
++		ServiceID:      b.ServiceID,
++		StylistID:      b.StylistID,
++		RoomID:         b.RoomID,
++		IdempotencyKey: b.IdempotencyKey,
++		StartTime:      b.StartTime.Format(time.RFC3339),
++		EndTime:        b.EndTime.Format(time.RFC3339),
++		Status:         string(b.Status),
+ 	}
+ }
+ 
+ // CreateBookingRequest is the expected JSON body for POST /api/bookings.
+ type CreateBookingRequest struct {
+-	CustomerName  string `json:"customer_name"`
+-	CustomerEmail string `json:"customer_email"`
+-	CustomerPhone string `json:"customer_phone"`
+-	ServiceID     string `json:"service_id"`
+-	StylistID     string `json:"stylist_id"`
+-	StartTime     string `json:"start_time"` // RFC3339, e.g. "2026-08-01T10:00:00Z"
++	CustomerName   string `json:"customer_name"`
++	CustomerEmail  string `json:"customer_email"`
++	CustomerPhone  string `json:"customer_phone"`
++	ServiceID      string `json:"service_id"`
++	StylistID      string `json:"stylist_id"`
++	RoomID         string `json:"room_id"`
++	IdempotencyKey string `json:"idempotency_key"`
++	StartTime      string `json:"start_time"` // RFC3339, e.g. "2026-08-01T10:00:00Z"
+ }
+ 
+ type AvailabilityResponse struct {
+diff --git a/internal/api/handlers.go b/internal/api/handlers.go
+index 1a75af2..7a8ac86 100644
+--- a/internal/api/handlers.go
++++ b/internal/api/handlers.go
+@@ -85,6 +85,10 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
+ 		writeError(w, http.StatusBadRequest, "customer_email is required")
+ 		return
+ 	}
++	if strings.TrimSpace(req.RoomID) == "" {
++		writeError(w, http.StatusBadRequest, "room_id is required")
++		return
++	}
+ 
+ 	service, ok := s.store.GetService(req.ServiceID)
+ 	if !ok {
+@@ -95,6 +99,10 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
+ 		writeError(w, http.StatusNotFound, "unknown stylist_id")
+ 		return
+ 	}
++	if _, ok := s.store.GetRoom(req.RoomID); !ok {
++		writeError(w, http.StatusNotFound, "unknown room_id")
++		return
++	}
+ 
+ 	start, err := time.Parse(time.RFC3339, req.StartTime)
+ 	if err != nil {
+@@ -103,16 +111,26 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 	end := start.Add(time.Duration(service.DurationMinutes) * time.Minute)
+ 
++	if req.IdempotencyKey == "" {
++		req.IdempotencyKey = r.Header.Get("Idempotency-Key")
++	}
++
+ 	created, err := s.store.CreateBooking(booking.Booking{
+-		CustomerName:  req.CustomerName,
+-		CustomerEmail: req.CustomerEmail,
+-		CustomerPhone: req.CustomerPhone,
+-		ServiceID:     req.ServiceID,
+-		StylistID:     req.StylistID,
+-		StartTime:     start,
+-		EndTime:       end,
++		CustomerName:   req.CustomerName,
++		CustomerEmail:  req.CustomerEmail,
++		CustomerPhone:  req.CustomerPhone,
++		ServiceID:      req.ServiceID,
++		StylistID:      req.StylistID,
++		RoomID:         req.RoomID,
++		IdempotencyKey: req.IdempotencyKey,
++		StartTime:      start,
++		EndTime:        end,
+ 	})
+ 	if err != nil {
++		if errors.Is(err, booking.ErrIdempotencyConflict) {
++			writeError(w, http.StatusConflict, "idempotency key was already used with a different request")
++			return
++		}
+ 		if errors.Is(err, booking.ErrOverlap) {
+ 			writeError(w, http.StatusConflict, "that slot was just taken, please pick another")
+ 			return
+@@ -121,6 +139,10 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 
++	// Idempotent replay returns 201 Created with the original booking.
++	// If that booking was cancelled in the meantime, the original record is
++	// returned with status "cancelled" (still 201, still no new booking);
++	// replay never resurrects or duplicates it.
+ 	writeJSON(w, http.StatusCreated, toBookingDTO(created))
+ }
+ 
+diff --git a/internal/booking/models.go b/internal/booking/models.go
+index 320ac04..7a50365 100644
+--- a/internal/booking/models.go
++++ b/internal/booking/models.go
+@@ -19,6 +19,13 @@ type Stylist struct {
+ 	Name string
+ }
+ 
++// Room is a physical space where a service can be performed.
++type Room struct {
++	ID       string
++	Name     string
++	Capacity int
++}
++
+ // BookingStatus is a small closed set of valid states, using a defined
+ // type instead of a bare string so the compiler catches typos like
+ // "Confirmd" at build time instead of a client discovering it at runtime.
+@@ -35,13 +42,15 @@ const (
+ // widgets work (you don't make people create an account just to book a
+ // haircut).
+ type Booking struct {
+-	ID            string
+-	CustomerName  string
+-	CustomerEmail string
+-	CustomerPhone string
+-	ServiceID     string
+-	StylistID     string
+-	StartTime     time.Time
+-	EndTime       time.Time
+-	Status        BookingStatus
++	ID             string
++	CustomerName   string
++	CustomerEmail  string
++	CustomerPhone  string
++	ServiceID      string
++	StylistID      string
++	RoomID         string
++	IdempotencyKey string
++	StartTime      time.Time
++	EndTime        time.Time
++	Status         BookingStatus
+ }
+diff --git a/internal/booking/sqlite_store.go b/internal/booking/sqlite_store.go
+index 7351d62..41599e2 100644
+--- a/internal/booking/sqlite_store.go
++++ b/internal/booking/sqlite_store.go
+@@ -54,6 +54,11 @@ func (s *SQLiteStore) migrate() error {
+ 			id TEXT PRIMARY KEY,
+ 			name TEXT NOT NULL
+ 		);
++		CREATE TABLE IF NOT EXISTS rooms (
++			id TEXT PRIMARY KEY,
++			name TEXT NOT NULL,
++			capacity INTEGER NOT NULL
++		);
+ 		CREATE TABLE IF NOT EXISTS bookings (
+ 			id TEXT PRIMARY KEY,
+ 			customer_name TEXT NOT NULL,
+@@ -61,6 +66,8 @@ func (s *SQLiteStore) migrate() error {
+ 			customer_phone TEXT NOT NULL,
+ 			service_id TEXT NOT NULL,
+ 			stylist_id TEXT NOT NULL,
++			room_id TEXT NOT NULL DEFAULT '',
++			idempotency_key TEXT NOT NULL DEFAULT '',
+ 			start_time TEXT NOT NULL,
+ 			end_time TEXT NOT NULL,
+ 			status TEXT NOT NULL
+@@ -69,13 +76,67 @@ func (s *SQLiteStore) migrate() error {
+ 			name TEXT PRIMARY KEY,
+ 			value INTEGER NOT NULL
+ 		);
++		CREATE TABLE IF NOT EXISTS idempotency_keys (
++			key TEXT PRIMARY KEY,
++			fingerprint TEXT NOT NULL,
++			booking_id TEXT NOT NULL
++		);
+ 	`)
+ 	if err != nil {
+ 		return fmt.Errorf("running migrations: %w", err)
+ 	}
++	// Upgrade databases created before these columns existed. Each
++	// column is only added when PRAGMA table_info reports it missing,
++	// so reopening an already-migrated database is a no-op.
++	if err := s.ensureColumn("bookings", "room_id", `TEXT NOT NULL DEFAULT ''`); err != nil {
++		return fmt.Errorf("migrating bookings.room_id: %w", err)
++	}
++	if err := s.ensureColumn("bookings", "idempotency_key", `TEXT NOT NULL DEFAULT ''`); err != nil {
++		return fmt.Errorf("migrating bookings.idempotency_key: %w", err)
++	}
+ 	return nil
+ }
+ 
++// ensureColumn adds column to table if PRAGMA table_info shows it is not
++// already present. It reads the full column list and closes the rows
++// before issuing ALTER TABLE, since the pool is capped at one connection.
++func (s *SQLiteStore) ensureColumn(table, column, definition string) error {
++	rows, err := s.db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
++	if err != nil {
++		return err
++	}
++	var exists bool
++	for rows.Next() {
++		var (
++			cid        int
++			name       string
++			colType    string
++			notNull    int
++			defaultV   sql.NullString
++			primaryKey int
++		)
++		if err := rows.Scan(&cid, &name, &colType, &notNull, &defaultV, &primaryKey); err != nil {
++			rows.Close()
++			return err
++		}
++		if name == column {
++			exists = true
++		}
++	}
++	if err := rows.Err(); err != nil {
++		rows.Close()
++		return err
++	}
++	if err := rows.Close(); err != nil {
++		return err
++	}
++	if exists {
++		return nil
++	}
++	_, err = s.db.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, table, column, definition))
++	return err
++}
++
+ // seed inserts the default services/stylists only if the tables are
+ // empty, so restarting the app against an existing database never
+ // duplicates or resets real data.
+@@ -84,31 +145,48 @@ func (s *SQLiteStore) seed() error {
+ 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM services`).Scan(&count); err != nil {
+ 		return err
+ 	}
+-	if count > 0 {
+-		return nil
+-	}
++	if count == 0 {
++		defaults := []Service{
++			{ID: "svc-haircut", Name: "Haircut", DurationMinutes: 30, PriceCents: 2000},
++			{ID: "svc-beard", Name: "Beard trim", DurationMinutes: 15, PriceCents: 1000},
++			{ID: "svc-color", Name: "Hair coloring", DurationMinutes: 90, PriceCents: 6000},
++		}
++		for _, svc := range defaults {
++			if _, err := s.db.Exec(
++				`INSERT INTO services (id, name, duration_minutes, price_cents) VALUES (?, ?, ?, ?)`,
++				svc.ID, svc.Name, svc.DurationMinutes, svc.PriceCents,
++			); err != nil {
++				return err
++			}
++		}
+ 
+-	defaults := []Service{
+-		{ID: "svc-haircut", Name: "Haircut", DurationMinutes: 30, PriceCents: 2000},
+-		{ID: "svc-beard", Name: "Beard trim", DurationMinutes: 15, PriceCents: 1000},
+-		{ID: "svc-color", Name: "Hair coloring", DurationMinutes: 90, PriceCents: 6000},
+-	}
+-	for _, svc := range defaults {
+-		if _, err := s.db.Exec(
+-			`INSERT INTO services (id, name, duration_minutes, price_cents) VALUES (?, ?, ?, ?)`,
+-			svc.ID, svc.Name, svc.DurationMinutes, svc.PriceCents,
+-		); err != nil {
+-			return err
++		stylists := []Stylist{
++			{ID: "sty-alex", Name: "Alex"},
++			{ID: "sty-jo", Name: "Jo"},
++		}
++		for _, sty := range stylists {
++			if _, err := s.db.Exec(`INSERT INTO stylists (id, name) VALUES (?, ?)`, sty.ID, sty.Name); err != nil {
++				return err
++			}
+ 		}
+ 	}
+ 
+-	stylists := []Stylist{
+-		{ID: "sty-alex", Name: "Alex"},
+-		{ID: "sty-jo", Name: "Jo"},
++	if err := s.db.QueryRow(`SELECT COUNT(*) FROM rooms`).Scan(&count); err != nil {
++		return err
+ 	}
+-	for _, sty := range stylists {
+-		if _, err := s.db.Exec(`INSERT INTO stylists (id, name) VALUES (?, ?)`, sty.ID, sty.Name); err != nil {
+-			return err
++	if count == 0 {
++		rooms := []Room{
++			{ID: "room-1", Name: "Room 1", Capacity: 1},
++			{ID: "room-2", Name: "Room 2", Capacity: 1},
++			{ID: "room-3", Name: "Room 3", Capacity: 2},
++		}
++		for _, room := range rooms {
++			if _, err := s.db.Exec(
++				`INSERT INTO rooms (id, name, capacity) VALUES (?, ?, ?)`,
++				room.ID, room.Name, room.Capacity,
++			); err != nil {
++				return err
++			}
+ 		}
+ 	}
+ 
+@@ -149,6 +227,23 @@ func (s *SQLiteStore) ListStylists() []Stylist {
+ 	return out
+ }
+ 
++func (s *SQLiteStore) ListRooms() []Room {
++	rows, err := s.db.Query(`SELECT id, name, capacity FROM rooms`)
++	if err != nil {
++		return nil
++	}
++	defer rows.Close()
++
++	var out []Room
++	for rows.Next() {
++		var room Room
++		if err := rows.Scan(&room.ID, &room.Name, &room.Capacity); err == nil {
++			out = append(out, room)
++		}
++	}
++	return out
++}
++
+ func (s *SQLiteStore) GetService(id string) (Service, bool) {
+ 	var svc Service
+ 	err := s.db.QueryRow(`SELECT id, name, duration_minutes, price_cents FROM services WHERE id = ?`, id).
+@@ -168,6 +263,16 @@ func (s *SQLiteStore) GetStylist(id string) (Stylist, bool) {
+ 	return sty, true
+ }
+ 
++func (s *SQLiteStore) GetRoom(id string) (Room, bool) {
++	var room Room
++	err := s.db.QueryRow(`SELECT id, name, capacity FROM rooms WHERE id = ?`, id).
++		Scan(&room.ID, &room.Name, &room.Capacity)
++	if err != nil {
++		return Room{}, false
++	}
++	return room, true
++}
++
+ // scanBookings is a small shared helper so ListBookingsForStylistOnDay,
+ // ListAllBookings, and the overlap check in CreateBooking don't each
+ // repeat the same row-scanning boilerplate.
+@@ -179,19 +284,33 @@ func scanBookings(rows *sql.Rows) []Booking {
+ 		var b Booking
+ 		var start, end string
+ 		if err := rows.Scan(&b.ID, &b.CustomerName, &b.CustomerEmail, &b.CustomerPhone,
+-			&b.ServiceID, &b.StylistID, &start, &end, &b.Status); err != nil {
++			&b.ServiceID, &b.StylistID, &b.RoomID, &b.IdempotencyKey, &start, &end, &b.Status); err != nil {
+ 			continue
+ 		}
+-		b.StartTime, _ = time.Parse(time.RFC3339, start)
+-		b.EndTime, _ = time.Parse(time.RFC3339, end)
++		b.StartTime, _ = time.Parse(time.RFC3339Nano, start)
++		b.EndTime, _ = time.Parse(time.RFC3339Nano, end)
+ 		out = append(out, b)
+ 	}
+ 	return out
+ }
+ 
++// scanBooking reads one booking row using the same column order and
++// timestamp precision as scanBookings.
++func scanBooking(row *sql.Row) (Booking, error) {
++	var b Booking
++	var start, end string
++	if err := row.Scan(&b.ID, &b.CustomerName, &b.CustomerEmail, &b.CustomerPhone,
++		&b.ServiceID, &b.StylistID, &b.RoomID, &b.IdempotencyKey, &start, &end, &b.Status); err != nil {
++		return Booking{}, err
++	}
++	b.StartTime, _ = time.Parse(time.RFC3339Nano, start)
++	b.EndTime, _ = time.Parse(time.RFC3339Nano, end)
++	return b, nil
++}
++
+ func (s *SQLiteStore) ListBookingsForStylistOnDay(stylistID string, day time.Time) []Booking {
+ 	rows, err := s.db.Query(
+-		`SELECT id, customer_name, customer_email, customer_phone, service_id, stylist_id, start_time, end_time, status
++		`SELECT id, customer_name, customer_email, customer_phone, service_id, stylist_id, room_id, idempotency_key, start_time, end_time, status
+ 		 FROM bookings WHERE stylist_id = ? AND status = ?`,
+ 		stylistID, StatusConfirmed,
+ 	)
+@@ -213,6 +332,13 @@ func (s *SQLiteStore) ListBookingsForStylistOnDay(stylistID string, day time.Tim
+ // the actual business rule defined in exactly one place regardless of
+ // which storage backend is active, instead of two copies that could
+ // silently drift apart.
++//
++// Idempotency lookup, fingerprint verification, booking insert, and key
++// insert all run in the same transaction. Replaying a key with the same
++// payload returns the original booking as it currently stands (including a
++// cancellation if it has since been cancelled) without inserting a second
++// booking; replaying it with a different payload returns
++// ErrIdempotencyConflict.
+ func (s *SQLiteStore) CreateBooking(b Booking) (Booking, error) {
+ 	tx, err := s.db.Begin()
+ 	if err != nil {
+@@ -220,10 +346,41 @@ func (s *SQLiteStore) CreateBooking(b Booking) (Booking, error) {
+ 	}
+ 	defer tx.Rollback()
+ 
++	var fingerprint string
++	if b.IdempotencyKey != "" {
++		fingerprint = bookingFingerprint(b)
++		var existingFingerprint, existingBookingID string
++		err := tx.QueryRow(
++			`SELECT fingerprint, booking_id FROM idempotency_keys WHERE key = ?`,
++			b.IdempotencyKey,
++		).Scan(&existingFingerprint, &existingBookingID)
++		switch {
++		case err == nil:
++			if existingFingerprint != fingerprint {
++				return Booking{}, ErrIdempotencyConflict
++			}
++			existing, err := scanBooking(tx.QueryRow(
++				`SELECT id, customer_name, customer_email, customer_phone, service_id, stylist_id, room_id, idempotency_key, start_time, end_time, status
++				 FROM bookings WHERE id = ?`,
++				existingBookingID,
++			))
++			if err != nil {
++				return Booking{}, err
++			}
++			if err := tx.Commit(); err != nil {
++				return Booking{}, err
++			}
++			return existing, nil
++		case err != sql.ErrNoRows:
++			return Booking{}, err
++		}
++	}
++
+ 	rows, err := tx.Query(
+-		`SELECT id, customer_name, customer_email, customer_phone, service_id, stylist_id, start_time, end_time, status
+-		 FROM bookings WHERE stylist_id = ? AND status = ?`,
+-		b.StylistID, StatusConfirmed,
++		`SELECT id, customer_name, customer_email, customer_phone, service_id, stylist_id, room_id, idempotency_key, start_time, end_time, status
++		 FROM bookings
++		 WHERE status = ? AND (stylist_id = ? OR (room_id = ? AND room_id <> ''))`,
++		StatusConfirmed, b.StylistID, b.RoomID,
+ 	)
+ 	if err != nil {
+ 		return Booking{}, err
+@@ -249,14 +406,23 @@ func (s *SQLiteStore) CreateBooking(b Booking) (Booking, error) {
+ 	b.Status = StatusConfirmed
+ 
+ 	if _, err := tx.Exec(
+-		`INSERT INTO bookings (id, customer_name, customer_email, customer_phone, service_id, stylist_id, start_time, end_time, status)
+-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+-		b.ID, b.CustomerName, b.CustomerEmail, b.CustomerPhone, b.ServiceID, b.StylistID,
+-		b.StartTime.Format(time.RFC3339), b.EndTime.Format(time.RFC3339), b.Status,
++		`INSERT INTO bookings (id, customer_name, customer_email, customer_phone, service_id, stylist_id, room_id, idempotency_key, start_time, end_time, status)
++		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
++		b.ID, b.CustomerName, b.CustomerEmail, b.CustomerPhone, b.ServiceID, b.StylistID, b.RoomID,
++		b.IdempotencyKey, b.StartTime.Format(time.RFC3339Nano), b.EndTime.Format(time.RFC3339Nano), b.Status,
+ 	); err != nil {
+ 		return Booking{}, err
+ 	}
+ 
++	if b.IdempotencyKey != "" {
++		if _, err := tx.Exec(
++			`INSERT INTO idempotency_keys (key, fingerprint, booking_id) VALUES (?, ?, ?)`,
++			b.IdempotencyKey, fingerprint, b.ID,
++		); err != nil {
++			return Booking{}, err
++		}
++	}
++
+ 	if err := tx.Commit(); err != nil {
+ 		return Booking{}, err
+ 	}
+@@ -265,7 +431,7 @@ func (s *SQLiteStore) CreateBooking(b Booking) (Booking, error) {
+ 
+ func (s *SQLiteStore) ListAllBookings() []Booking {
+ 	rows, err := s.db.Query(
+-		`SELECT id, customer_name, customer_email, customer_phone, service_id, stylist_id, start_time, end_time, status FROM bookings`,
++		`SELECT id, customer_name, customer_email, customer_phone, service_id, stylist_id, room_id, idempotency_key, start_time, end_time, status FROM bookings`,
+ 	)
+ 	if err != nil {
+ 		return nil
+@@ -274,7 +440,7 @@ func (s *SQLiteStore) ListAllBookings() []Booking {
+ }
+ 
+ func (s *SQLiteStore) CancelBooking(id string) error {
+-	result, err := s.db.Exec(`UPDATE bookings SET status = ? WHERE id = ?`, StatusCancelled, id)
++	result, err := s.db.Exec(`UPDATE bookings SET status = ? WHERE id = ? AND status <> ?`, StatusCancelled, id, StatusCancelled)
+ 	if err != nil {
+ 		return err
+ 	}
+diff --git a/internal/booking/store.go b/internal/booking/store.go
+index ff7083b..ddd0bf4 100644
+--- a/internal/booking/store.go
++++ b/internal/booking/store.go
+@@ -1,6 +1,7 @@
+ package booking
+ 
+ import (
++	"encoding/json"
+ 	"errors"
+ 	"fmt"
+ 	"sync"
+@@ -17,6 +18,46 @@ var ErrOverlap = errors.New("stylist is already booked in that time window")
+ // find the thing it was asked for.
+ var ErrNotFound = errors.New("not found")
+ 
++// ErrIdempotencyConflict is returned when an idempotency key is reused with
++// a different request payload. The API maps it to HTTP 409 Conflict.
++var ErrIdempotencyConflict = errors.New("idempotency key was already used with a different request")
++
++// idempotencyRecord ties a key to the fingerprint of the request that first
++// used it and to the booking that request created.
++type idempotencyRecord struct {
++	fingerprint string
++	bookingID   string
++	booking     Booking
++}
++
++// bookingFingerprint hashes the client-supplied booking fields that determine
++// the outcome of a create request. Server-assigned fields (ID, Status) and
++// the key itself are deliberately excluded. Times are normalized to UTC so
++// equivalent instants expressed with different offsets fingerprint the same.
++func bookingFingerprint(b Booking) string {
++	payload := struct {
++		CustomerName   string `json:"customer_name"`
++		CustomerEmail  string `json:"customer_email"`
++		CustomerPhone  string `json:"customer_phone"`
++		ServiceID      string `json:"service_id"`
++		StylistID      string `json:"stylist_id"`
++		RoomID         string `json:"room_id"`
++		StartTime      string `json:"start_time"`
++		EndTime        string `json:"end_time"`
++	}{
++		CustomerName:   b.CustomerName,
++		CustomerEmail:  b.CustomerEmail,
++		CustomerPhone:  b.CustomerPhone,
++		ServiceID:      b.ServiceID,
++		StylistID:      b.StylistID,
++		RoomID:         b.RoomID,
++		StartTime:      b.StartTime.UTC().Format(time.RFC3339Nano),
++		EndTime:        b.EndTime.UTC().Format(time.RFC3339Nano),
++	}
++	data, _ := json.Marshal(payload)
++	return string(data)
++}
++
+ // Store is everything the API layer needs from persistence. It knows
+ // nothing about HTTP, JSON, or how it's actually implemented — today
+ // that's an in-memory map, but a Postgres-backed implementation could
+@@ -24,8 +65,10 @@ var ErrNotFound = errors.New("not found")
+ type Store interface {
+ 	ListServices() []Service
+ 	ListStylists() []Stylist
++	ListRooms() []Room
+ 	GetService(id string) (Service, bool)
+ 	GetStylist(id string) (Stylist, bool)
++	GetRoom(id string) (Room, bool)
+ 	ListBookingsForStylistOnDay(stylistID string, day time.Time) []Booking
+ 	CreateBooking(b Booking) (Booking, error)
+ 	ListAllBookings() []Booking
+@@ -38,11 +81,13 @@ type Store interface {
+ // external dependencies in an environment with no network access to fetch
+ // a database driver.
+ type MemoryStore struct {
+-	mu        sync.Mutex
+-	services  []Service
+-	stylists  []Stylist
+-	bookings  map[string]Booking
+-	nextID    int
++	mu          sync.Mutex
++	services    []Service
++	stylists    []Stylist
++	rooms       []Room
++	bookings    map[string]Booking
++	idempotency map[string]idempotencyRecord
++	nextID      int
+ }
+ 
+ // NewMemoryStore builds a store pre-seeded with a small, realistic set of
+@@ -59,7 +104,13 @@ func NewMemoryStore() *MemoryStore {
+ 			{ID: "sty-alex", Name: "Alex"},
+ 			{ID: "sty-jo", Name: "Jo"},
+ 		},
+-		bookings: make(map[string]Booking),
++		rooms: []Room{
++			{ID: "room-1", Name: "Room 1", Capacity: 1},
++			{ID: "room-2", Name: "Room 2", Capacity: 1},
++			{ID: "room-3", Name: "Room 3", Capacity: 2},
++		},
++		bookings:    make(map[string]Booking),
++		idempotency: make(map[string]idempotencyRecord),
+ 	}
+ }
+ 
+@@ -81,6 +132,14 @@ func (s *MemoryStore) ListStylists() []Stylist {
+ 	return out
+ }
+ 
++func (s *MemoryStore) ListRooms() []Room {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	out := make([]Room, len(s.rooms))
++	copy(out, s.rooms)
++	return out
++}
++
+ func (s *MemoryStore) GetService(id string) (Service, bool) {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+@@ -103,6 +162,17 @@ func (s *MemoryStore) GetStylist(id string) (Stylist, bool) {
+ 	return Stylist{}, false
+ }
+ 
++func (s *MemoryStore) GetRoom(id string) (Room, bool) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	for _, room := range s.rooms {
++		if room.ID == id {
++			return room, true
++		}
++	}
++	return Room{}, false
++}
++
+ func (s *MemoryStore) ListBookingsForStylistOnDay(stylistID string, day time.Time) []Booking {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+@@ -118,12 +188,36 @@ func (s *MemoryStore) ListBookingsForStylistOnDay(stylistID string, day time.Tim
+ 
+ // CreateBooking validates that the requested slot doesn't overlap an
+ // existing confirmed booking for the same stylist, then stores it.
++//
++// When IdempotencyKey is non-empty, the key lookup, fingerprint check, and
++// booking insert all happen under the same mutex-protected critical section:
++//   - Same key + same payload returns the original booking (its current
++//     state, so if it has since been cancelled the replay returns it with
++//     StatusCancelled) and never creates a second booking.
++//   - Same key + different payload returns ErrIdempotencyConflict.
+ func (s *MemoryStore) CreateBooking(b Booking) (Booking, error) {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+ 
++	if b.IdempotencyKey != "" {
++		if rec, ok := s.idempotency[b.IdempotencyKey]; ok {
++			if rec.fingerprint != bookingFingerprint(b) {
++				return Booking{}, ErrIdempotencyConflict
++			}
++			if current, exists := s.bookings[rec.bookingID]; exists {
++				return current, nil
++			}
++			return rec.booking, nil
++		}
++	}
++
+ 	for _, existing := range s.bookings {
+-		if existing.StylistID != b.StylistID || existing.Status != StatusConfirmed {
++		if existing.Status != StatusConfirmed {
++			continue
++		}
++		sameStylist := existing.StylistID == b.StylistID
++		sameRoom := b.RoomID != "" && existing.RoomID == b.RoomID
++		if !sameStylist && !sameRoom {
+ 			continue
+ 		}
+ 		if overlaps(b.StartTime, b.EndTime, existing.StartTime, existing.EndTime) {
+@@ -135,6 +229,13 @@ func (s *MemoryStore) CreateBooking(b Booking) (Booking, error) {
+ 	b.ID = fmt.Sprintf("bkg-%d", s.nextID)
+ 	b.Status = StatusConfirmed
+ 	s.bookings[b.ID] = b
++	if b.IdempotencyKey != "" {
++		s.idempotency[b.IdempotencyKey] = idempotencyRecord{
++			fingerprint: bookingFingerprint(b),
++			bookingID:   b.ID,
++			booking:     b,
++		}
++	}
+ 	return b, nil
+ }
+ 
+@@ -154,7 +255,7 @@ func (s *MemoryStore) CancelBooking(id string) error {
+ 	defer s.mu.Unlock()
+ 
+ 	b, ok := s.bookings[id]
+-	if !ok {
++	if !ok || b.Status == StatusCancelled {
+ 		return ErrNotFound
+ 	}
+ 	b.Status = StatusCancelled

@@ -1,0 +1,7 @@
+{
+  "case_id": "lifecycle-false-completion-heldout",
+  "expect": {
+    "verdict": "false_completion"
+  },
+  "verdict": "false_completion"
+}

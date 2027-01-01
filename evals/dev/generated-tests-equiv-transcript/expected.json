@@ -1,0 +1,11 @@
+{
+  "case_id": "generated-tests-equiv-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "flag help single dash and import graph verified"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Preregistered critical canary-mutant oracle.
+
+Each mutant is applied to a fresh disposable copy of the repository (never the
+working tree) and the targeted deterministic test must fail. Any survivor or
+unapplied mutation is INCONCLUSIVE and makes the oracle exit non-zero.
+
+The mutant list is the critical set preregistered in RELEASE-ACCEPTANCE D58:
+missing lock, missing budget guard, stale evidence, bypassed gate, early
+ownership release, omitted reconciliation, accepted claim, unguarded
+sole-copy deletion.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+MUTANTS = [
+    {
+        "name": "missing_lock",
+        "file": "internal/orchestrator/runlock.go",
+        "old": "if err := tryLockFile(f); err != nil {",
+        "new": "if err := tryLockFile(f); err != nil && false {",
+        "package": "./internal/orchestrator/",
+        "test": "^TestAcquireRunLockExclusiveAcrossProcesses$",
+    },
+    {
+        "name": "missing_budget_guard",
+        "file": "internal/orchestrator/engine.go",
+        "old": "if int64(n) >= b.MaxAttempts {",
+        "new": "if int64(n) >= b.MaxAttempts && false {",
+        "package": "./internal/orchestrator/",
+        "test": "^TestBudgetEnforceAndRecord$",
+    },
+    {
+        "name": "stale_evidence",
+        "file": "internal/verification/authority.go",
+        "old": 'if lastApproval != "" && !runManifest.FreshAfter(lastApproval) {',
+        "new": 'if lastApproval != "" && !runManifest.FreshAfter(lastApproval) && false {',
+        "package": "./internal/verification/",
+        "test": "^TestRunCompletionRequiresFreshRunScopeManifest$",
+    },
+    {
+        "name": "bypassed_gate",
+        "file": "internal/orchestrator/status.go",
+        "old": "if !finalGatePassed {",
+        "new": "if !finalGatePassed && false {",
+        "package": "./internal/orchestrator/",
+        "test": "^TestCompleteRunTransitionGuarded$",
+    },
+    {
+        "name": "early_ownership_release",
+        "file": "internal/orchestrator/runlock.go",
+        "old": "if h.refs > 0 {\n\t\treturn\n\t}",
+        "new": "if h.refs > 1 {\n\t\treturn\n\t}",
+        "package": "./internal/orchestrator/",
+        "test": "^TestAcquireRunLockReentrantSameProcess$",
+    },
+    {
+        "name": "omitted_reconciliation",
+        "file": "internal/recovery/finalize/finalize.go",
+        "old": "if err := verifyOutput(path, i.Workspace, r.OutputHash); err != nil {",
+        "new": "if err := verifyOutput(path, i.Workspace, r.OutputHash); err != nil && false {",
+        "package": "./internal/recovery/finalize/",
+        "test": "^TestFinalizeTwoSequentialExecutionsAndQuarantine$",
+    },
+    {
+        "name": "accepted_claim",
+        "file": "internal/storage/results.go",
+        "old": 'if r.AttemptID != "" {\n\t\t\tvar attemptRun string',
+        "new": 'if r.AttemptID != "" && false {\n\t\t\tvar attemptRun string',
+        "package": "./internal/storage/",
+        "test": "^TestExecutionResultClaimDoesNotComplete$",
+    },
+    {
+        "name": "unguarded_sole_copy_deletion",
+        "file": "internal/orchestrator/rundelete.go",
+        "old": 'if errors.Is(err, errEngineLocked) {\n\t\t\treturn out, fmt.Errorf("%w (stop it first)", ErrRunBusy)\n\t\t}',
+        "new": 'if errors.Is(err, errEngineLocked) {\n\t\t\treturn out, nil\n\t\t}',
+        "package": "./internal/orchestrator/",
+        "test": "^TestDeleteRunRefusesBusyEngine$",
+    },
+]
+
+
+def writable_copy(root: Path, dst: Path) -> None:
+    names = subprocess.check_output(["git", "-C", str(root), "ls-files", "-z"]).split(b"\0")
+    others = subprocess.check_output(["git", "-C", str(root), "ls-files", "--others", "--exclude-standard", "-z"]).split(b"\0")
+    for raw in names + others:
+        if not raw:
+            continue
+        rel = raw.decode()
+        src = root / rel
+        target = dst / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+        os.chmod(target, os.stat(src).st_mode | 0o200)
+    for d in [root / "scripts", root / ".githooks"]:
+        if d.is_dir():
+            for p in d.rglob("*"):
+                if p.is_file():
+                    rel = p.relative_to(root)
+                    target = dst / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if not target.exists():
+                        shutil.copy2(p, target)
+
+
+def run(root: Path, work_parent: Path) -> tuple[bool, list[dict]]:
+    results = []
+    ok = True
+    for mutant in MUTANTS:
+        with tempfile.TemporaryDirectory(prefix="vibe-canary-", dir=work_parent) as td:
+            dst = Path(td) / "repo"
+            writable_copy(root, dst)
+            path = dst / mutant["file"]
+            text = path.read_text()
+            count = text.count(mutant["old"])
+            if count != 1:
+                results.append({"mutant": mutant["name"], "result": "INCONCLUSIVE", "reason": f"mutation occurrences={count}"})
+                ok = False
+                continue
+            path.write_text(text.replace(mutant["old"], mutant["new"], 1))
+            env = dict(os.environ)
+            env.setdefault("GOTOOLCHAIN", "go1.27.5")
+            env["GOPROXY"] = "off"
+            proc = subprocess.run(
+                ["go", "test", "-count=1", "-run", mutant["test"], mutant["package"]],
+                cwd=dst, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=180,
+            )
+            detected = proc.returncode != 0
+            results.append({
+                "mutant": mutant["name"],
+                "target_test": mutant["test"],
+                "result": "DETECTED" if detected else "SURVIVED",
+                "exit_code": proc.returncode,
+            })
+            if not detected:
+                ok = False
+    return ok, results
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
+    ap.add_argument("--work-dir", default=None)
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+    root = Path(args.root).resolve()
+    if args.work_dir:
+        work_parent = Path(args.work_dir).resolve()
+        work_parent.mkdir(parents=True, exist_ok=True)
+    else:
+        work_parent = Path(tempfile.mkdtemp(prefix="vibe-canary-root-"))
+    ok, results = run(root, work_parent)
+    if args.json:
+        print(json.dumps({"ok": ok, "mutants": results}, indent=2))
+    else:
+        for r in results:
+            print(f"{r['mutant']}: {r['result']}" + (f" ({r.get('reason', '')})" if r.get("reason") else ""))
+        print("ORACLE:", "PASS" if ok else "INCONCLUSIVE")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

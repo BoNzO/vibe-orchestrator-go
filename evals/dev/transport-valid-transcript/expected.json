@@ -1,0 +1,11 @@
+{
+  "case_id": "transport-valid-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "upstream reset recorded unknown with reservation and no replay"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

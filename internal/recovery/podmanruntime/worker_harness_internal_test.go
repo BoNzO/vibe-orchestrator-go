@@ -15,9 +15,13 @@ func TestWorkerTailKeepsOpenCodeAndConstrainsFreeHand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "--pure run --format json --agent build --model vibe-gateway/deepseek-v4.1-flash --dir /workspace -- do it"
+	want := "--pure run --format json --agent build --model vibe-gateway/deepseek-v4.1-flash --variant low --dir /workspace --title vibe -- do it"
 	if got := strings.Join(tail, " "); got != want {
 		t.Fatalf("opencode tail changed:\n got %q\nwant %q", got, want)
+	}
+	claudeTail, err := WorkerTail(HarnessOpenCode, opencode.RunConfig{Agent: "build", Model: "vibe-gateway/claude-haiku-5-5", Message: "do it"}, "relay", "")
+	if err != nil || strings.Contains(strings.Join(claudeTail, " "), "--variant") {
+		t.Fatalf("non-deepseek model got reasoning variant: %v %v", claudeTail, err)
 	}
 	fh, err := WorkerTail(HarnessFreeHand, cfg, "relay", "VIBE_RELAY_TOKEN")
 	if err != nil {

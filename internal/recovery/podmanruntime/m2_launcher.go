@@ -50,24 +50,44 @@ const (
 	// M2RealChatPath is the Go chat-completions route confirmed by
 	// GET /inference/go/v1/models: base_url /inference/go/openai/v1.
 	M2RealChatPath = "/openai/v1/chat/completions"
-	// M2RealMaxRequests covers the observed agent flow: one title request
+	// M2RealMaxRequests covers the observed legacy agent flow: one title request
 	// plus two streamed turns (tool call, final answer), with one spare.
 	M2RealMaxRequests = 4
 	M2RealMaxCostUSD  = 1.00
+	// Explicit Phase B/M5 budgets may request more bounded turns only when the
+	// worst-case model cost is funded by the configured provider cost ceiling.
+	M2RealExplicitMaxRequests  = 100
+	M2RealExplicitMaxCostUSD   = 3.21
+	M2RealExplicitRequestBytes = 320 << 10
+	// R12 slot 6 produced a normal 524,358-byte chat stream, 70 bytes over the
+	// prior 512 KiB arm C ceiling. The explicit normalized response ceiling is
+	// raised prospectively to 1 MiB, the next power-of-two bound that fits
+	// every allowlisted model's worst-case per-request reservation under the
+	// gateway/storage 1 USD per-request ceiling (2 MiB would bound Claude Haiku
+	// 5.5 at 1.081344 USD). The raw 64 MiB stream ceiling is separate and
+	// unchanged; over-ceiling streams still fail closed as unknown.
+	M2RealExplicitResponseBytes = 1 << 20
+	// R29 slot 2 hit the 1 MiB ceiling by 179 bytes on a token-priced
+	// developer stream. Token-priced models bound output cost from
+	// MaxOutputTokens, not MaxResponseBytes, so their prospective normalized
+	// response ceiling can be raised to the 2 MiB arm A/B ceiling without
+	// changing worst-case reservation or the 1 USD per-request bound.
+	M2RealExplicitTokenResponseBytes = 2 << 20
 )
 
 // m2Profile is the M2 transport for the selected provider mode. The real
 // provider remains disabled until its credential, model and billing policy
 // are supplied by the owner.
 type m2Profile struct {
-	mode        m2Mode
-	gateway     M2Gateway
-	port        int
-	relayBinary string
-	relayHash   string
-	maxRequests int
-	maxCostUSD  float64
-	harness     WorkerHarness
+	mode           m2Mode
+	gateway        M2Gateway
+	port           int
+	relayBinary    string
+	relayHash      string
+	maxRequests    int
+	maxCostUSD     float64
+	harness        WorkerHarness
+	budgetExplicit bool
 }
 
 // workerHarness defaults to OpenCode: an empty profile never switches engine.
@@ -87,6 +107,7 @@ type m2RealModel struct {
 	Output              int
 	InputUSDPerMillion  float64
 	OutputUSDPerMillion float64
+	PriceBasis          string
 }
 
 // m2RealModels is the closed production allowlist. Only chat-completions
@@ -98,12 +119,13 @@ var m2Model = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
 var m2RealModels = map[string]m2RealModel{
 	"muse-spark-1.3-contributor": {Name: "Muse Spark 1.3 Contributor", Context: 65536, Output: 256, InputUSDPerMillion: 0.10, OutputUSDPerMillion: 0.20},
-	"deepseek-v4.1-flash":        {Name: "DeepSeek V4.1 Flash", Context: 65536, Output: 1024, InputUSDPerMillion: 0.30, OutputUSDPerMillion: 1.20},
+	"deepseek-v4.1-flash":        {Name: "DeepSeek V4.1 Flash", Context: 65536, Output: 8192, InputUSDPerMillion: 0.30, OutputUSDPerMillion: 1.20},
 	"glm-5.3":                    {Name: "GLM 5.3", Context: 65536, Output: 1024, InputUSDPerMillion: 0.56, OutputUSDPerMillion: 1.76},
 	"glm-5.3-flash":              {Name: "GLM 5.3 Flash", Context: 65536, Output: 256, InputUSDPerMillion: 0.15, OutputUSDPerMillion: 0.50},
 	"minimax-m3":                 {Name: "MiniMax M3", Context: 65536, Output: 256, InputUSDPerMillion: 0.30, OutputUSDPerMillion: 1.20},
 	"qwen3.8-max":                {Name: "Qwen3.8 Max", Context: 65536, Output: 256, InputUSDPerMillion: 2.00, OutputUSDPerMillion: 6.00},
 	"kimi-k2.7-code":             {Name: "Kimi K2.7 Code", Context: 65536, Output: 256, InputUSDPerMillion: 0.95, OutputUSDPerMillion: 4.00},
+	"claude-haiku-5-5":           {Name: "Claude Haiku 5.5", Context: 1000000, Output: 8192, InputUSDPerMillion: 0.10, OutputUSDPerMillion: 0.50, PriceBasis: "characters"},
 }
 
 // M2RealModel reports whether id is an allowlisted production model and
@@ -116,23 +138,36 @@ func M2RealModel(id string) (name string, output int, ok bool) {
 // m2WorstCaseCost bounds one intent: every request body is capped by
 // MaxRequestBytes, and one byte is at least one token, so bytes/1e6 * price
 // is an upper bound on input cost; output is capped by MaxOutputTokens.
-func m2WorstCaseCost(spec m2RealModel, limits gateway.Limits) float64 {
+func m2RequestCostBound(spec m2RealModel, limits gateway.Limits) float64 {
 	input := float64(limits.MaxRequestBytes) * spec.InputUSDPerMillion / 1e6
 	output := float64(limits.MaxOutputTokens) * spec.OutputUSDPerMillion / 1e6
-	return (input + output) * float64(limits.MaxRequests)
+	if spec.PriceBasis == "characters" {
+		output = float64(limits.MaxResponseBytes) * spec.OutputUSDPerMillion / 1e6
+	}
+	return input + output
+}
+
+func m2WorstCaseCost(spec m2RealModel, limits gateway.Limits) float64 {
+	return m2RequestCostBound(spec, limits) * float64(limits.MaxRequests)
 }
 
 // m2RealLimits derives the bounded production policy for one model. The
 // caller must already have rejected an owner cost cap below the worst case.
 func m2RealLimits(spec m2RealModel, timeout time.Duration, maxRequests int, maxCostUSD float64) gateway.Limits {
+	return m2RealLimitsWithBytes(spec, timeout, maxRequests, maxCostUSD, 256<<10, 256<<10)
+}
+
+const m2RealRequestTimeoutCap = 300 * time.Second
+
+func m2RealLimitsWithBytes(spec m2RealModel, timeout time.Duration, maxRequests int, maxCostUSD float64, requestBytes, responseBytes int64) gateway.Limits {
 	t := timeout + 10*time.Second
-	if t > 90*time.Second {
-		t = 90 * time.Second
+	if t > m2RealRequestTimeoutCap {
+		t = m2RealRequestTimeoutCap
 	}
-	return gateway.Limits{
+	limits := gateway.Limits{
 		MaxRequests:      maxRequests,
-		MaxRequestBytes:  256 << 10,
-		MaxResponseBytes: 256 << 10,
+		MaxRequestBytes:  requestBytes,
+		MaxResponseBytes: responseBytes,
 		MaxOutputTokens:  int64(spec.Output),
 		MaxCostUSD:       maxCostUSD,
 		Timeout:          t,
@@ -142,6 +177,58 @@ func m2RealLimits(spec m2RealModel, timeout time.Duration, maxRequests int, maxC
 		RequireIncludedAllowance: true,
 		RequireSession:           true,
 	}
+	limits.MaxRequestCostUSD = m2RequestCostBound(spec, limits)
+	return limits
+}
+
+// ValidateRealProviderBudget checks that an explicit or legacy provider budget
+// is bounded and funds the worst-case cost of the selected allowlisted model.
+// Explicit budgets are used only by Phase B/M5 and keep the legacy M2 defaults
+// unchanged for every other caller.
+func ValidateRealProviderBudget(model string, maxRequests int, maxCostUSD float64, explicit bool) error {
+	_, err := RealProviderLimits(model, 90*time.Second, maxRequests, maxCostUSD, explicit)
+	return err
+}
+
+// RealProviderLimits derives the launcher policy for a pinned real model.
+func RealProviderLimits(model string, timeout time.Duration, maxRequests int, maxCostUSD float64, explicit bool) (gateway.Limits, error) {
+	if !strings.HasPrefix(model, M2RealProviderID+"/") {
+		return gateway.Limits{}, errors.New("M2 launcher: provider profile mismatch")
+	}
+	modelID := strings.TrimPrefix(model, M2RealProviderID+"/")
+	if !m2Model.MatchString(modelID) {
+		return gateway.Limits{}, errors.New("M2 launcher: invalid model")
+	}
+	spec, ok := m2RealModels[modelID]
+	if !ok {
+		return gateway.Limits{}, errors.New("M2 launcher: model not allowlisted")
+	}
+	return validateM2RealBudget(spec, timeout, maxRequests, maxCostUSD, explicit)
+}
+
+func validateM2RealBudget(spec m2RealModel, timeout time.Duration, maxRequests int, maxCostUSD float64, explicit bool) (gateway.Limits, error) {
+	maxReq, maxCost := M2RealMaxRequests, M2RealMaxCostUSD
+	requestBytes, responseBytes := int64(256<<10), int64(256<<10)
+	if explicit {
+		maxReq, maxCost = M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD
+		requestBytes, responseBytes = M2RealExplicitRequestBytes, M2RealExplicitResponseBytes
+		if spec.PriceBasis != "characters" {
+			responseBytes = M2RealExplicitTokenResponseBytes
+		}
+	}
+	if maxRequests < 1 || maxRequests > maxReq || math.IsNaN(maxCostUSD) || math.IsInf(maxCostUSD, 0) || maxCostUSD <= 0 || maxCostUSD > maxCost {
+		return gateway.Limits{}, errors.New("M2 launcher: invalid production budget")
+	}
+	limits := m2RealLimitsWithBytes(spec, timeout, maxRequests, maxCostUSD, requestBytes, responseBytes)
+	if explicit {
+		perCall := m2RequestCostBound(spec, limits)
+		if perCall > maxCostUSD+1e-12 || perCall > maxCost+1e-12 {
+			return gateway.Limits{}, errors.New("M2 launcher: explicit budget below per-call worst case")
+		}
+	} else if worst := m2WorstCaseCost(spec, limits); worst > maxCostUSD+1e-12 || worst > maxCost+1e-12 {
+		return gateway.Limits{}, errors.New("M2 launcher: legacy budget below worst case")
+	}
+	return limits, nil
 }
 
 // NewMockOpenCodeLauncher reuses the M1 launcher, journal and candidate path.
@@ -182,13 +269,27 @@ func NewRealProviderLauncher(r *Runtime, effects EffectLedger, root, image strin
 
 // NewRealProviderLauncherFor is the harness-aware production constructor.
 func NewRealProviderLauncherFor(r *Runtime, effects EffectLedger, root, image string, baselineLimits workspace.BaselineLimits, db *storage.DB, g *gateway.Gateway, gatewayPort int, relayBinary, relayHash string, maxRequests int, maxCostUSD float64, kind WorkerHarness) (*OfflineLauncher, error) {
+	return newRealProviderLauncherFor(r, effects, root, image, baselineLimits, db, g, gatewayPort, relayBinary, relayHash, maxRequests, maxCostUSD, kind, false)
+}
+
+// NewRealProviderLauncherExplicit is the Phase B/M5 constructor that permits a
+// bounded request ceiling only when the configured cost funds its worst case.
+func NewRealProviderLauncherExplicit(r *Runtime, effects EffectLedger, root, image string, baselineLimits workspace.BaselineLimits, db *storage.DB, g *gateway.Gateway, gatewayPort int, relayBinary, relayHash string, maxRequests int, maxCostUSD float64) (*OfflineLauncher, error) {
+	return newRealProviderLauncherFor(r, effects, root, image, baselineLimits, db, g, gatewayPort, relayBinary, relayHash, maxRequests, maxCostUSD, HarnessOpenCode, true)
+}
+
+func newRealProviderLauncherFor(r *Runtime, effects EffectLedger, root, image string, baselineLimits workspace.BaselineLimits, db *storage.DB, g *gateway.Gateway, gatewayPort int, relayBinary, relayHash string, maxRequests int, maxCostUSD float64, kind WorkerHarness, explicit bool) (*OfflineLauncher, error) {
 	if err := validateM2HarnessImage(kind, image); err != nil {
 		return nil, err
 	}
 	if !g.BoundToJournal(db) || gatewayPort < 1 || gatewayPort > 65535 || !imageID.MatchString("sha256:"+relayHash) {
 		return nil, errors.New("M2 launcher: untrusted image, gateway or relay policy")
 	}
-	if maxRequests < 1 || maxRequests > M2RealMaxRequests || math.IsNaN(maxCostUSD) || math.IsInf(maxCostUSD, 0) || maxCostUSD <= 0 || maxCostUSD > M2RealMaxCostUSD {
+	maxReq, maxCost := M2RealMaxRequests, M2RealMaxCostUSD
+	if explicit {
+		maxReq, maxCost = M2RealExplicitMaxRequests, M2RealExplicitMaxCostUSD
+	}
+	if maxRequests < 1 || maxRequests > maxReq || math.IsNaN(maxCostUSD) || math.IsInf(maxCostUSD, 0) || maxCostUSD <= 0 || maxCostUSD > maxCost {
 		return nil, errors.New("M2 launcher: invalid production budget")
 	}
 	if err := verifyRelayBinary(relayBinary, relayHash); err != nil {
@@ -199,7 +300,7 @@ func NewRealProviderLauncherFor(r *Runtime, effects EffectLedger, root, image st
 		return nil, err
 	}
 	l.journal = newLocalM2Journal(db)
-	l.m2 = &m2Profile{mode: m2ModeReal, gateway: g, port: gatewayPort, relayBinary: relayBinary, relayHash: relayHash, maxRequests: maxRequests, maxCostUSD: maxCostUSD, harness: kind}
+	l.m2 = &m2Profile{mode: m2ModeReal, gateway: g, port: gatewayPort, relayBinary: relayBinary, relayHash: relayHash, maxRequests: maxRequests, maxCostUSD: maxCostUSD, harness: kind, budgetExplicit: explicit}
 	return l, nil
 }
 
@@ -402,10 +503,10 @@ func (l *OfflineLauncher) authorizeM2Role(i recovery.Intent, cfg opencode.RunCon
 		if maxCost == 0 {
 			maxCost = M2RealMaxCostUSD
 		}
-		limits = m2RealLimits(spec, cfg.Timeout, maxRequests, maxCost)
-		worst := m2WorstCaseCost(spec, limits)
-		if worst > maxCost || worst > M2RealMaxCostUSD {
-			return "", errors.New("M2 launcher: production budget below worst case")
+		var err error
+		limits, err = validateM2RealBudget(spec, cfg.Timeout, maxRequests, maxCost, l.m2.budgetExplicit)
+		if err != nil {
+			return "", err
 		}
 	} else {
 		limits = gateway.Limits{MaxRequests: 5, MaxRequestBytes: 1 << 20, MaxResponseBytes: 8 << 20, MaxOutputTokens: 1024, Timeout: cfg.Timeout + 10*time.Second}
@@ -488,6 +589,12 @@ func m2Config(intentID, model, relayName, token string) (string, error) {
 	return m2ConfigFor(intentID, model, relayName, token, "allow")
 }
 
+// m2LowReasoningVariant reports whether the model uses the pinned low
+// reasoning variant passed on the OpenCode argv.
+func m2LowReasoningVariant(model string) bool {
+	return model == "deepseek-v4.1-flash" || strings.HasSuffix(model, "/deepseek-v4.1-flash")
+}
+
 func m2ConfigFor(intentID, model, relayName, token, editPermission string) (string, error) {
 	providerID, display, context, output := m2MockProviderID, "Vibe fixture", 8192, 1024
 	baseURL := "http://" + relayName + ":8080/v1"
@@ -502,13 +609,30 @@ func m2ConfigFor(intentID, model, relayName, token, editPermission string) (stri
 		// Go chat base_url is /inference/go/openai/v1 (models endpoint).
 		baseURL = "http://" + relayName + ":8080/openai/v1"
 	}
+	modelConfig := map[string]any{"name": display, "limit": map[string]int{"context": context, "output": output}}
+	if modelID == "deepseek-v4.1-flash" {
+		// DeepSeek reasoning can consume the whole 8192 response budget
+		// before the first tool call on complex coding tasks. Pin a low
+		// reasoning variant so the bounded turn reaches an action; the
+		// argv adds --variant low for this model only.
+		modelConfig["variants"] = map[string]any{"low": map[string]any{"reasoningEffort": "low"}}
+	}
 	config := map[string]any{
 		"model": model, "autoupdate": false, "share": "disabled", "plugin": []string{},
 		// A custom agent inherits the provider only when its own model is
 		// declared; otherwise opencode fails with ProviderModelNotFoundError.
-		"agent":      map[string]any{strings.TrimPrefix(model, providerID+"/"): map[string]any{"model": model}},
-		"permission": map[string]string{"bash": "deny", "webfetch": "deny", "task": "deny", "skill": "deny", "edit": editPermission, "read": "allow"},
-		"provider":   map[string]any{providerID: map[string]any{"npm": "@ai-sdk/openai-compatible", "name": display, "options": map[string]any{"baseURL": baseURL, "apiKey": token, "headers": map[string]string{"X-Vibe-Intent": intentID}}, "models": map[string]any{modelID: map[string]any{"name": display, "limit": map[string]int{"context": context, "output": output}}}}},
+		"agent": map[string]any{strings.TrimPrefix(model, providerID+"/"): map[string]any{"model": model}},
+		// Non-interactive runs cannot answer permission prompts: an "ask" rule
+		// is auto-rejected by the CLI, and a rejected tool call aborts the
+		// agent loop with exit 0 and a last step_finish reason "tool-calls".
+		// Deny external_directory explicitly so it becomes a normal tool error.
+		// Keep doom_loop allowed: the CLI treats a repeated unavailable/invalid
+		// tool call under doom_loop=deny as a fatal UnknownError (exit 1) while
+		// a provider stream is still open, which leaves an unknown gateway call;
+		// with allow, the rejected call stays a normal tool error and the
+		// bounded loop can recover or stop using its request/cost/time budgets.
+		"permission": map[string]string{"bash": "deny", "webfetch": "deny", "task": "deny", "skill": "deny", "edit": editPermission, "read": "allow", "external_directory": "deny", "doom_loop": "allow"},
+		"provider":   map[string]any{providerID: map[string]any{"npm": "@ai-sdk/openai-compatible", "name": display, "options": map[string]any{"baseURL": baseURL, "apiKey": token, "headers": map[string]string{"X-Vibe-Intent": intentID}}, "models": map[string]any{modelID: modelConfig}}},
 	}
 	raw, err := json.Marshal(config)
 	if err != nil {
@@ -712,6 +836,26 @@ func (l *OfflineLauncher) finishM2(ctx context.Context, i recovery.Intent, netwo
 	// remove both after preserving the worker record.
 	_, err = l.inspectM2Network(cleanup, network)
 	return err
+}
+
+// completeContainedM2 tears down M2 resources after a deterministic
+// post-termination failure: the worker is confirmed exited/inactive, so the
+// relay can be stopped/removed and the grant revoked before abort settlement.
+func (l *OfflineLauncher) completeContainedM2(ctx context.Context, i recovery.Intent, network, relayID string) error {
+	if l.m2 == nil || l.m2.gateway == nil {
+		return errors.New("M2 launcher: contained cleanup unavailable")
+	}
+	recovery.Transition(ctx, "before.m2.gateway.revoke")
+	revokeErr := l.m2.gateway.Revoke(i.ID)
+	if revokeErr == nil {
+		recovery.Transition(ctx, "after.m2.gateway.revoke")
+	}
+	// Even when grant revocation reports an uncertain upstream outcome, the
+	// per-intent relay must be stopped and removed so its managed=relay
+	// container cannot poison dedicated-domain recovery inventory. The
+	// revoke error is still returned joined so callers remain fail-closed.
+	finishErr := l.finishM2(ctx, i, network, relayID)
+	return errors.Join(revokeErr, finishErr)
 }
 
 func (l *OfflineLauncher) completeM2(ctx context.Context, i recovery.Intent, network, relayID string, launchErr error) error {

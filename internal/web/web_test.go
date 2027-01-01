@@ -884,3 +884,54 @@ func TestConvertPRDEndpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestDashboardLoopbackHost(t *testing.T) {
+	base := startServer(t, seedDB(t), testToken)
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(base, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	check := func(host, path string, want int) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, base+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = host
+		req.Header.Set("X-Forwarded-Host", "localhost:"+port)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := resp.Body.Close(); err != nil {
+			t.Error(err)
+		}
+		if resp.StatusCode != want {
+			t.Errorf("Host %q %s: got %d want %d", host, path, resp.StatusCode, want)
+		}
+	}
+	for _, host := range []string{"127.0.0.1", "localhost", "LOCALHOST", "[::1]"} {
+		check(host+":"+port, "/healthz", http.StatusOK)
+	}
+	for _, path := range []string{
+		"/",
+		"/v2",
+		"/healthz",
+		"/api/v1/runs",
+		"/api/v1/runs/missing/changes",
+		"/api/v1/runs/missing/artifact?name=prd",
+		"/api/v1/runs/missing/events/stream",
+		"/api/v1/prd/convert/missing/events/stream",
+	} {
+		check("external.invalid:"+port, path, http.StatusForbidden)
+	}
+	for _, host := range []string{
+		"localhost.example:" + port, "127.0.0.1.example:" + port, "[::ffff:127.0.0.1]:" + port, "[::1]:65536",
+		"localhost:0",
+		"localhost:1",
+		"127.0.0.2:" + port, "localhost",
+	} {
+		check(host, "/healthz", http.StatusForbidden)
+	}
+}

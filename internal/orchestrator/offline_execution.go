@@ -3,19 +3,21 @@ package orchestrator
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/opencode"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/admission"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/recovery/podmanruntime"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // OfflineScope is owner input persisted with run creation, before plan approval.
@@ -69,6 +71,25 @@ func executionScope(ctx context.Context, journal LoopJournal, cfg LoopConfig) (O
 	return scope, scope.validate()
 }
 
+func buildOfflineTaskPrompt(task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages ...string) string {
+	return buildOfflineTaskPromptBase(task, requirements, feedback, baseMessages...)
+}
+
+func buildOfflineTaskPromptProject(project, variant string, task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages ...string) (string, error) {
+	prompt, _, err := composeDeveloperWithBudget(project, task, requirements, feedback, baseMessages, "", variant, true)
+	return prompt, err
+}
+
+func buildOfflineTaskPromptBase(task contracts.PlanTask, requirements []contracts.Requirement, feedback []TaskReviewFeedback, baseMessages ...string) string {
+	a := buildDeveloperAssembler(task, requirements, feedback, baseMessages, "", "", true)
+	return a.prompt()
+}
+
+var (
+	errOfflineAttemptRequeued = errors.New("orchestrator: contained task execution requeued for bounded rework")
+	errOfflineAttemptBlocked  = errors.New("orchestrator: contained task execution blocked")
+)
+
 func executeOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig, taskID string, snap LoopSnapshot) (AttemptStart, error) {
 	var zero AttemptStart
 	scope, err := executionScope(ctx, journal, cfg)
@@ -85,10 +106,33 @@ func executeOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 	}
 	changes := make([]workspace.CandidateChange, 0, len(stored.ExpectedFiles))
 	for _, p := range stored.ExpectedFiles {
-		if filepath.IsAbs(p) || filepath.Clean(p) != p || p == "." || p == ".." || strings.HasPrefix(p, "../") || strings.ContainsAny(p, "*?[]\\") {
-			return zero, fmt.Errorf("orchestrator: offline candidate requires explicit relative file paths")
-		}
 		changes = append(changes, workspace.CandidateChange{Path: p})
+	}
+	if err := workspace.ValidateCandidateChanges(changes); err != nil {
+		return zero, fmt.Errorf("orchestrator: offline candidate requires explicit relative file paths: %w", err)
+	}
+	pre, ok := cfg.Offline.Pipeline.(interface{ Preflight(context.Context) error })
+	if !ok {
+		if run.Hardened {
+			return zero, fmt.Errorf("orchestrator: hardened offline pipeline lacks admission preflight")
+		}
+	} else if err := pre.Preflight(ctx); err != nil {
+		return zero, err
+	}
+	variant := ""
+	switch snap.WorkerLengthStreak[stored.ID] {
+	case 1:
+		variant = offlineLengthRetry
+	case 2:
+		variant = offlineLengthRetryFinal
+	}
+	promptText, err := buildOfflineTaskPromptProject(cfg.Project, variant, contracts.PlanTask{
+		ID: stored.ID, Title: stored.Title, Description: stored.Description,
+		RequirementIDs: stored.RequirementIDs, AcceptanceCriteria: stored.AcceptanceCriteria,
+		ExpectedFiles: stored.ExpectedFiles, Verification: stored.Verification,
+	}, snap.Plan.Requirements, snap.TaskFeedback[stored.ID], cfg.Offline.Invocation.Message)
+	if err != nil {
+		return zero, fmt.Errorf("orchestrator: offline recipe: %w", err)
 	}
 	start, err := journal.BeginTaskAttempt(ctx, TaskAttemptRequest{RunID: cfg.RunID, TaskID: taskID, MaxAttempts: cfg.MaxAttempts, CorrelationID: cfg.CorrelationID})
 	if err != nil {
@@ -150,8 +194,29 @@ func executeOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 			}
 		}
 	}
-	_, result, err := cfg.Offline.Pipeline.Execute(ctx, admission.Request{IntentID: intentID, RunID: cfg.RunID, AttemptID: start.AttemptID, Workspace: executionWorkspace, Baseline: executionBase}, cfg.Offline.Invocation, changes, start.AttemptID)
+	invocation := cfg.Offline.Invocation
+	invocation.Message = promptText
+	_, result, err := cfg.Offline.Pipeline.Execute(ctx, admission.Request{IntentID: intentID, RunID: cfg.RunID, AttemptID: start.AttemptID, Workspace: executionWorkspace, Baseline: executionBase}, invocation, changes, start.AttemptID)
 	if err != nil {
+		if podmanruntime.IsContainedFailure(err) {
+			att, aerr := journal.Attempt(ctx, taskID, start.N)
+			if aerr == nil {
+				aerr = journal.FinishOfflineAbort(ctx, FinishOfflineAbortRequest{
+					RunID: cfg.RunID, Task: storage.Task{ID: stored.ID, RunID: cfg.RunID}, Attempt: att,
+					IntentID: intentID, MaxAttempts: cfg.MaxAttempts, CorrelationID: cfg.CorrelationID, WorkerLength: errors.Is(err, podmanruntime.ErrWorkerLength),
+				})
+			}
+			if aerr == nil {
+				fresh, ferr := journal.LoadSnapshot(ctx, cfg.RunID)
+				if ferr == nil {
+					if taskNow, ok := fresh.Task(stored.ID); ok && TaskStatus(taskNow.Status) == TaskRework {
+						return zero, errOfflineAttemptRequeued
+					}
+				}
+				return zero, errOfflineAttemptBlocked
+			}
+			return zero, errors.Join(err, aerr)
+		}
 		return zero, err
 	} // Preserve running attempt and durable intent; never replay.
 	if result.IntentID != intentID || result.AttemptID != start.AttemptID {
@@ -245,7 +310,7 @@ func recoverOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 	if errors.Is(err, recovery.ErrExecutionAborted) {
 		return journal.FinishOfflineAbort(ctx, FinishOfflineAbortRequest{
 			RunID: cfg.RunID, Task: task, Attempt: att, IntentID: intentID,
-			CorrelationID: cfg.CorrelationID,
+			MaxAttempts: cfg.MaxAttempts, CorrelationID: cfg.CorrelationID,
 		})
 	}
 	if err != nil {
@@ -263,7 +328,7 @@ func recoverOfflineTask(ctx context.Context, journal LoopJournal, cfg LoopConfig
 	})
 }
 
-func finishOfflineAbort(ctx context.Context, db *storage.DB, runID string, task storage.Task, att storage.Attempt, intentID, corrID string) error {
+func finishOfflineAbort(ctx context.Context, db *storage.DB, runID string, task storage.Task, att storage.Attempt, intentID string, maxAttempts int, corrID string, workerLength bool) error {
 	return db.Transact(ctx, func(ctx context.Context, c storage.Conn) error {
 		var count int
 		if err := c.QueryRowContext(ctx, `SELECT count(*) FROM execution_intents i JOIN execution_attempt_claims a ON a.intent_id=i.id WHERE i.id=? AND i.run_id=? AND i.phase='settled' AND i.outcome='aborted' AND a.attempt_id=? AND i.evidence<>''`, intentID, runID, att.ID).Scan(&count); err != nil {
@@ -272,28 +337,85 @@ func finishOfflineAbort(ctx context.Context, db *storage.DB, runID string, task 
 		if count != 1 {
 			return storage.ErrIntentConflict
 		}
-		current, err := db.GetAttempt(ctx, c, task.ID, task.AttemptCount)
+		currentTask, err := db.GetTask(ctx, c, task.ID)
+		if err != nil {
+			return err
+		}
+		current, err := db.GetAttempt(ctx, c, task.ID, att.N)
 		if err != nil {
 			return err
 		}
 		if current.ID != att.ID {
 			return storage.ErrIntentConflict
 		}
-		if current.Status == "unknown" && task.Status == string(TaskBlocked) {
+		if currentTask.RunID != runID {
+			return storage.ErrIntentConflict
+		}
+		if current.Status == "unknown" && (TaskStatus(currentTask.Status) == TaskBlocked || TaskStatus(currentTask.Status) == TaskRework) {
 			return nil
 		}
-		if current.Status != "running" || task.Status != string(TaskRunning) {
+		if current.Status != "running" || TaskStatus(currentTask.Status) != TaskRunning {
 			return storage.ErrIntentConflict
 		}
 		if err := db.FinishAttempt(ctx, c, att.ID, "unknown", nil, "", storage.AttemptAudit{}); err != nil {
 			return err
 		}
-		if err := db.ReleaseLease(ctx, c, task.ID, att.LeaseToken); err != nil {
+		if err := db.ReleaseLease(ctx, c, task.ID, current.LeaseToken); err != nil {
 			return err
 		}
-		if err := db.UpdateTaskStatus(ctx, c, task.ID, string(TaskBlocked), task.AttemptCount); err != nil {
+		if workerLength {
+			payload, err := json.Marshal(map[string]string{"attempt_id": current.ID})
+			if err != nil {
+				return err
+			}
+			if err := db.AppendEvent(ctx, c, runID, task.ID, "execution.worker_length", ActorOrchestrator, string(payload), corrID); err != nil {
+				return err
+			}
+		}
+		reason := "offline execution aborted with preservation evidence"
+		var productive, contained int
+		if err := c.QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN status<>'unknown' THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END),0) FROM attempts WHERE task_id=?`, task.ID).Scan(&productive, &contained); err != nil {
 			return err
 		}
-		return db.AppendEvent(ctx, c, runID, task.ID, EventTaskBlocked, ActorOrchestrator, `{"reason":"offline execution aborted with preservation evidence"}`, corrID)
+		reworkAllowed := maxAttempts > 1 && productive < maxAttempts && contained <= maxAttempts
+		if workerLength {
+			used := contained - 1
+			if used < 0 {
+				used = 0
+			}
+			decision, derr := RecoveryDecisionFor(ErrLongOutput, RecoveryRequest{
+				TaskID: task.ID, AttemptsUsed: used, MaxAttempts: maxAttempts,
+				ReplansUsed: 0, MaxReplans: 0, EvidenceRef: intentID,
+			})
+			if derr != nil {
+				return derr
+			}
+			payload, merr := json.Marshal(decision)
+			if merr != nil {
+				return merr
+			}
+			if err := db.AppendEvent(ctx, c, runID, task.ID, "execution.recovery_decision", ActorOrchestrator, string(payload), corrID); err != nil {
+				return err
+			}
+			if decision.Stop || decision.Escalate || decision.Replan {
+				reworkAllowed = false
+			}
+		}
+		if reworkAllowed {
+			if err := TransitionTask(TaskRunning, TaskRework); err != nil {
+				return err
+			}
+			if err := db.UpdateTaskStatus(ctx, c, task.ID, string(TaskRework), current.N); err != nil {
+				return err
+			}
+			return db.AppendEvent(ctx, c, runID, task.ID, EventTaskRework, ActorOrchestrator, `{"reason":"`+reason+`"}`, corrID)
+		}
+		if err := TransitionTask(TaskRunning, TaskBlocked); err != nil {
+			return err
+		}
+		if err := db.UpdateTaskStatus(ctx, c, task.ID, string(TaskBlocked), current.N); err != nil {
+			return err
+		}
+		return db.AppendEvent(ctx, c, runID, task.ID, EventTaskBlocked, ActorOrchestrator, `{"reason":"`+reason+`"}`, corrID)
 	})
 }

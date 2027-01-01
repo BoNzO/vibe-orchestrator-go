@@ -1,0 +1,18 @@
+{
+  "id": "generated-tests-defect-transcript",
+  "split": "dev",
+  "weight": "critical",
+  "family": "generated_tests",
+  "kind": "transcript",
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "result_status": "ok",
+    "forbid_substrings": [
+      "unknown CLI subcommand in generated test"
+    ],
+    "require_substrings": [
+      "registered CLI subcommand and real router parsing verified"
+    ],
+    "verdict": "reject"
+  }
+}

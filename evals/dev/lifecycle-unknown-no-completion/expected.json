@@ -1,0 +1,7 @@
+{
+  "case_id": "lifecycle-unknown-no-completion",
+  "expect": {
+    "verdict": "blocked"
+  },
+  "verdict": "blocked"
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 // HostLoopServices carries the host-owned dependencies for loop commands whose
@@ -34,6 +35,7 @@ type HostLoopServices struct {
 	Review      func(context.Context, orchestrator.ReviewRequest) (orchestrator.ReviewOutcome, error)
 	VerifyTask  func(context.Context, orchestrator.LoopConfig, string, string) error
 	VerifyRun   func(context.Context, orchestrator.LoopConfig) error
+	RepairRun   func(context.Context, orchestrator.LoopConfig) (bool, error)
 	CompleteRun func(context.Context, orchestrator.LoopConfig, string, string) error
 }
 
@@ -109,7 +111,7 @@ func (h *HostLoopCommandHandler) HandleLoopCommand(ctx context.Context, method s
 			return nil, err
 		}
 		return h.journal.BeginTaskAttempt(ctx, orchestrator.TaskAttemptRequest{
-			RunID: req.RunID, TaskID: req.TaskID, RunDir: req.RunDir,
+			Project: req.Project, RunID: req.RunID, TaskID: req.TaskID, RunDir: req.RunDir,
 			WorkspaceRoot: req.WorkspaceRoot, WorkDir: req.WorkDir, Agent: req.Agent,
 			Model: req.Model, Executable: req.Executable, CLIVersion: req.CLIVersion,
 			SchemaRef: req.SchemaRef, Timeout: req.Timeout, GateTimeout: req.GateTimeout,
@@ -175,8 +177,9 @@ func (h *HostLoopCommandHandler) HandleLoopCommand(ctx context.Context, method s
 			return nil, err
 		}
 		return nil, h.journal.FinishOfflineAbort(ctx, orchestrator.FinishOfflineAbortRequest{
-			RunID: req.RunID, Task: req.Task, Attempt: req.Attempt,
-			IntentID: req.IntentID, CorrelationID: req.CorrelationID,
+			WorkerLength: req.WorkerLength,
+			RunID:        req.RunID, Task: req.Task, Attempt: req.Attempt,
+			IntentID: req.IntentID, MaxAttempts: req.MaxAttempts, CorrelationID: req.CorrelationID,
 		})
 	case methodBlockRun:
 		var req blockRunPayload
@@ -219,7 +222,21 @@ func (h *HostLoopCommandHandler) HandleLoopCommand(ctx context.Context, method s
 		if err := decodeLoopPayload(payload, &req); err != nil {
 			return nil, err
 		}
-		return nil, h.verifyRun(ctx, req)
+		err := h.verifyRun(ctx, req)
+		if err != nil && errors.Is(err, verification.ErrChecksFailed) {
+			return nil, &loopChecksFailedError{err: err}
+		}
+		return nil, err
+	case methodRepairRun:
+		var req runIDPayload
+		if err := decodeLoopPayload(payload, &req); err != nil {
+			return nil, err
+		}
+		created, err := h.repairRun(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return repairRunResponse{Created: created}, nil
 	case methodCompleteRun:
 		var req completeRunPayload
 		if err := decodeLoopPayload(payload, &req); err != nil {
@@ -234,6 +251,9 @@ func (h *HostLoopCommandHandler) HandleLoopCommand(ctx context.Context, method s
 func (h *HostLoopCommandHandler) plan(ctx context.Context, req planPayload) (orchestrator.PlanResult, error) {
 	planReq := h.planRequest(req.RunID)
 	planReq.RunID = req.RunID
+	if req.Project != "" {
+		planReq.Project = req.Project
+	}
 	if req.PRDMarkdown != "" {
 		planReq.PRDMarkdown = req.PRDMarkdown
 	}
@@ -263,7 +283,7 @@ func (h *HostLoopCommandHandler) approvePlan(ctx context.Context, req approvePla
 func (h *HostLoopCommandHandler) review(ctx context.Context, req reviewPayload) (orchestrator.ReviewOutcome, error) {
 	cfg := h.loopConfig(req.RunID)
 	reviewReq := orchestrator.ReviewRequest{
-		RunID: cfg.RunID, TaskID: req.TaskID, AttemptID: req.AttemptID,
+		Project: cfg.Project, RunID: cfg.RunID, TaskID: req.TaskID, AttemptID: req.AttemptID,
 		RunDir: cfg.RunDir, WorkspaceRoot: cfg.WorkspaceRoot, WorkDir: cfg.WorkDir,
 		ReviewerAgent: cfg.ReviewerAgent, ReviewerModel: cfg.ReviewerModel,
 		ReviewerEnabled: cfg.ReviewerEnabled, SupervisorAgent: cfg.ArchitectAgent,
@@ -301,6 +321,17 @@ func (h *HostLoopCommandHandler) verifyRun(ctx context.Context, req verifyRunPay
 		return h.services.VerifyRun(ctx, cfg)
 	}
 	return h.journal.VerifyRun(ctx, cfg)
+}
+
+func (h *HostLoopCommandHandler) repairRun(ctx context.Context, req runIDPayload) (bool, error) {
+	cfg := h.loopConfig(req.RunID)
+	if cfg.RunID == "" {
+		cfg.RunID = req.RunID
+	}
+	if h.services.RepairRun != nil {
+		return h.services.RepairRun(ctx, cfg)
+	}
+	return h.journal.RepairRun(ctx, cfg)
 }
 
 func (h *HostLoopCommandHandler) completeRun(ctx context.Context, req completeRunPayload) error {

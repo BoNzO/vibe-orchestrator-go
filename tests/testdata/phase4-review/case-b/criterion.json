@@ -1,0 +1,5 @@
+{
+  "id": "FR-01",
+  "mandatory": true,
+  "text": "The candidate changes app.txt from baseline to candidate."
+}

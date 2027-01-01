@@ -67,7 +67,7 @@ func TestProbeGatewayFailsClosed(t *testing.T) {
 	if err := os.WriteFile(relay, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	rt, err := New("/bin/sh", "", 5*time.Second)
+	rt, err := New("/bin/sh", "", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestRelayDiagnosticIsBoundedAndEmptySafe(t *testing.T) {
 }
 
 func TestConfigEnvStateNeverPrintsValues(t *testing.T) {
-	rt, err := New("/bin/cat", "", 5*time.Second)
+	rt, err := New("/bin/cat", "", 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

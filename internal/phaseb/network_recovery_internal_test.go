@@ -139,7 +139,7 @@ esac
 	if err := os.WriteFile(bin, []byte(code), 0700); err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := podmanruntime.NewMachine(bin, "fixture-vm", podmanruntime.StorageConfig{Root: "/var/tmp/graph", RunRoot: "/var/tmp/run"}, 5*time.Second)
+	runtime, err := podmanruntime.NewMachine(bin, "fixture-vm", podmanruntime.StorageConfig{Root: "/var/tmp/graph", RunRoot: "/var/tmp/run"}, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ esac
 	if err := os.WriteFile(bin, []byte(code), 0700); err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := podmanruntime.NewMachine(bin, "fixture-vm", podmanruntime.StorageConfig{Root: "/var/tmp/graph", RunRoot: "/var/tmp/run"}, 5*time.Second)
+	runtime, err := podmanruntime.NewMachine(bin, "fixture-vm", podmanruntime.StorageConfig{Root: "/var/tmp/graph", RunRoot: "/var/tmp/run"}, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

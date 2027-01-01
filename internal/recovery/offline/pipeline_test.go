@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,9 +27,11 @@ func (idleRuntime) Inventory(context.Context) ([]recovery.Worker, error) { retur
 func (idleRuntime) Stop(context.Context, recovery.Worker) error          { return nil }
 
 type fixtureLauncher struct {
-	root       string
-	j          sqlitejournal.Journal
-	badOutcome bool
+	root            string
+	j               sqlitejournal.Journal
+	badOutcome      bool
+	containedIntent string
+	unchangedIntent string
 }
 
 func (l fixtureLauncher) StagePath(id string) string {
@@ -57,8 +60,10 @@ func (l fixtureLauncher) Launch(ctx context.Context, i recovery.Intent, lease *w
 	if err := l.j.ObserveEffect(ctx, i.ID, "staging", stage, i.CheckpointCommit); err != nil {
 		return opencode.Outcome{}, err
 	}
-	if err := os.WriteFile(filepath.Join(stage, "app.txt"), []byte(i.ID+"\n"), 0600); err != nil {
-		return opencode.Outcome{}, err
+	if i.ID != l.unchangedIntent {
+		if err := os.WriteFile(filepath.Join(stage, "app.txt"), []byte(i.ID+"\n"), 0600); err != nil {
+			return opencode.Outcome{}, err
+		}
 	}
 	name := "vibe-" + filepath.Base(stage)
 	if err := l.j.ExpectEffect(ctx, i.ID, "container", name, "fixture-image"); err != nil {
@@ -67,6 +72,21 @@ func (l fixtureLauncher) Launch(ctx context.Context, i recovery.Intent, lease *w
 	containerID := sha256.Sum256([]byte(i.ID))
 	if err := l.j.ObserveEffect(ctx, i.ID, "container", name, hex.EncodeToString(containerID[:])); err != nil {
 		return opencode.Outcome{}, err
+	}
+	if l.containedIntent == i.ID {
+		raw := []byte("diagnostic invalid event stream\n")
+		h := sha256.Sum256(raw)
+		hash := hex.EncodeToString(h[:])
+		if err := l.j.ExpectEffect(ctx, i.ID, "output", l.OutputPath(i.ID), hash); err != nil {
+			return opencode.Outcome{}, err
+		}
+		if err := os.WriteFile(l.OutputPath(i.ID), raw, 0o600); err != nil {
+			return opencode.Outcome{}, err
+		}
+		if err := l.j.ObserveEffect(ctx, i.ID, "output", l.OutputPath(i.ID), hash); err != nil {
+			return opencode.Outcome{}, err
+		}
+		return opencode.Outcome{}, podmanruntime.ContainedFailure(errors.New("offline launcher: invalid event stream"))
 	}
 	raw := []byte("{\"type\":\"step_finish\",\"sessionID\":\"fixture\",\"part\":{\"reason\":\"stop\"}}\n")
 	h := sha256.Sum256(raw)
@@ -237,6 +257,62 @@ func TestInvalidOutcomeDoesNotImport(t *testing.T) {
 	}
 }
 
+func TestInvalidCandidatePathDoesNotCreateIntentOrEffect(t *testing.T) {
+	ctx := context.Background()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, control, stages, records, proofs := filepath.Join(root, "source"), filepath.Join(root, "control"), filepath.Join(root, "stages"), filepath.Join(root, "records"), filepath.Join(root, "proofs")
+	for _, path := range []string{source, control, stages, filepath.Join(stages, ".outputs"), records, proofs} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) string {
+		b, err := exec.Command("git", append([]string{"-C", source}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, b)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	git("init", "-q")
+	if err := os.WriteFile(filepath.Join(source, "app.txt"), []byte("baseline\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "app.txt")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "base")
+	base := git("rev-parse", "HEAD")
+	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRun(ctx, db, "run", "created", "h", "prd.md"); err != nil {
+		t.Fatal(err)
+	}
+	p, err := offline.New(control, records, proofs, db, idleRuntime{}, fixtureLauncher{root: stages, j: sqlitejournal.Journal{DB: db}}, workspace.CandidateLimits{MaxChanges: 1, MaxFileBytes: 1024, MaxTotalBytes: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Execute(ctx, admission.Request{IntentID: "invalid-path", RunID: "run", Workspace: source, Baseline: base}, opencode.RunConfig{}, []workspace.CandidateChange{{Path: "engine/parser/ (duplicate counting helper, if needed)"}}, ""); err == nil || !strings.Contains(err.Error(), "unsafe candidate path") {
+		t.Fatalf("invalid candidate path error: %v", err)
+	}
+	var intents, effects int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM execution_intents WHERE run_id='run'`).Scan(&intents); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM execution_effects`).Scan(&effects); err != nil {
+		t.Fatal(err)
+	}
+	if intents != 0 || effects != 0 {
+		t.Fatalf("invalid path left durable effects: intents=%d effects=%d", intents, effects)
+	}
+}
+
 type busyRuntime struct{}
 
 func (busyRuntime) Inventory(context.Context) ([]recovery.Worker, error) {
@@ -284,5 +360,102 @@ func TestQuiesceRequiresEmptyInventory(t *testing.T) {
 	}
 	if err := busy.Quiesce(ctx); err == nil {
 		t.Fatal("writers remaining reported quiescent")
+	}
+}
+
+func TestPipelineContainedInvalidStreamAbortsAndNextRunProceeds(t *testing.T) {
+	testContainedWorker(t, "stream")
+}
+
+func TestR7WorkerWithoutCandidateSettlesBeforeNextLaunch(t *testing.T) {
+	for _, mode := range []string{"missing", "unchanged", "partial"} {
+		t.Run(mode, func(t *testing.T) { testContainedWorker(t, mode) })
+	}
+}
+
+func testContainedWorker(t *testing.T, mode string) {
+	ctx := context.Background()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, control, stages, records, proofs := filepath.Join(root, "source"), filepath.Join(root, "control"), filepath.Join(root, "stages"), filepath.Join(root, "records"), filepath.Join(root, "proofs")
+	for _, p := range []string{source, control, stages, filepath.Join(stages, ".outputs"), records, proofs} {
+		if err := os.Mkdir(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) string {
+		b, err := exec.Command("git", append([]string{"-C", source}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, b)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	git("init", "-q")
+	if err := os.WriteFile(filepath.Join(source, "app.txt"), []byte("baseline\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "app.txt")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "base")
+	base := git("rev-parse", "HEAD")
+	db, err := storage.Open(filepath.Join(root, "state.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"first", "second"} {
+		if err := db.CreateRun(ctx, db, id, "created", "h", "prd.md"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	launcher := fixtureLauncher{root: stages, j: sqlitejournal.Journal{DB: db}}
+	changes := []workspace.CandidateChange{{Path: "app.txt"}}
+	if mode == "stream" {
+		launcher.containedIntent = "first"
+	}
+	if mode == "missing" || mode == "unchanged" {
+		launcher.unchangedIntent = "first"
+	}
+	if mode == "missing" || mode == "partial" {
+		changes = append(changes, workspace.CandidateChange{Path: "internal/cli/reconcile_fail_on_duplicates_test.go"})
+	}
+	p, err := offline.New(control, records, proofs, db, idleRuntime{}, launcher, workspace.CandidateLimits{MaxChanges: 2, MaxFileBytes: 1024, MaxTotalBytes: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Execute(ctx, admission.Request{IntentID: "first", RunID: "first", Workspace: source, Baseline: base}, opencode.RunConfig{}, changes, ""); err == nil || !podmanruntime.IsContainedFailure(err) {
+		t.Fatalf("contained failure error: %v", err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM execution_effects WHERE intent_id='first' AND kind='candidate'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("candidate effects=%d err=%v", count, err)
+	}
+	first, err := db.GetExecutionIntent(ctx, "first")
+	if err != nil || first.Phase != "settled" || first.Outcome != "aborted" {
+		t.Fatalf("first contained intent not settled aborted: %+v %v", first, err)
+	}
+	incidents, err := db.UnresolvedExecutionIncidents(ctx)
+	if err != nil || len(incidents) != 0 {
+		t.Fatalf("contained failure left open incident: %+v %v", incidents, err)
+	}
+	raw, err := os.ReadFile(launcher.OutputPath("first"))
+	want := "{\"type\":\"step_finish\",\"sessionID\":\"fixture\",\"part\":{\"reason\":\"stop\"}}\n"
+	if mode == "stream" {
+		want = "diagnostic invalid event stream\n"
+	}
+	if err != nil || string(raw) != want {
+		t.Fatalf("diagnostic output lost: %q %v", raw, err)
+	}
+	out, result, err := p.Execute(ctx, admission.Request{IntentID: "second", RunID: "second", Workspace: source, Baseline: base}, opencode.RunConfig{}, []workspace.CandidateChange{{Path: "app.txt"}}, "")
+	if err != nil || result.CandidateCommit == "" || out.OutputHash != result.OutputHash {
+		t.Fatalf("next run after contained failure: %+v %+v %v", out, result, err)
+	}
+	pending, err := db.PendingExecutionIntents(ctx)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("pending after contained recovery: %+v %v", pending, err)
 	}
 }

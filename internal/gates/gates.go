@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -22,21 +23,6 @@ const DefaultStderrCap = 32 * 1024
 
 // ExcerptCap bounds the redacted evidence tail stored per gate.
 const ExcerptCap = 4 * 1024
-
-// DefaultVerificationAllowlist is the v1 command policy for task
-// verification steps: read-only build and test inspection commands only.
-// Anything else (network, install, deploy, shell) is rejected before it
-// can run. The quality gate command comes from validated config and is
-// trusted; verification comes from LLM output and is not.
-var DefaultVerificationAllowlist = [][]string{
-	{"go", "build"},
-	{"go", "list"},
-	{"go", "test"},
-	{"go", "vet"},
-	{"go", "version"},
-	{"gofmt"},
-	{"./scripts/check"},
-}
 
 // GateRequest bounds one gate invocation.
 type GateRequest struct {
@@ -87,37 +73,67 @@ func ValidateMandatoryGateCommand(cmd []string) error {
 	return nil
 }
 
-// CheckVerificationAllowlist enforces the v1 command policy: the argv
-// must start with an allowlisted prefix. Write-capable formatters are
-// rejected even when their base command is allowlisted: verification runs
-// after diff validation, so a `gofmt -w` would rewrite files the gate
-// never saw.
+var verificationOperand = regexp.MustCompile(`^(\.|\./\.\.\.|(\./)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*(/\.\.\.)?)$`)
+var testName = regexp.MustCompile(`^\^?[a-zA-Z_][a-zA-Z0-9_]*\$?$`)
+
+// CheckVerificationAllowlist limits untrusted planner arguments. Tests and
+// repository scripts execute project code, so runtime isolation remains
+// mandatory even when the entire argument vector matches this grammar.
 func CheckVerificationAllowlist(cmd []string) error {
 	if err := ValidateGateCommand(cmd); err != nil {
 		return err
 	}
-	if cmd[0] == "gofmt" {
-		for _, arg := range cmd[1:] {
-			if arg == "-w" {
-				return fmt.Errorf("gates: gofmt -w rewrites files; verification must not modify the worktree")
-			}
-		}
-	}
-	for _, prefix := range DefaultVerificationAllowlist {
-		if len(cmd) >= len(prefix) {
-			match := true
-			for i, p := range prefix {
-				if cmd[i] != p {
-					match = false
-					break
-				}
-			}
-			if match {
-				return nil
-			}
-		}
+	if validVerification(cmd) {
+		return nil
 	}
 	return fmt.Errorf("gates: command %q is not allowlisted for verification", cmd)
+}
+
+func validVerification(cmd []string) bool {
+	tool, args := cmd[0], cmd[1:]
+	switch tool {
+	case "./scripts/check":
+		return len(args) == 0
+	case "gofmt":
+	case "go":
+		if len(args) == 0 {
+			return false
+		}
+		tool, args = args[0], args[1:]
+		switch tool {
+		case "version":
+			return len(args) == 0
+		case "build", "list", "test", "vet":
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+	for len(args) > 0 {
+		arg := args[0]
+		args = args[1:]
+		if verificationOperand.MatchString(arg) {
+			continue
+		}
+		if tool == "gofmt" && (arg == "-l" || arg == "-d" || arg == "-s") {
+			continue
+		}
+		if tool != "test" {
+			return false
+		}
+		switch arg {
+		case "-race", "-short", "-v", "-count=1":
+		case "-count", "-run":
+			if len(args) == 0 || (arg == "-count" && args[0] != "1") || (arg == "-run" && !testName.MatchString(args[0])) {
+				return false
+			}
+			args = args[1:]
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // shellMetacharacters are rejected in verification steps: splitting is
@@ -136,7 +152,11 @@ func SplitVerification(step string) ([]string, error) {
 		return nil, fmt.Errorf("gates: verification step contains a newline")
 	}
 	if strings.ContainsAny(step, shellMetacharacters) {
-		return nil, fmt.Errorf("gates: verification step contains shell metacharacters")
+		for _, r := range step {
+			if strings.ContainsRune(shellMetacharacters, r) {
+				return nil, fmt.Errorf("gates: verification step contains shell metacharacter %q", r)
+			}
+		}
 	}
 	return strings.Fields(step), nil
 }

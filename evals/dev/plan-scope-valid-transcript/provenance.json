@@ -1,0 +1,15 @@
+{
+  "case_id": "plan-scope-valid-transcript",
+  "split": "dev",
+  "family": "plan_scope",
+  "source_event": "E-R59-01",
+  "source_refs": [
+    "docs/en/M5-R59-P2P5-RESULT.md"
+  ],
+  "source_sha256": {
+    "docs/en/M5-R59-P2P5-RESULT.md": "ffaf1282595e7f8ccb2160552ed3cb8d6eb8cdc2d48cfd63945c0fa138783e74"
+  },
+  "catalog_sha256": "db091c5a8281385ff0e98a389efe4e89ac5a572d5b031a7578ef60238e8eb696",
+  "synthetic": true,
+  "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data."
+}

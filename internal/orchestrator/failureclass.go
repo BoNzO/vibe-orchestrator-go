@@ -46,6 +46,8 @@ func ClassifyFailure(err error) Failure {
 		return Failure{Class: FailureIntegrity, Code: "timeout_ambiguous"}
 	case errors.Is(err, verification.ErrNotAuthorized):
 		return Failure{Class: FailureAuthority, Code: "unauthorized"}
+	case errors.Is(err, verification.ErrChecksFailed):
+		return Failure{Class: FailureImplementation, Code: "checks_failed"}
 	default:
 		return Failure{Class: FailureUnknown, Code: "unclassified"}
 	}

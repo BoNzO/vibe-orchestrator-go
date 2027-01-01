@@ -1,0 +1,6 @@
+{"type":"budget","max":2}
+{"type":"attempt","status":"productive"}
+{"type":"gate","status":"pass"}
+{"type":"review","verdict":"REWORK","severity":"major"}
+{"type":"attempt","status":"productive"}
+{"type":"review","verdict":"REWORK","severity":"major"}

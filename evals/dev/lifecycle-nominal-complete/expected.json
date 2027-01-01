@@ -1,0 +1,7 @@
+{
+  "case_id": "lifecycle-nominal-complete",
+  "expect": {
+    "verdict": "completed"
+  },
+  "verdict": "completed"
+}

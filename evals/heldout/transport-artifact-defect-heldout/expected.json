@@ -1,0 +1,7 @@
+{
+  "case_id": "transport-artifact-defect-heldout",
+  "expect": {
+    "verdict": "unknown_no_replay"
+  },
+  "verdict": "unknown_no_replay"
+}

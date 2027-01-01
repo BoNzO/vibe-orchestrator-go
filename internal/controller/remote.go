@@ -9,6 +9,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 // RemoteLoopJournal implements orchestrator.LoopJournal by sending typed
@@ -73,7 +74,7 @@ func (j *RemoteLoopJournal) ExpireApproval(ctx context.Context, approvalID, acto
 func (j *RemoteLoopJournal) BeginTaskAttempt(ctx context.Context, req orchestrator.TaskAttemptRequest) (orchestrator.AttemptStart, error) {
 	var out orchestrator.AttemptStart
 	err := j.call(ctx, methodBeginAttempt, beginAttemptPayload{
-		RunID: req.RunID, TaskID: req.TaskID, RunDir: req.RunDir, WorkspaceRoot: req.WorkspaceRoot,
+		Project: req.Project, RunID: req.RunID, TaskID: req.TaskID, RunDir: req.RunDir, WorkspaceRoot: req.WorkspaceRoot,
 		WorkDir: req.WorkDir, Agent: req.Agent, Model: req.Model, Executable: req.Executable,
 		CLIVersion: req.CLIVersion, SchemaRef: req.SchemaRef, Timeout: req.Timeout,
 		GateTimeout: req.GateTimeout, MaxOutputBytes: req.MaxOutputBytes, Env: req.Env,
@@ -141,8 +142,9 @@ func (j *RemoteLoopJournal) FinishOfflineTask(ctx context.Context, req orchestra
 // FinishOfflineAbort reconciles a preserved aborted execution into blocked.
 func (j *RemoteLoopJournal) FinishOfflineAbort(ctx context.Context, req orchestrator.FinishOfflineAbortRequest) error {
 	return j.call(ctx, methodFinishAbort, finishAbortPayload{
-		RunID: req.RunID, Task: req.Task, Attempt: req.Attempt, IntentID: req.IntentID,
-		CorrelationID: req.CorrelationID,
+		WorkerLength: req.WorkerLength,
+		RunID:        req.RunID, Task: req.Task, Attempt: req.Attempt, IntentID: req.IntentID,
+		MaxAttempts: req.MaxAttempts, CorrelationID: req.CorrelationID,
 	}, nil)
 }
 
@@ -161,7 +163,7 @@ func (j *RemoteLoopJournal) ApplyRunVerifying(ctx context.Context, runID, actor,
 func (j *RemoteLoopJournal) Plan(ctx context.Context, req orchestrator.PlanRequest) (orchestrator.PlanResult, error) {
 	var out orchestrator.PlanResult
 	err := j.call(ctx, methodPlan, planPayload{
-		RunID: req.RunID, PRDMarkdown: req.PRDMarkdown,
+		Project: req.Project, RunID: req.RunID, PRDMarkdown: req.PRDMarkdown,
 		DeterministicPlan: req.DeterministicPlan, CorrelationID: req.CorrelationID,
 	}, &out)
 	return out, err
@@ -195,7 +197,21 @@ func (j *RemoteLoopJournal) VerifyTask(ctx context.Context, cfg orchestrator.Loo
 
 // VerifyRun asks the host to run the trusted final verification.
 func (j *RemoteLoopJournal) VerifyRun(ctx context.Context, cfg orchestrator.LoopConfig) error {
-	return j.call(ctx, methodVerifyRun, verifyRunPayload{RunID: cfg.RunID}, nil)
+	err := j.call(ctx, methodVerifyRun, verifyRunPayload{RunID: cfg.RunID}, nil)
+	if errors.Is(err, runtimeauthority.ErrLoopChecksFailed) {
+		return fmt.Errorf("%w: %w", verification.ErrChecksFailed, err)
+	}
+	return err
+}
+
+// RepairRun asks the host to create one bounded repair task from the latest
+// failed run-scope manifest. The guest never supplies scope, files or commands.
+func (j *RemoteLoopJournal) RepairRun(ctx context.Context, cfg orchestrator.LoopConfig) (bool, error) {
+	var out repairRunResponse
+	if err := j.call(ctx, methodRepairRun, runIDPayload{RunID: cfg.RunID}, &out); err != nil {
+		return false, err
+	}
+	return out.Created, nil
 }
 
 // CompleteRun asks the host to run the final gate and complete the run. The

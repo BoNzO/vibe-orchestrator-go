@@ -1,0 +1,36 @@
+{
+  "endpoint": "https://opencode.ai/inference/go/openai/v1/chat/completions",
+  "opencode_version": "1.18.34",
+  "provider": "opencode-go",
+  "requested_at_utc": "2026-12-15T15:37:57.900151+00:00",
+  "requested_model": "opencode-go/claude-haiku-5-5",
+  "response_created_utc": "2026-12-15T15:37:58+00:00",
+  "response_id": "chatcmpl-6824032c2b2e4b47a8cfbca156cf6a92",
+  "response_model": "claude-haiku-5-5",
+  "usage": {
+    "completion_tokens": 4,
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    },
+    "cost": 0,
+    "opencode": {
+      "allowance": 1.44e-05,
+      "billing_source": "go",
+      "list_cost": 3.6e-06,
+      "tokens": {
+        "cache_read": 0,
+        "cache_write_1h": 0,
+        "cache_write_5m": 0,
+        "input": 16,
+        "output": 4,
+        "reasoning": 0
+      }
+    },
+    "prompt_tokens": 16,
+    "prompt_tokens_details": {
+      "cache_write_tokens": 0,
+      "cached_tokens": 0
+    },
+    "total_tokens": 20
+  }
+}

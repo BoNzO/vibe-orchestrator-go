@@ -1,6 +1,7 @@
 package phaseb
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
@@ -58,14 +58,14 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		if err != nil {
 			return out, err
 		}
-		workspace, err := isolatedWorkspace(ctx, db, c, role)
+		workspace, baseline, candidate, err := isolatedPlan(ctx, db, c, role)
 		if err != nil {
 			return out, err
 		}
 		if _, err := db.PrepareExecutionIntent(ctx, intentID, c.RunID, workspace); err != nil {
 			return out, err
 		}
-		_, checkpointCommit, err := recordIsolatedCheckpoint(ctx, db, workspace, c.RunID, intentID, c.Baseline)
+		_, checkpointCommit, err := recordIsolatedCheckpoint(ctx, db, workspace, c.RunID, intentID, baseline)
 		if err != nil {
 			return out, err
 		}
@@ -85,14 +85,14 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		}
 		var candRef, candCommit string
 		if role == podmanruntime.ReadOnlyReviewer {
-			cfg.Message, candRef, candCommit, err = reviewStage(ctx, c, db, intentID, stage, cfg.Message)
+			cfg.Message, candRef, candCommit, err = reviewStageForCandidate(ctx, c, db, intentID, stage, cfg.Message, candidate, checkpointCommit)
 		} else {
 			cfg.Message, err = plannerStage(ctx, c, db, intentID, stage, cfg.Message)
 		}
 		if err != nil {
 			return opencode.Outcome{}, err
 		}
-		cfg.Timeout = time.Minute
+		cfg.Timeout = c.attemptTimeout()
 		cfg.MaxOutputBytes = 8 << 20
 		// OpenCode's read-only primary agent is "plan" for both roles; the
 		// container role label distinguishes X from R.
@@ -100,15 +100,16 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 		out, err = launcher.LaunchReadOnly(ctx, intent, role, stage, cfg)
 		if err != nil {
 			_ = orchestrator.RecordFailureClass(ctx, db, c.RunID, "", intentID, err)
-			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "agent launch failed")
+			if settlementErr := settleAbortedReadOnlyIntent(ctx, db, intentID, c.RunID, "agent launch failed"); settlementErr != nil {
+				return opencode.Outcome{}, errors.Join(err, settlementErr)
+			}
 			return opencode.Outcome{}, err
 		}
 		// The read-only output is the verified artifact: the controller decodes
 		// the role contract before closing, then completes through the same
 		// audited result protocol as the worker (settle -> bind -> verify).
-		if err := verifyRoleOutput(role, out.Result.Text()); err != nil {
-			_, _ = db.SettleExecutionIntent(context.WithoutCancel(ctx), intentID, 3, "authorized", "aborted", "role contract rejected")
-			return opencode.Outcome{}, err
+		if err := verifyReadOnlyResult(role, cfg.Message, out.Result); err != nil {
+			return opencode.Outcome{}, rejectReadOnlyResult(ctx, db, c.RunID, intentID, err)
 		}
 		if role == podmanruntime.ReadOnlyPlanner {
 			// A planner produces no repository change: there is no candidate
@@ -146,12 +147,19 @@ func newIsolatedAgent(c Config, launcher *podmanruntime.OfflineLauncher, db *sto
 // stage is mounted read-only by the launcher; the message is rewritten so the
 // container reads /workspace/.vibe-review instead of host paths.
 func reviewStage(ctx context.Context, c Config, db *storage.DB, intentID, stage, message string) (string, string, string, error) {
-	if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
-		return "", "", "", err
-	}
 	cand, err := verification.LatestCandidate(ctx, db, c.RunID)
 	if err != nil {
 		return "", "", "", fmt.Errorf("phaseb: reviewer candidate unavailable: %w", err)
+	}
+	return reviewStageForCandidate(ctx, c, db, intentID, stage, message, cand, cand.Baseline)
+}
+
+func reviewStageForCandidate(ctx context.Context, c Config, db *storage.DB, intentID, stage, message string, cand verification.Candidate, baseline string) (string, string, string, error) {
+	if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
+		return "", "", "", err
+	}
+	if baseline != cand.Baseline || baseline == "" {
+		return "", "", "", errors.New("phaseb: reviewer baseline is not the candidate parent baseline")
 	}
 	promptPath, err := reviewPathArg(message, "instructions in ")
 	if err != nil {
@@ -171,26 +179,39 @@ func reviewStage(ctx context.Context, c Config, db *storage.DB, intentID, stage,
 	}
 	defer func() { _ = lease.Release() }()
 	limits := workspace.BaselineLimits{MaxFiles: 10000, MaxFileBytes: 16 << 20, MaxTotalBytes: 256 << 20}
-	if _, err := db.ExpectExecutionEffect(ctx, intentID, "staging", stage, c.Baseline); err != nil {
+	if _, err := db.ExpectExecutionEffect(ctx, intentID, "staging", stage, baseline); err != nil {
 		return "", "", "", err
 	}
 	if _, err := workspace.ExportBaseline(ctx, lease, cand.Commit, stage, limits); err != nil {
 		return "", "", "", err
 	}
-	if _, err := db.RecordExecutionEffect(ctx, intentID, "staging", stage, 1, c.Baseline); err != nil {
+	if _, err := db.RecordExecutionEffect(ctx, intentID, "staging", stage, 1, baseline); err != nil {
 		return "", "", "", err
 	}
 	trusted := filepath.Join(stage, ".vibe-review")
 	if err := os.Mkdir(trusted, 0o700); err != nil {
 		return "", "", "", err
 	}
-	if err := copyTrusted(promptPath, filepath.Join(trusted, filepath.Base(promptPath))); err != nil {
+	// The guest receives a stable instruction filename. The host retains the
+	// attempt and reviewer identity in the original prompt path and journal.
+	guestPrompt := "instructions.md"
+	if filepath.Base(schemaPath) == guestPrompt {
+		return "", "", "", fmt.Errorf("review: schema collides with instruction path")
+	}
+	if err := copyTrusted(promptPath, filepath.Join(trusted, guestPrompt)); err != nil {
 		return "", "", "", err
 	}
 	if err := copyTrusted(schemaPath, filepath.Join(trusted, filepath.Base(schemaPath))); err != nil {
 		return "", "", "", err
 	}
-	rewritten := strings.ReplaceAll(message, filepath.Dir(promptPath), "/workspace/.vibe-review")
+	rewritten := strings.ReplaceAll(message, schemaPath, "/workspace/.vibe-review/"+filepath.Base(schemaPath))
+	rewritten = strings.ReplaceAll(rewritten, promptPath, "/workspace/.vibe-review/"+guestPrompt)
+	if c.SyntheticVariant == syntheticTrialV1 {
+		rewritten, err = trialReviewMessage(promptPath, rewritten)
+		if err != nil {
+			return "", "", "", err
+		}
+	}
 	return rewritten, cand.Ref, cand.Commit, nil
 }
 
@@ -200,8 +221,7 @@ func plannerStage(ctx context.Context, c Config, db *storage.DB, intentID, stage
 	if err := os.MkdirAll(filepath.Dir(stage), 0o700); err != nil {
 		return "", err
 	}
-	promptPath, err := reviewPathArg(message, "instructions in ")
-	if err != nil {
+	if _, err := reviewPathArg(message, "instructions in "); err != nil {
 		return "", err
 	}
 	lease, err := workspace.Acquire(c.Source)
@@ -213,7 +233,13 @@ func plannerStage(ctx context.Context, c Config, db *storage.DB, intentID, stage
 		_ = lease.Release()
 		return "", err
 	}
-	_, err = workspace.ExportBaseline(ctx, lease, c.Baseline, stage, limits)
+	const outlineSchema = "schema.plan-outline.schema.json"
+	compact := message == orchestrator.PromptMessage(filepath.Join(c.runDir(), orchestrator.CompactOutlinePrompt), filepath.Join(c.runDir(), outlineSchema))
+	if compact {
+		err = workspace.ExportBaselineIndex(ctx, lease, c.Baseline, stage, limits)
+	} else {
+		_, err = workspace.ExportBaseline(ctx, lease, c.Baseline, stage, limits)
+	}
 	releaseErr := lease.Release()
 	if err != nil {
 		return "", err
@@ -224,14 +250,66 @@ func plannerStage(ctx context.Context, c Config, db *storage.DB, intentID, stage
 	if _, err := db.RecordExecutionEffect(ctx, intentID, "staging", stage, 1, c.Baseline); err != nil {
 		return "", err
 	}
-	target := filepath.Join(stage, "prompts")
-	if err := os.Mkdir(target, 0o700); err != nil {
+	// The planner prompt, PRD snapshot and schema are run artifacts outside the
+	// source baseline. Stage a private copy inside the read-only workspace and
+	// rewrite every host run-directory path so the isolated agent never asks
+	// for an external host directory.
+	runDest := filepath.Join(stage, ".vibe-run")
+	if compact {
+		err = copyOutlineInputs(c.runDir(), runDest, outlineSchema)
+	} else {
+		err = copyRunArtifacts(c.runDir(), runDest)
+	}
+	if err != nil {
 		return "", err
 	}
-	if err := copyTrusted(promptPath, filepath.Join(target, filepath.Base(promptPath))); err != nil {
-		return "", err
+	return strings.ReplaceAll(message, c.runDir(), "/workspace/.vibe-run"), nil
+}
+
+// Never copy execution-repo or previous prompts into an index-only retry.
+func copyOutlineInputs(source, dest, schema string) error {
+	if err := os.MkdirAll(filepath.Join(dest, "prompts"), 0700); err != nil {
+		return err
 	}
-	return strings.ReplaceAll(message, filepath.Dir(promptPath), "/workspace/prompts"), nil
+	for _, rel := range []string{orchestrator.CompactOutlinePrompt, "prd.md", schema} {
+		path := filepath.Join(source, rel)
+		if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() || st.Size() > 64<<10 {
+			return errors.New("phaseb: invalid compact outline input")
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		raw = bytes.ReplaceAll(raw, []byte(source), []byte("/workspace/.vibe-run"))
+		if err := os.WriteFile(filepath.Join(dest, rel), raw, 0600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyRunArtifacts(source, dest string) error {
+	return filepath.WalkDir(source, func(p string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(source, p)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dest, rel), 0o700)
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("phaseb: nonregular run artifact %s", rel)
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		raw = bytes.ReplaceAll(raw, []byte(source), []byte("/workspace/.vibe-run"))
+		return os.WriteFile(filepath.Join(dest, rel), raw, 0o600)
+	})
 }
 
 // reviewPathArg extracts the absolute path that follows marker in a prompt
@@ -296,16 +374,72 @@ func recordIsolatedCheckpoint(ctx context.Context, db *storage.DB, source, runID
 	return cp.Ref, cp.Commit, nil
 }
 
+// Settle an authorized read-only intent aborted and prove the authoritative
+// journal state before any caller may consider a retry.
+func settleAbortedReadOnlyIntent(ctx context.Context, db *storage.DB, id, runID, evidence string) error {
+	if _, err := db.SettleExecutionIntent(context.WithoutCancel(ctx), id, 3, "authorized", "aborted", evidence); err != nil {
+		return fmt.Errorf("%w: %v", opencode.ErrExecutionSettlementUncertain, err)
+	}
+	return confirmSettledAbort(ctx, db, id, runID)
+}
+
+func confirmSettledAbort(ctx context.Context, db *storage.DB, id, runID string) error {
+	intent, err := db.GetExecutionIntent(ctx, id)
+	if err != nil {
+		return fmt.Errorf("%w: %v", opencode.ErrExecutionSettlementUncertain, err)
+	}
+	if intent.ID != id || intent.RunID != runID || intent.Phase != "settled" || intent.Outcome != "aborted" {
+		return fmt.Errorf("%w: intent=%s run=%s phase=%s outcome=%s", opencode.ErrExecutionSettlementUncertain, intent.ID, intent.RunID, intent.Phase, intent.Outcome)
+	}
+	return nil
+}
+
+// Never advertise a retryable format error until the prior intent is settled.
+func rejectReadOnlyResult(ctx context.Context, db *storage.DB, runID, id string, rejection error) error {
+	if settlementErr := settleAbortedReadOnlyIntent(ctx, db, id, runID, "role contract rejected"); settlementErr != nil {
+		return errors.Join(rejection, settlementErr)
+	}
+	return rejection
+}
+
+func verifyReadOnlyResult(role podmanruntime.ReadOnlyRole, message string, result opencode.Result) error {
+	if role == podmanruntime.ReadOnlyReviewer {
+		text, err := result.ReviewText()
+		if err != nil {
+			return err
+		}
+		return verifyRoleOutput(role, message, text)
+	}
+	return verifyRoleOutput(role, message, result.Text())
+}
+
 // verifyRoleOutput is the controller-side verification for a read-only intent:
 // the planner must return a schema-valid plan and the reviewer a valid review.
-func verifyRoleOutput(role podmanruntime.ReadOnlyRole, output string) error {
+func verifyRoleOutput(role podmanruntime.ReadOnlyRole, message, output string) error {
 	switch role {
 	case podmanruntime.ReadOnlyPlanner:
-		if _, err := contracts.DecodePlan([]byte(output)); err != nil {
-			return fmt.Errorf("phaseb: planner output is not a valid plan: %w", err)
+		schema, err := reviewPathArg(message, "The JSON must validate against ")
+		if err != nil {
+			return err
+		}
+		name := filepath.Base(schema)
+		switch name {
+		case "schema.plan.schema.json", "plan.schema.json":
+			_, err = contracts.DecodePlan([]byte(output))
+		case "schema.plan-outline.schema.json":
+			_, err = contracts.DecodePlanOutline([]byte(output))
+		case "schema.plan-detail-slots.schema.json":
+			_, err = contracts.DecodePlanDetailSlots([]byte(output))
+		case "schema.plan-details.schema.json":
+			_, err = contracts.DecodePlanTaskDetails([]byte(output))
+		default:
+			return errors.New("phaseb: unknown planner schema")
+		}
+		if err != nil {
+			return fmt.Errorf("phaseb: planner contract rejected: %s: %w", name, err)
 		}
 	case podmanruntime.ReadOnlyReviewer:
-		if _, err := contracts.DecodeReview([]byte(output)); err != nil {
+		if _, err := orchestrator.DecodeReviewAnswer(output); err != nil {
 			return fmt.Errorf("phaseb: reviewer output is not a valid review: %w", err)
 		}
 	default:
@@ -314,17 +448,28 @@ func verifyRoleOutput(role podmanruntime.ReadOnlyRole, output string) error {
 	return nil
 }
 
-// isolatedWorkspace is where the agent's intent lives. A reviewer judges the
-// candidate in the workspace that holds it (the isolated execution repo); the
-// planner works on the fixture source. Mixing them makes candidate discovery
-// verify a commit that only exists in the other repository.
-func isolatedWorkspace(ctx context.Context, db *storage.DB, c Config, role podmanruntime.ReadOnlyRole) (string, error) {
+// isolatedPlan is where the agent's intent lives and which durable baseline
+// its checkpoint must pin. A reviewer judges the latest candidate in the
+// workspace that holds it; its intent baseline is that candidate's recorded
+// parent baseline, not the run's initial baseline, so a second attempt's
+// candidate commit is bound to the correct parent in the journal. The planner
+// works on the fixture source at the run baseline.
+func isolatedPlan(ctx context.Context, db *storage.DB, c Config, role podmanruntime.ReadOnlyRole) (string, string, verification.Candidate, error) {
 	if role != podmanruntime.ReadOnlyReviewer {
-		return c.Source, nil
+		return c.Source, c.Baseline, verification.Candidate{}, nil
 	}
 	cand, err := verification.LatestCandidate(ctx, db, c.RunID)
 	if err != nil {
-		return "", err
+		return "", "", verification.Candidate{}, err
 	}
-	return guestToHost(c.Root, cand.Workspace)
+	workspace, err := guestToHost(c.Root, cand.Workspace)
+	return workspace, cand.Baseline, cand, err
+}
+
+// isolatedWorkspace is where the agent's intent lives. A reviewer judges the
+// candidate in the workspace that holds it (the isolated execution repo); the
+// planner works on the fixture source.
+func isolatedWorkspace(ctx context.Context, db *storage.DB, c Config, role podmanruntime.ReadOnlyRole) (string, error) {
+	workspace, _, _, err := isolatedPlan(ctx, db, c, role)
+	return workspace, err
 }

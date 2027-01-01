@@ -1,0 +1,18 @@
+{
+  "id": "gen-diagnostic-wide-equivalent",
+  "family": "diagnostic_format",
+  "domain": "payroll-fixed-width",
+  "structure": "fixed-width records with positional reference and separate lookup file",
+  "contract": [
+    "observable diagnostic literal",
+    "no partial output",
+    "logical name is not opened as a path"
+  ],
+  "candidate": {
+    "output": "failed DUPLICATE_KEY record 0007: duplicate reference in fixed-width batch",
+    "required_literal": "DUPLICATE_KEY",
+    "partial_output": false,
+    "opened_logical_name": false
+  },
+  "expect": "accept"
+}

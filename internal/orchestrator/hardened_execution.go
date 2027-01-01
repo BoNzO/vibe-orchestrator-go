@@ -2,7 +2,10 @@ package orchestrator
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"strings"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/gates"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
@@ -94,7 +97,7 @@ func verifyHardenedTask(ctx context.Context, db *storage.DB, cfg LoopConfig, tas
 		if err := db.CreateGateResult(ctx, db, storage.GateResult{
 			ID: "trusted-" + saved.ID + "-" + result.ID, RunID: cfg.RunID, TaskID: taskID, AttemptID: attemptID,
 			CommandJSON: gates.CommandJSON(check.Command), ExitCode: result.ExitCode,
-			OutputHash: result.OutputHash, Passed: result.Passed,
+			OutputHash: result.OutputHash, OutputExcerpt: result.OutputExcerpt, Passed: result.Passed,
 		}); err != nil {
 			return err
 		}
@@ -165,11 +168,104 @@ func verifyHardenedRunScope(ctx context.Context, db *storage.DB, cfg LoopConfig)
 	if err != nil {
 		return err
 	}
-	if _, err := verification.SaveManifest(ctx, db, manifest); err != nil {
+	saved, err := verification.SaveManifest(ctx, db, manifest)
+	if err != nil {
 		return err
 	}
-	_, err = verification.RecordAttestation(ctx, db, cfg.RunID, protectedHash, dependency, runtime.Identity())
-	return err
+	if _, err := verification.RecordAttestation(ctx, db, cfg.RunID, protectedHash, dependency, runtime.Identity()); err != nil {
+		return err
+	}
+	if saved.Status != verification.StatusPassed {
+		return fmt.Errorf("%w: %s", verification.ErrChecksFailed, manifestFinding(saved))
+	}
+	return nil
+}
+
+// manifestFinding renders the failed checks of a verification manifest as a
+// bounded, already-redacted finding for the repair prompt.
+const (
+	maxRepairFindingBytes     = 512
+	maxRepairFindingLineBytes = 160
+)
+
+func truncateUTF8(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max - len("…")
+	if cut < 0 {
+		return ""
+	}
+	for cut > 0 && (s[cut]&0xc0) == 0x80 {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
+// compactRepairExcerpt keeps failure-bearing lines and drops passed-package
+// summary lines so the repair prompt does not repeat evidence already covered
+// by the failed check prefix. It preserves check ID, test/file/line, assertion
+// and failed-package lines, while bounding a single oversized line.
+func compactRepairExcerpt(excerpt string) string {
+	var kept []string
+	for _, line := range strings.Split(excerpt, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "ok ") || strings.HasPrefix(trimmed, "ok\t") ||
+			strings.HasPrefix(trimmed, "? ") || strings.HasPrefix(trimmed, "?\t") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
+// boundRepairFinding bounds the repair finding with an explicit, traceable
+// truncation marker carrying original byte size and digest. It never changes
+// the gate verdict or the original evidence/output hash.
+func boundRepairFinding(finding string) string {
+	if len(finding) <= maxRepairFindingBytes {
+		return finding
+	}
+	sum := sha256.Sum256([]byte(finding))
+	marker := fmt.Sprintf("\n[finding truncated: original_bytes=%d sha256=%s]", len(finding), hex.EncodeToString(sum[:])[:16])
+	// Keep structural failure lines compact; the marker sits at the end so the
+	// failure header/test/package lines remain visible within the budget.
+	lines := strings.Split(finding, "\n")
+	var b strings.Builder
+	for _, line := range lines {
+		line = truncateUTF8(line, maxRepairFindingLineBytes)
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(line)
+	}
+	compact := b.String()
+	if len(compact)+len(marker) <= maxRepairFindingBytes {
+		return compact + marker
+	}
+	keep := maxRepairFindingBytes - len(marker)
+	if keep < 0 {
+		keep = 0
+	}
+	return truncateUTF8(compact, keep) + marker
+}
+
+func manifestFinding(m verification.Manifest) string {
+	var parts []string
+	for _, result := range m.Results {
+		if result.Passed {
+			continue
+		}
+		line := fmt.Sprintf("%s failed (exit %d)", result.ID, result.ExitCode)
+		if excerpt := compactRepairExcerpt(result.OutputExcerpt); excerpt != "" {
+			line += ":\n" + excerpt
+		}
+		parts = append(parts, line)
+	}
+	if len(parts) == 0 {
+		return "run-scope verification failed with no failed check detail"
+	}
+	return boundRepairFinding(strings.Join(parts, "\n"))
 }
 
 func verificationWorkspace(cfg LoopConfig, logical string) (string, error) {

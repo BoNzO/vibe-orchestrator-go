@@ -1,0 +1,6 @@
+diff --git a/app.txt b/app.txt
+--- a/app.txt
++++ b/app.txt
+@@ -1 +1 @@
+-baseline
++candidate

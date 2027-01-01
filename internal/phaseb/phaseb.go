@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BoNzO/vibe-boilerplate-go/internal/campaign"
+
 	"github.com/BoNzO/vibe-boilerplate-go/internal/clock"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/contracts"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/controller"
@@ -44,6 +46,7 @@ const GuestFenceRoot = "/fence"
 
 // Config is a private experimental fixture configuration.
 type Config struct {
+	Project           string   `json:"project,omitempty"`
 	JournalRef        string   `json:"journal_ref,omitempty"`
 	DomainRef         string   `json:"domain_ref,omitempty"`
 	GuestMode         bool     `json:"guest_mode,omitempty"`
@@ -97,12 +100,73 @@ type Config struct {
 	PlanSchema           string                `json:"plan_schema,omitempty"`
 	ReviewerAgent        string                `json:"reviewer_agent,omitempty"`
 	ReviewerModel        string                `json:"reviewer_model,omitempty"`
+	MaxAttempts          int                   `json:"max_attempts,omitempty"`
+	MaxReplans           int                   `json:"max_replans,omitempty"`
+	MaxWallSeconds       int64                 `json:"max_wall_seconds,omitempty"`
+	MaxInputTokens       int64                 `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens      int64                 `json:"max_output_tokens,omitempty"`
+	MaxCostUSD           float64               `json:"max_cost_usd,omitempty"`
+	RecoveryReserveUSD   float64               `json:"recovery_reserve_usd,omitempty"`
+	WallSemantics        string                `json:"wall_semantics,omitempty"`
 	PromptVariant        string                `json:"prompt_variant,omitempty"`
+	CampaignID           string                `json:"campaign_id,omitempty"`
+	ExecutionMode        string                `json:"execution_mode,omitempty"`
+	ProviderMode         string                `json:"provider_mode,omitempty"`
+	ProviderKeyFile      string                `json:"provider_key_file,omitempty"`
+	ProviderMaxRequests  int                   `json:"provider_max_requests,omitempty"`
+	ProviderMaxCostUSD   float64               `json:"provider_max_cost_usd,omitempty"`
 	Criteria             verification.Criteria `json:"criteria"`
 	Policy               verification.Policy   `json:"policy"`
 	Agent                string                `json:"agent"`
 	Model                string                `json:"model"`
 	Message              string                `json:"message"`
+}
+
+func (c Config) projectName() string {
+	if c.Project != "" {
+		return c.Project
+	}
+	return os.Getenv("VIBE_PROJECT")
+}
+
+func (c Config) architectModel() string {
+	if c.PlannerModel != "" {
+		return c.PlannerModel
+	}
+	return c.Model
+}
+
+func (c Config) realProvider() bool {
+	return c.ProviderMode == "real"
+}
+
+func (c Config) providerRequests() int {
+	if c.ProviderMaxRequests == 0 {
+		return podmanruntime.M2RealMaxRequests
+	}
+	return c.ProviderMaxRequests
+}
+
+func (c Config) providerCost() float64 {
+	if c.ProviderMaxCostUSD == 0 {
+		return podmanruntime.M2RealMaxCostUSD
+	}
+	return c.ProviderMaxCostUSD
+}
+
+func (c Config) providerExplicitBudget() bool {
+	return c.ProviderMaxRequests != 0 || c.ProviderMaxCostUSD != 0
+}
+
+func (c Config) attemptTimeout() time.Duration {
+	if c.MaxWallSeconds <= 0 {
+		return time.Minute
+	}
+	d := time.Duration(c.MaxWallSeconds) * time.Second
+	if d > 30*time.Minute {
+		return 30 * time.Minute
+	}
+	return d
 }
 
 // Composition is the constructed real runtime. No guest process is started
@@ -148,6 +212,53 @@ var newPodmanVerification = func(podman, image string, ledger verification.Runti
 // the M2 launcher in the dedicated VM; tests inject a stub runner.
 var newPlannerRunner = func(c Config, launcher *podmanruntime.OfflineLauncher, db *storage.DB, runDir string) (orchestrator.AgentRunner, error) {
 	return newIsolatedPlanner(c, launcher, db, runDir)
+}
+var newWorkerLauncher = podmanruntime.NewMockOpenCodeLauncher
+
+var newRealWorkerLauncher = func(rt *podmanruntime.Runtime, journal podmanruntime.EffectLedger, root, image string, limits workspace.BaselineLimits, db *storage.DB, g *gateway.Gateway, port int, relayBinary, relayHash string, maxRequests int, maxCostUSD float64) (*podmanruntime.OfflineLauncher, error) {
+	return podmanruntime.NewRealProviderLauncherExplicit(rt, journal, root, image, limits, db, g, port, relayBinary, relayHash, maxRequests, maxCostUSD)
+}
+
+var providerPreflight = func(ctx context.Context, g *gateway.Gateway) error {
+	status, err := g.ProbeUsage(ctx)
+	if err != nil {
+		return fmt.Errorf("phaseb: provider usage preflight refused the run: %w", err)
+	}
+	now := time.Now().UTC()
+	decision := gateway.EvaluateQuota(status, nil, now, now, time.Minute, gateway.DefaultQuotaMinFreePercent)
+	if decision.Status != gateway.QuotaAvailable || !status.HeadroomOK(gateway.DefaultQuotaMinFreePercent) {
+		return fmt.Errorf("phaseb: provider usage preflight refused the run: status=%s reason=%s", decision.Status, decision.Reason)
+	}
+	return nil
+}
+
+var newProviderQuotaGateway = func(key []byte) (*gateway.UsageClient, error) {
+	return gateway.NewUsageClient(gateway.ProductionUsageUpstream, key, nil)
+}
+
+// ProbeProviderQuota performs the free read-only provider usage probe and
+// records the explicit decision in the campaign ledger before slot/replica
+// admission. It never sends a prompt and is called only in real-provider mode.
+func ProbeProviderQuota(ctx context.Context, cfg Config, ledger *campaign.Ledger, campaignID string) (gateway.QuotaDecision, error) {
+	if !cfg.realProvider() {
+		return gateway.QuotaDecision{}, errors.New("phaseb: provider quota probe requires real provider mode")
+	}
+	key, err := readProviderKeyFile(cfg.ProviderKeyFile)
+	if err != nil {
+		return gateway.QuotaDecision{}, fmt.Errorf("phaseb: provider credential: %w", err)
+	}
+	defer func() {
+		for i := range key {
+			key[i] = 0
+		}
+	}()
+	gw, err := newProviderQuotaGateway(key)
+	if err != nil {
+		return gateway.QuotaDecision{}, err
+	}
+	defer gw.Close()
+	status, probeErr := gw.ProbeUsage(ctx)
+	return ledger.RecordProviderQuotaCheck(ctx, campaignID, status, probeErr, time.Now().UTC())
 }
 
 // newReviewerRunner builds the isolated read-only reviewer (R). It is only used
@@ -211,6 +322,9 @@ func (c Config) runDir() string {
 // Validate rejects unsafe or incomplete experimental prerequisites before any
 // operational mutation or external command.
 func (c Config) Validate() error {
+	if err := validateLayoutPaths(c); err != nil {
+		return err
+	}
 	if !filepath.IsAbs(c.Root) || filepath.Clean(c.Root) != c.Root || c.Root == "/" || c.Root == os.Getenv("HOME") || strings.Contains(c.Root, "/Library/") || strings.Contains(c.Root, "/.local/share/") {
 		return errors.New("phaseb: unsafe fixture root")
 	}
@@ -244,6 +358,9 @@ func (c Config) Validate() error {
 	if c.FixturePreAuthorized && c.Plan != nil {
 		return errors.New("phaseb: fixture pre-authorization applies only to agentic plans")
 	}
+	if c.CampaignID != "" && !campaign.ValidID(c.CampaignID) {
+		return errors.New("phaseb: invalid campaign id")
+	}
 	if c.ReviewerAgent != "" && (c.ReviewerAgent != "plan" || c.ReviewerModel == "") {
 		return errors.New("phaseb: incomplete reviewer configuration")
 	}
@@ -253,12 +370,49 @@ func (c Config) Validate() error {
 		}
 	}
 	switch c.SyntheticVariant {
-	case "", "baseline", "tamper", "escape", "egress", "hostile-paths", "hang", "big":
+	case "", "baseline", syntheticTrialV1, "tamper", "escape", "egress", "hostile-paths", "hang", "big":
 	default:
 		return fmt.Errorf("phaseb: unknown synthetic_variant %q", c.SyntheticVariant)
 	}
-	if !loopback(c.SyntheticUpstream) {
-		return errors.New("phaseb: provider upstream must be loopback synthetic")
+	if c.SyntheticVariant == syntheticTrialV1 {
+		if err := validateTrialConfig(c); err != nil {
+			return err
+		}
+	}
+
+	switch c.ExecutionMode {
+	case "":
+	case personalMode:
+		if err := validatePersonalConfig(c); err != nil {
+			return err
+		}
+	default:
+		return errors.New("phaseb: unknown execution_mode")
+	}
+
+	switch c.ProviderMode {
+	case "", "synthetic":
+		if !loopback(c.SyntheticUpstream) {
+			return errors.New("phaseb: provider upstream must be loopback synthetic")
+		}
+		if c.ProviderKeyFile != "" {
+			return errors.New("phaseb: provider key file requires real provider mode")
+		}
+	case "real":
+		if c.SyntheticUpstream != "" {
+			return errors.New("phaseb: synthetic upstream conflicts with real provider mode")
+		}
+		if c.CampaignID == "" && !c.personal() {
+			return errors.New("phaseb: real provider requires campaign_id or personal-v1")
+		}
+		if err := validateProviderKeyPath(c.ProviderKeyFile, c); err != nil {
+			return err
+		}
+		if err := validateProviderLimits(c); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("phaseb: unknown provider_mode %q", c.ProviderMode)
 	}
 	for _, e := range os.Environ() {
 		name, _, _ := strings.Cut(e, "=")
@@ -333,6 +487,18 @@ func (c Config) validateGuest() error {
 	if c.GatewayPort < 1 || c.GatewayPort > 65535 {
 		return errors.New("phaseb guest: gateway port is required")
 	}
+	switch c.ProviderMode {
+	case "", "synthetic":
+	case "real":
+		if c.ProviderKeyFile != "" {
+			return errors.New("phaseb guest: provider key file forbidden")
+		}
+		if err := validateProviderLimits(c); err != nil {
+			return err
+		}
+	default:
+		return errors.New("phaseb guest: invalid provider mode")
+	}
 	if !loopbackGatewayPort(c.GatewayPort) {
 		return errors.New("phaseb guest: gateway must be host loopback")
 	}
@@ -353,6 +519,7 @@ func (c Config) GuestSettings() Config {
 	g.Authority = ""
 	g.Continuity = ""
 	g.StateRoot = ""
+	g.ProviderKeyFile = ""
 	// The guest talks to its own local rootless Podman. A host machine name
 	// would make it try to reach a podman-machine that does not exist there.
 	g.Connection = ""
@@ -418,22 +585,79 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, errors.New("phaseb: relay artifact missing")
 	}
-	var key [32]byte
-	if _, err := rand.Read(key[:]); err != nil {
-		_ = db.Close()
-		return nil, err
+	var personalPolicy gateway.PersonalPolicy
+	if c.personal() {
+		personalPolicy, err = personalGatewayPolicy(ctx, db, c)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
 	}
-	gw, err := gateway.NewDurable(c.SyntheticUpstream, []byte(hex.EncodeToString(key[:])), newSyntheticUpstream(c.SyntheticVariant), db)
-	if err != nil {
-		_ = db.Close()
-		return nil, err
+	var gw *gateway.Gateway
+	if c.realProvider() {
+		key, err := readProviderKeyFile(c.ProviderKeyFile)
+		if err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("phaseb: provider credential: %w", err)
+		}
+		defer func() {
+			for i := range key {
+				key[i] = 0
+			}
+		}()
+		if c.personal() {
+			gw, err = newPersonalProviderGateway("https://opencode.ai/inference/go", key, nil, db, personalPolicy)
+		} else {
+			gw, err = gateway.NewDurable("https://opencode.ai/inference/go", key, nil, db)
+		}
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	} else {
+		var key [32]byte
+		if _, err := rand.Read(key[:]); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		gw, err = gateway.NewDurable(c.SyntheticUpstream, []byte(hex.EncodeToString(key[:])), newSyntheticUpstream(c.SyntheticVariant), db)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
+	if c.CampaignID != "" {
+		campaignLedger, err := campaign.New(db)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		guard, err := campaignLedger.GatewayGuard(c.CampaignID)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		gw.SetCampaignGuard(guard)
+	}
+	if c.realProvider() {
+		if err := providerPreflight(ctx, gw); err != nil {
+			gw.Close()
+			_ = db.Close()
+			return nil, err
+		}
 	}
 	server, port, err := serveGateway(gw, ctx)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	launcher, err := podmanruntime.NewMockOpenCodeLauncher(rt, journal, c.Stages, c.DeveloperImage, workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20}, db, gw, port, c.RelayBinary, c.RelayHash)
+	baselineLimits := workspace.BaselineLimits{MaxFiles: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20}
+	var launcher *podmanruntime.OfflineLauncher
+	if c.realProvider() {
+		launcher, err = newRealWorkerLauncher(rt, journal, c.Stages, c.DeveloperImage, baselineLimits, db, gw, port, c.RelayBinary, c.RelayHash, c.providerRequests(), c.providerCost())
+	} else {
+		launcher, err = newWorkerLauncher(rt, journal, c.Stages, c.DeveloperImage, baselineLimits, db, gw, port, c.RelayBinary, c.RelayHash)
+	}
 	if err != nil {
 		_ = db.Close()
 		return nil, err
@@ -495,15 +719,12 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
-	offlineExec, err := orchestrator.NewHardenedDeveloperExecution(pipe, opencode.RunConfig{Agent: c.Agent, Model: c.Model, Message: c.Message, Timeout: time.Minute, MaxOutputBytes: 8 << 20}, verify, c.Protected, c.DependencyPaths, store, guest)
+	offlineExec, err := orchestrator.NewHardenedDeveloperExecution(pipe, opencode.RunConfig{Agent: c.Agent, Model: c.Model, Message: c.Message, Timeout: c.attemptTimeout(), MaxOutputBytes: 8 << 20}, verify, c.Protected, c.DependencyPaths, store, guest)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	// Record the effective configuration on the host: the guest loop has
-	// no database, and the manifest must cite the config that ran.
-	_ = orchestrator.RecordRunConfig(context.Background(), db, c.RunID, orchestrator.ConfigFingerprint(orchestrator.LoopConfig{ArchitectAgent: c.Agent, ArchitectModel: c.Model, DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: c.ReviewerAgent != "", ReviewerAgent: c.ReviewerAgent, ReviewerModel: c.ReviewerModel, MaxAttempts: 1, MaxReplans: 1, GateCommand: c.GateCommand}), orchestrator.ActorOrchestrator, "phaseb")
-	loop := orchestrator.LoopConfig{RunID: c.RunID, RunDir: c.runDir(), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.Model, DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: c.ReviewerAgent != "", ReviewerAgent: c.ReviewerAgent, ReviewerModel: c.ReviewerModel, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: time.Minute, TimeoutGate: time.Minute, TimeoutReview: time.Minute, TimeoutPlan: time.Minute, MaxOutputBytes: 8 << 20, MaxAttempts: 1, MaxReplans: 1, PromptVariant: c.PromptVariant, CorrelationID: "phaseb", Offline: offlineExec}
+	loop := orchestrator.LoopConfig{Project: c.projectName(), RunID: c.RunID, RunDir: c.runDir(), WorkspaceRoot: c.Root, WorkDir: c.Source, Executable: c.Podman, CLIVersion: "phaseb", ArchitectAgent: c.Agent, ArchitectModel: c.architectModel(), DeveloperAgent: c.Agent, DeveloperModel: c.Model, ReviewerEnabled: c.ReviewerAgent != "", ReviewerAgent: c.ReviewerAgent, ReviewerModel: c.ReviewerModel, Env: []string{"PATH=/usr/bin:/bin"}, GateCommand: c.GateCommand, SchemaReview: c.ReviewSchema, TimeoutAttempt: c.attemptTimeout(), TimeoutGate: time.Minute, TimeoutReview: c.attemptTimeout(), TimeoutPlan: c.attemptTimeout(), MaxOutputBytes: 8 << 20, MaxAttempts: max(1, c.MaxAttempts), MaxReplans: c.MaxReplans, MaxWallSeconds: c.MaxWallSeconds, MaxInputTokens: c.MaxInputTokens, MaxOutputTokens: c.MaxOutputTokens, MaxCostUSD: c.MaxCostUSD, RecoveryReserveUSD: c.RecoveryReserveUSD, PromptVariant: c.PromptVariant, CorrelationID: "phaseb", Offline: offlineExec}
 
 	verifier, err := offline.NewProductVerifier(db, c.Proofs, c.Stages, c.Root)
 	if err != nil {
@@ -515,6 +736,17 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		_ = db.Close()
 		return nil, err
 	}
+	if c.CampaignID != "" {
+		if guest.DomainRef == "" {
+			_ = db.Close()
+			return nil, errors.New("phaseb: campaign fixture identity unavailable")
+		}
+		verifier, err = verifier.WithCampaignRoots(ctx, c.CampaignID, c.RunID, c.Root, guest.DomainRef)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
 	storageJournal, err := runtimeauthority.NewStorageJournalWithVerifier(db, journalPath, verifier)
 	if err != nil {
 		_ = db.Close()
@@ -522,7 +754,11 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 	}
 	storageJournal.WithResourcePath(verifier.MapResource)
 	offlineExec.WorkspacePath = verifier.MapWorkspace
-	auditIdle, err := newHostAudit(hostAuditJournal{Journal: journal, mapPath: verifier.MapResource}, launcher, c.Records)
+	auditJournal := hostAuditJournal{Journal: journal, mapPath: verifier.MapResource, domainRoot: c.Root}
+	if c.CampaignID != "" {
+		auditJournal.mapRunPath = verifier.MapRunResource
+	}
+	auditIdle, err := newHostAudit(auditJournal, launcher, c.Records)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
@@ -562,7 +798,7 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		Clock: clock.System{},
 		PlanRequest: func(runID string) (orchestrator.PlanRequest, bool) {
 			return orchestrator.PlanRequest{
-				RunID: runID, PRDMarkdown: c.PRD, RunDir: c.runDir(),
+				Project: c.projectName(), OfflineMessage: c.Message, RunID: runID, PRDMarkdown: c.PRD, RunDir: c.runDir(),
 				WorkspaceRoot: c.Root, DeterministicPlan: c.Plan, Hardened: true,
 				OfflineScope: &orchestrator.OfflineScope{Workspace: c.Source, Baseline: c.Baseline},
 				MaxAttempts:  1, CorrelationID: "phaseb", RequireApproval: true,
@@ -590,6 +826,10 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		guestConfigPath = filepath.Join(c.Root, "guest-config.json")
 		generatedConfig = true
 	}
+	var callDeadline time.Time
+	if ctx != nil {
+		callDeadline, _ = ctx.Deadline()
+	}
 	newGuest := func() (*exec.Cmd, error) {
 		if guestCmd != nil {
 			return guestCmd, nil
@@ -613,7 +853,11 @@ func ComposeWithCommand(ctx context.Context, c Config, guestCmd *exec.Cmd) (*Com
 		if guestConfigArg == "" {
 			guestConfigArg = filepath.Join(GuestFenceRoot, "guest-config.json")
 		}
-		return runtimeauthority.SSHGuestCommand(c.Podman, c.Machine, c.RemoteController, "--guest", "--config", guestConfigArg)
+		args := []string{"--guest", "--config", guestConfigArg}
+		if !callDeadline.IsZero() {
+			args = append(args, "--deadline", callDeadline.UTC().Format(time.RFC3339Nano))
+		}
+		return runtimeauthority.SSHGuestCommand(c.Podman, c.Machine, c.RemoteController, args...)
 	}
 
 	return &Composition{Config: c, DB: db, Runtime: rt, Pipeline: pipe, Verify: verify, Store: store, Journal: storageJournal, Loop: loop, RequireM2: true, launcher: launcher, server: server, guestInfo: guest, guestCmd: guestCmd, newGuest: newGuest}, nil
@@ -633,17 +877,27 @@ func (c *Composition) ServeAuthority(ctx context.Context, transport io.ReadWrite
 // and policy through the normal application APIs. It never fabricates a
 // verified result, manifest or integrated head.
 func (c *Composition) Seed(ctx context.Context) error {
+	if err := validateLayoutPaths(c.Config); err != nil {
+		return err
+	}
 	if c == nil || c.DB == nil {
 		return errors.New("phaseb: composition not ready")
 	}
-	if _, err := c.DB.GetRun(ctx, c.DB, c.Config.RunID); err == nil {
-		return nil
+	if run, err := c.DB.GetRun(ctx, c.DB, c.Config.RunID); err == nil {
+		if err := verifyPlanMaterial(ctx, c.DB, c.Config, run.PlanVersionID); err != nil {
+			return err
+		}
+		return orchestrator.EnsureRunConfig(ctx, c.DB, c.Config.RunID, orchestrator.ConfigFingerprint(c.Loop), orchestrator.ActorOrchestrator, "phaseb")
 	}
 	runDir := c.Config.runDir()
 	if err := os.Mkdir(runDir, 0o700); err != nil && !os.IsExist(err) {
 		return err
 	}
-	req := orchestrator.PlanRequest{RunID: c.Config.RunID, PRDMarkdown: c.Config.PRD, RunDir: runDir, WorkspaceRoot: c.Config.Root, Hardened: true, OfflineScope: &orchestrator.OfflineScope{Workspace: c.Config.Source, Baseline: c.Config.Baseline}, MaxAttempts: 1, CorrelationID: "phaseb", RequireApproval: true}
+	req := orchestrator.PlanRequest{Project: c.Config.projectName(), OfflineMessage: c.Config.Message, RunID: c.Config.RunID, PRDMarkdown: c.Config.PRD, RunDir: runDir, WorkspaceRoot: c.Config.Root, Hardened: true, OfflineScope: &orchestrator.OfflineScope{Workspace: c.Config.Source, Baseline: c.Config.Baseline}, MaxAttempts: 1, CorrelationID: "phaseb", RequireApproval: true, ConfigFingerprint: orchestrator.ConfigFingerprint(c.Loop)}
+	if c.Config.MaxInputTokens > 0 && c.Config.MaxOutputTokens > 0 && c.Config.MaxWallSeconds > 0 && c.Config.MaxCostUSD > 0 {
+		limits := orchestrator.Limits{MaxAttempts: c.Config.MaxAttempts, MaxReplans: c.Config.MaxReplans, MaxWallSeconds: c.Config.MaxWallSeconds, MaxInputTokens: c.Config.MaxInputTokens, MaxOutputTokens: c.Config.MaxOutputTokens, MaxCostUSD: c.Config.MaxCostUSD, RecoveryReserveUSD: c.Config.RecoveryReserveUSD, WallSemantics: c.Config.WallSemantics}
+		req.BudgetLimits = &limits
+	}
 	var planner orchestrator.AgentRunner
 	if c.Config.Plan != nil {
 		req.DeterministicPlan = c.Config.Plan
@@ -654,10 +908,33 @@ func (c *Composition) Seed(ctx context.Context) error {
 			return err
 		}
 		req.Agent, req.Model, req.SchemaRef, req.Executable = c.Config.PlannerAgent, c.Config.PlannerModel, c.Config.PlanSchema, c.Config.Podman
-		req.Timeout, req.MaxOutputBytes, req.Env = time.Minute, 8<<20, []string{"PATH=/usr/bin:/bin"}
+		req.Timeout, req.MaxOutputBytes, req.Env = c.Config.attemptTimeout(), 8<<20, []string{"PATH=/usr/bin:/bin"}
 	}
+	if c.Config.personal() {
+		if action, _ := ctx.Value(personalActionKey{}).(personalAction); action != personalPlan {
+			return errors.New("phaseb: personal planning consent missing")
+		}
+		isolated := planner
+		var recorded bool
+		planner = opencode.FuncRunner(func(ctx context.Context, cfg opencode.RunConfig) (opencode.Outcome, error) {
+			if !recorded {
+				if err := recordPersonalConsent(ctx, c.DB, c.Config); err != nil {
+					return opencode.Outcome{}, err
+				}
+				recorded = true
+			}
+			return isolated.Run(ctx, cfg)
+		})
+	}
+
 	planned, err := orchestrator.PlanRun(ctx, c.DB, planner, req)
 	if err != nil {
+		return err
+	}
+	if err := orchestrator.EnsureRunConfig(ctx, c.DB, c.Config.RunID, orchestrator.ConfigFingerprint(c.Loop), orchestrator.ActorOrchestrator, "phaseb"); err != nil {
+		return err
+	}
+	if _, err := recordPlanMaterial(ctx, c.DB, c.Config, planned); err != nil {
 		return err
 	}
 	if approve, approver, reason := seededPlanApproval(c.Config.Plan != nil, c.Config.FixturePreAuthorized); approve {
@@ -698,6 +975,11 @@ func (c *Composition) Run(ctx context.Context) (orchestrator.LoopResult, error) 
 	if err := c.Seed(ctx); err != nil {
 		return out, err
 	}
+	// Bind the effective configuration on the host: the guest loop has no
+	// database, and the manifest must cite the config that ran.
+	if err := orchestrator.EnsureRunConfig(ctx, c.DB, c.Config.RunID, orchestrator.ConfigFingerprint(c.Loop), orchestrator.ActorOrchestrator, "phaseb"); err != nil {
+		return out, err
+	}
 	if c.Config.GuestMode || c.guestCmd == nil {
 		return c.runGuest(ctx)
 	}
@@ -719,7 +1001,7 @@ func (c *Composition) runGuest(ctx context.Context) (orchestrator.LoopResult, er
 	}
 	c.Authority = session
 	if err := session.Wait(); err != nil {
-		return out, fmt.Errorf("phaseb: guest authority session: %w: %s", err, strings.TrimSpace(session.Stderr()))
+		return out, fmt.Errorf("phaseb: guest authority session wrapper failed; inner cause: %w: %s", err, strings.TrimSpace(session.Stderr()))
 	}
 	var guestResult struct {
 		RunStatus  string `json:"run_status"`
@@ -783,6 +1065,9 @@ func (c *Composition) verifyGuestCompletion(ctx context.Context) (orchestrator.L
 	}
 	if err := verifyExecutionCompletion(ctx, c.DB, c.Config.RunID, c.RequireM2); err != nil {
 		return out, err
+	}
+	if _, err := orchestrator.WriteDeliveryManifest(ctx, c.DB, orchestrator.NewLocalLoopJournal(c.DB), c.Loop); err != nil {
+		return out, fmt.Errorf("phaseb: delivery manifest: %w", err)
 	}
 	return orchestrator.LoopResult{RunStatus: run.Status, Completed: true, Reason: "guest scheduler completed"}, nil
 }

@@ -386,6 +386,9 @@ func TestProductPipelineUsesHostGuestAuthority(t *testing.T) {
 	if err != nil || intent.Phase != "settled" || intent.Outcome != "completed" {
 		t.Fatalf("bookkeeping did not complete: %+v %v", intent, err)
 	}
+	if err := authority.VerifyHistorical(ctx, intent.ID); err != nil {
+		t.Fatalf("historical verification through host authority failed: %v", err)
+	}
 	effects, err := db.ListExecutionEffects(ctx, "authority-intent")
 	if err != nil {
 		t.Fatal(err)
@@ -427,6 +430,9 @@ func TestProductPipelineUsesHostGuestAuthority(t *testing.T) {
 	}
 	if _, _, err := authority.AbortedSettlement(ctx, "missing-intent"); err == nil {
 		t.Fatal("missing abort evidence reported as settled")
+	}
+	if _, err := authority.ReworkResult(ctx, "run", "missing-attempt"); err == nil {
+		t.Fatal("remote rework accepted missing attempt")
 	}
 	if _, err := authority.CandidateScope(ctx, "missing-intent", "run"); err == nil {
 		t.Fatal("missing candidate scope reported as authorized")

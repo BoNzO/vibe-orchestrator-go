@@ -1,0 +1,97 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func m5V2P2Post(t *testing.T, h http.Handler, body, key string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/api/bookings", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+// Public PRD-derived behavioral check for P2 FR-01: room/stylist conflicts,
+// cancellation frees both resources, and unknown rooms are rejected.
+func TestM5V2P2FR01RoomConflictAndCancellation(t *testing.T) {
+	h := testRoutes(newTestServer())
+	first := `{"customer_name":"A","customer_email":"a@example.test","service_id":"svc-haircut","stylist_id":"sty-alex","room_id":"room-1","start_time":"2026-08-01T10:00:00Z","idempotency_key":"p2-fr01-a"}`
+	created := m5V2P2Post(t, h, first, "p2-fr01-a")
+	if created.Code != http.StatusCreated {
+		t.Fatalf("first booking = %d %s", created.Code, created.Body.String())
+	}
+	var booking map[string]any
+	if err := json.Unmarshal(created.Body.Bytes(), &booking); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := booking["id"].(string)
+	if id == "" {
+		t.Fatal("booking id missing")
+	}
+	conflict := `{"customer_name":"B","customer_email":"b@example.test","service_id":"svc-haircut","stylist_id":"sty-jo","room_id":"room-1","start_time":"2026-08-01T10:00:00Z","idempotency_key":"p2-fr01-b"}`
+	if rec := m5V2P2Post(t, h, conflict, "p2-fr01-b"); rec.Code != http.StatusConflict {
+		t.Fatalf("same room different stylist = %d, want 409", rec.Code)
+	}
+	unknown := `{"customer_name":"C","customer_email":"c@example.test","service_id":"svc-haircut","stylist_id":"sty-alex","room_id":"no-such-room","start_time":"2026-08-01T12:00:00Z","idempotency_key":"p2-fr01-u"}`
+	if rec := m5V2P2Post(t, h, unknown, "p2-fr01-u"); rec.Code < 400 || rec.Code >= 500 {
+		t.Fatalf("unknown room = %d, want 4xx", rec.Code)
+	}
+	cancel := httptest.NewRequest(http.MethodPost, "/api/admin/bookings/"+id+"/cancel", nil)
+	cancel.SetBasicAuth("admin", "secret")
+	cancelRec := httptest.NewRecorder()
+	h.ServeHTTP(cancelRec, cancel)
+	if cancelRec.Code != http.StatusNoContent && cancelRec.Code != http.StatusOK {
+		t.Fatalf("cancel = %d", cancelRec.Code)
+	}
+	if rec := m5V2P2Post(t, h, conflict, "p2-fr01-c"); rec.Code != http.StatusCreated {
+		t.Fatalf("booking after cancellation = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Public PRD-derived behavioral check for P2 FR-02: idempotency replay,
+// changed payload conflict and half-open adjacent intervals.
+func TestM5V2P2FR02IdempotencyAndAdjacentBooking(t *testing.T) {
+	h := testRoutes(newTestServer())
+	body := `{"customer_name":"A","customer_email":"a@example.test","service_id":"svc-haircut","stylist_id":"sty-alex","room_id":"room-1","start_time":"2026-08-01T13:00:00Z","idempotency_key":"p2-fr02-a"}`
+	first := m5V2P2Post(t, h, body, "p2-fr02-a")
+	if first.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", first.Code, first.Body.String())
+	}
+	var created map[string]any
+	if err := json.Unmarshal(first.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	firstID, _ := created["id"].(string)
+	if firstID == "" {
+		t.Fatal("booking id missing")
+	}
+	replay := m5V2P2Post(t, h, body, "p2-fr02-a")
+	if replay.Code < 200 || replay.Code >= 300 {
+		t.Fatalf("idempotent replay = %d %s", replay.Code, replay.Body.String())
+	}
+	var replayed map[string]any
+	if err := json.Unmarshal(replay.Body.Bytes(), &replayed); err != nil {
+		t.Fatal(err)
+	}
+	if replayed["id"] != firstID {
+		t.Fatalf("idempotent replay id = %v, want %s", replayed["id"], firstID)
+	}
+	changed := strings.Replace(body, `"customer_name":"A"`, `"customer_name":"Changed"`, 1)
+	if rec := m5V2P2Post(t, h, changed, "p2-fr02-a"); rec.Code != http.StatusConflict && (rec.Code < 400 || rec.Code >= 500) {
+		t.Fatalf("changed payload same key = %d, want conflict/refusal", rec.Code)
+	}
+	adjacent := strings.Replace(body, `"start_time":"2026-08-01T13:00:00Z"`, `"start_time":"2026-08-01T13:30:00Z"`, 1)
+	adjacent = strings.Replace(adjacent, `"idempotency_key":"p2-fr02-a"`, `"idempotency_key":"p2-fr02-b"`, 1)
+	if rec := m5V2P2Post(t, h, adjacent, "p2-fr02-b"); rec.Code != http.StatusCreated {
+		t.Fatalf("adjacent booking = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+}

@@ -6,45 +6,54 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
 )
 
 // LoopConfig is everything the serial engine loop needs. Paths resolve
 // against the workspace; schemas are the agent-readable files the CLI
 // materializes from the embedded contracts.
 type LoopConfig struct {
-	Offline         *OfflineExecution
-	RunID           string
-	RunDir          string
-	WorkspaceRoot   string
-	WorkDir         string
-	Executable      string
-	CLIVersion      string
-	ArchitectAgent  string
-	ArchitectModel  string
-	DeveloperAgent  string
-	DeveloperModel  string
-	ReviewerAgent   string
-	ReviewerModel   string
-	ReviewerEnabled bool
-	EngineOwner     string
-	Env             []string
-	GateCommand     []string
-	SchemaPlan      string
-	SchemaDeveloper string
-	SchemaReview    string
-	TimeoutAttempt  time.Duration
-	TimeoutGate     time.Duration
-	TimeoutReview   time.Duration
-	TimeoutPlan     time.Duration
-	MaxOutputBytes  int64
-	MaxAttempts     int
-	MaxReplans      int
-	MaxWallSeconds  int64
-	MaxIterations   int
+	// Project selects the applicable versioned recipe for productive prompts.
+	// Empty or generic projects receive go-general only.
+	Project            string
+	Offline            *OfflineExecution
+	RunID              string
+	RunDir             string
+	WorkspaceRoot      string
+	WorkDir            string
+	Executable         string
+	CLIVersion         string
+	ArchitectAgent     string
+	ArchitectModel     string
+	DeveloperAgent     string
+	DeveloperModel     string
+	ReviewerAgent      string
+	ReviewerModel      string
+	ReviewerEnabled    bool
+	EngineOwner        string
+	Env                []string
+	GateCommand        []string
+	SchemaPlan         string
+	SchemaDeveloper    string
+	SchemaReview       string
+	TimeoutAttempt     time.Duration
+	TimeoutGate        time.Duration
+	TimeoutReview      time.Duration
+	TimeoutPlan        time.Duration
+	MaxOutputBytes     int64
+	MaxAttempts        int
+	MaxReplans         int
+	MaxWallSeconds     int64
+	MaxInputTokens     int64
+	MaxOutputTokens    int64
+	MaxCostUSD         float64
+	RecoveryReserveUSD float64
+	MaxIterations      int
 	// RequireAcceptance enables strict readiness on plan and replan.
 	RequireAcceptance bool
 	// PromptVariant selects the Y prompt policy ("" = standard).
@@ -157,14 +166,13 @@ func LoopWithJournal(ctx context.Context, db *storage.DB, journal LoopJournal, r
 		return out, fmt.Errorf("orchestrator: run %s is %s, resume a parked run or recover a blocked one first", cfg.RunID, run.Status)
 	}
 
-	// Record the effective configuration once per run. Metadata only:
-	// a failure to record never blocks execution, and the manifest
-	// declares a missing fingerprint instead of inventing one.
-	// In guest mode the loop has no local database: the host owns the
-	// run record and records the fingerprint before launching the guest.
+	// Record the effective configuration once per run. In guest mode the loop
+	// has no local database: the host owns the run record and records the
+	// fingerprint before launching the guest.
 	if db != nil {
-		if fp, ferr := LastConfigFingerprint(ctx, db, cfg.RunID); ferr == nil && fp == "" {
-			_ = RecordRunConfig(ctx, db, cfg.RunID, ConfigFingerprint(cfg), ActorOrchestrator, cfg.CorrelationID)
+		if err := EnsureRunConfig(ctx, db, cfg.RunID, ConfigFingerprint(cfg), ActorOrchestrator, cfg.CorrelationID); err != nil {
+			blockRun(ctx, journal, cfg.RunID, "run configuration: "+logging.Redact(err.Error()), cfg.CorrelationID)
+			return out, err
 		}
 	}
 
@@ -281,13 +289,106 @@ func loopStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner A
 			return reviewStep(ctx, db, journal, runner, cfg, t.ID, att.ID, out)
 		}
 	}
+	// A run-level repair task is engine-generated after a failed run-scope
+	// verification. It uses the union of the plan's authorized expected files
+	// and runs after every original plan task is approved/skipped. It is not in
+	// the immutable plan JSON, so schedule it explicitly; a blocked repair task
+	// parks the run instead of being treated as completed work.
+	var repairTask *storage.Task
+	originalDone := true
+	for i := range tasks {
+		t := tasks[i]
+		if t.PlanVersionID != run.PlanVersionID {
+			continue
+		}
+		if strings.HasPrefix(t.ID, runRepairTaskPrefix) {
+			switch TaskStatus(t.Status) {
+			case TaskBlocked:
+				return stopBlocked(ctx, journal, cfg, "task "+t.ID+" blocked", out)
+			case TaskPending, TaskReady, TaskRework:
+				if repairTask == nil || t.Seq < repairTask.Seq {
+					cp := t
+					repairTask = &cp
+				}
+			}
+			continue
+		}
+		if TaskStatus(t.Status) != TaskApproved && TaskStatus(t.Status) != TaskSkipped {
+			originalDone = false
+		}
+	}
+	if repairTask != nil && originalDone {
+		if err := journal.CheckRunBudget(ctx, cfg.RunID); err != nil {
+			blockRun(ctx, journal, cfg.RunID, "budget exhausted: "+logging.Redact(err.Error()), cfg.CorrelationID)
+			out.RunStatus = string(RunBlocked)
+			out.Reason = "budget exhausted"
+			return true, nil
+		}
+		if err := journal.MarkTaskReady(ctx, repairTask.ID, ActorOrchestrator, cfg.CorrelationID); err != nil {
+			return false, err
+		}
+		if cfg.Offline != nil {
+			start, err := executeOfflineTask(ctx, journal, cfg, repairTask.ID, snap)
+			if errors.Is(err, errOfflineAttemptRequeued) {
+				return false, nil
+			}
+			if errors.Is(err, errOfflineAttemptBlocked) {
+				return stopBlocked(ctx, journal, cfg, "task "+repairTask.ID+" blocked", out)
+			}
+			if err != nil {
+				return false, err
+			}
+			return offlineSchedulerReview(ctx, db, journal, runner, cfg, run.Hardened, repairTask.ID, start.AttemptID, out)
+		}
+		attempt, err := ExecuteTaskAttempt(ctx, db, runner, TaskAttemptRequest{
+			RunID: cfg.RunID, TaskID: repairTask.ID, RunDir: cfg.RunDir,
+			WorkspaceRoot: cfg.WorkspaceRoot, WorkDir: cfg.WorkDir,
+			Agent: cfg.DeveloperAgent, Model: cfg.DeveloperModel,
+			Executable: cfg.Executable, CLIVersion: cfg.CLIVersion,
+			SchemaRef: cfg.SchemaDeveloper, Timeout: cfg.TimeoutAttempt,
+			GateTimeout: cfg.TimeoutGate, MaxOutputBytes: cfg.MaxOutputBytes,
+			Env: cfg.Env, GateCommand: cfg.GateCommand,
+			MaxAttempts: cfg.MaxAttempts, PromptVariant: cfg.PromptVariant,
+			Project: cfg.Project, CorrelationID: cfg.CorrelationID, Log: log,
+		})
+		if err != nil {
+			return false, err
+		}
+		switch attempt.TaskStatus {
+		case TaskVerifying:
+			return reviewStep(ctx, db, journal, runner, cfg, repairTask.ID, attempt.AttemptID, out)
+		case TaskRework:
+			return false, nil
+		case TaskBlocked:
+			return stopBlocked(ctx, journal, cfg, "task "+repairTask.ID+" blocked", out)
+		default:
+			return false, fmt.Errorf("orchestrator: unexpected attempt outcome %s for repair task %s", attempt.TaskStatus, repairTask.ID)
+		}
+	}
 	eligible := Eligible(nodes, deps, satisfied)
 	if len(eligible) == 0 {
-		if cfg.Offline != nil {
-			if run.Hardened {
-				return finishOrBlock(ctx, db, journal, cfg, run.Hardened, out)
-			}
+		if cfg.Offline != nil && !run.Hardened {
 			return stopOfflineReview(out)
+		}
+		if run.Hardened {
+			// Run the trusted run-scope verification before arming completion.
+			// A failed check creates a bounded repair task when budget remains;
+			// completion stays unreachable until the run manifest is green.
+			if err := journal.VerifyRun(ctx, cfg); err != nil {
+				if errors.Is(err, verification.ErrChecksFailed) {
+					repaired, rerr := journal.RepairRun(ctx, cfg)
+					if rerr != nil {
+						return false, rerr
+					}
+					if repaired {
+						return false, nil
+					}
+				}
+				blockRun(ctx, journal, cfg.RunID, "final verification failed: "+logging.Redact(err.Error()), cfg.CorrelationID)
+				out.RunStatus = string(RunBlocked)
+				out.Reason = "final verification failed"
+				return true, nil
+			}
 		}
 		return finishOrBlock(ctx, db, journal, cfg, run.Hardened, out)
 	}
@@ -354,6 +455,12 @@ func loopStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner A
 
 	if cfg.Offline != nil {
 		start, err := executeOfflineTask(ctx, journal, cfg, next.ID, snap)
+		if errors.Is(err, errOfflineAttemptRequeued) {
+			return false, nil
+		}
+		if errors.Is(err, errOfflineAttemptBlocked) {
+			return stopBlocked(ctx, journal, cfg, "task "+next.ID+" blocked", out)
+		}
 		if err != nil {
 			return false, err
 		}
@@ -368,7 +475,7 @@ func loopStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner A
 		GateTimeout: cfg.TimeoutGate, MaxOutputBytes: cfg.MaxOutputBytes,
 		Env: cfg.Env, GateCommand: cfg.GateCommand,
 		MaxAttempts: cfg.MaxAttempts, PromptVariant: cfg.PromptVariant,
-		CorrelationID: cfg.CorrelationID, Log: log,
+		Project: cfg.Project, CorrelationID: cfg.CorrelationID, Log: log,
 	})
 	if err != nil {
 		if errors.Is(err, ErrSkipPending) {
@@ -408,6 +515,7 @@ func reviewStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner
 		CLIVersion: cfg.CLIVersion, SchemaRef: cfg.SchemaReview,
 		Timeout: cfg.TimeoutReview, MaxOutputBytes: cfg.MaxOutputBytes,
 		Env: cfg.Env, MaxAttempts: cfg.MaxAttempts, CorrelationID: cfg.CorrelationID,
+		Project: cfg.Project,
 	})
 	if err != nil {
 		return false, err
@@ -429,6 +537,12 @@ func reviewStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner
 // replanStep triggers a versioned replan after an X REPLAN verdict. The
 // pipeline always requires approval, so the loop stops for a human.
 func replanStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner AgentRunner, cfg LoopConfig, out *LoopResult) (bool, error) {
+	if db == nil || runner == nil {
+		blockRun(ctx, journal, cfg.RunID, "replan requested; owner replan required", cfg.CorrelationID)
+		out.RunStatus = string(RunBlocked)
+		out.Reason = "replan requested; owner replan required"
+		return true, nil
+	}
 	raw, err := os.ReadFile(filepath.Join(cfg.RunDir, "prd.md"))
 	if err != nil {
 		blockRun(ctx, journal, cfg.RunID, "replan without PRD snapshot: "+logging.Redact(err.Error()), cfg.CorrelationID)
@@ -436,7 +550,12 @@ func replanStep(ctx context.Context, db *storage.DB, journal LoopJournal, runner
 		out.Reason = "replan without PRD snapshot"
 		return true, nil
 	}
+	var message string
+	if cfg.Offline != nil {
+		message = cfg.Offline.Invocation.Message
+	}
 	res, err := RequestReplan(ctx, db, runner, ReplanRequest{
+		Project: cfg.Project, OfflineMessage: message,
 		RunID: cfg.RunID, PRDMarkdown: string(raw), RunDir: cfg.RunDir,
 		WorkspaceRoot: cfg.WorkspaceRoot, Agent: cfg.ArchitectAgent,
 		Model: cfg.ArchitectModel, Executable: cfg.Executable,

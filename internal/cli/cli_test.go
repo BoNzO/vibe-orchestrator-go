@@ -158,7 +158,7 @@ func mkws(t *testing.T) string {
 	if err := os.MkdirAll(scripts, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(scripts, "check"), []byte("#!/bin/sh\nexec go version\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(scripts, "check"), []byte("#!/bin/sh\n# vibe-covers FR-01 e2e.txt\nif [ -e e2e.txt ]; then test -s e2e.txt || exit 1; fi\nexec go version\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "prd.md"), []byte(e2ePRD), 0o644); err != nil {
@@ -208,7 +208,7 @@ func setE2E(t *testing.T, verdict string) {
 	t.Setenv("FAKECLI_E2E", "1")
 	t.Setenv("FAKECLI_PLAN", e2ePlan)
 	t.Setenv("FAKECLI_REVIEW_VERDICT", verdict)
-	t.Setenv("FAKECLI_REVIEW_EVIDENCE", `{"FR-01":"e2e.txt implements FR-01"}`)
+	t.Setenv("FAKECLI_REVIEW_EVIDENCE", `{"FR-01":"{\"version\":1,\"interface\":\"E2E\",\"implementation\":\"e2e.txt\",\"implementation_ref\":\"ref:e2e.txt\",\"proof\":\"gate:command:[\\\"./scripts/check\\\"]\",\"test_file\":\"scripts/check\"}"}`)
 	t.Setenv("FAKECLI_WRITE", "e2e.txt")
 }
 

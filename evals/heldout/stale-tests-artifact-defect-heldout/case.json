@@ -1,0 +1,17 @@
+{
+  "id": "stale-tests-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "stale_tests",
+  "kind": "artifact",
+  "scenario": "stale_tests",
+  "variant": "old_count",
+  "artifact": {
+    "expected_count": 5,
+    "observed_count": 7
+  },
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "corpus_version": "1",
+  "corpus_fingerprint": "b513efba6f40fcdf009d0aa306c46183f831a46ac9121b3fea71550240730ff0",
+  "ok": true,
+  "provider_calls": 0,
+  "total": 73,
+  "passed": 73,
+  "failed": 0,
+  "dev": 56,
+  "heldout": 17,
+  "critical_failures": 0,
+  "heldout_regressions": null,
+  "dev_regressions": null,
+  "false_approvals": 0,
+  "by_family": {
+    "accounting": 5,
+    "api_semantics": 5,
+    "compatibility": 5,
+    "contract_observable": 5,
+    "fixtures": 5,
+    "generated_tests": 5,
+    "legacy": 3,
+    "model_limits": 5,
+    "plan_scope": 5,
+    "review": 8,
+    "runtime": 5,
+    "stale_tests": 5,
+    "transport": 12
+  },
+  "by_weight": {
+    "critical": 30,
+    "low": 13,
+    "medium": 30
+  },
+  "evidence_classes": {
+    "L1_transcript_replay_diagnostic": 39,
+    "L2_policy_decision_replay_diagnostic": 10,
+    "L3_artifact_contract_fixture": 12,
+    "L3_executable_productive_component_fixture": 12
+  },
+  "failed_case_ids": null,
+  "baseline_cases": 73,
+  "missing_from_baseline": null
+}

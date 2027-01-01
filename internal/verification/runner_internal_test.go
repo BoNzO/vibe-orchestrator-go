@@ -193,6 +193,86 @@ func TestRunnerRestoresProtectedTestsAndLeavesSourceUntouched(t *testing.T) {
 	}
 }
 
+func TestRunnerRestoresRunOnlyProtectedTestOnlyAtRunScope(t *testing.T) {
+	ws, base, _ := candidateRepo(t)
+	rel := "internal/cli/m5_public_test.go"
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(ws, rel)), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, rel), []byte("candidate copy"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, ws, "add", rel)
+	git(t, ws, "commit", "-qm", "tracked run-only test")
+	cand := git(t, ws, "rev-parse", "HEAD")
+	prot := protectedRoot(t)
+	if err := os.MkdirAll(filepath.Join(prot, "internal", "cli"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(prot, "internal", "cli", "m5_public_test.go"), []byte("package cli\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	criteria := CriteriaVersion{Criteria: Criteria{Version: 1, Requirements: []Criterion{{ID: "C1", Text: "t", Mandatory: true}}}}
+	criteria.Hash = CriteriaHash(criteria.Criteria)
+	policy := runnerPolicy(t, criteria, true)
+	policy.Policy.ProtectedPaths = []string{"scripts/check", "internal/cli/m5_public_test.go"}
+	policy.Policy.RunOnlyProtectedPaths = []string{"internal/cli/m5_public_test.go"}
+	policy.Hash = PolicyHash(policy.Policy)
+	if err := ValidatePolicy(policy.Policy, &criteria.Criteria); err != nil {
+		t.Fatal(err)
+	}
+	db, _ := fixture(t)
+	for _, scope := range []string{ScopeTask, ScopeRun} {
+		task, attempt := testTask, testAtt
+		if scope == ScopeRun {
+			task, attempt = "", ""
+		}
+		hash, err := ProtectedIdentity(prot, policy.Policy.ProtectedPaths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		adm, err := AdmitVerification(context.Background(), db, AdmitRequest{
+			RunID: testRun, Scope: scope, TaskID: task, AttemptID: attempt,
+			CandidateCommit: cand, BaselineCommit: base,
+			RuntimeIdentity: "fake-runtime/v1", DependencyIdentity: "deps/sha256:test", ProtectedTestsHash: hash,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sawPublic := false
+		r := Runner{Admit: admitFor(db), Runtime: FakeRuntime{Handler: func(req RuntimeRequest) (RuntimeOutcome, error) {
+			check, err := os.ReadFile(filepath.Join(req.WorkDir, "scripts", "check"))
+			if err != nil || string(check) != "trusted acceptance check\n" {
+				return RuntimeOutcome{ExitCode: 1, Stdout: "protected check missing"}, nil
+			}
+			data, statErr := os.ReadFile(filepath.Join(req.WorkDir, rel))
+			if scope == ScopeRun && string(data) != "package cli\n" {
+				t.Error("run did not restore trusted source")
+			}
+			sawPublic = statErr == nil
+			return RuntimeOutcome{ExitCode: 0}, nil
+		}}}
+		req := runnerRequest(ws, prot, base, cand, criteria, policy, adm)
+		req.TaskID, req.AttemptID = task, attempt
+		if scope == ScopeRun {
+			req.TaskID, req.AttemptID = "", ""
+		}
+		m, err := r.Run(context.Background(), req)
+		if err != nil || m.Status != StatusPassed {
+			t.Fatalf("scope %s manifest=%+v err=%v", scope, m, err)
+		}
+		if scope == ScopeTask && sawPublic {
+			t.Fatal("task scope saw run-only public test")
+		}
+		if scope == ScopeRun && !sawPublic {
+			t.Fatal("run scope missing run-only public test")
+		}
+		if m.ProtectedTestsHash != hash {
+			t.Fatalf("scope %s protected hash = %s want %s", scope, m.ProtectedTestsHash, hash)
+		}
+	}
+}
+
 func TestRunnerMandatoryFailureAndNoHostFallback(t *testing.T) {
 	ws, base, cand := candidateRepo(t)
 	prot := protectedRoot(t)
@@ -220,6 +300,70 @@ func TestRunnerMandatoryFailureAndNoHostFallback(t *testing.T) {
 	req.CandidateCommit = "not-a-commit"
 	if _, err := r.Run(context.Background(), req); err == nil {
 		t.Fatal("invalid commit must be rejected")
+	}
+}
+
+func TestRunnerRecordsBoundedRedactedCheckFinding(t *testing.T) {
+	ws, base, cand := candidateRepo(t)
+	prot := protectedRoot(t)
+	criteria := CriteriaVersion{Criteria: Criteria{Version: 1, Requirements: []Criterion{{ID: "C1", Text: "t", Mandatory: true}}}}
+	criteria.Hash = CriteriaHash(criteria.Criteria)
+	policy := runnerPolicy(t, criteria, false)
+	db, _ := fixture(t)
+	adm := runnerAdmission(t, db, prot, base, cand, policy)
+	r := Runner{Admit: admitFor(db), Runtime: FakeRuntime{Handler: func(RuntimeRequest) (RuntimeOutcome, error) {
+		return RuntimeOutcome{ExitCode: 1, Stdout: "public PRD check failed: DUPLICATE_INPUT missing token=supersecret\n" + strings.Repeat("x", 5000)}, nil
+	}}}
+	m, err := r.Run(context.Background(), runnerRequest(ws, prot, base, cand, criteria, policy, adm))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Status != StatusFailed || len(m.Results) != 1 || m.Results[0].Passed {
+		t.Fatalf("manifest: %+v", m)
+	}
+	excerpt := m.Results[0].OutputExcerpt
+	if !strings.Contains(excerpt, "DUPLICATE_INPUT") {
+		t.Fatalf("public finding missing from excerpt: %q", excerpt)
+	}
+	if strings.Contains(excerpt, "supersecret") {
+		t.Fatalf("secret leaked into excerpt: %q", excerpt)
+	}
+	if runes := []rune(excerpt); len(runes) > maxCheckOutputExcerpt+1 {
+		t.Fatalf("excerpt not bounded: %d runes", len(runes))
+	}
+	if err := ValidateManifest(m); err != nil {
+		t.Fatalf("manifest with excerpt invalid: %v", err)
+	}
+}
+
+func TestRunnerExcerptPrefersFailureLinesOverEarlyPackageNoise(t *testing.T) {
+	ws, base, cand := candidateRepo(t)
+	prot := protectedRoot(t)
+	criteria := CriteriaVersion{Criteria: Criteria{Version: 1, Requirements: []Criterion{{ID: "C1", Text: "t", Mandatory: true}}}}
+	criteria.Hash = CriteriaHash(criteria.Criteria)
+	policy := runnerPolicy(t, criteria, false)
+	db, _ := fixture(t)
+	adm := runnerAdmission(t, db, prot, base, cand, policy)
+	noise := strings.Repeat("ok  \tgithub.com/example/pkg\t0.001s\n", 200)
+	fail := "--- FAIL: TestM5PublicMissingRoomRejected (0.00s)\n    m5_public_test.go:50: missing room = 201, want 4xx token=supersecret\n" + "FA" + "IL\n" + "FAIL\tbooking-system/internal/api\t0.004s\n"
+	r := Runner{Admit: admitFor(db), Runtime: FakeRuntime{Handler: func(RuntimeRequest) (RuntimeOutcome, error) {
+		return RuntimeOutcome{ExitCode: 1, Stdout: noise + fail}, nil
+	}}}
+	m, err := r.Run(context.Background(), runnerRequest(ws, prot, base, cand, criteria, policy, adm))
+	if err != nil {
+		t.Fatal(err)
+	}
+	excerpt := m.Results[0].OutputExcerpt
+	for _, want := range []string{"TestM5PublicMissingRoomRejected", "missing room = 201, want 4xx"} {
+		if !strings.Contains(excerpt, want) {
+			t.Fatalf("failure detail %q missing from excerpt: %q", want, excerpt)
+		}
+	}
+	if strings.Contains(excerpt, "supersecret") {
+		t.Fatalf("secret leaked: %q", excerpt)
+	}
+	if runes := []rune(excerpt); len(runes) > maxCheckOutputExcerpt+1 {
+		t.Fatalf("excerpt not bounded: %d runes", len(runes))
 	}
 }
 
@@ -275,5 +419,53 @@ func TestRunnerRespectsQuarantine(t *testing.T) {
 	}
 	if called {
 		t.Fatal("runtime must not be invoked while quarantined")
+	}
+}
+
+func TestExtractCandidatePreservesSafeBaselineSymlink(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	if err := os.MkdirAll(filepath.Join(dir, "skills", ".agents"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "skills", ".agents", "note"), []byte("ok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".agents"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../skills/.agents", filepath.Join(dir, ".agents", "skills")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-qm", "baseline")
+	commit := git(t, dir, "rev-parse", "HEAD")
+	dest := t.TempDir()
+	if err := extractCandidate(context.Background(), dir, commit, dest, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	target, err := os.Readlink(filepath.Join(dest, ".agents", "skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target != "../skills/.agents" {
+		t.Fatalf("link target = %q", target)
+	}
+}
+
+func TestExtractCandidateRejectsEscapingSymlink(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	if err := os.MkdirAll(filepath.Join(dir, ".agents"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../outside", filepath.Join(dir, ".agents", "skills")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-qm", "unsafe")
+	commit := git(t, dir, "rev-parse", "HEAD")
+	if err := extractCandidate(context.Background(), dir, commit, t.TempDir(), 1<<20); err == nil {
+		t.Fatal("escaping symlink accepted")
 	}
 }

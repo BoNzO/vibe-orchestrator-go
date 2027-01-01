@@ -9,8 +9,10 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -30,10 +32,14 @@ type CandidateLimits struct {
 	MaxTotalBytes int64
 }
 
-type candidateEntry struct{ mode, oid string }
+type candidateEntry struct{ mode, oid, target string }
 
-// candidatePath deliberately accepts a portable ASCII subset. Ambiguous names
-// are rejected rather than normalized or interpreted as Git pathspecs.
+// ValidateCandidatePath deliberately accepts a portable ASCII subset. Ambiguous
+// names are rejected rather than normalized or interpreted as Git pathspecs.
+// Plans, task scopes and candidate changes all use this same predicate so an
+// authorized path can never be rejected only after a worker has run.
+func ValidateCandidatePath(path string) error { return candidatePath(path) }
+
 func candidatePath(path string) error {
 	if len(path) == 0 || len(path) > 4096 {
 		return errors.New("invalid candidate path length")
@@ -50,7 +56,7 @@ func candidatePath(path string) error {
 		}
 		for _, c := range part {
 			switch {
-			case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '-', c == ' ':
+			case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '-', c == ' ', c == '(', c == ')', c == '[', c == ']':
 			default:
 				return fmt.Errorf("unsupported candidate path %q", path)
 			}
@@ -59,8 +65,26 @@ func candidatePath(path string) error {
 	return nil
 }
 
-// candidateTree reads only trusted Git objects. Symlinks and gitlinks are
-// outside this initial import contract, including in the authorized baseline.
+// candidateTree reads only trusted Git objects. Safe relative symlinks are
+// preserved; gitlinks and special entries remain outside this import contract.
+// ValidateCandidateChanges applies the same portable path and case-folded
+// duplicate rules used by ImportCandidate before any external effect is
+// authorized or any runtime is launched.
+func ValidateCandidateChanges(changes []CandidateChange) error {
+	seen := make(map[string]bool, len(changes))
+	for _, change := range changes {
+		if err := candidatePath(change.Path); err != nil {
+			return err
+		}
+		folded := strings.ToLower(change.Path)
+		if seen[folded] {
+			return errors.New("duplicate candidate change")
+		}
+		seen[folded] = true
+	}
+	return nil
+}
+
 func candidateTree(ctx context.Context, root, base string) (map[string]candidateEntry, error) {
 	out, err := gitRun(ctx, root, "ls-tree", "-r", "-z", base)
 	if err != nil {
@@ -73,18 +97,45 @@ func candidateTree(ctx context.Context, root, base string) (map[string]candidate
 		}
 		meta, path, ok := strings.Cut(record, "\t")
 		fields := strings.Fields(meta)
-		if !ok || len(fields) != 3 || fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755") {
+		if !ok || len(fields) != 3 || fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755" && fields[0] != "120000") {
 			return nil, errors.New("unsupported baseline tree entry")
 		}
 		if err := candidatePath(path); err != nil {
 			return nil, err
 		}
-		entries[path] = candidateEntry{mode: fields[0], oid: fields[2]}
+		entry := candidateEntry{mode: fields[0], oid: fields[2]}
+		if fields[0] == "120000" {
+			target, err := candidateSymlinkBlob(ctx, root, fields[2])
+			if err != nil {
+				return nil, err
+			}
+			entry.target = target
+		}
+		entries[path] = entry
 	}
 	return entries, nil
 }
 
-// Check directory aliases as well as file aliases and file/directory conflicts.
+func candidateSymlinkBlob(ctx context.Context, root, oid string) (string, error) {
+	sizeOut, err := gitRun(ctx, root, "cat-file", "-s", oid)
+	if err != nil {
+		return "", err
+	}
+	size, err := strconv.ParseInt(strings.TrimSpace(string(sizeOut)), 10, 64)
+	if err != nil || size < 1 || size > 4096 {
+		return "", errors.New("unsafe baseline symlink target length")
+	}
+	raw, err := gitRun(ctx, root, "cat-file", "blob", oid)
+	if err != nil {
+		return "", err
+	}
+	if int64(len(raw)) != size {
+		return "", errors.New("baseline symlink target size mismatch")
+	}
+	return string(raw), nil
+}
+
+// Check directory aliases, file/directory conflicts and safe baseline symlinks.
 func candidateLayout(entries map[string]candidateEntry) error {
 	seen := make(map[string]string)
 	for path := range entries {
@@ -101,7 +152,60 @@ func candidateLayout(entries map[string]candidateEntry) error {
 			}
 		}
 	}
+	for path, entry := range entries {
+		if entry.mode == "120000" {
+			if err := candidateSafeSymlink(path, entry.target, entries); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
+}
+
+func candidateSafeSymlink(link, target string, entries map[string]candidateEntry) error {
+	if target == "" || len(target) > 4096 || strings.HasPrefix(target, "/") || strings.ContainsAny(target, "\\\x00\r\n") {
+		return fmt.Errorf("unsafe baseline symlink target for %q", link)
+	}
+	parts := make([]string, 0)
+	if dir := path.Dir(link); dir != "." {
+		parts = append(parts, strings.Split(dir, "/")...)
+	}
+	for _, part := range strings.Split(target, "/") {
+		if part == "" {
+			return fmt.Errorf("unsafe baseline symlink target for %q", link)
+		}
+		if part == "." {
+			continue
+		}
+		if part == ".." {
+			if len(parts) == 0 {
+				return fmt.Errorf("escaping baseline symlink target for %q", link)
+			}
+			parts = parts[:len(parts)-1]
+			continue
+		}
+		if err := candidatePath(part); err != nil {
+			return fmt.Errorf("unsafe baseline symlink target for %q: %w", link, err)
+		}
+		parts = append(parts, part)
+	}
+	if len(parts) == 0 {
+		return fmt.Errorf("unsafe baseline symlink target for %q", link)
+	}
+	resolved := strings.Join(parts, "/")
+	if entry, ok := entries[resolved]; ok {
+		if entry.mode == "120000" {
+			return fmt.Errorf("chained baseline symlink target for %q", link)
+		}
+		return nil
+	}
+	prefix := resolved + "/"
+	for candidate := range entries {
+		if strings.HasPrefix(candidate, prefix) {
+			return nil
+		}
+	}
+	return fmt.Errorf("dangling baseline symlink target for %q", link)
 }
 
 // candidateGit never runs Git in the agent tree. Its temporary index and
@@ -124,6 +228,11 @@ func candidateGit(ctx context.Context, root, index string, input []byte, args ..
 	return strings.TrimSpace(string(out)), nil
 }
 
+var errAbsentStagePath = errors.New("missing stage path")
+
+// ErrNoWorkerCandidate indicates a deterministic omission before any candidate write.
+var ErrNoWorkerCandidate = errors.New("worker produced no importable candidate")
+
 // candidateRead assumes stopped workers and stable ancestry, verified by the
 // controller. It rejects links, special files and device boundaries. The leaf
 // is opened without following symlinks and checked again before reading.
@@ -140,6 +249,9 @@ func candidateRead(root, path string, limit int64) ([]byte, string, error) {
 	for i, part := range parts {
 		current = filepath.Join(current, part)
 		st, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, "", errors.Join(errAbsentStagePath, err)
+		}
 		if err != nil {
 			return nil, "", err
 		}
@@ -188,6 +300,70 @@ func candidateRead(root, path string, limit int64) ([]byte, string, error) {
 // the import intent before calling. On error preserve the agent tree and reconcile
 // any Git objects/ref; no blind retry after ambiguous effects.
 func ImportCandidate(ctx context.Context, source, agent *Lease, runID, checkpointID, base string, changes []CandidateChange, limits CandidateLimits) (Checkpoint, error) {
+	return importCandidate(ctx, source, agent, runID, checkpointID, base, "", changes, limits, nil)
+}
+
+// ImportWorkerCandidate checks the complete declared output under the same leases
+// as import. The journal callback must succeed before any Git write.
+func ImportWorkerCandidate(ctx context.Context, source, agent *Lease, runID, checkpointID, base string, changes []CandidateChange, limits CandidateLimits, expect func() error) (Checkpoint, error) {
+	return ImportWorkerDelta(ctx, source, agent, runID, checkpointID, base, "", changes, limits, expect)
+}
+
+// ImportWorkerDelta requires progress relative to the exported candidate and
+// a cumulative scoped change relative to the authorized baseline.
+func ImportWorkerDelta(ctx context.Context, source, agent *Lease, runID, checkpointID, base, previous string, changes []CandidateChange, limits CandidateLimits, expect func() error) (Checkpoint, error) {
+	if expect == nil {
+		return Checkpoint{}, errors.New("worker candidate journal required")
+	}
+	return importCandidate(ctx, source, agent, runID, checkpointID, base, previous, changes, limits, expect)
+}
+
+// Check all paths even after an omission. Unsafe entries and IO failures take
+// precedence over a contained failure. Only explicit deletions authorize removal.
+func checkWorkerOutput(ctx context.Context, root, stage, index string, changes []CandidateChange, limits CandidateLimits, base map[string]candidateEntry) error {
+	var total int64
+	var missing string
+	changed := false
+	for _, ch := range changes {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if ch.Delete {
+			changed = true
+			continue
+		}
+		data, mode, err := candidateRead(stage, ch.Path, min(limits.MaxFileBytes, limits.MaxTotalBytes-total))
+		if errors.Is(err, errAbsentStagePath) {
+			if missing == "" {
+				missing = ch.Path
+			}
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("inspect %q: %w", ch.Path, err)
+		}
+		total += int64(len(data))
+		old, ok := base[ch.Path]
+		if changed || !ok || old.mode != mode {
+			changed = true
+			continue
+		}
+		oid, err := candidateGit(ctx, root, index, data, "hash-object", "--no-filters", "--stdin")
+		if err != nil {
+			return err
+		}
+		changed = oid != old.oid
+	}
+	if missing != "" {
+		return fmt.Errorf("%w: missing required path %q", ErrNoWorkerCandidate, missing)
+	}
+	if !changed {
+		return fmt.Errorf("%w: unchanged declared files", ErrNoWorkerCandidate)
+	}
+	return nil
+}
+
+func importCandidate(ctx context.Context, source, agent *Lease, runID, checkpointID, base, previous string, changes []CandidateChange, limits CandidateLimits, expect func() error) (Checkpoint, error) {
 	root, err := gitRoot(ctx, source)
 	if err != nil {
 		return Checkpoint{}, err
@@ -234,22 +410,20 @@ func ImportCandidate(ctx context.Context, source, agent *Lease, runID, checkpoin
 	if err := candidateLayout(entries); err != nil {
 		return Checkpoint{}, err
 	}
-	seen := make(map[string]bool)
+	if err := ValidateCandidateChanges(changes); err != nil {
+		return Checkpoint{}, err
+	}
+	original := make(map[string]candidateEntry, len(changes))
 	for _, change := range changes {
-		if err := candidatePath(change.Path); err != nil {
-			return Checkpoint{}, err
-		}
-		folded := strings.ToLower(change.Path)
-		if seen[folded] {
-			return Checkpoint{}, errors.New("duplicate candidate change")
-		}
-		seen[folded] = true
 		if change.Delete {
 			if _, ok := entries[change.Path]; !ok {
 				return Checkpoint{}, errors.New("deletion is not a tracked baseline path")
 			}
 			delete(entries, change.Path)
 		} else {
+			if old, ok := entries[change.Path]; ok {
+				original[change.Path] = old
+			}
 			entries[change.Path] = candidateEntry{}
 		}
 	}
@@ -263,6 +437,23 @@ func ImportCandidate(ctx context.Context, source, agent *Lease, runID, checkpoin
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 	index := filepath.Join(scratch, "index")
+	if expect != nil {
+		if err := checkWorkerOutput(ctx, root, agentRoot, index, changes, limits, original); err != nil {
+			return Checkpoint{}, err
+		}
+		if previous != "" {
+			prior, err := candidateTree(ctx, root, previous)
+			if err != nil {
+				return Checkpoint{}, err
+			}
+			if err := checkWorkerOutput(ctx, root, agentRoot, index, changes, limits, prior); err != nil {
+				return Checkpoint{}, err
+			}
+		}
+		if err := expect(); err != nil {
+			return Checkpoint{}, err
+		}
+	}
 	var total int64
 	for _, change := range changes {
 		if err := ctx.Err(); err != nil {

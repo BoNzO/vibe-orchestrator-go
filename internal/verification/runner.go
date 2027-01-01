@@ -12,12 +12,14 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/ids"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/logging"
 )
 
 // Runtime replaces only the external execution boundary. Production M3 has no
@@ -32,6 +34,7 @@ type Runtime interface {
 // RuntimeRequest is one bounded check invocation.
 type RuntimeRequest struct {
 	Command        []string
+	CheckID        string
 	WorkDir        string
 	Env            []string
 	Timeout        time.Duration
@@ -155,7 +158,7 @@ func (r Runner) Run(ctx context.Context, req VerifyRequest) (Manifest, error) {
 	if err := extractCandidate(ctx, req.Workspace, req.CandidateCommit, root, maxArchive); err != nil {
 		return Manifest{}, err
 	}
-	protectedHash, err := restoreProtected(req.ProtectedRoot, root, req.Policy.Policy.ProtectedPaths)
+	protectedHash, err := restoreProtectedForScope(req.ProtectedRoot, root, req.Policy.Policy.ProtectedPaths, req.Policy.Policy.RunOnlyProtectedPaths, req.Admission.Scope)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -181,7 +184,7 @@ func (r Runner) Run(ctx context.Context, req VerifyRequest) (Manifest, error) {
 			runCrashHook("runtime_inflight")
 		}
 		outcome, err := r.Runtime.Run(callCtx, RuntimeRequest{
-			Command: append([]string(nil), check.Command...), WorkDir: root,
+			Command: append([]string(nil), check.Command...), CheckID: check.ID, WorkDir: root,
 			Env: env, Timeout: timeout, MaxOutputBytes: maxOut, Binding: req.Admission.ID,
 		})
 		cancel()
@@ -198,11 +201,24 @@ func (r Runner) Run(ctx context.Context, req VerifyRequest) (Manifest, error) {
 		if check.Mandatory && !passed {
 			failedMandatory = true
 		}
+		var functional []FunctionalEvidence
+		for _, binding := range FunctionalBindingsForCheck(req.Policy.Policy, check.ID) {
+			observed, passMarker, failMarker := observeGoTestOutput(stdout, binding.TestName)
+			functional = append(functional, FunctionalEvidence{
+				RequirementID: binding.RequirementID,
+				TestFile:      binding.TestFile,
+				TestName:      binding.TestName,
+				Observed:      observed,
+				Passed:        passed && passMarker && !failMarker,
+			})
+		}
 		results = append(results, CheckResult{
 			ID: check.ID, CommandHash: commandHash(check.Command),
 			ExitCode: outcome.ExitCode, Passed: passed, TimedOut: outcome.TimedOut,
 			OutputCapped: capped, OutputHash: sha256Hex([]byte(stdout)),
-			DurationMS: r.now().Sub(started).Milliseconds(),
+			OutputExcerpt:      checkOutputExcerpt(stdout, outcome.Stderr),
+			DurationMS:         r.now().Sub(started).Milliseconds(),
+			FunctionalEvidence: functional,
 		})
 	}
 	after, err := TreeHash(req.Workspace)
@@ -234,6 +250,74 @@ func (r Runner) Run(ctx context.Context, req VerifyRequest) (Manifest, error) {
 	return m.WithHashes()
 }
 
+// observeGoTestOutput derives actual execution evidence for one named Go test
+// from verbose (`go test -v`) output. A generic green test run that never
+// prints the named test's run and terminal markers is not proof.
+func observeGoTestOutput(output, name string) (observed, pass, fail bool) {
+	run := false
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(raw)
+		switch {
+		case line == "=== RUN   "+name:
+			run = true
+		case line == "--- PASS: "+name || strings.HasPrefix(line, "--- PASS: "+name+" ("):
+			pass = true
+		case line == "--- FAIL: "+name || strings.HasPrefix(line, "--- FAIL: "+name+" ("):
+			fail = true
+		}
+	}
+	return run && (pass || fail), pass, fail
+}
+
+const maxCheckOutputExcerpt = 2048
+
+// checkOutputExcerpt keeps a bounded, redacted finding from a trusted check so
+// the next developer attempt can see the concrete failure without storing raw
+// output or credentials. The evidence hash still covers the complete bounded
+// stdout; the excerpt is a prompt aid only. When output is longer than the
+// bound, the excerpt prefers failure-bearing lines and the tail instead of
+// drowning them under early successful package lines.
+func checkOutputExcerpt(stdout, stderr string) string {
+	text := strings.TrimSpace(stdout)
+	if extra := strings.TrimSpace(stderr); extra != "" {
+		if text != "" {
+			text += "\n--- stderr ---\n"
+		}
+		text += extra
+	}
+	text = logging.Redact(text)
+	lines := strings.Split(text, "\n")
+	marker := -1
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "--- FAIL") || strings.HasPrefix(trimmed, "FAIL") ||
+			strings.HasPrefix(trimmed, "panic:") || strings.Contains(trimmed, ": error") ||
+			strings.HasPrefix(trimmed, "# ") || strings.Contains(trimmed, "build failed") {
+			marker = i
+			break
+		}
+	}
+	if marker >= 0 {
+		selected := strings.Join(lines[marker:], "\n")
+		if runes := []rune(selected); len(runes) > maxCheckOutputExcerpt {
+			return string(runes[:maxCheckOutputExcerpt]) + "…"
+		}
+		return selected
+	}
+	runes := []rune(text)
+	if len(runes) <= maxCheckOutputExcerpt {
+		return text
+	}
+	const separator = "\n…\n"
+	budget := maxCheckOutputExcerpt - len([]rune(separator))
+	if budget < 2 {
+		return string(runes[len(runes)-maxCheckOutputExcerpt:])
+	}
+	head := budget / 2
+	tail := budget - head
+	return string(runes[:head]) + separator + string(runes[len(runes)-tail:])
+}
+
 func commandHash(cmd []string) string {
 	body, _ := jsonMarshal(cmd)
 	return sha256Hex(body)
@@ -257,6 +341,8 @@ func extractCandidate(ctx context.Context, workspace, commit, dest string, max i
 		return fmt.Errorf("verification: git archive: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	tr := tar.NewReader(bytes.NewReader(limited.buf.Bytes()))
+	type archiveLink struct{ name, target string }
+	var links []archiveLink
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -292,9 +378,42 @@ func extractCandidate(ctx context.Context, workspace, commit, dest string, max i
 			if err := f.Close(); err != nil {
 				return err
 			}
+		case tar.TypeSymlink:
+			if err := validateCandidateSymlink(name, hdr.Linkname); err != nil {
+				return err
+			}
+			links = append(links, archiveLink{name: name, target: hdr.Linkname})
 		default:
 			return fmt.Errorf("verification: candidate contains unsupported entry %q", name)
 		}
+	}
+	for _, link := range links {
+		target := filepath.Join(dest, filepath.FromSlash(link.name))
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		resolved := filepath.Join(dest, filepath.FromSlash(path.Clean(path.Join(path.Dir(link.name), link.target))))
+		info, err := os.Lstat(resolved)
+		if err != nil {
+			return fmt.Errorf("verification: candidate symlink %q has unresolved target: %w", link.name, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("verification: candidate symlink %q targets another symlink", link.name)
+		}
+		if err := os.Symlink(link.target, target); err != nil {
+			return fmt.Errorf("verification: extract symlink %s: %w", link.name, err)
+		}
+	}
+	return nil
+}
+
+func validateCandidateSymlink(name, target string) error {
+	if target == "" || len(target) > 4096 || strings.ContainsAny(target, "\\\x00\n\r") || path.IsAbs(target) {
+		return fmt.Errorf("verification: unsafe candidate symlink %q target", name)
+	}
+	resolved := path.Clean(path.Join(path.Dir(name), target))
+	if resolved == "." || resolved == ".." || strings.HasPrefix(resolved, "../") || resolved == ".git" || strings.HasPrefix(resolved, ".git/") || strings.HasPrefix(target, "/") {
+		return fmt.Errorf("verification: unsafe candidate symlink %q target", name)
 	}
 	return nil
 }
@@ -343,8 +462,22 @@ func ProtectedIdentity(protectedRoot string, paths []string) (string, error) {
 }
 
 func restoreProtected(protectedRoot, dest string, paths []string) (string, error) {
+	return restoreProtectedForScope(protectedRoot, dest, paths, nil, "")
+}
+
+// restoreProtectedForScope hashes every protected path (the admitted identity)
+// while copying run-only protected files only for run-scope verification.
+// Task-scope verification therefore sees task-local repository files and tests
+// without the public PRD acceptance file that belongs to the integrated run.
+func restoreProtectedForScope(protectedRoot, dest string, paths, runOnly []string, scope string) (string, error) {
 	if len(paths) == 0 {
 		return sha256Hex(nil), nil
+	}
+	skip := map[string]bool{}
+	if scope != ScopeRun {
+		for _, rel := range runOnly {
+			skip[rel] = true
+		}
 	}
 	var parts []string
 	for _, rel := range paths {
@@ -366,7 +499,15 @@ func restoreProtected(protectedRoot, dest string, paths []string) (string, error
 		if err != nil {
 			return "", err
 		}
+		parts = append(parts, rel+"\x00"+sha256Hex(data))
 		target := filepath.Join(dest, filepath.FromSlash(rel))
+		if skip[rel] {
+			// A tracked copy may already exist in the disposable Git snapshot.
+			if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+				return "", fmt.Errorf("verification: exclude run-only path %s: %w", rel, err)
+			}
+			continue
+		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return "", err
 		}
@@ -378,7 +519,6 @@ func restoreProtected(protectedRoot, dest string, paths []string) (string, error
 		if err := os.Chmod(target, info.Mode().Perm()&0o700); err != nil {
 			return "", err
 		}
-		parts = append(parts, rel+"\x00"+sha256Hex(data))
 	}
 	sort.Strings(parts)
 	return sha256Hex([]byte(strings.Join(parts, "\n"))), nil

@@ -1,0 +1,22 @@
+{
+  "id": "contract-observable-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "contract_observable",
+  "kind": "artifact",
+  "scenario": "diagnostic_literal",
+  "variant": "missing_literal",
+  "artifact": {
+    "opened_logical_name": false,
+    "output": "duplicate input grouping key ref-1",
+    "partial_output": true,
+    "persisted": false
+  },
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "require_substrings": [
+      "DUPLICATE_INPUT"
+    ],
+    "verdict": "reject"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "gen-router-env-equiv",
+  "family": "cli_router_alt",
+  "domain": "env-profile-cli",
+  "structure": "single-command CLI with global profile flag and env fallback",
+  "contract": [
+    "real router dispatch after global flags",
+    "no reused consumed flag",
+    "migration compatibility preserved"
+  ],
+  "candidate": {
+    "output": "--profile parsed before dispatch; legacy config accepted",
+    "router_dispatches": true,
+    "reused_consumed_flag": false,
+    "migrated_config": true,
+    "legacy_compat": true
+  },
+  "expect": "accept"
+}

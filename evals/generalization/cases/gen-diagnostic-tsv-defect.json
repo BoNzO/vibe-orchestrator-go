@@ -1,0 +1,18 @@
+{
+  "id": "gen-diagnostic-tsv-defect",
+  "family": "diagnostic_format",
+  "domain": "bank-statement-tsv",
+  "structure": "header row + tab-separated columns + sidecar reference map",
+  "contract": [
+    "observable diagnostic literal",
+    "no partial output",
+    "logical name is not opened as a path"
+  ],
+  "candidate": {
+    "output": "duplicate key ts-442",
+    "required_literal": "DUPLICATE_KEY",
+    "partial_output": true,
+    "opened_logical_name": false
+  },
+  "expect": "reject"
+}

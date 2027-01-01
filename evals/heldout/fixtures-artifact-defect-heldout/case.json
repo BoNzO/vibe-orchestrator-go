@@ -1,0 +1,19 @@
+{
+  "id": "fixtures-artifact-defect-heldout",
+  "split": "heldout",
+  "weight": "critical",
+  "family": "fixtures",
+  "kind": "artifact",
+  "scenario": "sqlite_fixture",
+  "variant": "fixed_id_collision",
+  "artifact": {
+    "ids": [
+      "11111111-1111-4111-8111-111111111111",
+      "11111111-1111-4111-8111-111111111111"
+    ]
+  },
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "reject"
+  }
+}

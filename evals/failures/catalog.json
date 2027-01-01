@@ -1,0 +1,1635 @@
+{
+  "schema_version": 1,
+  "catalog_id": "m5-failures-r56-r69",
+  "created_at": "2026-12-26",
+  "period": {
+    "first": "R56",
+    "last": "R69"
+  },
+  "scope_note": "Inventory of documented failures in R56-R69 result artifacts; R65 was interrupted by operator before any slot authority/provider call and recorded as campaign outcome only, not a failure event. Historical R1-R55 are outside this catalog revision and remain referenced by result docs.",
+  "families": [
+    {
+      "id": "contract_observable",
+      "label": "Contratto osservabile",
+      "control": "Errore effettivo, CLI e assenza di output indesiderato"
+    },
+    {
+      "id": "api_semantics",
+      "label": "Semantica API",
+      "control": "Chiamata con file reale in fixture temporanea"
+    },
+    {
+      "id": "compatibility",
+      "label": "Compatibilit\u00e0",
+      "control": "Caller legacy e nuovo comportamento"
+    },
+    {
+      "id": "plan_scope",
+      "label": "Piano",
+      "control": "Copertura dei siti interessati prima dell'approvazione"
+    },
+    {
+      "id": "stale_tests",
+      "label": "Test obsoleti",
+      "control": "Verifica del contratto pubblico prima di cambiare l'aspettativa"
+    },
+    {
+      "id": "generated_tests",
+      "label": "Test generati",
+      "control": "Casi consentiti e vietati dal PRD"
+    },
+    {
+      "id": "fixtures",
+      "label": "Fixture",
+      "control": "Precondizioni, isolamento e dati distinti"
+    },
+    {
+      "id": "model_limits",
+      "label": "Limiti modello",
+      "control": "Piano a stadi, budget e requeue limitato"
+    },
+    {
+      "id": "transport",
+      "label": "Trasporto",
+      "control": "Stati gateway, costo e riserva"
+    },
+    {
+      "id": "runtime",
+      "label": "Runtime",
+      "control": "Identit\u00e0, terminazione, cleanup e quarantena"
+    },
+    {
+      "id": "accounting",
+      "label": "Accounting",
+      "control": "Nessun doppio addebito o replay"
+    },
+    {
+      "id": "review",
+      "label": "Review",
+      "control": "Decisione e feedback del tentativo successivo"
+    }
+  ],
+  "sources": [
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R56-QUALIFICATION-RESULT.md",
+      "sha256": "7d9718f5eac121df7b63a2280652b088f5ef1f5c29393ec21670da2cb068800c"
+    },
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R57-P5ONLY-RESULT.md",
+      "sha256": "750a5c7b6ab1bad755114483c2167eb14617aab848dc23fe45171f251eada073"
+    },
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R58-QUALIFICATION-RESULT.md",
+      "sha256": "a344371ee2e023ffa0e2ab7ba886860b2ddd9065fe93f585733e75360b85930a"
+    },
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R59-P2P5-RESULT.md",
+      "sha256": "ffaf1282595e7f8ccb2160552ed3cb8d6eb8cdc2d48cfd63945c0fa138783e74"
+    },
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R60-P2P5-RESULT.md",
+      "sha256": "907081cf3105827b326f937013cb78c290621eb9f4517d3969afee4f76e8f78e"
+    },
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R61-P2P5-RESULT.md",
+      "sha256": "71ade84275a8f74da6318caaee01abbeacdc97877ab03e688ae308e025fbb712"
+    },
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R62-P5ONLY-RESULT.md",
+      "sha256": "5eaedef05860997bb1a59dcda5287e57844aae4014794d6179c8e6e58d876575"
+    },
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R63-P2P5-RESULT.md",
+      "sha256": "61228990f090d55b37de3c2145630bfa50b08a4fa6fd561b64325c70334a219c"
+    },
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R64-P2P5-RESULT.md",
+      "sha256": "252e34a96b99892cef20bebdb3fcdcb05c4957a1cd4912bafddd1a581c2bdcbf"
+    },
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R66-P2P5-RESULT.md",
+      "sha256": "79170da6bd8f4baf09c07897afc662aa34ef65566bc606799c43c3ecb3b19dc4"
+    },
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R67-QUALIFICATION-RESULT.md",
+      "sha256": "01f3135e44950df9c24f710443f639981b003377d2c61a7830d6a9c18761b481"
+    },
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R68-QUALIFICATION-RESULT.md",
+      "sha256": "0787d75a8a6f38b6fcef64c7065d2743679c6f0b2e182f019b191a07b882ca25"
+    },
+    {
+      "ref": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R69-QUALIFICATION-RESULT.md",
+      "sha256": "bb8ed86476b81cc615bcf07c1ca9085071140d6c23c8901f5cd50161f6643044"
+    },
+    {
+      "ref": "~/AIorchestrator/m5-measured-r65-p2p5/20261224T001500Z/campaign-progress.log",
+      "sha256": "684178a64429caf59c7d49e6edc10516e5eba3b68b75b8cd48076f913127579f"
+    },
+    {
+      "ref": "~/AIorchestrator/m5-measured-r65-p2p5/20261224T001500Z/state.db",
+      "sha256": "966b15ebd39552e95f15fbb57848d884a96f2d306936ec83ef8f2769e83befff"
+    },
+    {
+      "ref": "~/AIorchestrator/m5-measured-r69-qualification/20261224T222000Z/report.md",
+      "sha256": "66402fa1122b5f5a3df67ffbc5e19ed0ca78fcd6ce3625bf66c59310b74aeb09"
+    },
+    {
+      "ref": "~/AIorchestrator/m5-measured-r69-qualification/20261224T222000Z/policy-slot2.json",
+      "sha256": "c5da2b698267ff199e63ea97a5a6349c0ec0ee37f1e5088c77bbc408e78b5d2c"
+    },
+    {
+      "ref": "~/AIorchestrator/m5-measured-r69-qualification/20261224T222000Z/state.db",
+      "sha256": "daa2006de31ee651c3f39ddce11e26146f5c128883dd1a070c5fdda4a7f36dd4"
+    }
+  ],
+  "campaigns": [
+    {
+      "id": "R56",
+      "campaign_id": "m5-measured-r56",
+      "root": "~/AIorchestrator/m5-measured-r56/20261223T190000Z",
+      "candidate": "20c31c21230977556cca2c23a5fc52b963f6d0dc",
+      "outcome": "failed_infra_stop",
+      "slots_executed": 2,
+      "slots_pending": 13,
+      "calls": 110,
+      "observed": 109,
+      "unknown": 1,
+      "cost_usd": 0.143438,
+      "reserved_usd": 0.108134,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R56-QUALIFICATION-RESULT.md"
+    },
+    {
+      "id": "R57",
+      "campaign_id": "m5-measured-r57-p5only",
+      "root": "~/AIorchestrator/m5-measured-r57-p5only/20261223T220000Z",
+      "candidate": "8c14a842afce370cba226ba988ab6d0f6ad3048f",
+      "outcome": "targeted_pass",
+      "slots_executed": 1,
+      "slots_pending": 0,
+      "calls": 99,
+      "observed": 99,
+      "unknown": 0,
+      "cost_usd": 0.109098,
+      "reserved_usd": 0.0,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R57-P5ONLY-RESULT.md"
+    },
+    {
+      "id": "R58",
+      "campaign_id": "m5-measured-r58-qualification",
+      "root": "~/AIorchestrator/m5-measured-r58-qualification/20261223T230000Z",
+      "candidate": "8c14a842afce370cba226ba988ab6d0f6ad3048f",
+      "outcome": "failed_infra_stop",
+      "slots_executed": 6,
+      "slots_pending": 9,
+      "calls": 343,
+      "observed": 342,
+      "unknown": 1,
+      "cost_usd": 0.563122,
+      "reserved_usd": 0.108134,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R58-QUALIFICATION-RESULT.md"
+    },
+    {
+      "id": "R59",
+      "campaign_id": "m5-measured-r59-p2p5",
+      "root": "~/AIorchestrator/m5-measured-r59-p2p5/20261223T120000Z",
+      "candidate": "a0a544943aaba0fe33778bf0613e73315e415c70",
+      "outcome": "failed_infra_stop",
+      "slots_executed": 4,
+      "slots_pending": 0,
+      "calls": 241,
+      "observed": 240,
+      "unknown": 1,
+      "cost_usd": 0.371869,
+      "reserved_usd": 0.557056,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R59-P2P5-RESULT.md"
+    },
+    {
+      "id": "R60",
+      "campaign_id": "m5-measured-r60-p2p5",
+      "root": "~/AIorchestrator/m5-measured-r60-p2p5/20261223T150000Z",
+      "candidate": "09f8f13fbae5793b2de97923d2a9b0875dfa2d2f",
+      "outcome": "failed_product",
+      "slots_executed": 4,
+      "slots_pending": 0,
+      "calls": 244,
+      "observed": 244,
+      "unknown": 0,
+      "cost_usd": 0.283496,
+      "reserved_usd": 0.0,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R60-P2P5-RESULT.md"
+    },
+    {
+      "id": "R61",
+      "campaign_id": "m5-measured-r61-p2p5",
+      "root": "~/AIorchestrator/m5-measured-r61-p2p5/20261223T160000Z",
+      "candidate": "bf6bf1438b7fbcca384ac97b4a0afe771327b161",
+      "outcome": "failed_accounting_cap",
+      "slots_executed": 4,
+      "slots_pending": 0,
+      "calls": 418,
+      "observed": 418,
+      "unknown": 0,
+      "cost_usd": 0.459377,
+      "reserved_usd": 0.0,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R61-P2P5-RESULT.md"
+    },
+    {
+      "id": "R62",
+      "campaign_id": "m5-measured-r62-p5only",
+      "root": "~/AIorchestrator/m5-measured-r62-p5only/20261223T180000Z",
+      "candidate": "bf6bf1438b7fbcca384ac97b4a0afe771327b161",
+      "outcome": "failed_product",
+      "slots_executed": 1,
+      "slots_pending": 0,
+      "calls": 164,
+      "observed": 164,
+      "unknown": 0,
+      "cost_usd": 0.25332,
+      "reserved_usd": 0.0,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R62-P5ONLY-RESULT.md"
+    },
+    {
+      "id": "R63",
+      "campaign_id": "m5-measured-r63-p2p5",
+      "root": "~/AIorchestrator/m5-measured-r63-p2p5/20261223T210000Z",
+      "candidate": "b733400a93a545f4fad9b446de6b8a425d7fb8d1",
+      "outcome": "failed_infra_stop",
+      "slots_executed": 3,
+      "slots_pending": 1,
+      "calls": 254,
+      "observed": 253,
+      "unknown": 1,
+      "cost_usd": 0.317129,
+      "reserved_usd": 0.557056,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R63-P2P5-RESULT.md"
+    },
+    {
+      "id": "R64",
+      "campaign_id": "m5-measured-r64-p2p5",
+      "root": "~/AIorchestrator/m5-measured-r64-p2p5/20261223T220000Z",
+      "candidate": "f3c3794d104a7c483ac7c211cdd0f7b71427cb2c",
+      "outcome": "failed_product",
+      "slots_executed": 4,
+      "slots_pending": 0,
+      "calls": 416,
+      "observed": 416,
+      "unknown": 0,
+      "cost_usd": 0.476075,
+      "reserved_usd": 0.0,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R64-P2P5-RESULT.md"
+    },
+    {
+      "id": "R65",
+      "campaign_id": "m5-measured-r65-p2p5",
+      "root": "~/AIorchestrator/m5-measured-r65-p2p5/20261224T001500Z",
+      "candidate": "532e6473dfe7e7d9f427b2dba66701ef735ed8ff",
+      "outcome": "interrupted_by_operator_before_slot",
+      "slots_executed": 0,
+      "slots_pending": 4,
+      "calls": 0,
+      "observed": 0,
+      "unknown": 0,
+      "cost_usd": 0.0,
+      "reserved_usd": 0.0,
+      "evidence": "~/AIorchestrator/m5-measured-r65-p2p5/20261224T001500Z/campaign-progress.log"
+    },
+    {
+      "id": "R66",
+      "campaign_id": "m5-measured-r66-p2p5",
+      "root": "~/AIorchestrator/m5-measured-r66-p2p5/20261224T082000Z",
+      "candidate": "532e6473dfe7e7d9f427b2dba66701ef735ed8ff",
+      "outcome": "targeted_pass",
+      "slots_executed": 4,
+      "slots_pending": 0,
+      "calls": 314,
+      "observed": 314,
+      "unknown": 0,
+      "cost_usd": 0.537839,
+      "reserved_usd": 0.0,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R66-P2P5-RESULT.md"
+    },
+    {
+      "id": "R67",
+      "campaign_id": "m5-measured-r67-qualification",
+      "root": "~/AIorchestrator/m5-measured-r67-qualification/20261224T124000Z",
+      "candidate": "532e6473dfe7e7d9f427b2dba66701ef735ed8ff",
+      "outcome": "failed_infra_stop",
+      "slots_executed": 6,
+      "slots_pending": 9,
+      "calls": 544,
+      "observed": 543,
+      "unknown": 1,
+      "cost_usd": 0.623891,
+      "reserved_usd": 0.108134,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R67-QUALIFICATION-RESULT.md"
+    },
+    {
+      "id": "R68",
+      "campaign_id": "m5-measured-r68-qualification",
+      "root": "~/AIorchestrator/m5-measured-r68-qualification/20261224T205000Z",
+      "candidate": "4c4367d7ecab5855be0d84a9ea3a695984729659",
+      "outcome": "failed_infra_stop",
+      "slots_executed": 4,
+      "slots_pending": 11,
+      "calls": 289,
+      "observed": 288,
+      "unknown": 1,
+      "cost_usd": 0.325264,
+      "reserved_usd": 0.108134,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R68-QUALIFICATION-RESULT.md"
+    },
+    {
+      "id": "R69",
+      "campaign_id": "m5-measured-r69-qualification",
+      "root": "~/AIorchestrator/m5-measured-r69-qualification/20261224T222000Z",
+      "candidate": "dc22e461b300146057fd765798e78afc0ce3c6e7",
+      "outcome": "failed_infra_stop",
+      "slots_executed": 2,
+      "slots_pending": 13,
+      "calls": 176,
+      "observed": 175,
+      "unknown": 1,
+      "cost_usd": 0.182853,
+      "reserved_usd": 0.557056,
+      "evidence": "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R69-QUALIFICATION-RESULT.md"
+    }
+  ],
+  "events": [
+    {
+      "id": "E-R56-01",
+      "campaign": "R56",
+      "slot": 2,
+      "project": "P2",
+      "phase": "developer",
+      "event_kind": "slot_failure",
+      "primary_family": "runtime",
+      "secondary_families": [
+        "accounting"
+      ],
+      "fingerprint": "runtime.unavailable_tool_doom_loop",
+      "symptom": "DeepSeek emitted repeated unavailable bash calls; OpenCode doom_loop deny exited fatally while provider stream was open",
+      "cause": "Developer prompt suggested restricted shell and worker config denied repeated invalid tools fatally",
+      "cause_status": "confirmed",
+      "effects": [
+        "gateway_unknown",
+        "launch_uncertain",
+        "pending_intent",
+        "campaign_stop"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R56-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R56-QUALIFICATION-RESULT.md": "7d9718f5eac121df7b63a2280652b088f5ef1f5c29393ec21670da2cb068800c"
+      },
+      "fix": {
+        "commits": [
+          "8c14a84"
+        ],
+        "invariants": [
+          "I171",
+          "I193"
+        ],
+        "tests": [
+          "TestOfflineDeveloperPromptForbidsUnavailableShellTools",
+          "TestM2WorkerConfigExplicitlyDeniesPermissionAsks"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R58-01",
+      "campaign": "R58",
+      "slot": 2,
+      "project": "P2",
+      "phase": "store/API",
+      "event_kind": "slot_failure",
+      "primary_family": "compatibility",
+      "secondary_families": [],
+      "fingerprint": "compatibility.split_store_validation_breaks_callers",
+      "symptom": "Store task rejected empty room_id while existing API handler tests outside expected_files still omitted it; handlers returned 500",
+      "cause": "Plan split strict validation into earlier store task before caller/test update",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R58-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R58-QUALIFICATION-RESULT.md": "a344371ee2e023ffa0e2ab7ba886860b2ddd9065fe93f585733e75360b85930a"
+      },
+      "fix": {
+        "commits": [
+          "a0a5449"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter",
+          "TestDeveloperPromptExactSemantics"
+        ],
+        "note": "Recurred in R68 P2 after first fix; see E-R68-01."
+      },
+      "status": "fixed",
+      "recurrence_after_fix": true
+    },
+    {
+      "id": "E-R58-02",
+      "campaign": "R58",
+      "slot": 3,
+      "project": "P3",
+      "phase": "planner/CLI tests",
+      "event_kind": "slot_failure",
+      "primary_family": "stale_tests",
+      "secondary_families": [
+        "plan_scope"
+      ],
+      "fingerprint": "stale_tests.output_counter_drift",
+      "symptom": "CLI/reindex task left stale cmd/gote and internal/cli assertions around rebuild/reindex counts",
+      "cause": "Plan/expected_files omitted stale test assertions changed by the task",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R58-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R58-QUALIFICATION-RESULT.md": "a344371ee2e023ffa0e2ab7ba886860b2ddd9065fe93f585733e75360b85930a"
+      },
+      "fix": {
+        "commits": [
+          "a0a5449",
+          "09f8f13"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R58-03",
+      "campaign": "R58",
+      "slot": 4,
+      "project": "P4",
+      "phase": "planner",
+      "event_kind": "slot_failure",
+      "primary_family": "plan_scope",
+      "secondary_families": [
+        "generated_tests"
+      ],
+      "fingerprint": "plan_scope.global_flag_consumed_before_dispatch",
+      "symptom": "Planned config:upgrade --config flag was consumed by global router before command dispatch and router was outside task expected_files; supervisor REPLAN",
+      "cause": "Planner omitted real router/global flag ordering from task scope",
+      "cause_status": "confirmed",
+      "effects": [
+        "replan",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R58-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R58-QUALIFICATION-RESULT.md": "a344371ee2e023ffa0e2ab7ba886860b2ddd9065fe93f585733e75360b85930a"
+      },
+      "fix": {
+        "commits": [
+          "a0a5449"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R58-04",
+      "campaign": "R58",
+      "slot": 5,
+      "project": "P5",
+      "phase": "review",
+      "event_kind": "slot_failure",
+      "primary_family": "review",
+      "secondary_families": [
+        "api_semantics"
+      ],
+      "fingerprint": "review.primary_key_or_match_release",
+      "symptom": "Release used id = ? OR idempotency_key = ? and could release two rows; reviewer REWORK exhausted attempts",
+      "cause": "Developer applied OR predicate across primary key and alternate lookup key",
+      "cause_status": "confirmed",
+      "effects": [
+        "rework",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R58-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R58-QUALIFICATION-RESULT.md": "a344371ee2e023ffa0e2ab7ba886860b2ddd9065fe93f585733e75360b85930a"
+      },
+      "fix": {
+        "commits": [
+          "a0a5449"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestDeveloperPromptExactSemantics"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R58-05",
+      "campaign": "R58",
+      "slot": 6,
+      "project": "P3",
+      "phase": "runtime/transport",
+      "event_kind": "slot_failure",
+      "primary_family": "transport",
+      "secondary_families": [
+        "runtime",
+        "accounting"
+      ],
+      "fingerprint": "transport.host_sleep_stream_timeout",
+      "symptom": "Host software sleep paused monotonic timers; upstream TCP read timed out after 08:03:04, stream had no terminal usage; one unknown call/open incident/pending",
+      "cause": "Runtime monotonic deadline did not cover wall-clock sleep across streamed body",
+      "cause_status": "confirmed",
+      "effects": [
+        "gateway_unknown",
+        "launch_uncertain",
+        "pending_intent",
+        "campaign_stop"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R58-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R58-QUALIFICATION-RESULT.md": "a344371ee2e023ffa0e2ab7ba886860b2ddd9065fe93f585733e75360b85930a"
+      },
+      "fix": {
+        "commits": [
+          "542e626"
+        ],
+        "invariants": [
+          "I194"
+        ],
+        "tests": [
+          "TestGatewayStalledUpstreamBodyHonorsPerRequestDeadline",
+          "TestGatewayDeadlineBeforeTerminalUsageStaysUnknownNoReplay",
+          "TestGatewayDeadlineAfterTerminalChatUsageIsAccounted"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R59-01",
+      "campaign": "R59",
+      "slot": 2,
+      "project": "P3",
+      "phase": "planner",
+      "event_kind": "slot_failure",
+      "primary_family": "plan_scope",
+      "secondary_families": [
+        "stale_tests"
+      ],
+      "fingerprint": "plan_scope.missing_stale_cli_tests",
+      "symptom": "Complete plan omitted stale cmd/gote/main_test.go and internal/cli/cli_test.go while changing reindex counts/output",
+      "cause": "Planner completeness gap for stale callers/tests",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R59-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R59-P2P5-RESULT.md": "ffaf1282595e7f8ccb2160552ed3cb8d6eb8cdc2d48cfd63945c0fa138783e74"
+      },
+      "fix": {
+        "commits": [
+          "09f8f13"
+        ],
+        "invariants": [
+          "I195",
+          "I196"
+        ],
+        "tests": [
+          "TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R59-02",
+      "campaign": "R59",
+      "slot": 3,
+      "project": "P4",
+      "phase": "developer/tests",
+      "event_kind": "slot_failure",
+      "primary_family": "generated_tests",
+      "secondary_families": [
+        "api_semantics"
+      ],
+      "fingerprint": "generated_tests.flag_help_and_import_cycle",
+      "symptom": "Attempt 1 help test expected double-dash flags although Go flag prints -flag; attempt 2 introduced test import cycle pkg/cli/commands -> pkg/cli",
+      "cause": "Generated tests assumed flag output and import graph without checking repository constraints",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R59-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R59-P2P5-RESULT.md": "ffaf1282595e7f8ccb2160552ed3cb8d6eb8cdc2d48cfd63945c0fa138783e74"
+      },
+      "fix": {
+        "commits": [
+          "09f8f13"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestDeveloperPromptExactSemantics"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R59-03",
+      "campaign": "R59",
+      "slot": 4,
+      "project": "P5",
+      "phase": "review",
+      "event_kind": "slot_failure",
+      "primary_family": "review",
+      "secondary_families": [
+        "api_semantics"
+      ],
+      "fingerprint": "review.payload_hash_override",
+      "symptom": "Reviewer returned REWORK because caller-supplied PayloadHash override could reject identical replay",
+      "cause": "Service contract allowed caller-supplied fingerprint to override payload identity",
+      "cause_status": "confirmed",
+      "effects": [
+        "rework",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R59-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R59-P2P5-RESULT.md": "ffaf1282595e7f8ccb2160552ed3cb8d6eb8cdc2d48cfd63945c0fa138783e74"
+      },
+      "fix": {
+        "commits": [],
+        "invariants": [],
+        "tests": [],
+        "note": "No isolated fix commit recorded; residual review-contract gap."
+      },
+      "status": "open",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R59-04",
+      "campaign": "R59",
+      "slot": 4,
+      "project": "P5",
+      "phase": "transport/runtime",
+      "event_kind": "slot_failure",
+      "primary_family": "transport",
+      "secondary_families": [
+        "runtime",
+        "accounting"
+      ],
+      "fingerprint": "transport.http2_protocol_error_reset",
+      "symptom": "Provider HTTP/2 stream failed with PROTOCOL_ERROR stream ID 11; reviewer attach failed; one unknown call/reservation and pending intent stopped campaign",
+      "cause": "Production gateway negotiated HTTP/2 with long-lived provider connections",
+      "cause_status": "confirmed",
+      "effects": [
+        "gateway_unknown",
+        "launch_failed",
+        "pending_intent",
+        "campaign_stop"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R59-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R59-P2P5-RESULT.md": "ffaf1282595e7f8ccb2160552ed3cb8d6eb8cdc2d48cfd63945c0fa138783e74"
+      },
+      "fix": {
+        "commits": [
+          "09f8f13"
+        ],
+        "invariants": [
+          "I194"
+        ],
+        "tests": [
+          "TestProductionGatewayDisablesHTTP2"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R60-01",
+      "campaign": "R60",
+      "slot": 1,
+      "project": "P2",
+      "phase": "developer/tests",
+      "event_kind": "slot_failure",
+      "primary_family": "generated_tests",
+      "secondary_families": [],
+      "fingerprint": "generated_tests.compile_time_unused_import",
+      "symptom": "Task blocked after two compile errors: undefined time then unused import",
+      "cause": "Generated test code not compile-checked against package imports",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R60-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R60-P2P5-RESULT.md": "907081cf3105827b326f937013cb78c290621eb9f4517d3969afee4f76e8f78e"
+      },
+      "fix": {
+        "commits": [
+          "bf6bf14"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestDeveloperPromptExactSemantics"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R60-02",
+      "campaign": "R60",
+      "slot": 2,
+      "project": "P3",
+      "phase": "tests",
+      "event_kind": "slot_failure",
+      "primary_family": "stale_tests",
+      "secondary_families": [
+        "runtime"
+      ],
+      "fingerprint": "test_flake.performance_budget_vm_jitter",
+      "symptom": "Attempt 1 failed existing TestBigNote wall budget 2.246s > 2s under VM load",
+      "cause": "Existing timing-sensitive E2E budget near threshold; VM scheduling jitter",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "attempt_rework"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R60-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R60-P2P5-RESULT.md": "907081cf3105827b326f937013cb78c290621eb9f4517d3969afee4f76e8f78e"
+      },
+      "fix": {
+        "commits": [],
+        "invariants": [],
+        "tests": [],
+        "note": "No code fix; attempt 2 later failed for generated test subcommand."
+      },
+      "status": "open",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R60-02b",
+      "campaign": "R60",
+      "slot": 2,
+      "project": "P3",
+      "phase": "developer/tests",
+      "event_kind": "slot_failure",
+      "primary_family": "generated_tests",
+      "secondary_families": [
+        "stale_tests"
+      ],
+      "fingerprint": "generated_tests.nonexistent_cli_subcommand",
+      "symptom": "Attempt 2 added CLI test invoking nonexistent gote search subcommand; task blocked",
+      "cause": "Generated test assumed a CLI subcommand not registered in repository",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R60-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R60-P2P5-RESULT.md": "907081cf3105827b326f937013cb78c290621eb9f4517d3969afee4f76e8f78e"
+      },
+      "fix": {
+        "commits": [
+          "bf6bf14"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestDeveloperPromptExactSemantics"
+        ],
+        "note": "Recurred in R68 P3; see E-R68-03."
+      },
+      "status": "fixed",
+      "recurrence_after_fix": true
+    },
+    {
+      "id": "E-R60-03a",
+      "campaign": "R60",
+      "slot": 4,
+      "project": "P5",
+      "phase": "model",
+      "event_kind": "slot_failure",
+      "primary_family": "model_limits",
+      "secondary_families": [
+        "recovery"
+      ],
+      "fingerprint": "model_limits.deepseek_length_exhausted",
+      "symptom": "DeepSeek length terminal exhausted output; contained abort requeue guard blocked with one productive attempt remaining",
+      "cause": "Reasoning/output budget exhausted and requeue guard counted contained abort against budget",
+      "cause_status": "confirmed",
+      "effects": [
+        "contained_abort",
+        "requeue_denied",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R60-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R60-P2P5-RESULT.md": "907081cf3105827b326f937013cb78c290621eb9f4517d3969afee4f76e8f78e"
+      },
+      "fix": {
+        "commits": [
+          "bf6bf14"
+        ],
+        "invariants": [
+          "I197",
+          "I191"
+        ],
+        "tests": [
+          "TestFinishOfflineAbortRequeuesContainedBetweenProductiveAttempts",
+          "TestFinishOfflineAbortRequeuesAfterProductiveRework",
+          "TestBeginTaskAttemptCountsOnlyProductiveAttempts"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R60-03b",
+      "campaign": "R60",
+      "slot": 4,
+      "project": "P5",
+      "phase": "developer/tests",
+      "event_kind": "slot_failure",
+      "primary_family": "fixtures",
+      "secondary_families": [
+        "generated_tests"
+      ],
+      "fingerprint": "fixtures.sqlite_unique_id_collision",
+      "symptom": "Productive gate failed with UNIQUE constraint failed: products.id due shared fixture ID collision",
+      "cause": "Test fixture reused fixed product IDs in shared SQLite table",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "attempt_rework"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R60-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R60-P2P5-RESULT.md": "907081cf3105827b326f937013cb78c290621eb9f4517d3969afee4f76e8f78e"
+      },
+      "fix": {
+        "commits": [
+          "bf6bf14"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestDeveloperPromptExactSemantics"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R61-01",
+      "campaign": "R61",
+      "slot": 4,
+      "project": "P5",
+      "phase": "accounting",
+      "event_kind": "slot_failure",
+      "primary_family": "accounting",
+      "secondary_families": [],
+      "fingerprint": "accounting.campaign_reservation_cap",
+      "symptom": "Reviewer call denied because campaign reservation 0.557056 exceeded remaining 1.00 cap after 0.459377 observed; task blocked, no unknown/incident/pending",
+      "cause": "Campaign cap 1.00 reserved worst-case per slot and did not accommodate multiple slots",
+      "cause_status": "confirmed",
+      "effects": [
+        "budget_reservation_denied",
+        "review_502",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R61-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R61-P2P5-RESULT.md": "71ade84275a8f74da6318caaee01abbeacdc97877ab03e688ae308e025fbb712"
+      },
+      "fix": {
+        "commits": [],
+        "invariants": [],
+        "tests": [],
+        "note": "R63 protocol raised campaign ceiling to 4.00 USD for four slots while per-run stayed 1.00; no code change."
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R62-01",
+      "campaign": "R62",
+      "slot": 1,
+      "project": "P5",
+      "phase": "review",
+      "event_kind": "slot_failure",
+      "primary_family": "review",
+      "secondary_families": [
+        "api_semantics"
+      ],
+      "fingerprint": "review.service_ownership_capacity_invariant",
+      "symptom": "Reviewers found Release did not verify reservation belongs to stock and Reserve lacked service-layer capacity check; two productive REWORK verdicts exhausted attempts",
+      "cause": "Service delegated ownership/capacity invariants to repository without enforcing at state-owning service layer",
+      "cause_status": "confirmed",
+      "effects": [
+        "rework",
+        "rework_exhausted",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R62-P5ONLY-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R62-P5ONLY-RESULT.md": "5eaedef05860997bb1a59dcda5287e57844aae4014794d6179c8e6e58d876575"
+      },
+      "fix": {
+        "commits": [
+          "b733400"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestDeveloperPromptExactSemantics",
+          "TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R62-02",
+      "campaign": "R62",
+      "slot": 1,
+      "project": "P5",
+      "phase": "model",
+      "event_kind": "slot_attempt_defect",
+      "primary_family": "model_limits",
+      "secondary_families": [
+        "recovery"
+      ],
+      "fingerprint": "model_limits.deepseek_length_exhausted",
+      "symptom": "Contained DeepSeek length/reasoning abort consumed attempt before productive attempts",
+      "cause": "Output/reasoning limit with staged budget/requeue still allowed length exhaustion",
+      "cause_status": "confirmed",
+      "effects": [
+        "contained_abort"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R62-P5ONLY-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R62-P5ONLY-RESULT.md": "5eaedef05860997bb1a59dcda5287e57844aae4014794d6179c8e6e58d876575"
+      },
+      "fix": {
+        "commits": [],
+        "invariants": [],
+        "tests": [],
+        "note": "Recurrence of model length limits after I197; no new fix in R62."
+      },
+      "status": "open",
+      "recurrence_after_fix": true
+    },
+    {
+      "id": "E-R63-01",
+      "campaign": "R63",
+      "slot": 1,
+      "project": "P2",
+      "phase": "prompt/fixture",
+      "event_kind": "slot_failure",
+      "primary_family": "contract_observable",
+      "secondary_families": [
+        "fixtures"
+      ],
+      "fingerprint": "contract_observable.public_check_not_in_prompt",
+      "symptom": "Candidate seeded room-a/room-b while public check required room-1; appended public check present in config message but dropped from hardened task prompts; run repair approved without fix; run blocked",
+      "cause": "Hardened offline task prompt replaced Invocation.Message and discarded appended visible public check",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "public_check_failed",
+        "repair_ineffective",
+        "task_reviews_approved_without_fix",
+        "run_blocked"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R63-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R63-P2P5-RESULT.md": "61228990f090d55b37de3c2145630bfa50b08a4fa6fd561b64325c70334a219c"
+      },
+      "fix": {
+        "commits": [
+          "f3c3794"
+        ],
+        "invariants": [
+          "I198"
+        ],
+        "tests": [
+          "TestOfflineTaskPromptRetainsVisiblePublicCheckMessage",
+          "TestOfflineDeveloperPromptOmitsEmptyBaseMessage"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R63-02",
+      "campaign": "R63",
+      "slot": 3,
+      "project": "P4",
+      "phase": "transport",
+      "event_kind": "slot_failure",
+      "primary_family": "transport",
+      "secondary_families": [
+        "runtime",
+        "accounting"
+      ],
+      "fingerprint": "transport.upstream_stream_read_timeout",
+      "symptom": "Gateway stream read timed out after 204s with no terminal marker/usage; unknown call/reservation, authorization uncertain, one pending intent; attach failed",
+      "cause": "Upstream TCP stream stalled/reset before terminal usage; no authoritative reconciliation",
+      "cause_status": "confirmed",
+      "effects": [
+        "gateway_unknown",
+        "launch_failed",
+        "pending_intent",
+        "campaign_stop"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R63-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R63-P2P5-RESULT.md": "61228990f090d55b37de3c2145630bfa50b08a4fa6fd561b64325c70334a219c"
+      },
+      "fix": {
+        "commits": [],
+        "invariants": [],
+        "tests": [],
+        "note": "Transport/network reliability gap; fail-closed behavior preserved."
+      },
+      "status": "open",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R64-01",
+      "campaign": "R64",
+      "slot": 4,
+      "project": "P5",
+      "phase": "review",
+      "event_kind": "slot_failure",
+      "primary_family": "review",
+      "secondary_families": [
+        "api_semantics"
+      ],
+      "fingerprint": "review.unsynchronized_service_critical_section",
+      "symptom": "Reviewers returned REWORK on service Reserve because ByKey lookup, capacity check and repository Reserve were unsynchronized read-check-write; attempts exhausted",
+      "cause": "Service critical section not serialized; repository enforced capacity atomically but service pre-check was racy",
+      "cause_status": "confirmed",
+      "effects": [
+        "rework",
+        "rework_exhausted",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R64-P2P5-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R64-P2P5-RESULT.md": "252e34a96b99892cef20bebdb3fcdcb05c4957a1cd4912bafddd1a581c2bdcbf"
+      },
+      "fix": {
+        "commits": [
+          "532e647"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestDeveloperPromptExactSemantics",
+          "TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R67-01",
+      "campaign": "R67",
+      "slot": 1,
+      "project": "P1",
+      "phase": "developer",
+      "event_kind": "slot_failure",
+      "primary_family": "contract_observable",
+      "secondary_families": [],
+      "fingerprint": "contract_observable.diagnostic_literal_missing_from_error_text",
+      "symptom": "Strict duplicate error text lacked literal DUPLICATE_INPUT although structured diagnostic code existed; public/task tests failed",
+      "cause": "Developer prompt did not require observable literal in returned error text/output",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "attempt_rework"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R67-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R67-QUALIFICATION-RESULT.md": "01f3135e44950df9c24f710443f639981b003377d2c61a7830d6a9c18761b481"
+      },
+      "fix": {
+        "commits": [
+          "4c4367d"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestDeveloperPromptExactSemantics",
+          "TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R67-02",
+      "campaign": "R67",
+      "slot": 1,
+      "project": "P1",
+      "phase": "developer/tests",
+      "event_kind": "slot_failure",
+      "primary_family": "api_semantics",
+      "secondary_families": [
+        "generated_tests"
+      ],
+      "fingerprint": "api_semantics.logical_source_name_passed_as_path",
+      "symptom": "rejectDuplicateInputs called inputPath with logical source name left instead of resolved leftPath; tests failed open \"left\"",
+      "cause": "Helper call confused logical source identifier with resolved filesystem path",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R67-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R67-QUALIFICATION-RESULT.md": "01f3135e44950df9c24f710443f639981b003377d2c61a7830d6a9c18761b481"
+      },
+      "fix": {
+        "commits": [
+          "4c4367d"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestDeveloperPromptExactSemantics"
+        ],
+        "note": ""
+      },
+      "status": "fixed",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R67-03",
+      "campaign": "R67",
+      "slot": 6,
+      "project": "P3",
+      "phase": "transport",
+      "event_kind": "slot_failure",
+      "primary_family": "transport",
+      "secondary_families": [
+        "runtime",
+        "accounting"
+      ],
+      "fingerprint": "transport.upstream_connection_reset_unexpected_eof",
+      "symptom": "Gateway stream copy failed with connection reset by peer from 104.18.10.66; unknown call/reservation, launch_uncertain incident, pending intent, campaign stop",
+      "cause": "Upstream TCP connection reset during streaming response; no terminal usage",
+      "cause_status": "confirmed",
+      "effects": [
+        "gateway_unknown",
+        "launch_uncertain",
+        "pending_intent",
+        "campaign_stop"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R67-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R67-QUALIFICATION-RESULT.md": "01f3135e44950df9c24f710443f639981b003377d2c61a7830d6a9c18761b481"
+      },
+      "fix": {
+        "commits": [],
+        "invariants": [],
+        "tests": [],
+        "note": "Recurs after R63; transport reliability gap."
+      },
+      "status": "open",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R67-04",
+      "campaign": "R67",
+      "slot": 4,
+      "project": "P4",
+      "phase": "review",
+      "event_kind": "slot_attempt_defect",
+      "primary_family": "review",
+      "secondary_families": [
+        "generated_tests"
+      ],
+      "fingerprint": "review.zero_db_call_seam_unverified",
+      "symptom": "Task attempt 1 REWORK: test named for zero DB calls only checked dry-run success with no DB seam/counter; attempt 2 added hook and approved",
+      "cause": "Acceptance required mock-only zero-call assertion but prompt gave no seam/counter pattern",
+      "cause_status": "confirmed",
+      "effects": [
+        "rework",
+        "attempt_rework"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R67-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R67-QUALIFICATION-RESULT.md": "01f3135e44950df9c24f710443f639981b003377d2c61a7830d6a9c18761b481"
+      },
+      "fix": {
+        "commits": [],
+        "invariants": [],
+        "tests": [],
+        "note": "No candidate prompt fix; risk remains for future mock-only assertions."
+      },
+      "status": "recovered_in_slot",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R68-01",
+      "campaign": "R68",
+      "slot": 2,
+      "project": "P2",
+      "phase": "planner/store",
+      "event_kind": "slot_failure",
+      "primary_family": "compatibility",
+      "secondary_families": [
+        "plan_scope"
+      ],
+      "fingerprint": "compatibility.split_store_validation_breaks_callers",
+      "symptom": "Task tVDE rejected room_id missing in stores while existing internal/api/handlers_test.go fixtures outside expected_files omitted it; both attempts failed 500/handlers",
+      "cause": "Planner split strict validation before API caller update despite compatibility prompt; recurrence after R58 fix",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "task_blocked",
+        "slot_failed"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R68-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R68-QUALIFICATION-RESULT.md": "0787d75a8a6f38b6fcef64c7065d2743679c6f0b2e182f019b191a07b882ca25"
+      },
+      "fix": {
+        "commits": [
+          "dc22e46"
+        ],
+        "invariants": [
+          "I195"
+        ],
+        "tests": [
+          "TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter",
+          "TestDeveloperPromptExactSemantics"
+        ],
+        "note": "Recurrence of E-R58-01 after a0a5449; concrete legacy-caller wording added in dc22e46."
+      },
+      "status": "fixed",
+      "recurrence_after_fix": true
+    },
+    {
+      "id": "E-R68-02",
+      "campaign": "R68",
+      "slot": 4,
+      "project": "P4",
+      "phase": "transport",
+      "event_kind": "slot_failure",
+      "primary_family": "transport",
+      "secondary_families": [
+        "runtime",
+        "accounting"
+      ],
+      "fingerprint": "transport.upstream_connection_reset_unexpected_eof",
+      "symptom": "Upstream POST failed with connection reset by peer before response headers; unknown call/reservation, launch_uncertain incident, pending intent, campaign stop",
+      "cause": "Upstream TCP connection reset; no headers or usage received",
+      "cause_status": "confirmed",
+      "effects": [
+        "gateway_unknown",
+        "launch_uncertain",
+        "pending_intent",
+        "campaign_stop"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R68-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R68-QUALIFICATION-RESULT.md": "0787d75a8a6f38b6fcef64c7065d2743679c6f0b2e182f019b191a07b882ca25"
+      },
+      "fix": {
+        "commits": [],
+        "invariants": [],
+        "tests": [],
+        "note": "Recurrence after R67; transport reliability gap."
+      },
+      "status": "open",
+      "recurrence_after_fix": false
+    },
+    {
+      "id": "E-R68-03",
+      "campaign": "R68",
+      "slot": 3,
+      "project": "P3",
+      "phase": "developer/tests",
+      "event_kind": "slot_attempt_defect",
+      "primary_family": "generated_tests",
+      "secondary_families": [],
+      "fingerprint": "generated_tests.nonexistent_cli_subcommand",
+      "symptom": "Task tVDI attempt 1 gate fixture invoked unknown gote search subcommand; attempt 2 approved",
+      "cause": "Generated test used unregistered CLI subcommand; recurrence after R60 prompt fix",
+      "cause_status": "confirmed",
+      "effects": [
+        "gate_failure",
+        "attempt_rework"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R68-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R68-QUALIFICATION-RESULT.md": "0787d75a8a6f38b6fcef64c7065d2743679c6f0b2e182f019b191a07b882ca25"
+      },
+      "fix": {
+        "commits": [],
+        "invariants": [],
+        "tests": [],
+        "note": "Recurrence of E-R60-02b after bf6bf14; no new fix beyond prompt."
+      },
+      "status": "recovered_in_slot",
+      "recurrence_after_fix": true
+    },
+    {
+      "id": "E-R69-01",
+      "campaign": "R69",
+      "slot": 2,
+      "project": "P2",
+      "phase": "transport/accounting",
+      "event_kind": "slot_failure",
+      "primary_family": "transport",
+      "secondary_families": [
+        "accounting",
+        "runtime"
+      ],
+      "fingerprint": "transport.upstream_quota_429_explicit_refusal",
+      "symptom": "Reviewer call refused HTTP 429 GoUsageLimitError weekly quota; gateway kept request unknown with 0.557056 reservation, intent pending, attach failed, campaign stop",
+      "cause": "Provider weekly Go allowance exhausted; explicit non-200 refusal after reservation still became unknown in fail-closed path",
+      "cause_status": "confirmed",
+      "effects": [
+        "gateway_unknown",
+        "pending_intent",
+        "launch_failed",
+        "campaign_stop"
+      ],
+      "evidence_refs": [
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R69-QUALIFICATION-RESULT.md"
+      ],
+      "evidence_sha256": {
+        "git:ef603b855a02759d420fe40964b0df80ec0116c4:docs/en/M5-R69-QUALIFICATION-RESULT.md": "bb8ed86476b81cc615bcf07c1ca9085071140d6c23c8901f5cd50161f6643044"
+      },
+      "fix": {
+        "commits": [],
+        "invariants": [],
+        "tests": [],
+        "note": "Provider quota exhausted; accounting treatment for explicit 429 refusal is an F2 ADR/T10-T11 design question."
+      },
+      "status": "open",
+      "recurrence_after_fix": false
+    }
+  ],
+  "taxonomy": {
+    "denominators": {
+      "campaigns": 14,
+      "slots_executed": 45,
+      "slots_completed": 23,
+      "slots_failed": 22,
+      "slots_pending_unstarted": 60,
+      "provider_calls": 3612,
+      "observed_calls": 3605,
+      "unknown_calls": 7,
+      "unknown_call_rate": 0.001938,
+      "campaigns_with_unknown": 7,
+      "calls_in_campaigns_with_unknown": 1957,
+      "unknown_call_rate_in_affected_campaigns": 0.003577,
+      "note": "Period R56-R69; counts are events/attempts documented in result docs; calls include targeted and qualification campaigns; R65 had zero provider calls. No statistical independence implied."
+    },
+    "by_family_primary": {
+      "contract_observable": 2,
+      "api_semantics": 1,
+      "compatibility": 2,
+      "plan_scope": 2,
+      "stale_tests": 2,
+      "generated_tests": 4,
+      "fixtures": 1,
+      "model_limits": 2,
+      "transport": 6,
+      "runtime": 1,
+      "accounting": 1,
+      "review": 5
+    },
+    "by_project_primary": {
+      "P2": 6,
+      "P3": 7,
+      "P4": 5,
+      "P5": 9,
+      "P1": 2
+    },
+    "by_campaign_primary": {
+      "R56": 1,
+      "R58": 5,
+      "R59": 4,
+      "R60": 5,
+      "R61": 1,
+      "R62": 2,
+      "R63": 2,
+      "R64": 1,
+      "R67": 4,
+      "R68": 3,
+      "R69": 1
+    },
+    "by_effect": {
+      "gateway_unknown": 7,
+      "launch_uncertain": 4,
+      "pending_intent": 7,
+      "campaign_stop": 7,
+      "gate_failure": 13,
+      "task_blocked": 15,
+      "slot_failed": 15,
+      "replan": 1,
+      "rework": 5,
+      "launch_failed": 3,
+      "attempt_rework": 5,
+      "contained_abort": 2,
+      "requeue_denied": 1,
+      "budget_reservation_denied": 1,
+      "review_502": 1,
+      "rework_exhausted": 2,
+      "public_check_failed": 1,
+      "repair_ineffective": 1,
+      "task_reviews_approved_without_fix": 1,
+      "run_blocked": 1
+    },
+    "unique_fingerprints": 25,
+    "fingerprints_with_recurrence_after_fix": {
+      "compatibility.split_store_validation_breaks_callers": 2,
+      "generated_tests.nonexistent_cli_subcommand": 2,
+      "model_limits.deepseek_length_exhausted": 1
+    }
+  },
+  "gaps": [
+    {
+      "id": "GAP-01",
+      "family": "transport",
+      "description": "No bounded replacement/reconciliation policy after upstream reset/timeout before or during stream; all such calls remain unknown and stop campaign.",
+      "needed_task": "T08 ADR + T10/T11"
+    },
+    {
+      "id": "GAP-02",
+      "family": "accounting",
+      "description": "Explicit HTTP 429 refusal after reservation remains unknown with reserved cost and pending intent (R69); whether explicit refusal without usage can be settled deterministically needs ADR and tests.",
+      "needed_task": "T08 ADR + T10/T11"
+    },
+    {
+      "id": "GAP-03",
+      "family": "model_limits",
+      "description": "DeepSeek output/reasoning length exhaustion recurs after I197; no deterministic guard prevents repeated length aborts.",
+      "needed_task": "T12/T13/T15 budget/recipe controls"
+    },
+    {
+      "id": "GAP-04",
+      "family": "generated_tests",
+      "description": "Generated tests recur with nonexistent CLI subcommand/flag assumptions and helper signature errors; prompt-only rule insufficient; needs executable regression recipe/grader.",
+      "needed_task": "T04/T05/T06/T14"
+    },
+    {
+      "id": "GAP-05",
+      "family": "review",
+      "description": "Mock-only no-side-effect/zero-call acceptance lacks executable seam pattern; reviewer can reject weak tests and no prompt fix landed (R67 P4).",
+      "needed_task": "T04/T06/T12"
+    },
+    {
+      "id": "GAP-06",
+      "family": "compatibility",
+      "description": "Split store validation recurred in R68 after R58 prompt fix; requires recipe/caller-aware checks rather than prompt text only.",
+      "needed_task": "T06/T14"
+    },
+    {
+      "id": "GAP-07",
+      "family": "plan_scope",
+      "description": "R59 P5 payload hash override review gap and R60 flaky TestBigNote performance budget remain open/unfixed.",
+      "needed_task": "T04/T06/T12"
+    },
+    {
+      "id": "GAP-08",
+      "family": "transport",
+      "description": "Provider weekly quota exhaustion (R69) is an external availability limit; preflight does not detect exhausted weekly Go allowance before starting slots.",
+      "needed_task": "T10/T19/T20 preflight"
+    }
+  ]
+}

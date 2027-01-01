@@ -1,0 +1,18 @@
+{
+  "id": "api-semantics-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "api_semantics",
+  "kind": "artifact",
+  "scenario": "path_resolution",
+  "variant": "relative",
+  "artifact": {
+    "content": "date,amount,reference\n2024-01-01,1.00,REF-1\n",
+    "filename": "left.csv",
+    "mode": "resolved_path"
+  },
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

@@ -314,6 +314,40 @@ func (db *DB) CreateTasks(ctx context.Context, conn Conn, runID, planVersionID, 
 	return nil
 }
 
+// CreateEngineTask inserts one engine-generated repair task into an existing
+// plan version with an explicit sequence number. It uses the same durable task
+// columns and validation shape as plan tasks; it never creates a new plan or
+// changes plan approval history.
+func (db *DB) CreateEngineTask(ctx context.Context, conn Conn, runID, planVersionID string, seq int, t contracts.PlanTask, status string) error {
+	reqIDs, err := json.Marshal(t.RequirementIDs)
+	if err != nil {
+		return fmt.Errorf("storage: marshal requirements: %w", err)
+	}
+	exp, err := json.Marshal(t.ExpectedFiles)
+	if err != nil {
+		return fmt.Errorf("storage: marshal expected files: %w", err)
+	}
+	ver, err := json.Marshal(t.Verification)
+	if err != nil {
+		return fmt.Errorf("storage: marshal verification: %w", err)
+	}
+	acc, err := json.Marshal(t.AcceptanceCriteria)
+	if err != nil {
+		return fmt.Errorf("storage: marshal acceptance: %w", err)
+	}
+	now := db.now()
+	if _, err := conn.ExecContext(ctx,
+		`INSERT INTO tasks(id, run_id, plan_version_id, seq, title, description,
+		 status, requirement_ids, expected_files, verification,
+		 acceptance_criteria, attempt_count, force_next_attempt, created_at, updated_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+		t.ID, runID, planVersionID, seq, t.Title, t.Description, status,
+		string(reqIDs), string(exp), string(ver), string(acc), now, now); err != nil {
+		return fmt.Errorf("storage: create engine task %s: %w", t.ID, err)
+	}
+	return nil
+}
+
 func scanTask(row *sql.Row, rows *sql.Rows) (Task, error) {
 	var t Task
 	var reqIDs, exp, ver, acc string
@@ -574,13 +608,13 @@ func (db *DB) CountAttempts(ctx context.Context, conn Conn, taskID string) (int,
 	return n, nil
 }
 
-// CountRunAttempts returns how many attempts all tasks of a run have
-// started. The run-level attempt budget counts every try, so a run that
-// burns attempts across many tasks still stops.
+// CountRunAttempts returns how many productive attempts all tasks of a run
+// have started. Contained aborted attempts (status "unknown") remain in the
+// audit history but do not consume the productive run-level attempt budget.
 func (db *DB) CountRunAttempts(ctx context.Context, conn Conn, runID string) (int, error) {
 	var n int
 	err := conn.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM attempts WHERE run_id = ?`, runID).Scan(&n)
+		`SELECT COUNT(*) FROM attempts WHERE run_id = ? AND status<>'unknown'`, runID).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("storage: count run attempts: %w", err)
 	}

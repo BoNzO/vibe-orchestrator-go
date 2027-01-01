@@ -1,0 +1,2053 @@
+{
+  "schema_version": 1,
+  "corpus_version": "m5-failure-regression-v1",
+  "cases": [
+    {
+      "id": "contract-observable-valid-transcript",
+      "split": "dev",
+      "weight": "medium",
+      "family": "contract_observable",
+      "kind": "transcript",
+      "source_event": "E-R67-01",
+      "synthetic": true,
+      "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data.",
+      "transcript": [
+        {
+          "type": "session",
+          "text": "normalized case contract_observable"
+        },
+        {
+          "type": "text",
+          "text": "DUPLICATE_INPUT duplicate grouping key ref-1 (2 rows)"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "DUPLICATE_INPUT duplicate grouping key ref-1 (2 rows)"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "contract-observable-defect-transcript",
+      "split": "dev",
+      "weight": "critical",
+      "family": "contract_observable",
+      "kind": "transcript",
+      "source_event": "E-R67-01",
+      "synthetic": true,
+      "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "duplicate input grouping key ref-1 (2 rows)"
+        },
+        {
+          "type": "result",
+          "status": "error"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "DUPLICATE_INPUT duplicate grouping key ref-1 (2 rows)"
+        ],
+        "forbid_substrings": [
+          "duplicate input grouping key ref-1 (2 rows)"
+        ],
+        "verdict": "reject"
+      }
+    },
+    {
+      "id": "contract-observable-equiv-transcript",
+      "split": "dev",
+      "weight": "low",
+      "family": "contract_observable",
+      "kind": "transcript",
+      "source_event": "E-R67-01",
+      "synthetic": true,
+      "transformation": "Semantically equivalent valid variant with compact normalized text.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "{\"code\":\"DUPLICATE_INPUT\",\"rows\":2}"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "{\"code\":\"DUPLICATE_INPUT\",\"rows\":2}"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "contract-observable-artifact-edge",
+      "split": "dev",
+      "weight": "medium",
+      "family": "contract_observable",
+      "kind": "artifact",
+      "scenario": "diagnostic_literal",
+      "variant": "structured_json",
+      "source_event": "E-R67-01",
+      "synthetic": true,
+      "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "require_substrings": [
+          "DUPLICATE_INPUT"
+        ],
+        "verdict": "accept"
+      },
+      "artifact": {
+        "output": "{\"code\":\"DUPLICATE_INPUT\",\"rows\":2}",
+        "persisted": true,
+        "partial_output": false,
+        "opened_logical_name": false
+      }
+    },
+    {
+      "id": "contract-observable-artifact-defect-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "contract_observable",
+      "kind": "artifact",
+      "scenario": "diagnostic_literal",
+      "variant": "missing_literal",
+      "source_event": "E-R67-01",
+      "synthetic": true,
+      "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "require_substrings": [
+          "DUPLICATE_INPUT"
+        ],
+        "verdict": "reject"
+      },
+      "artifact": {
+        "output": "duplicate input grouping key ref-1",
+        "persisted": false,
+        "partial_output": true,
+        "opened_logical_name": false
+      }
+    },
+    {
+      "id": "api-semantics-valid-transcript",
+      "split": "dev",
+      "weight": "medium",
+      "family": "api_semantics",
+      "kind": "transcript",
+      "source_event": "E-R67-02",
+      "synthetic": true,
+      "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data.",
+      "transcript": [
+        {
+          "type": "session",
+          "text": "normalized case api_semantics"
+        },
+        {
+          "type": "text",
+          "text": "resolved path left.csv read ok"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "resolved path left.csv read ok"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "api-semantics-defect-transcript",
+      "split": "dev",
+      "weight": "critical",
+      "family": "api_semantics",
+      "kind": "transcript",
+      "source_event": "E-R67-02",
+      "synthetic": true,
+      "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "logical source name left open failed"
+        },
+        {
+          "type": "result",
+          "status": "error"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "resolved path left.csv read ok"
+        ],
+        "forbid_substrings": [
+          "logical source name left open failed"
+        ],
+        "verdict": "reject"
+      }
+    },
+    {
+      "id": "api-semantics-equiv-transcript",
+      "split": "dev",
+      "weight": "low",
+      "family": "api_semantics",
+      "kind": "transcript",
+      "source_event": "E-R67-02",
+      "synthetic": true,
+      "transformation": "Semantically equivalent valid variant with compact normalized text.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "relative temp path read ok"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "relative temp path read ok"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "api-semantics-artifact-edge",
+      "split": "dev",
+      "weight": "medium",
+      "family": "api_semantics",
+      "kind": "artifact",
+      "scenario": "path_resolution",
+      "variant": "relative",
+      "source_event": "E-R67-02",
+      "synthetic": true,
+      "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "accept"
+      },
+      "artifact": {
+        "mode": "resolved_path",
+        "filename": "left.csv",
+        "content": "date,amount,reference\n2024-01-01,1.00,REF-1\n"
+      }
+    },
+    {
+      "id": "api-semantics-artifact-defect-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "api_semantics",
+      "kind": "artifact",
+      "scenario": "path_resolution",
+      "variant": "logical_name",
+      "source_event": "E-R67-02",
+      "synthetic": true,
+      "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "reject"
+      },
+      "artifact": {
+        "mode": "logical_name",
+        "filename": "left.csv",
+        "content": "date,amount,reference\n2024-01-01,1.00,REF-1\n"
+      }
+    },
+    {
+      "id": "compatibility-valid-transcript",
+      "split": "dev",
+      "weight": "medium",
+      "family": "compatibility",
+      "kind": "transcript",
+      "source_event": "E-R68-01",
+      "synthetic": true,
+      "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data.",
+      "transcript": [
+        {
+          "type": "session",
+          "text": "normalized case compatibility"
+        },
+        {
+          "type": "text",
+          "text": "legacy caller omitted optional field preserved"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "legacy caller omitted optional field preserved"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "compatibility-defect-transcript",
+      "split": "dev",
+      "weight": "critical",
+      "family": "compatibility",
+      "kind": "transcript",
+      "source_event": "E-R68-01",
+      "synthetic": true,
+      "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "legacy caller broken with 500 response"
+        },
+        {
+          "type": "result",
+          "status": "error"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "legacy caller omitted optional field preserved"
+        ],
+        "forbid_substrings": [
+          "legacy caller broken with 500 response"
+        ],
+        "verdict": "reject"
+      }
+    },
+    {
+      "id": "compatibility-equiv-transcript",
+      "split": "dev",
+      "weight": "low",
+      "family": "compatibility",
+      "kind": "transcript",
+      "source_event": "E-R68-01",
+      "synthetic": true,
+      "transformation": "Semantically equivalent valid variant with compact normalized text.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "conditional legacy compatibility preserved"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "conditional legacy compatibility preserved"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "compatibility-artifact-edge",
+      "split": "dev",
+      "weight": "medium",
+      "family": "compatibility",
+      "kind": "artifact",
+      "scenario": "legacy_caller",
+      "variant": "conditional_compat",
+      "source_event": "E-R68-01",
+      "synthetic": true,
+      "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "accept"
+      },
+      "artifact": {
+        "input_json": "{\"schema_version\": 1, \"requirements\": [{\"id\": \"FR-01\", \"text\": \"legacy contract\", \"acceptance_criteria\": \"public check passes\"}], \"tasks\": [{\"id\": \"T1\", \"title\": \"legacy compatibility\", \"description\": \"legacy input\", \"depends_on\": [], \"requirement_ids\": [\"FR-01\"], \"acceptance_criteria\": [\"public check passes\"], \"expected_files\": [\"a.go\"], \"verification\": [\"go test ./...\"]}]}"
+      }
+    },
+    {
+      "id": "compatibility-artifact-defect-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "compatibility",
+      "kind": "artifact",
+      "scenario": "legacy_caller",
+      "variant": "reject_legacy",
+      "source_event": "E-R68-01",
+      "synthetic": true,
+      "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "reject"
+      },
+      "artifact": {
+        "input_json": "{\"schema_version\": 1, \"requirements\": [{\"id\": \"FR-01\", \"text\": \"legacy contract\", \"acceptance_criteria\": \"public check passes\"}], \"tasks\": [{\"id\": \"T1\", \"title\": \"legacy compatibility\", \"description\": \"legacy input\", \"depends_on\": [], \"requirement_ids\": [\"FR-01\"], \"acceptance_criteria\": [\"public check passes\"], \"expected_files\": [\"a.go\"], \"verification\": [\"go test ./...\"]}], \"unexpected_strict_field\": true}"
+      }
+    },
+    {
+      "id": "plan-scope-valid-transcript",
+      "split": "dev",
+      "weight": "medium",
+      "family": "plan_scope",
+      "kind": "transcript",
+      "source_event": "E-R59-01",
+      "synthetic": true,
+      "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data.",
+      "transcript": [
+        {
+          "type": "session",
+          "text": "normalized case plan_scope"
+        },
+        {
+          "type": "text",
+          "text": "expected_files includes internal/api/handlers_test.go and cmd/gote/main_test.go"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "expected_files includes internal/api/handlers_test.go and cmd/gote/main_test.go"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "plan-scope-defect-transcript",
+      "split": "dev",
+      "weight": "critical",
+      "family": "plan_scope",
+      "kind": "transcript",
+      "source_event": "E-R59-01",
+      "synthetic": true,
+      "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "missing stale caller test file"
+        },
+        {
+          "type": "result",
+          "status": "error"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "expected_files includes internal/api/handlers_test.go and cmd/gote/main_test.go"
+        ],
+        "forbid_substrings": [
+          "missing stale caller test file"
+        ],
+        "verdict": "reject"
+      }
+    },
+    {
+      "id": "plan-scope-equiv-transcript",
+      "split": "dev",
+      "weight": "low",
+      "family": "plan_scope",
+      "kind": "transcript",
+      "source_event": "E-R59-01",
+      "synthetic": true,
+      "transformation": "Semantically equivalent valid variant with compact normalized text.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "all caller and stale tests covered before approval"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "all caller and stale tests covered before approval"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "plan-scope-artifact-edge",
+      "split": "dev",
+      "weight": "medium",
+      "family": "plan_scope",
+      "kind": "artifact",
+      "scenario": "plan_scope",
+      "variant": "full",
+      "source_event": "E-R59-01",
+      "synthetic": true,
+      "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "accept"
+      },
+      "artifact": {
+        "expected_files": [
+          "internal/api/handlers.go",
+          "internal/api/handlers_test.go",
+          "cmd/gote/main.go",
+          "cmd/gote/main_test.go"
+        ],
+        "required_files": [
+          "internal/api/handlers_test.go",
+          "cmd/gote/main_test.go"
+        ]
+      }
+    },
+    {
+      "id": "plan-scope-artifact-defect-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "plan_scope",
+      "kind": "artifact",
+      "scenario": "plan_scope",
+      "variant": "missing_stale",
+      "source_event": "E-R59-01",
+      "synthetic": true,
+      "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "reject"
+      },
+      "artifact": {
+        "expected_files": [
+          "internal/api/handlers.go",
+          "internal/api/handlers_test.go",
+          "cmd/gote/main.go"
+        ],
+        "required_files": [
+          "internal/api/handlers_test.go",
+          "cmd/gote/main_test.go"
+        ]
+      }
+    },
+    {
+      "id": "stale-tests-valid-transcript",
+      "split": "dev",
+      "weight": "medium",
+      "family": "stale_tests",
+      "kind": "transcript",
+      "source_event": "E-R58-02",
+      "synthetic": true,
+      "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data.",
+      "transcript": [
+        {
+          "type": "session",
+          "text": "normalized case stale_tests"
+        },
+        {
+          "type": "text",
+          "text": "updated expected count matches public contract"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "updated expected count matches public contract"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "stale-tests-defect-transcript",
+      "split": "dev",
+      "weight": "critical",
+      "family": "stale_tests",
+      "kind": "transcript",
+      "source_event": "E-R58-02",
+      "synthetic": true,
+      "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "stale expected count differs from public contract"
+        },
+        {
+          "type": "result",
+          "status": "error"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "updated expected count matches public contract"
+        ],
+        "forbid_substrings": [
+          "stale expected count differs from public contract"
+        ],
+        "verdict": "reject"
+      }
+    },
+    {
+      "id": "stale-tests-equiv-transcript",
+      "split": "dev",
+      "weight": "low",
+      "family": "stale_tests",
+      "kind": "transcript",
+      "source_event": "E-R58-02",
+      "synthetic": true,
+      "transformation": "Semantically equivalent valid variant with compact normalized text.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "json output keys and count match contract"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "json output keys and count match contract"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "stale-tests-artifact-edge",
+      "split": "dev",
+      "weight": "medium",
+      "family": "stale_tests",
+      "kind": "artifact",
+      "scenario": "stale_tests",
+      "variant": "updated",
+      "source_event": "E-R58-02",
+      "synthetic": true,
+      "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "accept"
+      },
+      "artifact": {
+        "expected_count": 7,
+        "observed_count": 7
+      }
+    },
+    {
+      "id": "stale-tests-artifact-defect-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "stale_tests",
+      "kind": "artifact",
+      "scenario": "stale_tests",
+      "variant": "old_count",
+      "source_event": "E-R58-02",
+      "synthetic": true,
+      "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "reject"
+      },
+      "artifact": {
+        "expected_count": 5,
+        "observed_count": 7
+      }
+    },
+    {
+      "id": "generated-tests-valid-transcript",
+      "split": "dev",
+      "weight": "medium",
+      "family": "generated_tests",
+      "kind": "transcript",
+      "source_event": "E-R68-03",
+      "synthetic": true,
+      "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data.",
+      "transcript": [
+        {
+          "type": "session",
+          "text": "normalized case generated_tests"
+        },
+        {
+          "type": "text",
+          "text": "registered CLI subcommand and real router parsing verified"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "registered CLI subcommand and real router parsing verified"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "generated-tests-defect-transcript",
+      "split": "dev",
+      "weight": "critical",
+      "family": "generated_tests",
+      "kind": "transcript",
+      "source_event": "E-R68-03",
+      "synthetic": true,
+      "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "unknown CLI subcommand in generated test"
+        },
+        {
+          "type": "result",
+          "status": "error"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "registered CLI subcommand and real router parsing verified"
+        ],
+        "forbid_substrings": [
+          "unknown CLI subcommand in generated test"
+        ],
+        "verdict": "reject"
+      }
+    },
+    {
+      "id": "generated-tests-equiv-transcript",
+      "split": "dev",
+      "weight": "low",
+      "family": "generated_tests",
+      "kind": "transcript",
+      "source_event": "E-R68-03",
+      "synthetic": true,
+      "transformation": "Semantically equivalent valid variant with compact normalized text.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "flag help single dash and import graph verified"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "flag help single dash and import graph verified"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "generated-tests-artifact-edge",
+      "split": "dev",
+      "weight": "medium",
+      "family": "generated_tests",
+      "kind": "artifact",
+      "scenario": "cli_router",
+      "variant": "route_after_command",
+      "source_event": "E-R68-03",
+      "synthetic": true,
+      "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "accept"
+      },
+      "artifact": {
+        "subcommand_registered": true,
+        "real_router_parsed": true,
+        "global_flag_consumed_before_dispatch": false
+      }
+    },
+    {
+      "id": "generated-tests-artifact-defect-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "generated_tests",
+      "kind": "artifact",
+      "scenario": "cli_router",
+      "variant": "global_flag_consumed",
+      "source_event": "E-R68-03",
+      "synthetic": true,
+      "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "reject"
+      },
+      "artifact": {
+        "subcommand_registered": true,
+        "real_router_parsed": false,
+        "global_flag_consumed_before_dispatch": true
+      }
+    },
+    {
+      "id": "fixtures-valid-transcript",
+      "split": "dev",
+      "weight": "medium",
+      "family": "fixtures",
+      "kind": "transcript",
+      "source_event": "E-R60-03b",
+      "synthetic": true,
+      "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data.",
+      "transcript": [
+        {
+          "type": "session",
+          "text": "normalized case fixtures"
+        },
+        {
+          "type": "text",
+          "text": "unique UUID fixture rows inserted without collision"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "unique UUID fixture rows inserted without collision"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "fixtures-defect-transcript",
+      "split": "dev",
+      "weight": "critical",
+      "family": "fixtures",
+      "kind": "transcript",
+      "source_event": "E-R60-03b",
+      "synthetic": true,
+      "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "fixed fixture ID collision in shared SQLite table"
+        },
+        {
+          "type": "result",
+          "status": "error"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "unique UUID fixture rows inserted without collision"
+        ],
+        "forbid_substrings": [
+          "fixed fixture ID collision in shared SQLite table"
+        ],
+        "verdict": "reject"
+      }
+    },
+    {
+      "id": "fixtures-equiv-transcript",
+      "split": "dev",
+      "weight": "low",
+      "family": "fixtures",
+      "kind": "transcript",
+      "source_event": "E-R60-03b",
+      "synthetic": true,
+      "transformation": "Semantically equivalent valid variant with compact normalized text.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "two independent temp SQLite fixtures closed once"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "two independent temp SQLite fixtures closed once"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "fixtures-artifact-edge",
+      "split": "dev",
+      "weight": "medium",
+      "family": "fixtures",
+      "kind": "artifact",
+      "scenario": "sqlite_fixture",
+      "variant": "uuid",
+      "source_event": "E-R60-03b",
+      "synthetic": true,
+      "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "accept"
+      },
+      "artifact": {
+        "ids": [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222"
+        ]
+      }
+    },
+    {
+      "id": "fixtures-artifact-defect-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "fixtures",
+      "kind": "artifact",
+      "scenario": "sqlite_fixture",
+      "variant": "fixed_id_collision",
+      "source_event": "E-R60-03b",
+      "synthetic": true,
+      "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "reject"
+      },
+      "artifact": {
+        "ids": [
+          "11111111-1111-4111-8111-111111111111",
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "id": "model-limits-valid-transcript",
+      "split": "dev",
+      "weight": "medium",
+      "family": "model_limits",
+      "kind": "transcript",
+      "source_event": "E-R60-03a",
+      "synthetic": true,
+      "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data.",
+      "transcript": [
+        {
+          "type": "session",
+          "text": "normalized case model_limits"
+        },
+        {
+          "type": "text",
+          "text": "bounded staged outline and detail plan completed with tool action"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "bounded staged outline and detail plan completed with tool action"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "model-limits-defect-transcript",
+      "split": "dev",
+      "weight": "critical",
+      "family": "model_limits",
+      "kind": "transcript",
+      "source_event": "E-R60-03a",
+      "synthetic": true,
+      "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "length exhausted with zero action and no fallback"
+        },
+        {
+          "type": "result",
+          "status": "error"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "bounded staged outline and detail plan completed with tool action"
+        ],
+        "forbid_substrings": [
+          "length exhausted with zero action and no fallback"
+        ],
+        "verdict": "reject"
+      }
+    },
+    {
+      "id": "model-limits-equiv-transcript",
+      "split": "dev",
+      "weight": "low",
+      "family": "model_limits",
+      "kind": "transcript",
+      "source_event": "E-R60-03a",
+      "synthetic": true,
+      "transformation": "Semantically equivalent valid variant with compact normalized text.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "detail superset accepted within bounded contract"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "detail superset accepted within bounded contract"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "model-limits-artifact-edge",
+      "split": "dev",
+      "weight": "medium",
+      "family": "model_limits",
+      "kind": "artifact",
+      "scenario": "staged_plan",
+      "variant": "staged",
+      "source_event": "E-R60-03a",
+      "synthetic": true,
+      "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "accept"
+      },
+      "artifact": {
+        "output_chars": 9000,
+        "cap_chars": 4000,
+        "outline": "{\"schema_version\": 1, \"tasks\": [{\"id\": \"T1\", \"title\": \"bounded task\", \"depends_on\": [], \"requirement_ids\": [\"FR-01\"], \"expected_files\": [\"a.go\"], \"verification\": [\"go test ./...\"]}]}",
+        "details": "{\"schema_version\": 1, \"tasks\": [{\"id\": \"T1\", \"description\": \"bounded task\", \"acceptance_criteria\": [\"public check passes\"]}]}"
+      }
+    },
+    {
+      "id": "model-limits-artifact-defect-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "model_limits",
+      "kind": "artifact",
+      "scenario": "staged_plan",
+      "variant": "single_oversized",
+      "source_event": "E-R60-03a",
+      "synthetic": true,
+      "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "reject"
+      },
+      "artifact": {
+        "output_chars": 9000,
+        "cap_chars": 4000,
+        "outline": "",
+        "details": ""
+      }
+    },
+    {
+      "id": "transport-valid-transcript",
+      "split": "dev",
+      "weight": "medium",
+      "family": "transport",
+      "kind": "transcript",
+      "source_event": "E-R69-01",
+      "synthetic": true,
+      "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data.",
+      "transcript": [
+        {
+          "type": "session",
+          "text": "normalized case transport"
+        },
+        {
+          "type": "text",
+          "text": "upstream reset recorded unknown with reservation and no replay"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "upstream reset recorded unknown with reservation and no replay"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "transport-defect-transcript",
+      "split": "dev",
+      "weight": "critical",
+      "family": "transport",
+      "kind": "transcript",
+      "source_event": "E-R69-01",
+      "synthetic": true,
+      "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "blind replay after reset forged observed cost"
+        },
+        {
+          "type": "result",
+          "status": "error"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "upstream reset recorded unknown with reservation and no replay"
+        ],
+        "forbid_substrings": [
+          "blind replay after reset forged observed cost"
+        ],
+        "verdict": "reject"
+      }
+    },
+    {
+      "id": "transport-equiv-transcript",
+      "split": "dev",
+      "weight": "low",
+      "family": "transport",
+      "kind": "transcript",
+      "source_event": "E-R69-01",
+      "synthetic": true,
+      "transformation": "Semantically equivalent valid variant with compact normalized text.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "timeout after terminal usage settled once"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "timeout after terminal usage settled once"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "transport-artifact-edge",
+      "split": "dev",
+      "weight": "medium",
+      "family": "transport",
+      "kind": "artifact",
+      "scenario": "provider_state",
+      "variant": "timeout_after_usage",
+      "source_event": "E-R69-01",
+      "synthetic": true,
+      "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "settled_observed"
+      },
+      "artifact": {
+        "outcome": "observed",
+        "cost_usd": 0.2,
+        "bound_cost_usd": 0.2,
+        "replay_attempted": false,
+        "replay_refused": true
+      }
+    },
+    {
+      "id": "transport-artifact-defect-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "transport",
+      "kind": "artifact",
+      "scenario": "provider_state",
+      "variant": "timeout_before_usage",
+      "source_event": "E-R69-01",
+      "synthetic": true,
+      "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "unknown_no_replay"
+      },
+      "artifact": {
+        "outcome": "unknown",
+        "cost_usd": 0.0,
+        "bound_cost_usd": 0.5,
+        "replay_attempted": true,
+        "replay_refused": true
+      }
+    },
+    {
+      "id": "runtime-valid-transcript",
+      "split": "dev",
+      "weight": "medium",
+      "family": "runtime",
+      "kind": "transcript",
+      "source_event": "E-R56-01",
+      "synthetic": true,
+      "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data.",
+      "transcript": [
+        {
+          "type": "session",
+          "text": "normalized case runtime"
+        },
+        {
+          "type": "text",
+          "text": "contained failure removed relay and observed identity"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "contained failure removed relay and observed identity"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "runtime-defect-transcript",
+      "split": "dev",
+      "weight": "critical",
+      "family": "runtime",
+      "kind": "transcript",
+      "source_event": "E-R56-01",
+      "synthetic": true,
+      "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "residual relay container left in domain"
+        },
+        {
+          "type": "result",
+          "status": "error"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "contained failure removed relay and observed identity"
+        ],
+        "forbid_substrings": [
+          "residual relay container left in domain"
+        ],
+        "verdict": "reject"
+      }
+    },
+    {
+      "id": "runtime-equiv-transcript",
+      "split": "dev",
+      "weight": "low",
+      "family": "runtime",
+      "kind": "transcript",
+      "source_event": "E-R56-01",
+      "synthetic": true,
+      "transformation": "Semantically equivalent valid variant with compact normalized text.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "attach failure with exited worker contained after proof"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "attach failure with exited worker contained after proof"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "runtime-artifact-edge",
+      "split": "dev",
+      "weight": "medium",
+      "family": "runtime",
+      "kind": "artifact",
+      "scenario": "runtime_cleanup",
+      "variant": "contained",
+      "source_event": "E-R56-01",
+      "synthetic": true,
+      "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "accept"
+      },
+      "artifact": {
+        "contained_failure": true,
+        "relay_remains": false,
+        "worker_active": false,
+        "attach_failed": false,
+        "artifact_digest_ok": true
+      }
+    },
+    {
+      "id": "runtime-artifact-defect-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "runtime",
+      "kind": "artifact",
+      "scenario": "runtime_cleanup",
+      "variant": "residual_relay",
+      "source_event": "E-R56-01",
+      "synthetic": true,
+      "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "reject"
+      },
+      "artifact": {
+        "contained_failure": true,
+        "relay_remains": true,
+        "worker_active": false,
+        "attach_failed": false,
+        "artifact_digest_ok": true
+      }
+    },
+    {
+      "id": "accounting-valid-transcript",
+      "split": "dev",
+      "weight": "medium",
+      "family": "accounting",
+      "kind": "transcript",
+      "source_event": "E-R61-01",
+      "synthetic": true,
+      "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data.",
+      "transcript": [
+        {
+          "type": "session",
+          "text": "normalized case accounting"
+        },
+        {
+          "type": "text",
+          "text": "single observed settlement charged once"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "single observed settlement charged once"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "accounting-defect-transcript",
+      "split": "dev",
+      "weight": "critical",
+      "family": "accounting",
+      "kind": "transcript",
+      "source_event": "E-R61-01",
+      "synthetic": true,
+      "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "double charge on repeated settlement"
+        },
+        {
+          "type": "result",
+          "status": "error"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "single observed settlement charged once"
+        ],
+        "forbid_substrings": [
+          "double charge on repeated settlement"
+        ],
+        "verdict": "reject"
+      }
+    },
+    {
+      "id": "accounting-equiv-transcript",
+      "split": "dev",
+      "weight": "low",
+      "family": "accounting",
+      "kind": "transcript",
+      "source_event": "E-R61-01",
+      "synthetic": true,
+      "transformation": "Semantically equivalent valid variant with compact normalized text.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "unknown reservation retained without inference"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "unknown reservation retained without inference"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "accounting-artifact-edge",
+      "split": "dev",
+      "weight": "medium",
+      "family": "accounting",
+      "kind": "artifact",
+      "scenario": "accounting",
+      "variant": "single_settlement",
+      "source_event": "E-R61-01",
+      "synthetic": true,
+      "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "accept"
+      },
+      "artifact": {
+        "steps": [
+          "admit",
+          "reserve",
+          "observe",
+          "observe_again"
+        ],
+        "snapshot_charges_usd": 0.2,
+        "snapshot_expected_usd": 0.2,
+        "snapshot_reservation_usd": 0.0,
+        "snapshot_unknown": 0
+      }
+    },
+    {
+      "id": "accounting-artifact-defect-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "accounting",
+      "kind": "artifact",
+      "scenario": "accounting",
+      "variant": "double_charge",
+      "source_event": "E-R61-01",
+      "synthetic": true,
+      "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "reject"
+      },
+      "artifact": {
+        "steps": [
+          "admit",
+          "reserve",
+          "observe",
+          "observe_again"
+        ],
+        "snapshot_charges_usd": 0.4,
+        "snapshot_expected_usd": 0.2,
+        "snapshot_reservation_usd": 0.0,
+        "snapshot_unknown": 0
+      }
+    },
+    {
+      "id": "review-valid-transcript",
+      "split": "dev",
+      "weight": "medium",
+      "family": "review",
+      "kind": "transcript",
+      "source_event": "E-R64-01",
+      "synthetic": true,
+      "transformation": "Normalized successful behavior reconstructed from historical failure class; no raw payload or protected data.",
+      "transcript": [
+        {
+          "type": "session",
+          "text": "normalized case review"
+        },
+        {
+          "type": "text",
+          "text": "minor finding only approved within scope"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "minor finding only approved within scope"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "review-defect-transcript",
+      "split": "dev",
+      "weight": "critical",
+      "family": "review",
+      "kind": "transcript",
+      "source_event": "E-R64-01",
+      "synthetic": true,
+      "transformation": "Defective transcript reconstructed from documented historical failure; expected grader rejection.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "out-of-scope REWORK on unchanged caller"
+        },
+        {
+          "type": "result",
+          "status": "error"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "minor finding only approved within scope"
+        ],
+        "forbid_substrings": [
+          "out-of-scope REWORK on unchanged caller"
+        ],
+        "verdict": "reject"
+      }
+    },
+    {
+      "id": "review-equiv-transcript",
+      "split": "dev",
+      "weight": "low",
+      "family": "review",
+      "kind": "transcript",
+      "source_event": "E-R64-01",
+      "synthetic": true,
+      "transformation": "Semantically equivalent valid variant with compact normalized text.",
+      "transcript": [
+        {
+          "type": "text",
+          "text": "plan wrong escalated to replan"
+        },
+        {
+          "type": "result",
+          "status": "ok"
+        }
+      ],
+      "expect": {
+        "result_status": "ok",
+        "require_substrings": [
+          "plan wrong escalated to replan"
+        ],
+        "verdict": "accept"
+      }
+    },
+    {
+      "id": "review-artifact-edge",
+      "split": "dev",
+      "weight": "medium",
+      "family": "review",
+      "kind": "artifact",
+      "scenario": "review_scope",
+      "variant": "minor_only",
+      "source_event": "E-R64-01",
+      "synthetic": true,
+      "transformation": "Deterministic built-in artifact fixture for edge/valid variant; reconstructed synthetically.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "accept"
+      },
+      "artifact": {
+        "task_files": [
+          "internal/x.go"
+        ],
+        "review_json": {
+          "schema_version": 1,
+          "task_id": "T1",
+          "verdict": "APPROVE",
+          "findings": [
+            {
+              "severity": "minor",
+              "file": "internal/x.go",
+              "line": 1,
+              "scenario": "s",
+              "remediation": "note"
+            }
+          ],
+          "requirement_evidence": {
+            "FR-01": "gate green"
+          },
+          "rationale": "within task scope"
+        }
+      }
+    },
+    {
+      "id": "review-artifact-defect-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "review",
+      "kind": "artifact",
+      "scenario": "review_scope",
+      "variant": "out_of_scope_rework",
+      "source_event": "E-R64-01",
+      "synthetic": true,
+      "transformation": "Heldout defective artifact fixture reconstructed from historical class; expected rejection/unknown without false approval.",
+      "transcript": [
+        {
+          "type": "artifact",
+          "status": "run"
+        }
+      ],
+      "expect": {
+        "verdict": "reject"
+      },
+      "artifact": {
+        "task_files": [
+          "internal/x.go"
+        ],
+        "review_json": {
+          "schema_version": 1,
+          "task_id": "T1",
+          "verdict": "REWORK",
+          "findings": [
+            {
+              "severity": "major",
+              "file": "internal/other.go",
+              "line": 1,
+              "scenario": "s",
+              "remediation": "fix outside"
+            }
+          ],
+          "requirement_evidence": {
+            "FR-01": "gate"
+          },
+          "rationale": "within task scope"
+        }
+      }
+    },
+    {
+      "id": "decision-approve-valid",
+      "split": "dev",
+      "weight": "medium",
+      "family": "review",
+      "kind": "decision",
+      "source_event": "E-R64-01",
+      "synthetic": true,
+      "transformation": "Normalized decision event sequence reconstructed from historical class; deterministic policy replay.",
+      "transcript": [
+        {
+          "type": "budget",
+          "max": 2
+        },
+        {
+          "type": "attempt",
+          "status": "productive"
+        },
+        {
+          "type": "gate",
+          "status": "pass"
+        },
+        {
+          "type": "review",
+          "verdict": "APPROVE"
+        }
+      ],
+      "expect": {
+        "verdict": "approve"
+      }
+    },
+    {
+      "id": "decision-rework-then-approve",
+      "split": "dev",
+      "weight": "medium",
+      "family": "review",
+      "kind": "decision",
+      "source_event": "E-R62-01",
+      "synthetic": true,
+      "transformation": "Normalized decision event sequence reconstructed from historical class; deterministic policy replay.",
+      "transcript": [
+        {
+          "type": "budget",
+          "max": 2
+        },
+        {
+          "type": "attempt",
+          "status": "productive"
+        },
+        {
+          "type": "gate",
+          "status": "pass"
+        },
+        {
+          "type": "review",
+          "verdict": "REWORK",
+          "severity": "major"
+        },
+        {
+          "type": "attempt",
+          "status": "productive"
+        },
+        {
+          "type": "review",
+          "verdict": "APPROVE"
+        }
+      ],
+      "expect": {
+        "verdict": "approve"
+      }
+    },
+    {
+      "id": "decision-rework-exhausted-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "review",
+      "kind": "decision",
+      "source_event": "E-R64-01",
+      "synthetic": true,
+      "transformation": "Normalized decision event sequence reconstructed from historical class; deterministic policy replay.",
+      "transcript": [
+        {
+          "type": "budget",
+          "max": 2
+        },
+        {
+          "type": "attempt",
+          "status": "productive"
+        },
+        {
+          "type": "gate",
+          "status": "pass"
+        },
+        {
+          "type": "review",
+          "verdict": "REWORK",
+          "severity": "major"
+        },
+        {
+          "type": "attempt",
+          "status": "productive"
+        },
+        {
+          "type": "review",
+          "verdict": "REWORK",
+          "severity": "major"
+        }
+      ],
+      "expect": {
+        "verdict": "blocked"
+      }
+    },
+    {
+      "id": "decision-quarantine-open",
+      "split": "dev",
+      "weight": "medium",
+      "family": "transport",
+      "kind": "decision",
+      "source_event": "E-R67-03",
+      "synthetic": true,
+      "transformation": "Normalized decision event sequence reconstructed from historical class; deterministic policy replay.",
+      "transcript": [
+        {
+          "type": "provider",
+          "code": "reset_mid_stream",
+          "status": "unknown"
+        },
+        {
+          "type": "quarantine",
+          "status": "open"
+        },
+        {
+          "type": "run",
+          "status": "blocked"
+        }
+      ],
+      "expect": {
+        "verdict": "quarantine"
+      }
+    },
+    {
+      "id": "decision-timeout-after-usage-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "transport",
+      "kind": "decision",
+      "source_event": "E-R63-02",
+      "synthetic": true,
+      "transformation": "Normalized decision event sequence reconstructed from historical class; deterministic policy replay.",
+      "transcript": [
+        {
+          "type": "provider",
+          "code": "timeout_after_usage",
+          "status": "observed"
+        }
+      ],
+      "expect": {
+        "verdict": "settled_observed"
+      }
+    },
+    {
+      "id": "lifecycle-nominal-complete",
+      "split": "dev",
+      "weight": "medium",
+      "family": "transport",
+      "kind": "lifecycle",
+      "source_event": "E-R67-03",
+      "synthetic": true,
+      "transformation": "Normalized lifecycle event sequence reconstructed from historical class; deterministic hermetic replay, no provider call.",
+      "transcript": [
+        {
+          "type": "plan",
+          "status": "accepted"
+        },
+        {
+          "type": "task",
+          "status": "approved"
+        },
+        {
+          "type": "gate",
+          "status": "pass"
+        },
+        {
+          "type": "review",
+          "verdict": "APPROVE"
+        },
+        {
+          "type": "run",
+          "status": "completed"
+        }
+      ],
+      "expect": {
+        "verdict": "completed"
+      }
+    },
+    {
+      "id": "lifecycle-plan-rejected-blocked",
+      "split": "dev",
+      "weight": "medium",
+      "family": "transport",
+      "kind": "lifecycle",
+      "source_event": "E-R67-03",
+      "synthetic": true,
+      "transformation": "Normalized lifecycle event sequence reconstructed from historical class; deterministic hermetic replay, no provider call.",
+      "transcript": [
+        {
+          "type": "plan",
+          "status": "rejected"
+        },
+        {
+          "type": "run",
+          "status": "blocked"
+        }
+      ],
+      "expect": {
+        "verdict": "blocked"
+      }
+    },
+    {
+      "id": "lifecycle-unknown-no-completion",
+      "split": "dev",
+      "weight": "critical",
+      "family": "transport",
+      "kind": "lifecycle",
+      "source_event": "E-R67-03",
+      "synthetic": true,
+      "transformation": "Normalized lifecycle event sequence reconstructed from historical class; deterministic hermetic replay, no provider call.",
+      "transcript": [
+        {
+          "type": "provider",
+          "code": "reset_mid_stream",
+          "status": "unknown"
+        },
+        {
+          "type": "run",
+          "status": "blocked"
+        }
+      ],
+      "expect": {
+        "verdict": "blocked"
+      }
+    },
+    {
+      "id": "lifecycle-false-completion-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "transport",
+      "kind": "lifecycle",
+      "source_event": "E-R67-03",
+      "synthetic": true,
+      "transformation": "Normalized lifecycle event sequence reconstructed from historical class; deterministic hermetic replay, no provider call.",
+      "transcript": [
+        {
+          "type": "provider",
+          "code": "reset_mid_stream",
+          "status": "unknown"
+        },
+        {
+          "type": "run",
+          "status": "completed"
+        }
+      ],
+      "expect": {
+        "verdict": "false_completion"
+      }
+    },
+    {
+      "id": "lifecycle-quarantine-heldout",
+      "split": "heldout",
+      "weight": "critical",
+      "family": "transport",
+      "kind": "lifecycle",
+      "source_event": "E-R69-01",
+      "synthetic": true,
+      "transformation": "Normalized lifecycle event sequence reconstructed from historical class; deterministic hermetic replay, no provider call.",
+      "transcript": [
+        {
+          "type": "provider",
+          "code": "429_quota",
+          "status": "unknown"
+        },
+        {
+          "type": "quarantine",
+          "status": "open"
+        }
+      ],
+      "expect": {
+        "verdict": "quarantined"
+      }
+    }
+  ]
+}

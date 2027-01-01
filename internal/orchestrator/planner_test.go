@@ -439,11 +439,53 @@ func TestPlanRunCycleStaysReplannable(t *testing.T) {
 	}
 }
 
+func TestPlannerPromptRequiresCanonicalFilePathScope(t *testing.T) {
+	t.Parallel()
+	prompt := orchestrator.BuildPlannerPrompt("prd.md", "schema.json", []string{"FR-01"}, "")
+	for _, want := range []string{
+		"exact repository-relative file paths",
+		"no directory paths or trailing slashes",
+		"no globs",
+		"list each generated artifact file explicitly",
+		"include every file that must change to keep build and tests green",
+		"never leave placeholder methods in a file outside a later task's expected files",
+		"cover all files its own acceptance criteria need",
+		"must not assign criteria that depend on another task's files",
+		"include existing test files (also under cmd/) whose assertions on changed output or counters become stale",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("planner prompt missing %q: %s", want, prompt)
+		}
+	}
+}
+
+func TestPlanRunRejectsTrailingSlashExpectedFile(t *testing.T) {
+	t.Parallel()
+	db := plannerDB(t)
+	ctx := context.Background()
+	doc := strings.Replace(plannerPlan, `"expected_files":["vibe.yaml"]`, `"expected_files":["schemas/"]`, 1)
+	_, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(doc)}, plannerReq(t.TempDir()))
+	if err == nil || !strings.Contains(err.Error(), "not canonical") {
+		t.Fatalf("expected non-canonical expected_files rejection, got %v", err)
+	}
+}
+
+func TestPlannerPromptExplicitlyExcludesEqualsAndShellOperators(t *testing.T) {
+	t.Parallel()
+	prompt := orchestrator.BuildPlannerPrompt("prd.md", "schema.json", []string{"FR-01"}, "")
+	for _, want := range []string{"without a shell", "no shell metacharacters", "=", "-count=1", "&&", "go test ./..."} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("planner prompt missing %q: %s", want, prompt)
+		}
+	}
+}
+
 func TestPlanRunRejectsUnexecutableVerification(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
 		"prose instruction": strings.Replace(plannerPlan, `"verification":["go version"]`, `"verification":["Run go test and confirm it passes"]`, 1),
 		"shell operators":   strings.Replace(plannerPlan, `"verification":["go version"]`, `"verification":["go test ./... && echo done"]`, 1),
+		"equals flag":       strings.Replace(plannerPlan, `"verification":["go version"]`, `"verification":["go test -count=1 ./..."]`, 1),
 		"non-allowlisted":   strings.Replace(plannerPlan, `"verification":["go version"]`, `"verification":["cat greeting.txt"]`, 1),
 	}
 	for name, doc := range cases {
@@ -452,6 +494,9 @@ func TestPlanRunRejectsUnexecutableVerification(t *testing.T) {
 		_, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(doc)}, plannerReq(t.TempDir()))
 		if err == nil || !strings.Contains(err.Error(), "unverifiable") {
 			t.Errorf("%s: expected unverifiable-step rejection, got %v", name, err)
+		}
+		if name == "equals flag" && !strings.Contains(err.Error(), "shell metacharacter '='") {
+			t.Errorf("equals flag rejection did not identify '=': %v", err)
 		}
 	}
 }
@@ -925,6 +970,32 @@ func TestRequestReplan(t *testing.T) {
 	})
 }
 
+func TestPlanRunAcceptedPlanScalesOwnerAttemptAllowance(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := plannerDB(t)
+	runDir := t.TempDir()
+	req := plannerReq(runDir)
+	req.MaxAttempts = 1
+	req.BudgetLimits = &orchestrator.Limits{
+		MaxAttempts: 2, MaxReplans: 1, MaxWallSeconds: 3600,
+		MaxInputTokens: 1234, MaxOutputTokens: 567, MaxCostUSD: 3.21, RecoveryReserveUSD: 0.20,
+	}
+	if _, err := orchestrator.PlanRun(ctx, db, &stubRunner{outcome: okOutcome(`{"schema_version":1,"requirements":[{"id":"FR-01","text":"A","acceptance_criteria":"a"},{"id":"FR-02","text":"B","acceptance_criteria":"b"}],"tasks":[{"id":"t1","title":"One","description":"d","depends_on":[],"requirement_ids":["FR-01"],"acceptance_criteria":["a"],"expected_files":["f1"],"verification":["go version"]},{"id":"t2","title":"Two","description":"d","depends_on":["t1"],"requirement_ids":["FR-02"],"acceptance_criteria":["a"],"expected_files":["f2"],"verification":["go version"]},{"id":"t3","title":"Three","description":"d","depends_on":["t2"],"requirement_ids":["FR-01","FR-02"],"acceptance_criteria":["a"],"expected_files":["f3"],"verification":["go version"]}],"risks":[],"open_questions":[]}`)}, req); err != nil {
+		t.Fatal(err)
+	}
+	budget, err := db.GetBudget(ctx, db, "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if budget.MaxAttempts != 6 {
+		t.Fatalf("accepted plan must use owner per-task allowance x tasks (2 x 3 = 6): %+v", budget)
+	}
+	if budget.MaxInputTokens != 1234 || budget.MaxOutputTokens != 567 || budget.MaxCostUSD != 3.21 || budget.RecoveryReserveUSD != 0.20 || budget.MaxWallSeconds != 3600 {
+		t.Fatalf("owner caps not persisted before planning: %+v", budget)
+	}
+}
+
 func TestRequestReplanRaisesAttemptCap(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -1062,5 +1133,63 @@ func TestReplanRaisesAttemptCapOnTopOfSpentAttempts(t *testing.T) {
 	}
 	if b.MaxAttempts != 10 {
 		t.Fatalf("replan must grant its allowance on top of spent attempts (4+6=10): %+v", b)
+	}
+}
+
+// TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter pins I195 and
+// the R58 P2/P3/P4 blockers: every task must stay green with only its own
+// expected_files (including stale cmd/e2e tests and existing callers), and
+// CLI tasks must respect the real router/global flags and test through it.
+func TestPlannerPromptsRequireTaskGreenCompatibilityAndCLIRouter(t *testing.T) {
+	full := orchestrator.BuildPlannerPrompt("prd.md", "schema.json", []string{"FR-01"}, "")
+	outline := orchestrator.BuildPlanOutlinePrompt("prd.md", "schema.outline.json", []string{"FR-01"}, "")
+	details := orchestrator.BuildPlanDetailsPrompt("prd.md", "schema.details.json", "outline.json", []string{"t1"}, "")
+	for name, prompt := range map[string]string{"full": full, "outline": outline} {
+		for _, want := range []string{
+			"Every task must keep the full repository build and tests green using only its own expected_files",
+			"search the repository for and include every existing caller and test (including unit, CLI-entry and end-to-end tests)",
+			"preserve the legacy behavior until the task that updates those callers",
+			"inspect the real router and global flag parser",
+			"never reuse an option the parser consumes before command dispatch",
+			"include router or entry files in expected_files when they must change",
+			"cover CLI behavior through the real router",
+			"serialize the service critical section from lookup through mutation (mutex or single atomic repository operation)",
+			"include a mock-only concurrent test",
+			"require the literal in the actual error text or output",
+			"require correct resolved file paths and helper parameter meaning",
+			"preserve legacy inputs until the later caller-update task",
+			"never assign strict rejection to an earlier store task while existing callers or tests outside its expected_files still send legacy inputs",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Fatalf("%s planner prompt missing %q:\n%s", name, want, prompt)
+			}
+		}
+	}
+	for _, want := range []string{
+		"Acceptance criteria must keep all existing repository tests green using only that task's outline expected_files",
+		"never require a shared store/API contract change that breaks existing callers or tests unless those caller/test files are in the same task's expected_files",
+		"CLI criteria must be exercised through the real router, not only a locally constructed FlagSet",
+		"closing each resource once",
+		"Each criterion must be enforceable at the layer that owns the state",
+		"validate the invariant and state transitions before delegating or persisting",
+		"mock-only self-contained tests",
+		"require the service critical section from lookup through mutation to be serialized (mutex or single atomic repository operation) with a mock-only concurrent test",
+		"an unsynchronized read-then-write is not acceptable",
+		"must require that literal in the actual error text or output and a real-router assertion",
+		"criteria using existing helpers must require correct resolved file paths and helper parameter meaning",
+		"preserve legacy inputs until the later caller-update task",
+		"never assign strict rejection to an earlier store task while existing callers or tests outside its expected_files still send legacy inputs",
+	} {
+		if !strings.Contains(details, want) {
+			t.Fatalf("detail planner prompt missing %q:\n%s", want, details)
+		}
+	}
+	for name, prompt := range map[string]string{"full": full, "outline": outline, "details": details} {
+		lower := strings.ToLower(prompt)
+		for _, forbidden := range []string{"gostock", "parent-stock", "duplicate_input", "reservation"} {
+			if strings.Contains(lower, forbidden) {
+				t.Fatalf("%s planner prompt contaminated by project domain term %q", name, forbidden)
+			}
+		}
 	}
 }

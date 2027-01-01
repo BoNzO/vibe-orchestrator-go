@@ -1,0 +1,7 @@
+{
+  "case_id": "decision-rework-then-approve",
+  "expect": {
+    "verdict": "approve"
+  },
+  "verdict": "approve"
+}

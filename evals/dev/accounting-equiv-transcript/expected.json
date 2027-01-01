@@ -1,0 +1,11 @@
+{
+  "case_id": "accounting-equiv-transcript",
+  "expect": {
+    "result_status": "ok",
+    "require_substrings": [
+      "unknown reservation retained without inference"
+    ],
+    "verdict": "accept"
+  },
+  "verdict": "accept"
+}

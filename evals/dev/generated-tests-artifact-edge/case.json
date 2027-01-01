@@ -1,0 +1,18 @@
+{
+  "id": "generated-tests-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "generated_tests",
+  "kind": "artifact",
+  "scenario": "cli_router",
+  "variant": "route_after_command",
+  "artifact": {
+    "global_flag_consumed_before_dispatch": false,
+    "real_router_parsed": true,
+    "subcommand_registered": true
+  },
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

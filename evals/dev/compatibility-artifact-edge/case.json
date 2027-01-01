@@ -1,0 +1,16 @@
+{
+  "id": "compatibility-artifact-edge",
+  "split": "dev",
+  "weight": "medium",
+  "family": "compatibility",
+  "kind": "artifact",
+  "scenario": "legacy_caller",
+  "variant": "conditional_compat",
+  "artifact": {
+    "input_json": "{\"schema_version\": 1, \"requirements\": [{\"id\": \"FR-01\", \"text\": \"legacy contract\", \"acceptance_criteria\": \"public check passes\"}], \"tasks\": [{\"id\": \"T1\", \"title\": \"legacy compatibility\", \"description\": \"legacy input\", \"depends_on\": [], \"requirement_ids\": [\"FR-01\"], \"acceptance_criteria\": [\"public check passes\"], \"expected_files\": [\"a.go\"], \"verification\": [\"go test ./...\"]}]}"
+  },
+  "transcript": "transcript.jsonl",
+  "expect": {
+    "verdict": "accept"
+  }
+}

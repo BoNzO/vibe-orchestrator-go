@@ -1,0 +1,167 @@
+diff --git a/internal/cli/capabilities.go b/internal/cli/capabilities.go
+index b5a1324..88b7bcf 100644
+--- a/internal/cli/capabilities.go
++++ b/internal/cli/capabilities.go
+@@ -86,7 +86,7 @@ func capabilityExitCodes() map[string]string {
+ 		"1": "Unexpected or internal error.",
+ 		"2": "Config, validation, usage, or verification error (bad YAML, missing pair/source, column not found, unknown command or flag, wrong argument count, failing verify check). The diagnostic code distinguishes them.",
+ 		"3": "Reconcile completed with unmatched rows. Only returned when --fail-if-unmatched is set.",
+-		"4": "Reconcile completed with exception events (amount_diff, timing_diff, financial, settlement, ambiguous_group, or unmatched), only when --fail-if-exceptions is set; takes precedence over exit code 3 when both flags are set. Also returned by duplicates when --fail-if-duplicates is set and duplicate groups were found, and by three-way when --fail-if-exceptions is set and any line is an exception.",
++		"4": "Reconcile completed with exception events (amount_diff, timing_diff, financial, settlement, ambiguous_group, or unmatched), only when --fail-if-exceptions is set; takes precedence over exit code 3 when both flags are set. Also returned by reconcile when --fail-on-duplicates is set and an input source has duplicate grouping keys, by duplicates when --fail-if-duplicates is set and duplicate groups were found, and by three-way when --fail-if-exceptions is set and any line is an exception.",
+ 	}
+ }
+ 
+@@ -183,6 +183,10 @@ func capabilityErrorCodes() map[string]schemas.ErrorCodeCapability {
+ 			Category: diagnosticCategoryInput, LegacyCode: "config_error", ExitCode: ErrCodeConfig,
+ 			Description: "An input file does not match its configured source mapping.",
+ 		},
++		diagnosticCodeDuplicateInput: {
++			Category: diagnosticCategoryInput, LegacyCode: "duplicates", ExitCode: ErrCodeExceptions,
++			Description: "An input source contains rows that share a grouping key under --fail-on-duplicates. details.source names the source, details.group_key the shared key, and details.rows the number of rows in the group.",
++		},
+ 		diagnosticCodeInputStatementInvalid: {
+ 			Category: diagnosticCategoryInput, LegacyCode: "config_error", ExitCode: ErrCodeConfig,
+ 			Description: "A bank statement file (ofx, camt053, mt940) cannot be read as a whole. details.reason is malformed, doctype_forbidden (a DOCTYPE or entity declaration, refused to rule out entity expansion), depth_exceeded, unsupported_document (not a statement of the configured format), or charset_unsupported; details name the format, source, file, line when known, and a detail message. A single entry that does not parse is ROW_PARSE_ERROR instead.",
+diff --git a/internal/cli/errors.go b/internal/cli/errors.go
+index a50ec0b..7bb1f31 100644
+--- a/internal/cli/errors.go
++++ b/internal/cli/errors.go
+@@ -34,6 +34,7 @@ const (
+ 	diagnosticCodeConfigInvalid          = "CONFIG_INVALID"
+ 	diagnosticCodeInputUnreadable        = "INPUT_UNREADABLE"
+ 	diagnosticCodeInputMismatch          = "INPUT_MISMATCH"
++	diagnosticCodeDuplicateInput         = "DUPLICATE_INPUT"
+ 	diagnosticCodeInferenceAmbiguous     = "INFERENCE_AMBIGUOUS"
+ 	diagnosticCodeInteractiveUnsupported = "INTERACTIVE_UNSUPPORTED"
+ 	diagnosticCodeExecutionFailed        = "EXECUTION_FAILED"
+@@ -141,6 +142,21 @@ func inputErr(exitCode int, legacyCode, msg, code string) *Error {
+ 		"Check the input file and source mapping, then rerun `reconify config check-source`.", nil)
+ }
+ 
++// duplicateInputErr reports input rows that share a grouping key when
++// --fail-on-duplicates is enabled. It names the source, grouping key, and
++// affected row count without exposing row contents.
++func duplicateInputErr(source, groupKey string, rowCount int) *Error {
++	msg := fmt.Sprintf("DUPLICATE_INPUT: source %q has %d rows sharing grouping key %q", source, rowCount, groupKey)
++	return newCLIError(ErrCodeExceptions, "duplicates", msg,
++		diagnosticCodeDuplicateInput, diagnosticCategoryInput,
++		"Make the grouping key unique within the input or rerun without --fail-on-duplicates.",
++		map[string]any{
++			"source":    source,
++			"group_key": groupKey,
++			"rows":      rowCount,
++		})
++}
++
+ // executionErr wraps an unexpected reconciliation or output failure with an
+ // execution-category diagnostic. It deliberately keeps the historical
+ // generic legacy error code and exit code.
+diff --git a/internal/cli/reconcile.go b/internal/cli/reconcile.go
+index ae4c5cc..a88baa4 100644
+--- a/internal/cli/reconcile.go
++++ b/internal/cli/reconcile.go
+@@ -48,6 +48,7 @@ func newReconcileCmd() *cobra.Command {
+ 	var progressOut string
+ 	var failIfUnmatched bool
+ 	var failIfExceptions bool
++	var failOnDuplicates bool
+ 	var resultModeFlag string
+ 	var autoMode bool
+ 
+@@ -239,6 +240,19 @@ Formats:
+ 					return configErr(err.Error())
+ 				}
+ 			}
++			if failOnDuplicates {
++				inputs := []duplicateInputSource{{name: pair.Left, path: leftPath, cfg: leftSrc.Parser}}
++				for _, name := range counterparts {
++					inputs = append(inputs, duplicateInputSource{
++						name: name,
++						path: rightPaths[name],
++						cfg:  cfg.Sources[name].Parser,
++					})
++				}
++				if err := duplicateInputErrForSources(ctx, inputs); err != nil {
++					return err
++				}
++			}
+ 
+ 			output, err := openReconcileOutput(outputPath, auditMode || autoMode)
+ 			if err != nil {
+@@ -705,6 +719,8 @@ Formats:
+ 		"Exit with code 3 if reconciliation completes with any unmatched rows on either side")
+ 	cmd.Flags().BoolVar(&failIfExceptions, "fail-if-exceptions", false,
+ 		"Exit with code 4 if reconciliation emits any amount_diff, timing_diff, or unmatched event (superset of --fail-if-unmatched)")
++	cmd.Flags().BoolVar(&failOnDuplicates, "fail-on-duplicates", false,
++		"Exit with code 4 if any input source contains rows that share a grouping key")
+ 	cmd.Flags().StringVar(&resultModeFlag, "result-mode", "",
+ 		`Emission mode: all (default), exceptions_only (suppress clean matches), summary_only (suppress all item events).
+ Overrides result_mode in the pair config when set.`)
+@@ -823,3 +839,67 @@ func inputPath(i int, leftPath, source string, rightPaths map[string]string) str
+ 	}
+ 	return rightPaths[source]
+ }
++
++// duplicateInputSource identifies one input file and its parser configuration.
++type duplicateInputSource struct {
++	name string
++	path string
++	cfg  config.ParserCfg
++}
++
++// duplicateInputErrForSources scans each input source for rows sharing a
++// grouping key and returns one DUPLICATE_INPUT diagnostic per affected group.
++func duplicateInputErrForSources(ctx context.Context, sources []duplicateInputSource) error {
++	var errs []error
++	for _, source := range sources {
++		groups, err := duplicateInputGroups(ctx, source)
++		if err != nil {
++			if limitErr := inputLimitErr(err); limitErr != nil {
++				return limitErr
++			}
++			if stmtErr := statementErr(err); stmtErr != nil {
++				return stmtErr
++			}
++			if ctx.Err() != nil {
++				return ctx.Err()
++			}
++			return inputErrFrom(err, fmt.Sprintf("duplicate input scan failed: %v", err), diagnosticCodeInputMismatch)
++		}
++		for _, group := range groups {
++			errs = append(errs, duplicateInputErr(source.name, group.key, group.rows))
++		}
++	}
++	return errors.Join(errs...)
++}
++
++type duplicateInputGroup struct {
++	key  string
++	rows int
++}
++
++// duplicateInputGroups returns the grouping keys that occur more than once in
++// one source, in first-seen order, with the number of rows in each group.
++func duplicateInputGroups(ctx context.Context, source duplicateInputSource) ([]duplicateInputGroup, error) {
++	counts := make(map[string]int)
++	var order []string
++	err := parser.ParseEach(ctx, source.name, source.path, source.cfg, func(tx engine.Transaction, _ int) error {
++		if tx.GroupKey == "" {
++			return nil
++		}
++		if _, seen := counts[tx.GroupKey]; !seen {
++			order = append(order, tx.GroupKey)
++		}
++		counts[tx.GroupKey]++
++		return nil
++	})
++	if err != nil {
++		return nil, err
++	}
++	var groups []duplicateInputGroup
++	for _, key := range order {
++		if counts[key] > 1 {
++			groups = append(groups, duplicateInputGroup{key: key, rows: counts[key]})
++		}
++	}
++	return groups, nil
++}

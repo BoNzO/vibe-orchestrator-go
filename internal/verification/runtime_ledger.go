@@ -82,17 +82,18 @@ func pendingRuntimeEffects(ctx context.Context, c storage.Conn) error {
 	return nil
 }
 
-// The runtime identity in a Podman admission requires one observed container
-// per check. Fake runtime identities used in hermetic tests have no OCI ledger.
+// The runtime identity in a Podman admission requires exactly one observed
+// container per applicable check. A scope with no checks has no runtime effects.
+// Fake runtime identities used in hermetic tests have no OCI ledger.
 func verifyRuntimeEffects(ctx context.Context, c storage.Conn, a Admission, checks int) error {
 	if !strings.HasPrefix(a.RuntimeIdentity, "podman:") {
 		return nil
 	}
-	var count int
-	if err := c.QueryRowContext(ctx, `SELECT count(*) FROM verification_runtime_effects WHERE admission_id=? AND state='observed' AND image=? AND length(identity)=64`, a.ID, strings.TrimPrefix(a.RuntimeIdentity, "podman:")).Scan(&count); err != nil {
+	var total, observed int
+	if err := c.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(CASE WHEN state='observed' AND image=? AND length(identity)=64 THEN 1 ELSE 0 END),0) FROM verification_runtime_effects WHERE admission_id=?`, strings.TrimPrefix(a.RuntimeIdentity, "podman:"), a.ID).Scan(&total, &observed); err != nil {
 		return err
 	}
-	if checks < 1 || count != checks {
+	if checks < 0 || total != checks || observed != checks {
 		return fmt.Errorf("verification: missing observed check runtimes")
 	}
 	return nil
