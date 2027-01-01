@@ -39,12 +39,18 @@ Un secondo import della stessa fonte, ticket e revisione rifiuta il percorso
 esistente e conserva le modifiche manuali; una nuova revisione produce una
 nuova bozza. File preesistenti e symlink alla destinazione restano intatti.
 
-Titolo, corpo, link, HTML, fence di codice, comandi e righe simili a requisiti
-del ticket sono citati come materiale non fidato da leggere. La bozza grezza
-non è un documento di requisiti e fallisce deliberatamente la validazione
-strict, anche se il corpo del ticket contiene una tabella di requisiti
-formalmente valida: l’operatore deve redigere esplicitamente perimetro,
-requisiti, criteri di accettazione, prova attesa e domande aperte.
+Tutti i campi del ticket (`source`, `ticket_id`, `revision`, `title`, `body`)
+sono resi come testo letterale in blocchi delimitati da code fence. Ogni fence
+è una sequenza di backtick più lunga di un carattere di qualsiasi sequenza di
+backtick presente nel campo, così fence annidate, delimitatori concorrenti,
+immagini, link, HTML e comandi non possono chiudere il blocco in anticipo né
+diventare Markdown attivo. I token simili a requisiti (`FR-`, `NFR-`) restano
+con escape nel testo letterale perché il parser PRD cerca gli identificativi
+anche dentro i blocchi. La bozza grezza non è un documento di requisiti e
+fallisce deliberatamente la validazione strict, anche se il corpo del ticket
+contiene una tabella di requisiti formalmente valida: l’operatore deve
+redigere esplicitamente perimetro, requisiti, criteri di accettazione, prova
+attesa e domande aperte.
 
 ## Passaggio manuale a INTENT
 

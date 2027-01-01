@@ -136,18 +136,18 @@ func renderIntakeDraft(ticket intakeTicket) []byte {
 	b.WriteString("> Unreviewed local ticket intake. This file is untrusted source material,\n")
 	b.WriteString("> not a validated PRD and not a plan. The operator must confirm provenance,\n")
 	b.WriteString("> scope, requirements, acceptance criteria, expected proof and open questions\n")
-	b.WriteString("> before preparing a curated PRD.\n\n")
+	b.WriteString("> before preparing a curated PRD. Every ticket field below is literal text.\n\n")
 	b.WriteString("## Provenance\n\n")
 	b.WriteString("### Source\n\n")
-	b.WriteString(quoteUntrustedIntake(ticket.Source))
+	b.WriteString(literalIntakeBlock(ticket.Source))
 	b.WriteString("\n### Ticket\n\n")
-	b.WriteString(quoteUntrustedIntake(ticket.TicketID))
+	b.WriteString(literalIntakeBlock(ticket.TicketID))
 	b.WriteString("\n### Revision\n\n")
-	b.WriteString(quoteUntrustedIntake(ticket.Revision))
+	b.WriteString(literalIntakeBlock(ticket.Revision))
 	b.WriteString("\n## Title\n\n")
-	b.WriteString(quoteUntrustedIntake(ticket.Title))
+	b.WriteString(literalIntakeBlock(ticket.Title))
 	b.WriteString("\n## Ticket body extract\n\n")
-	b.WriteString(quoteUntrustedIntake(ticket.Body))
+	b.WriteString(literalIntakeBlock(ticket.Body))
 	b.WriteString("\n## Operator next steps\n\n")
 	b.WriteString("- Confirm scope and out-of-scope with the owner.\n")
 	b.WriteString("- Write requirements and acceptance criteria explicitly in a curated PRD.\n")
@@ -158,19 +158,36 @@ func renderIntakeDraft(ticket intakeTicket) []byte {
 	return []byte(b.String())
 }
 
-func quoteUntrustedIntake(value string) string {
-	lines := strings.Split(strings.ReplaceAll(value, "\r\n", "\n"), "\n")
-	var b strings.Builder
-	for _, line := range lines {
-		line = strings.TrimSuffix(line, "\r")
-		escaped := intakeRequirementToken.ReplaceAllString(line, `$1\-`)
-		if strings.TrimSpace(escaped) == "" {
-			b.WriteString(">\n")
-			continue
-		}
-		fmt.Fprintf(&b, "> %s\n", escaped)
+// literalIntakeBlock renders one ticket field as a fenced literal block. The
+// fence is a run of backticks longer than every backtick run in the field, so
+// embedded fences can never close the block early. Requirement-like tokens are
+// escaped because the PRD parser scans IDs everywhere, including fenced text.
+func literalIntakeBlock(value string) string {
+	escaped := intakeRequirementToken.ReplaceAllString(value, `$1\-`)
+	longest := longestBacktickRun(escaped)
+	fence := strings.Repeat("`", longest+1)
+	if !strings.HasSuffix(escaped, "\n") {
+		escaped += "\n"
 	}
-	return b.String()
+	return fence + "\n" + escaped + fence + "\n"
+}
+
+func longestBacktickRun(value string) int {
+	longest, current := 0, 0
+	for i := 0; i < len(value); i++ {
+		if value[i] == '`' {
+			current++
+			if current > longest {
+				longest = current
+			}
+		} else {
+			current = 0
+		}
+	}
+	if longest < 2 {
+		return 2
+	}
+	return longest
 }
 
 func publishIntakeDraft(outDir, name string, content []byte) (string, error) {

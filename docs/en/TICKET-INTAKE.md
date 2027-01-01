@@ -39,12 +39,17 @@ second import of the same source, ticket and revision refuses the existing
 path and keeps any manual edits; a new revision produces a new draft.
 Preexisting files and symlinks at the destination are left untouched.
 
-Title, body, links, HTML, code fences, commands and requirement-like lines
-from the ticket are quoted as untrusted material to read. The raw draft is not
-a requirements document and deliberately fails strict validation, even when
-the ticket body contains a valid-looking requirements table: the operator must
-curate scope, requirements, acceptance criteria, expected proof and open
-questions explicitly.
+All ticket fields (`source`, `ticket_id`, `revision`, `title`, `body`) are
+rendered as literal text in fenced code blocks. Each fence is a run of
+backticks one character longer than the longest backtick run in the field, so
+embedded fences, concurrent delimiters, images, links, HTML and commands can
+never close the block early or become active Markdown. Requirement-like tokens
+(`FR-`, `NFR-`) remain escaped in the literal text because the PRD parser
+scans identifiers inside code blocks too. The raw draft is not a requirements
+document and deliberately fails strict validation, even when the ticket body
+contains a valid-looking requirements table: the operator must curate scope,
+requirements, acceptance criteria, expected proof and open questions
+explicitly.
 
 ## Manual passage to INTENT
 
