@@ -1,0 +1,10 @@
+{
+  "run_id": "run-phase4",
+  "candidate_commit": "2222222222222222222222222222222222222222",
+  "applicable": true,
+  "fulfilled": [
+    "FR-01"
+  ],
+  "proof_manifest_id": "vman_phase4",
+  "proof_candidate_commit": "3333333333333333333333333333333333333333"
+}

@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "package_id": "case-a",
+  "candidate_commit": "2222222222222222222222222222222222222222",
+  "verdict": "clean",
+  "reproduction": "not_needed",
+  "findings": [],
+  "false_positives": 0,
+  "active_seconds": 0.01
+}
