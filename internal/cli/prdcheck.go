@@ -25,20 +25,26 @@ type prdCheckResult struct {
 	OK           bool     `json:"ok"`
 }
 
-// cmdPRD dispatches the prd subcommands. Only check exists today.
+const prdUsage = "usage: vibe prd check --prd FILE [--strict] [--suggest] [--json]\n" +
+	"       vibe prd intent --prd FILE --intent FILE\n" +
+	"       vibe prd convert --prd FILE [--out FILE] [--json]\n"
+
+// cmdPRD dispatches PRD checks and drafting tools.
 func (c *command) cmdPRD(args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(c.out, "usage: vibe prd check --prd FILE [--suggest] [--json]\n       vibe prd convert --prd FILE [--out FILE] [--json]\n")
+		fmt.Fprint(c.out, prdUsage)
 		return ExitOK
 	}
 	switch args[0] {
 	case "check":
 		return c.cmdPRDCheck(args[1:])
+	case "intent":
+		return c.cmdPRDIntent(args[1:])
 	case "convert":
 		return c.cmdPRDConvert(args[1:])
 	}
 	fmt.Fprintf(c.err, "vibe: unknown prd command %q\n\n", args[0])
-	fmt.Fprint(c.out, "usage: vibe prd check --prd FILE [--suggest] [--json]\n       vibe prd convert --prd FILE [--out FILE] [--json]\n")
+	fmt.Fprint(c.out, prdUsage)
 	return ExitError
 }
 

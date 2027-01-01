@@ -7,6 +7,8 @@ Un architect trasforma un documento di requisiti di prodotto (PRD) in un
 piano, un developer svolge i task e un reviewer controlla le modifiche e
 le prove di verifica. L’owner approva il piano prima dell’implementazione.
 
+Per un compito con domande aperte sul perimetro usa il [modello facoltativo di intento pre-plan](docs/it/INTENT-PRE-PLAN.md).
+
 ## Cosa funziona oggi
 
 - **Strumenti locali.** Puoi controllare un PRD Markdown, consultare run ed

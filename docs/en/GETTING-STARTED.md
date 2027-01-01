@@ -4,6 +4,8 @@ Start with the [local PRD check](../../README.md#build-and-try-it-locally).
 It uses a temporary document and needs no model credentials. Sections 3 and
 9 explain workspace initialization and the local dashboard.
 
+For ambiguous tickets, use the [pre-plan intent template](INTENT-PRE-PLAN.md) before generating a plan.
+
 For isolated execution, `vibe offline run-plan` takes an owner-approved
 deterministic plan. The experimental agentic route is
 `vibe lifecycle --config FILE --check` with a prepared lifecycle JSON

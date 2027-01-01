@@ -7,6 +7,8 @@ architect turns a product requirements document (PRD) into a plan, a developer
 works through the tasks, and a reviewer checks the changes and verification
 evidence. The owner approves the plan before implementation.
 
+Use the optional [pre-plan intent template](docs/en/INTENT-PRE-PLAN.md) for a task with open scope questions.
+
 ## What works today
 
 - **Local tools.** Check a Markdown PRD, inspect recorded runs and evidence,

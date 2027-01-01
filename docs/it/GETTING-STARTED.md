@@ -4,6 +4,8 @@ Inizia dal [controllo locale del PRD](../../README.it.md#compila-e-prova-in-loca
 Usa un documento temporaneo e non richiede credenziali per i modelli. Le
 sezioni 3 e 9 descrivono l’inizializzazione del workspace e la dashboard.
 
+Per i ticket ambigui usa il [modello di intento pre-plan](INTENT-PRE-PLAN.md) prima di generare il piano.
+
 Per l’esecuzione isolata, `vibe offline run-plan` usa un piano deterministico
 approvato dall’owner. Il percorso agentico sperimentale parte da
 `vibe lifecycle --config FILE --check` con una configurazione JSON del
