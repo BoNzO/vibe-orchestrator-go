@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/BoNzO/vibe-boilerplate-go/internal/orchestrator"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 )
 
 // Main is the test-only command surface. The production CLI never calls it.
@@ -120,6 +122,16 @@ func hostMain(parent context.Context, cfg Config, o hostArgs, stdout, stderr io.
 		return 0
 	}
 	if cfg.personal() {
+		lease, err := workspace.Acquire(cfg.stateRoot())
+		if err != nil {
+			fmt.Fprintln(stderr, "vibe lifecycle: cannot acquire host state:", err)
+			return 1
+		}
+		defer func() { _ = lease.Release() }()
+		if err := workspace.CheckAdmissions(cfg.stateRoot()); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 		action := personalRun
 		if o.plan {
 			action = personalPlan
@@ -294,6 +306,22 @@ func ProductMainContext(ctx context.Context, args []string, stdin io.Reader, std
 	if o.authorizeProvider != (cfg.personal() && o.plan) {
 		fmt.Fprintln(stderr, "vibe lifecycle: --authorize-provider is required for personal-v1 --plan only")
 		return 1
+	}
+	if cfg.personal() && !o.check {
+		path, err := filepath.EvalSymlinks(o.config)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+			if _, err := os.Lstat(filepath.Join(dir, workspace.RestoreMarker)); !errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintln(stderr, "vibe lifecycle: restored checkpoint is a read-only archive")
+				return 1
+			}
+			if filepath.Dir(dir) == dir {
+				break
+			}
+		}
 	}
 	return hostMain(ctx, cfg, o, stdout, stderr)
 }

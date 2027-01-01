@@ -1,0 +1,45 @@
+#!/bin/sh
+# Build the signed bundle from the exact clean commit. No VM or provider access.
+set -eu
+export GOTOOLCHAIN=local GOPROXY=off
+cd "$(dirname "$0")/.."
+[ -z "$(git status --porcelain)" ] || { echo "pilot-dist: commit and verify the source before signing" >&2; exit 1; }
+: "${VIBE_PILOT_SIGNING_KEY:?set the path of the existing private signing key}"
+: "${PILOT_IMAGES_FILE:?set the image inventory for the qualified VM}"
+[ "$(go env GOVERSION)" = go1.27.5 ] || { echo "pilot-dist: Go 1.27.5 required" >&2; exit 1; }
+version=$(cat CORE_VERSION)
+commit=$(git rev-parse HEAD)
+parent="$PWD/dist/pilot"
+mkdir -p "$parent"
+out="$parent/vibe-pilot-$version-$(printf '%.12s' "$commit")"
+[ ! -e "$out" ] || { echo "pilot-dist: bundle already exists" >&2; exit 1; }
+stage=$(mktemp -d "$parent/.pilot-XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+mkdir -p "$stage/bin" "$stage/schema" "$stage/templates"
+for pair in "vibe:darwin:arm64" "vibe-pilot:darwin:arm64" "m5-init-authority:darwin:arm64" "vibe-phaseb:linux:arm64" "vibe-m2-relay:linux:arm64"; do
+  name=${pair%%:*}; rest=${pair#*:}; os=${rest%%:*}; arch=${rest#*:}
+  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=false \
+    -ldflags "-s -w -X github.com/BoNzO/vibe-boilerplate-go/internal/cli.buildVersion=$version" \
+    -o "$stage/bin/$name" "./cmd/$name"
+done
+cp internal/contracts/schema/*.json "$stage/schema/"
+awk '/^storage: \{\}$/ { print "storage:"; print "  path: state.db"; next } { print }' config/orchestrator.example.yaml > "$stage/templates/vibe.yaml"
+cp docs/en/PILOT-RUNBOOK.md "$stage/RUNBOOK.md"
+cp docs/it/PILOT-RUNBOOK.md "$stage/RUNBOOK.it.md"
+chmod 700 "$stage/bin/"*
+chmod 600 "$stage/schema/"* "$stage/templates/"* "$stage/"RUNBOOK*
+set --
+while IFS='=,' read -r role ref id; do
+  [ -n "$role" ] || continue
+  set -- "$@" --image "$role=$ref" --image-id "$role=$id"
+done < "$PILOT_IMAGES_FILE"
+macos=$(sw_vers -productVersion)
+podman_version=$(podman --version)
+opencode_version=$(opencode --version)
+[ -n "$macos" ] && [ -n "$podman_version" ] && [ -n "$opencode_version" ]
+go run ./cmd/vibe-pilot bundle --dir "$stage" --version "$version" --commit "$commit" \
+  --schema-version "$(go run ./cmd/vibe-pilot schema-version)" --key "$VIBE_PILOT_SIGNING_KEY" \
+  --tool "go=$(go env GOVERSION)" --tool "macos=$macos" --tool "podman=$podman_version" --tool "opencode=$opencode_version" "$@"
+[ ! -e "$out" ]
+mv "$stage" "$out"
+printf 'Pilot bundle: %s\n' "$out"

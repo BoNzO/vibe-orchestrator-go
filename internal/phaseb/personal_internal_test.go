@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,6 +25,7 @@ import (
 	"github.com/BoNzO/vibe-boilerplate-go/internal/runtimeauthority"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/storage"
 	"github.com/BoNzO/vibe-boilerplate-go/internal/verification"
+	"github.com/BoNzO/vibe-boilerplate-go/internal/workspace"
 	"testing"
 )
 
@@ -391,4 +393,44 @@ func personalTestRequest(t *testing.T, ctx context.Context, db *storage.DB, g *g
 		t.Fatal(err)
 	}
 	return resp.Body.String()
+}
+
+func TestPersonalLifecycleHonorsSuspendedAdmissions(t *testing.T) {
+	cfg := personalConfig(t)
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(cfg.StateRoot, "pilot.json")
+	if err := os.WriteFile(configPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.StateRoot, workspace.AdmissionsMarker), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldPlan, oldRun := planCompose, runCompose
+	t.Cleanup(func() { planCompose, runCompose = oldPlan, oldRun })
+	refuse := func(context.Context, Config) (*Composition, error) {
+		t.Error("composition entered despite suspended admissions")
+		return nil, errors.New("unexpected composition")
+	}
+	planCompose, runCompose = refuse, refuse
+	for _, action := range [][]string{{"--plan", "--authorize-provider"}, {"--run"}} {
+		var diag bytes.Buffer
+		if code := ProductMainWithIO(append([]string{"--config", configPath}, action...), nil, io.Discard, &diag); code == 0 || !strings.Contains(diag.String(), "admissions suspended") {
+			t.Fatalf("lifecycle %v accepted suspended state: %d %s", action, code, diag.String())
+		}
+	}
+	archive := t.TempDir()
+	if err := os.WriteFile(filepath.Join(archive, workspace.RestoreMarker), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	archiveCfg := filepath.Join(archive, "pilot.json")
+	if err := os.WriteFile(archiveCfg, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var diag bytes.Buffer
+	if code := ProductMainWithIO([]string{"--config", archiveCfg, "--run"}, nil, io.Discard, &diag); code == 0 || !strings.Contains(diag.String(), "read-only archive") {
+		t.Fatalf("lifecycle accepted archived config: %d %s", code, diag.String())
+	}
 }

@@ -1,5 +1,5 @@
 export GOTOOLCHAIN := local
-.PHONY: setup doctor check check-fast check-live tools build run test lint format typecheck vet logs bench clean hooks tidy dist
+.PHONY: setup doctor check check-fast check-live tools build run test lint format typecheck vet logs bench clean hooks tidy dist pilot-dist
 VERSION := $(shell cat CORE_VERSION)
 LDFLAGS := -X github.com/BoNzO/vibe-boilerplate-go/internal/cli.buildVersion=$(VERSION)
 
@@ -53,6 +53,10 @@ dist:
 	  done; \
 	done
 	cd dist && (command -v sha256sum >/dev/null && sha256sum vibe-* > SHA256SUMS.txt || shasum -a 256 vibe-* > SHA256SUMS.txt) && cat SHA256SUMS.txt
+
+# Build the signed bundle for the private Darwin ARM64 pilot.
+pilot-dist:
+	./scripts/pilot-dist
 
 run:
 	go run ./cmd/vibe

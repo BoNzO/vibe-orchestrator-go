@@ -94,3 +94,34 @@ func TestLayoutRejectsInvalidAndOverlappingPaths(t *testing.T) {
 		t.Fatal("path containment mismatch")
 	}
 }
+
+func TestPilotFilesystemPreflightRefusesMissingOutputs(t *testing.T) {
+	cfg, _ := fixture(t)
+	if err := os.Chmod(cfg.Root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateProductEnvironment(cfg); err != nil {
+		t.Fatalf("complete fixture environment refused: %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(cfg.Stages, ".outputs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateProductEnvironment(cfg); err == nil || !strings.Contains(err.Error(), ".outputs") {
+		t.Fatalf("missing output root accepted: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(cfg.Stages, ".outputs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.Stages, ".outputs", "stale"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateProductEnvironment(cfg); err == nil || !strings.Contains(err.Error(), "not empty") {
+		t.Fatalf("dirty output root accepted: %v", err)
+	}
+	if err := os.Remove(filepath.Join(cfg.Stages, ".outputs", "stale")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.Root, "stray"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1,6 +1,6 @@
 # Vibe
 
-[English](README.md) · Ultimo aggiornamento: 2026-12-31
+[English](README.md) · Ultimo aggiornamento: 2027-01-01
 
 Vibe è una piattaforma locale sperimentale per orchestrare agenti di sviluppo.
 Un architect trasforma un documento di requisiti di prodotto (PRD) in un
@@ -74,3 +74,5 @@ Il [modello di sicurezza](docs/it/SECURITY.md) e il
 [contratto del progetto](docs/it/PROJECT-CONTRACT.md) descrivono i controlli
 e i relativi test. La cronologia di milestone e campagne è in Git e nei
 [archivio storico](docs/it/HISTORY.md).
+
+Vedi il [runbook del pilot privato](docs/it/PILOT-RUNBOOK.md) per preparazione e gate di rilascio.

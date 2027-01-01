@@ -110,3 +110,57 @@ func validateProductLayout(c Config) error {
 	}
 	return nil
 }
+
+// validateProductEnvironment is the read-only filesystem portion of the pilot preflight. It never creates directories, authority files or a
+// run: it refuses a missing or dirty stages tree, a missing output root, and a
+// personal-v1 layout whose private directories or authority are absent.
+func validateProductEnvironment(c Config) error {
+	if err := validateProductLayout(c); err != nil {
+		return err
+	}
+	required := []struct{ name, path string }{
+		{"control", c.Control}, {"records", c.Records}, {"proofs", c.Proofs},
+		{"protected", c.Protected},
+	}
+	if c.personal() {
+		required = append(required, struct{ name, path string }{"source", c.Source})
+	}
+	for _, d := range required {
+		info, err := os.Stat(d.path)
+		if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+			return fmt.Errorf("phaseb: %s directory missing or not private: %s", d.name, d.path)
+		}
+	}
+	for _, d := range []struct{ name, path string }{{"stages", c.Stages}, {"stages/.outputs", filepath.Join(c.Stages, ".outputs")}} {
+		info, err := os.Lstat(d.path)
+		if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+			return fmt.Errorf("phaseb: %s output root missing or not private: %s", d.name, d.path)
+		}
+		entries, err := os.ReadDir(d.path)
+		if err != nil {
+			return err
+		}
+		if d.name == "stages" {
+			if len(entries) > 1 || (len(entries) == 1 && entries[0].Name() != ".outputs") {
+				return fmt.Errorf("phaseb: stages output root must contain only .outputs: %s", d.path)
+			}
+		} else if len(entries) != 0 {
+			return fmt.Errorf("phaseb: %s output root is not empty: %s", d.name, d.path)
+		}
+	}
+	if c.personal() {
+		for _, a := range []struct{ name, path string }{{"authority", c.Authority}, {"continuity", c.Continuity}} {
+			info, err := os.Lstat(a.path)
+			if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+				return fmt.Errorf("phaseb: personal-v1 %s file missing or not private: %s", a.name, a.path)
+			}
+		}
+	}
+	return nil
+}
+
+// ValidateLocalEnvironment exposes the read-only local environment check to
+// the pilot preflight without duplicating its directory rules.
+func ValidateLocalEnvironment(c Config) error {
+	return validateProductEnvironment(c)
+}
