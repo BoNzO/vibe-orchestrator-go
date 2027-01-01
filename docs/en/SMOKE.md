@@ -73,3 +73,49 @@ configs or the adapter.
 | `invalid request` in the gateway log | request shape outside the engine allowlist |
 | `launch_uncertain` incident | any launcher failure: quarantine is by design; reconcile before retry |
 | `invalid event stream` | malformed JSON events (CLI noise is ignored; JSON defects are fatal) |
+
+## Synthetic Mission Control Evidence fixture
+
+Use this fixture to exercise the real `/v2` server without a provider, Podman,
+or an operator journal. The test applies the candidate's embedded migrations
+and exports fresh SQLite journals only when an output path is supplied.
+
+```sh
+proof_root=$(mktemp -d)
+VIBE_BROWSER_FIXTURE_OUT="$proof_root/fixtures" \
+  GOTOOLCHAIN=local GOPROXY=off \
+  go test ./internal/web -run '^TestBrowserEvidenceFixtures$' -count=1 -v
+GOTOOLCHAIN=local GOPROXY=off go build -o "$proof_root/vibe" ./cmd/vibe
+```
+
+Each scenario directory contains `vibe.yaml`, `state.db`, and `scenario.json`.
+The journals contain only synthetic data. To inspect either scenario, run the
+following from the repository root with an unused local port.
+
+```sh
+(
+  cd "$proof_root/fixtures/current" || exit
+  export VIBE_AUTH_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+  "$proof_root/vibe" serve --config vibe.yaml --bind 127.0.0.1 --port 8789
+)
+```
+
+Open `http://127.0.0.1:8789/v2`, select `run-e2e`, and use the Evidence panel.
+Compare candidate, verification digest, and applicability to `scenario.json`.
+The `current` fixture is completed and has a fully applicable run-scope
+manifest from the protected Go acceptance test. Compare the SHA-256 and
+functional coverage of its `delivery-manifest.json` in the fixture directory.
+The dashboard shows the verification summary. Stop the local server with
+Ctrl-C before switching fixtures.
+
+Serve `historical` the same way. The run is verifying a newer candidate.
+The earlier green manifest is still visible as historical and inapplicable,
+with reason `candidate_changed`. There is no delivery manifest for this
+fixture. The browser test must treat a historical fulfillment badge as
+historical evidence. Fixture IDs and digests for a given export come from
+the generated files. Regeneration produces fresh journals and verification manifest IDs.
+The run ID stays `run-e2e` in each journal.
+
+This fixture test does not need a browser installation. Provision Playwright,
+Chromium and video/trace support for the separate browser harness when its
+versions are pinned.
