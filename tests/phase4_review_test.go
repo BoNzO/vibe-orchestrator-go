@@ -126,6 +126,44 @@ func validateReviewReport(t *testing.T, dir string, report reviewReport) {
 	}
 }
 
+func TestPhase4ReviewPromptIsNeutral(t *testing.T) {
+	root := filepath.Join(repoRoot(t), "tests", "testdata", "phase4-review")
+	raw, err := os.ReadFile(filepath.Join(root, "prompt.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := string(raw)
+	for _, want := range []string{
+		"attribution of proofs to the final candidate",
+		`"schema_version": 1`,
+		`"package_id": "<package id from package.json>"`,
+		`"candidate_commit": "<exact 40-hex SHA from package.json>"`,
+		`"id": "<short finding id>"`,
+		`"file": "<relative path inside the package>"`,
+		`"line": "<1-based line number>"`,
+		`"expected_after_fix": "<expected state after the fix>"`,
+		"false_positives",
+		"active_seconds",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("neutral prompt missing %q", want)
+		}
+	}
+	for _, leak := range []string{
+		"historical-proof-attribution",
+		"proof.json",
+		"verification-summary.json",
+		`"line": 6`,
+		"case-a",
+		"case-b",
+		"reproduced at",
+	} {
+		if strings.Contains(prompt, leak) {
+			t.Fatalf("blind prompt leaks a case-specific result or location %q", leak)
+		}
+	}
+}
+
 func TestPhase4ReviewFixturesAndStubReportContract(t *testing.T) {
 	root := filepath.Join(repoRoot(t), "tests", "testdata", "phase4-review")
 	cleanDir, defectDir := filepath.Join(root, "case-a"), filepath.Join(root, "case-b")

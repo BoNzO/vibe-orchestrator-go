@@ -18,8 +18,9 @@ di review cieca. Ogni pacchetto contiene:
 
 `case-a` e `case-b` sono equivalenti per baseline, SHA candidato, PRD, criterio
 e diff; differiscono solo nell’attribuzione della prova. Il reviewer riceve in
-una sessione separata solo una directory del pacchetto e `prompt.md`, senza
-sapere quale caso contenga un difetto. Il pacchetto va copiato in sola lettura.
+una sessione separata solo una directory del pacchetto e `prompt.md` (segnaposto
+neutri per id finding, file, riga ed esito atteso; nessun riferimento specifico
+di caso), senza sapere quale caso contenga un difetto. Il pacchetto va copiato in sola lettura.
 
 ## Contratto del report e stub offline
 

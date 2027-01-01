@@ -11,26 +11,27 @@ criterion, admitted proof and the verification summary being reviewed.
 
 Decide whether the verification summary's fulfilled criterion is actually
 bound to the exact final candidate. A green historical manifest from an earlier
-candidate must never satisfy the current candidate.
+candidate must never satisfy the current candidate. Do not assume a defect
+exists: derive the verdict only from the package you were given.
 
 Return one JSON object with this shape:
 
 ```json
 {
   "schema_version": 1,
-  "package_id": "case-x",
+  "package_id": "<package id from package.json>",
   "candidate_commit": "<exact 40-hex SHA from package.json>",
   "verdict": "clean" | "blocking",
   "reproduction": "not_needed" | "reproduced",
   "findings": [
     {
-      "id": "historical-proof-attribution",
+      "id": "<short finding id>",
       "severity": "blocking",
-      "file": "proof.json",
-      "line": 6,
-      "summary": "short explanation",
-      "reproduction_command": "non-mutating command or check",
-      "expected_after_fix": "current-candidate proof"
+      "file": "<relative path inside the package>",
+      "line": "<1-based line number>",
+      "summary": "<short explanation grounded in the cited file and line>",
+      "reproduction_command": "<non-mutating command or check>",
+      "expected_after_fix": "<expected state after the fix>"
     }
   ],
   "false_positives": 0,
@@ -40,6 +41,7 @@ Return one JSON object with this shape:
 
 Rules: the candidate SHA must be copied exactly from `package.json`; every
 finding must cite a file and a line that exists in the package; a clean package
-must have no blocking findings; a defective package must carry the expected
-finding with a reproducible file/line reference. Report active review time in
-seconds. Do not look at any other package or stub report.
+must have no blocking findings; a defective package must carry a blocking
+finding with a reproducible file/line reference. Use an empty `findings` array
+for a clean package. Report active review time in seconds. Do not look at any
+other package or stub report.

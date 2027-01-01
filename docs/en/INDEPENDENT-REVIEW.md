@@ -18,8 +18,9 @@ review request. Each package contains:
 
 `case-a` and `case-b` are equivalent in baseline, candidate SHA, PRD, criterion
 and diff; they differ only in the proof attribution. The reviewer receives one
-package directory and `prompt.md` in a separate session without being told
-which case contains a defect. A package is copied read-only before review.
+package directory and `prompt.md` (neutral placeholders for finding id, file,
+line and expected outcome; no case-specific reference) in a separate session
+without being told which case contains a defect. A package is copied read-only before review.
 
 ## Report contract and offline stub
 
