@@ -27,6 +27,7 @@ type prdCheckResult struct {
 
 const prdUsage = "usage: vibe prd check --prd FILE [--strict] [--suggest] [--json]\n" +
 	"       vibe prd intent --prd FILE --intent FILE\n" +
+	"       vibe prd intake --ticket FILE --out-dir DIR\n" +
 	"       vibe prd convert --prd FILE [--out FILE] [--json]\n"
 
 // cmdPRD dispatches PRD checks and drafting tools.
@@ -40,6 +41,8 @@ func (c *command) cmdPRD(args []string) int {
 		return c.cmdPRDCheck(args[1:])
 	case "intent":
 		return c.cmdPRDIntent(args[1:])
+	case "intake":
+		return c.cmdPRDIntake(args[1:])
 	case "convert":
 		return c.cmdPRDConvert(args[1:])
 	}

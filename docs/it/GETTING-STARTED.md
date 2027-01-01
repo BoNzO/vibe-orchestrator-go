@@ -6,6 +6,8 @@ sezioni 3 e 9 descrivono l’inizializzazione del workspace e la dashboard.
 
 Per i ticket ambigui usa il [modello di intento pre-plan](INTENT-PRE-PLAN.md) prima di generare il piano.
 
+Per un ticket JSON locale usa la [guida intake di ticket](TICKET-INTAKE.md) prima di preparare il PRD curato.
+
 Per l’esecuzione isolata, `vibe offline run-plan` usa un piano deterministico
 approvato dall’owner. Il percorso agentico sperimentale parte da
 `vibe lifecycle --config FILE --check` con una configurazione JSON del

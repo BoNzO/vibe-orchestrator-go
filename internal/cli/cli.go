@@ -172,7 +172,7 @@ Supported hardened entrypoints:
         M5 campaign ledger: init order, run one admitted slot, Markdown report
   verify ...           trusted verification lifecycle (no live runtime in this build)
   fence ...            read-only authority status and persisted fencing intent
-  init, doctor, prd check, prd intent, status, tasks, logs, failures, report,
+  init, doctor, prd check, prd intent, prd intake, status, tasks, logs, failures, report,
   approve, reject, skip, pause, hold, delete, retry, serve, version
 
 Fail-closed pending isolation (refused by the product dispatcher):

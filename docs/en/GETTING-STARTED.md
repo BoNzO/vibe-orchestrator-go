@@ -6,6 +6,8 @@ It uses a temporary document and needs no model credentials. Sections 3 and
 
 For ambiguous tickets, use the [pre-plan intent template](INTENT-PRE-PLAN.md) before generating a plan.
 
+For a local ticket JSON, use the [ticket intake guide](TICKET-INTAKE.md) before preparing the curated PRD.
+
 For isolated execution, `vibe offline run-plan` takes an owner-approved
 deterministic plan. The experimental agentic route is
 `vibe lifecycle --config FILE --check` with a prepared lifecycle JSON
