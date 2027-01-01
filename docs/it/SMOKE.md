@@ -111,3 +111,55 @@ L’ID della run resta `run-e2e` in ciascun journal.
 Il test della fixture funziona senza un browser installato. Predisponi
 Playwright, Chromium e il supporto video/trace per l’harness browser separato
 quando le relative versioni saranno fissate.
+
+## Prova browser facoltativa di Mission Control (`make check-browser`)
+
+`make check-browser` è una prova browser riproducibile sulla vera dashboard
+`vibe serve` (`/v2`) e sulle fixture sintetiche della Fase 2A. È
+deliberatamente fuori da `make check` e dalla CI; un prerequisito mancante
+fallisce con diagnosi ed exit nonzero, mai uno skip.
+
+Provisioning una volta sull’host (Node 22 e Go 1.27.5 fissati da questo
+repository; Playwright 1.66.1 è fissato da `tests/browser/package-lock.json`):
+
+```sh
+cd tests/browser
+npm ci
+npx playwright install chromium   # Chromium, headless shell e ffmpeg associati
+cd ../..
+export PATH="$HOME/sdk/go1.27.5/bin:$HOME/go/bin:$PATH"
+```
+
+Esecuzione esplicita (un solo worker, zero retry, timeout dichiarati; solo
+loopback; nessun provider, credenziale, VM o bundle pilot promosso):
+
+```sh
+make check-browser
+# opzionale altrove, directory nuova assoluta fuori dal checkout:
+VIBE_BROWSER_PROOF_OUT="$TMPDIR/vibe-browser-proof/manual-1" make check-browser
+```
+
+Cosa fa: costruisce `./cmd/vibe` dal checkout in prova, rigenera journal nuovi
+con `TestBrowserEvidenceFixtures`, avvia `vibe serve` su `127.0.0.1` con porta
+libera e token sintetico solo nel processo server, apre un contesto Chromium
+nuovo per scenario (nessun profilo personale), limita le richieste della pagina
+all’origine della fixture e ferma browser e server anche in caso di errore.
+Percorso `/v2` -> `run-e2e` -> Evidence:
+
+- `current` tre volte con journal/profilo nuovi: `completed`, commit candidato
+  esatto, digest del manifest di verifica, applicabilità piena e `FR-01`
+  soddisfatto; lato runner `delivery-manifest.json` per SHA-256, candidato e
+  legame della prova coerenti con `scenario.json`.
+- `historical`: `verifying`, candidato nuovo, avviso esplicito di evidenza
+  storica e `no (candidate_changed)`; nessun delivery manifest presente. Un
+  eventuale badge verde storico viene osservato, non trattato come prova
+  attuale.
+- negativo intenzionale: il harness riesegue `current` con un digest atteso
+  errato; il figlio esce nonzero sull’asserzione prevista `verification
+  manifest digest` e conserva il trace locale.
+
+La directory privata di output contiene `result.json` (revisione Vibe, SHA-256
+del binario, scenari, verdetto), un video positivo (`video.webm` da contesto
+browser chiuso) e il `trace.zip` del negativo; entrambi validati offline
+(firma WebM/EBML e integrità ZIP). Nessun artefatto browser nel checkout e
+nessuna nuova API di download dashboard.

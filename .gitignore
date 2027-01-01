@@ -57,3 +57,6 @@ RESTORED_ARCHIVE
 # Real-provider live fixtures (created by opt-in tests)
 .vibe-m35-real-*/
 .vibe-m2-real-*/
+
+# Optional browser proof harness dependencies (provisioned locally)
+tests/browser/node_modules/
